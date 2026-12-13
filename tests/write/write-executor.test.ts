@@ -143,6 +143,25 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
 
 const tokenOf = (stderr: string) => /add (?:--confirm )?--if-unchanged (\S+)\)/.exec(stderr)?.[1];
 
+function comparableBodyPreview(result: CliResult, args: string[]): CliResult {
+  if (result.code !== 0 || args[0] !== "body" || !args.includes("--body-file") || !args.includes("--dry-run")) return result;
+  const json = args.includes("--json") ? JSON.parse(result.stdout) : undefined;
+  const token: string | undefined = json?.ifUnchanged ?? tokenOf(result.stderr);
+  if (!token || result.stdout.startsWith("(no changes)") || json?.noChanges) return result;
+  expect(token).toMatch(/^[a-f0-9]{16}-[a-f0-9]{48}-r1-2026-12-08-[a-f0-9]{64}$/);
+  const legacy = token.slice(0, 65);
+  const dropLocation = (text: string) => text.replace(/^append in #\d+[a-z]? [^\n]+\n/m, "");
+  if (args.includes("--append")) expect(json?.report ?? result.meta?.report).toMatch(/^append in #\d+[a-z]? /);
+  if (json) {
+    json.ifUnchanged = legacy;
+    json.nextCommand = json.nextCommand.replace(token, legacy);
+    if (json.report) json.report = dropLocation(json.report) || undefined;
+    return { ...result, stdout: JSON.stringify(json) + "\n" };
+  }
+  const meta = result.meta && { ...result.meta, ifUnchanged: legacy, nextCommand: result.meta.nextCommand?.replace(token, legacy), report: result.meta.report ? dropLocation(result.meta.report) || undefined : undefined };
+  return { ...result, stderr: dropLocation(result.stderr).replaceAll(token, legacy), meta };
+}
+
 /** The archive file next to a ledger, or null. */
 const archiveText = (path: string) => {
   const archive = path.replace(/\.md$/, ".archive.md");
@@ -156,7 +175,7 @@ const archiveText = (path: string) => {
  */
 async function sameAsBase(fixtureName: string, argv: (path: string) => string[], setup?: (run: Run, path: string) => Promise<void>, tokenJson = false, applyFlags: string[] = []) {
   const base = await loadBase();
-  const session = async (runner: Run) => {
+  const session = async (runner: Run, reviewedBody = false) => {
     const a = fresh(fixtureName);
     const b = fresh(fixtureName);
     // The third copy exists only for the token apply with --json.
@@ -171,8 +190,9 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     const select = (previewArgs[0] === "body" || previewArgs[0] === "section") && previewArgs.includes("--to-archive");
     const criteriaWipe = previewArgs[0] === "body" && previewArgs.includes("--drop-criteria");
     const dry = await runner([...previewArgs, "--dry-run"]);
-    out.push(normalize(dry, a.dir, a.path, expunged, select, criteriaWipe));
-    out.push(normalize(await runner([...argv(a.path), "--dry-run", "--json"]), a.dir, a.path, expunged, select, criteriaWipe));
+    const dryJson = await runner([...argv(a.path), "--dry-run", "--json"]);
+    out.push(normalize(reviewedBody ? comparableBodyPreview(dry, [...previewArgs, "--dry-run"]) : dry, a.dir, a.path, expunged, select, criteriaWipe));
+    out.push(normalize(reviewedBody ? comparableBodyPreview(dryJson, [...previewArgs, "--dry-run", "--json"]) : dryJson, a.dir, a.path, expunged, select, criteriaWipe));
     const token = tokenOf(dry.stderr);
     if (token) {
       out.push(normalize(await runner([...argv(a.path), "--if-unchanged", token, ...applyFlags]), a.dir, a.path, expunged, select, criteriaWipe));
@@ -229,7 +249,7 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     expect(Object.keys(extra!)).toEqual(["retirement"]);
     return { ...result, stderr: result.stderr.replace(report, ""), meta };
   };
-  const actual = await session(candidate);
+  const actual = await session(candidate, true);
   expect(actual).toEqual(expected);
 }
 

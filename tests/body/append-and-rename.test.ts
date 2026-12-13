@@ -98,8 +98,8 @@ test("#97 appends only inside the selected body and preserves surrounding bytes"
   expect(preview.code).toBe(0);
   expect(preview.stdout).toContain("+**复测记录**：已复测。  \r\n");
   expect(readFileSync(ledger, "utf8")).toBe(original);
-  const token = /add --if-unchanged ([a-f0-9-]+)/.exec(preview.stderr)?.[1];
-  expect(token).toMatch(/^[a-f0-9]{16}-[a-f0-9]{48}$/);
+  const token = /add --if-unchanged (\S+)\)/.exec(preview.stderr)?.[1];
+  expect(token).toMatch(/^[a-f0-9]{16}-[a-f0-9]{48}-r1-2026-12-08-[a-f0-9]{64}$/);
   expect((await run([...args, "--if-unchanged", token!])).code).toBe(0);
   const expected = original.replace(`${criterion}\r\n \r\n\r\n`, `${criterion}\r\n\r\n**复测记录**：已复测。  \r\n \r\n\r\n`);
   expect(readFileSync(ledger, "utf8")).toBe(expected);

@@ -34,6 +34,7 @@ const V3_TEXT = new RegExp(`(?<![A-Za-z0-9_-])(v3:${DATE}:[A-Za-z0-9_-]+:)${HEX6
 // The identity segment is already <ID:n> when the case knows the ledger
 // (both normalizers replace identity digests first).
 const SI_TEXT = new RegExp(`(?<![0-9a-f])(${HEX16}-(?:<ID:\\d+>|${HEX16})${HEX16})(${HEX16})(?![0-9a-f])`, "g");
+const REVIEWED_LEDGER_TEXT = new RegExp(`(${HEX16}-(?:<ID:\\d+>|${HEX16})${HEX16}${HEX16}-r1-${DATE}-)${HEX64}(?![0-9a-f])`, "g");
 
 /**
  * Whether a call's operation digest (S-I's fourth segment) hashes a path:
@@ -61,7 +62,7 @@ export function operationHasPath(argv) {
  * that apply a preview's token).
  */
 export function normalizeIdentityTokens(text, argv = []) {
-  let out = text.replace(V2_TEXT, "$1<PLAN2>").replace(V3_TEXT, "$1<PLAN3>");
+  let out = text.replace(V2_TEXT, "$1<PLAN2>").replace(V3_TEXT, "$1<PLAN3>").replace(REVIEWED_LEDGER_TEXT, "$1<EFFECT>");
   if (operationHasPath(argv)) out = out.replace(SI_TEXT, "$1<OPDIG>");
   return maskVersion(out, argv);
 }
@@ -130,7 +131,7 @@ const SHAPE_OF = [
   ["v2", TOKEN_SHAPES.v2],
   ["v3", TOKEN_SHAPES.v3],
   // S-I whole: a bare S (content only) is never rebound.
-  ["si", /^[0-9a-f]{16}-[0-9a-f]{48}$/],
+  ["si", new RegExp(`^${HEX16}-[0-9a-f]{48}(?:-r1-${DATE}-${HEX64})?$`)],
 ];
 
 /** The shape of a rebindable apply token, or undefined (a bare S, a malformed or cut token). */

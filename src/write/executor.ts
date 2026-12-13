@@ -1,36 +1,10 @@
 /**
- * The write executor (round 73, spec §6.2 and §13 I8): every write verb is
- * "planner (reads only through a WriteSnapshot) → WritePlan → executeWrite".
- *
- * Order: the policy's guard (before the ledger is opened) → an input that is
- * already a refusal (or a thunk that builds the input, run now and before
- * every replanned attempt) →
- * openWriteSnapshot (with the `--if-unchanged` source
- * gate unless `sourceGate: false`; with the manifest when `open` says so) →
- * the planner → its early result as is, or its refusal → the plan token
- * (the planner's own, or computed over the final candidate; an apply with
- * another token is refused, and a given token with nothing to compare is a
- * thrown misconfiguration) → the plan's `afterToken` refusal (through
- * `finish`) → an
- * unchanged plan's no-op, or an ungated
- * preview → the commit branch → `finish` → `meta.plan` on a preview that
- * printed a planner-made token. A token that `gatesApply` is printed, named
- * by the snapshot line and put on every successful result before `finish`.
- * With `wrapIfPlanFailure`, every result from the planner on (its `done`
- * result excepted) goes through that wrapper. A plan with `replan` whose
- * commit meets a ledger race before publishing is planned again from a fresh
- * snapshot, up to its attempts (compact v3; the old `runCompactAttempts`).
- *
- * Two commit branches stay distinct (I8): the no-frame branch (the old
- * `commit` body, moved verbatim: `lockedWrite` and its wording), and the
- * frame branch (the old `commitWithArchive` body, moved verbatim: the
- * platform refusal before the gate, `beforeLock`/`beforePublish` on a
- * preview too, the SHA-based `lockedLedgerChange`, its own stderr order and
- * crash wording). Two more carry a verb's extra target (spec §13 B3/I10):
- * the before-ledger target branch (`expunge --to`, the old cmdExpunge engine:
- * the target published under the lock before the ledger, its crash wording)
- * and the ungated branch (`gate.none`, the old cmdAdopt engine: no gate,
- * the report on stdout, its file written after the ledger and on a preview).
+ * Shared write orchestration. Planners read through a WriteSnapshot and return
+ * a WritePlan. The executor checks the source and preview, then commits through
+ * the branch for a ledger-only write, archive frames, or a separate target.
+ * Adopt's ungated branch also handles report files. Each branch preserves its
+ * publication order and receipts. Only policies that declare a bounded replan
+ * may restart after a race before publication.
  */
 import { writeFileSync } from "node:fs";
 import {
@@ -41,6 +15,7 @@ import {
 import { guardRefusal, lenientGate, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
+import { reviewLedgerEffect, reviewedEffectChanged } from "./reviewed-ledger.js";
 import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, terminate, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
@@ -75,6 +50,8 @@ export function executeWrite<I extends PlannerInput>(
 ): CliResult {
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
+  const reviewed = context.gate?.reviewedEffect;
+  if (reviewed && !policy.reviewedLedger) return reviewedEffectChanged(context);
   if (policy.readSet) context.readSet = policy.readSet;
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
@@ -83,7 +60,8 @@ export function executeWrite<I extends PlannerInput>(
   const how: OpenHow = {
     ...(policy.sourceGate === false ? {} : { ifUnchanged: context.gate?.ledger }),
     ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb, kind: policy.open.kind } } : {}),
-    ...(given?.version === 2 ? { givenDate: given.date } : {}),
+    ...(reviewed ? { givenDate: reviewed.date } : given?.version === 2 ? { givenDate: given.date } : {}),
+    reviewedLedger: policy.reviewedLedger,
     ...(policy.loadOnly ? { loadOnly: true as const } : {}),
     ...(policy.peek ? { peek: policy.peek } : {}),
   };
@@ -113,7 +91,7 @@ function writeOnce<I extends PlannerInput>(
   const snap = openWriteSnapshot(context, file, dryRun, how);
   if ("code" in snap) return { result: stalePlanning(context, policy, snap) };
   const plan = planner(snap, input);
-  if ("done" in plan) return { result: plan.done };
+  if ("done" in plan) return { result: context.gate?.reviewedEffect && plan.done.code === 0 ? reviewedEffectChanged(context) : plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
   if ("code" in plan) return { result: stalePlanning(context, policy, wrap(plan)) };
   // A read the plan declared must not have moved between capture and planning:
@@ -149,6 +127,9 @@ function renderCellReceipt({ verb, next, changes, skipped }: CellReceiptFacts): 
 function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
     wrap(plan.finish ? plan.finish(result, published) : result);
+  if (policy.reviewedLedger && (ungated(plan) || plan.frames || plan.target || plan.files || plan.ungatedPreview || policy.planToken || policy.sourceGate === false)) {
+    misconfigured("a reviewed ledger effect requires a gated ledger-only plan");
+  }
   // adopt (spec §13 B3/I10): no commit gate, no token, no frames; its
   // report files are written after the ledger and on a preview.
   if (ungated(plan)) {
@@ -185,6 +166,7 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   if (tokens?.gatesApply && gatesApply == null) misconfigured("a plan token that gates the apply needs a token");
   const apply = gatesApply != null ? { kind: "if-plan" as const, token: gatesApply } : policy.apply;
   if ("unchanged" in plan.change) {
+    if (context.gate?.reviewedEffect) return finish(reviewedEffectChanged(context));
     const shownPlan = gatesApply ?? (dryRun ? token : undefined);
     return finish(noChanges({ ...plan.change.unchanged, ...(shownPlan != null ? { plan: shownPlan } : {}) }, context, loaded, apply));
   }
@@ -216,7 +198,9 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     if (!publish) misconfigured("a before-ledger target needs the publisher the command lent (ApplyPolicy.peek.expungeTarget)");
     return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, plan.target, publish, options))));
   }
-  return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, options))));
+  const dates = policy.reviewedLedger && (dryRun || context.gate) ? snap.dates() : undefined;
+  const ledgerOptions = { ...options, ...(policy.reviewedLedger ? { beforeReplace: snap.reviewedReadGuard() } : {}) };
+  return shown(finish(planned(commitLedgerOnly(context, file, loaded, errors, candidate, dryRun, ledgerOptions, dates?.given ?? dates?.today))));
 }
 
 /** The preview of a plan that never reached the gate: the plain diff, its report, the plan token and the snapshot. */
@@ -260,12 +244,12 @@ function appliedNoChanges(loaded: Loaded, receipt: string | undefined, report: s
  * read-only check, then the atomic replace under the lock (E130 on a race).
  * Returns the notes to print after the receipt, or the refusal.
  */
-function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string, beforeWrite?: CommitOptions["beforeWrite"]): string | CliResult {
+function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string, { beforeWrite, beforeReplace }: CommitOptions = {}): string | CliResult {
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   try {
     const check = context.readSet ? () => readSetRefusal(context, true) ?? beforeWrite?.() : beforeWrite;
-    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat, check);
+    const written = lockedWrite(context, loaded.path, content, loaded.doc.stat, check, beforeReplace);
     if ("locked" in written) return written.locked;
     if (!written.result.ok) {
       return retryPreview(context, `issuemd: E130 '${file}' changed after it was read; re-read and retry\n` + written.releaseWarning, "ledger-changed");
@@ -296,18 +280,21 @@ function commitLedgerOnly(
   before: Diagnostic[],
   candidate: string[],
   dryRun: boolean,
-  options: CommitOptions = {},
+  options: CommitOptions,
+  reviewedDate: string | undefined,
 ): CliResult {
   const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
   const gated = gateCandidate(file, loaded, before, candidate, options);
   if ("code" in gated) return gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
+  const reviewed = reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate);
+  if (reviewed != null && typeof reviewed !== "string") return reviewed;
   const { receipt, writeWarnings = [] } = options;
   const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra: options.extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines);
-    return previewed(loaded, diff || "(no changes)\n", diff || "(no changes)", (report ?? "") + snapshotNote(context, loaded, options.apply), meta);
+    return previewed(loaded, diff || "(no changes)\n", diff || "(no changes)", (report ?? "") + snapshotNote(context, loaded, options.apply, reviewed), meta);
   }
   // A verb that asked for the state the ledger is already in changed nothing;
   // say that on stdout (the same words `--dry-run` uses) instead of exiting 0
@@ -316,7 +303,7 @@ function commitLedgerOnly(
   if (unchanged) {
     return appliedNoChanges(loaded, receipt, report);
   }
-  const written = writeLedger(context, file, loaded, content, options.beforeWrite);
+  const written = writeLedger(context, file, loaded, content, options);
   if (typeof written !== "string") return written;
   const releaseWarning = written;
   // The caller learns what landed and which bytes to feed the next

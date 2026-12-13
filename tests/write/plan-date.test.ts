@@ -167,19 +167,39 @@ test.skipIf(!archiveWrites)("close --criteria-manifest and body --from-manifest 
   expect(read(g.path)).toContain("**根因**：宽度写死。");
 });
 
-test("body --append (an --if-unchanged path) still dates the injected label with the write day", async () => {
+test("reviewed append writes the date shown in the preview, even after midnight", async () => {
   const f = fresh();
   const input = join(f.dir, "a.md");
   writeFileSync(input, "普通一段。\n");
   const args = ["body", f.path, "2", "--append", "--body-file", input];
   on("2026-12-01");
-  const preview = await run([...args, "--dry-run"]);
-  expect(preview.stdout).toContain("复测记录（2026-12-01）");
-  const guard = /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)/.exec(preview.stderr)![1]!;
+  const preview = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  expect(preview.diff).toContain("复测记录（2026-12-01）");
+  const guard = preview.ifUnchanged;
   on("2026-12-02");
   expect((await run([...args, "--if-unchanged", guard])).code).toBe(0);
-  expect(read(f.path)).toContain("复测记录（2026-12-02）");
+  expect(read(f.path)).toContain("复测记录（2026-12-01）");
+  expect(read(f.path)).toContain("issuemd:seq 1 2026-12-01");
   expect(existsSync(f.archive)).toBe(false);
+});
+
+test("a reviewed body token cannot be truncated or combined with a second gate", async () => {
+  const f = fresh();
+  const input = join(f.dir, "a.md");
+  writeFileSync(input, "**现象**：另一个现象。\n\n**验收判据**：重启后保持上次宽度。\n");
+  const args = ["body", f.path, "2", "--body-file", input];
+  on("2026-12-01");
+  const { ifUnchanged: reviewed } = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  const legacy = reviewed.slice(0, 65);
+  for (const tokens of [[legacy], [legacy, reviewed], [reviewed, legacy]]) {
+    const result = await run([...args, ...tokens.flatMap((token) => ["--if-unchanged", token]), "--json"]);
+    expect(result.code).toBe(4);
+    expect(read(f.path)).toBe(canonical);
+  }
+  const forgedDate = reviewed.replace("-2026-12-01-", "-2026-12-02-");
+  expect((await run([...args, "--if-unchanged", forgedDate])).code).toBe(4);
+  expect(read(f.path)).toBe(canonical);
+  expect((await run([...args, "--if-unchanged", reviewed])).code).toBe(0);
 });
 
 test.skipIf(!archiveWrites)("a dated token whose date was edited exits 4 for every plan verb and writes nothing", async () => {

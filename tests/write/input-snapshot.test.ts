@@ -16,7 +16,7 @@ pinnedDate("2026-12-08");
 
 const dir = tempDir("issuemd-input-snapshot-");
 const fixture = writer(dir);
-const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/;
+const COMPOSITE = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48}(?:-r1-\d{4}-\d{2}-\d{2}-[0-9a-f]{64})?)(?=[\s)]|$)/;
 
 async function preview(argv: string[]): Promise<string> {
   const result = await run([...argv, "--dry-run"]);
@@ -48,7 +48,7 @@ test("preview with --body-file prints S-I", async () => {
   const body = fixture("**现象**：甲。\n\n**验收判据**：乙。\n");
   const text = await run(["body", path, "2", "--body-file", body, "--dry-run"]);
   expect(text.code).toBe(0);
-  expect(text.stderr).toMatch(/apply this reviewed operation: add --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}\)/);
+  expect(text.stderr).toMatch(/apply this reviewed operation: add --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}-r1-2026-12-08-[0-9a-f]{64}\)/);
   const json = JSON.parse((await run(["body", path, "2", "--body-file", body, "--dry-run", "--json"])).stdout);
   expect(json.snapshot).toMatch(/^[0-9a-f]{16}$/);
   expect(json.inputs).toMatch(/^[0-9a-f]{16}$/);

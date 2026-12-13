@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { err, type CliResult, type RetryDetail, type RetryReason } from "./cli-result.js";
 import { readBytesNoFollow } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
+import { isCalendarDate } from "./body-manifest.js";
 
 /**
  * The preview-token and I/O-failure helpers (#251, #242), split out of cli.ts
@@ -12,10 +13,13 @@ import { snapshotOf } from "./ledger-document.js";
  */
 
 /** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
-const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48}))?$/;
+const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48})(?:-r1-(\d{4}-\d{2}-\d{2})-([0-9a-f]{64}))?)?$/;
 const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-(?:[0-9a-f]{16}|[0-9a-f]{32})$/;
 
-export type ParsedIfUnchanged = { ledger: string; identity?: string; inputs?: string; operation?: string; legacy?: true };
+export type ParsedIfUnchanged = {
+  ledger: string; identity?: string; inputs?: string; operation?: string; legacy?: true;
+  reviewedEffect?: { date: string; hash: string };
+};
 
 /** Both older token layouts are recognized solely to ask for another preview. */
 export function parseIfUnchanged(value: string): ParsedIfUnchanged | undefined {
@@ -23,9 +27,19 @@ export function parseIfUnchanged(value: string): ParsedIfUnchanged | undefined {
   if (legacy) return { ledger: legacy[1]!, legacy: true };
   const match = IF_UNCHANGED.exec(value);
   if (!match) return undefined;
-  return match[2]
-    ? { ledger: match[1]!, identity: match[2].slice(0, 16), inputs: match[2].slice(16, 32), operation: match[2].slice(32) }
-    : { ledger: match[1]! };
+  const [, ledger, guard, date, hash] = match;
+  if (date != null && !isCalendarDate(date)) return undefined;
+  if (guard == null) return { ledger: ledger! };
+  return {
+    ledger: ledger!, identity: guard.slice(0, 16), inputs: guard.slice(16, 32), operation: guard.slice(32),
+    ...(date != null ? { reviewedEffect: { date, hash: hash! } } : {}),
+  };
+}
+
+export function reviewedLedgerToken(guard: string, date: string, content: string): string {
+  const prefix = `${guard}-r1-${date}`;
+  const hash = createHash("sha256").update(prefix).update("\0").update(content, "utf8").digest("hex");
+  return `${prefix}-${hash}`;
 }
 
 /**

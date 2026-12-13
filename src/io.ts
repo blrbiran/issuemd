@@ -98,6 +98,8 @@ export function writeAtomically(
   expected: SnapshotIdentity,
   /** Last check right before the rename (round 38: the writer still holds its lock). */
   stillOwned?: () => boolean,
+  /** Verify expensive dependencies before the final source CAS, on every retry. */
+  verifyDependencies?: () => boolean,
 ): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   // The bytes, not the stat fields, decide: on real Windows the stat fields
   // can match a different file of the same size and mtime (CI run
@@ -123,6 +125,7 @@ export function writeAtomically(
     // Check right before replacing it to keep that window as small as possible.
     // (On Windows the check runs again before every retry of the rename.)
     const refused = replaceFile(temp, path, () => {
+      if (verifyDependencies && !verifyDependencies()) return { ok: false as const, lockLost: true as const };
       const now = currentFile(path);
       if (!now?.isFile() || !sameSnapshot(expected, now) || currentSha(path) !== expected.sha256) return { ok: false as const, stale: true as const };
       if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };

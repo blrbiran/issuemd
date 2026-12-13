@@ -18,7 +18,7 @@
  *   2  usage or I/O error
  *   3  ledger validation failed
  */
-import { parseIfUnchanged } from "./cli-token.js";
+import { parseIfUnchanged, retryResult } from "./cli-token.js";
 import { findDashPatternHint, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
 import { editDistance, knownOptionFor, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
@@ -181,6 +181,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       options: OPTIONS,
       allowPositionals: true,
       strict: true,
+      tokens: argv.some((argument) => /-r1-/i.test(argument)),
     });
   } catch (e) {
     const error = e as Error;
@@ -242,6 +243,14 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   // The read mode rejects the flag itself, regardless of its value.
   const expected = head === "limits" && mode === "read" ? undefined : values["if-unchanged"];
   const gate = expected == null ? undefined : parseIfUnchanged(expected);
+  const gates = "tokens" in parsed ? parsed.tokens.filter((token) => token.kind === "option" && token.name === "if-unchanged") : [];
+  const hasReviewed = gate?.reviewedEffect != null || gates.length > 1 && gates.some((token) =>
+    token.kind === "option" && token.value != null && parseIfUnchanged(token.value.toLowerCase())?.reviewedEffect != null);
+  if (hasReviewed && (gates.length !== 1 || head !== "body" || values["body-file"] == null ||
+      values["if-plan"] != null || values["dry-run"] || values.confirm)) {
+    const refusal = retryResult("issuemd: a reviewed body token applies only to its ordinary body write; re-run --dry-run\n", { reason: "plan-changed", snapshot: null });
+    return isWrite && values.json ? renderEnvelope(head, refusal, "write") : withRetrySnapshot(refusal);
+  }
   if (expected != null && !gate) {
     const refusal = err(
       `issuemd: --if-unchanged expects a 16-hex-digit content snapshot or the S-I token printed by the preview, got '${expected}'\n`,

@@ -44,6 +44,8 @@ export type PreviewGuard =
 export type ApplyPolicy = {
   /** Runs before the ledger is opened. */
   guard: PreviewGuard;
+  /** A reviewed apply must reproduce the final bytes of a ledger-only write. */
+  reviewedLedger?: true;
   /** How a preview is applied; decides the snapshot note and `nextCommand`. */
   apply?: ApplyMode;
   /**

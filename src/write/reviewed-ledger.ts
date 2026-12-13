@@ -1,0 +1,62 @@
+import { archiveFileFor, readArchiveFor } from "../archive-file.js";
+import { applyToken, readSetContent, readSetIdentity, type RunContext } from "../cli-preview.js";
+import { err, type CliResult } from "../cli-result.js";
+import { retryPreview, reviewedLedgerToken } from "../cli-token.js";
+import type { Loaded } from "../edit-plan.js";
+import type { CommitOptions } from "../cli-commit.js";
+import { readBytesNoFollow, sha256Hex, testStage } from "../io.js";
+import { isCalendarDate } from "../body-manifest.js";
+
+export const reviewedEffectChanged = (context: RunContext) => retryPreview(context,
+  "issuemd: E132 the reviewed write effect does not match; re-run --dry-run\n", "plan-changed");
+
+/** Compare the bytes already finalized by the gate, or make the token for those bytes. */
+export function reviewLedgerEffect(context: RunContext, loaded: Loaded, content: string, dryRun: boolean, unchanged: boolean, date?: string): string | CliResult | undefined {
+  const submitted = context.gate?.reviewedEffect;
+  if (unchanged) return submitted ? reviewedEffectChanged(context) : undefined;
+  if (date == null) return undefined;
+  if (!isCalendarDate(date)) return err("issuemd: cannot issue a reviewed write with an invalid date\n", 2);
+  if (!dryRun && !submitted) return reviewedEffectChanged(context);
+  const token = reviewedLedgerToken(applyToken(context, loaded), date, content);
+  return submitted && !token.endsWith(submitted.hash) ? reviewedEffectChanged(context) : token;
+}
+
+/** The archive consulted for sequence generation during this apply, if any. */
+export function reviewedStampArchive(context: RunContext, ledgerPath: string) {
+  let guard: CommitOptions["beforeReplace"];
+  const changed = () => retryPreview(context,
+    "issuemd: E132 the archive used to assign the reviewed round changed or could not be verified; re-run --dry-run\n", "plan-changed");
+  return {
+    read() {
+      if (!context.gate?.reviewedEffect) return readArchiveFor(ledgerPath);
+      // An unresolved location or a failed read cannot supply a stable witness.
+      guard = { verify: changed, recheck: changed };
+      try {
+        return readArchiveFor(ledgerPath, { read: (path) => {
+          const identity = readSetIdentity(path);
+          const actual = readBytesNoFollow(path);
+          if (identity !== readSetIdentity(path) || (identity === "absent") !== (actual == null)) return actual;
+          const digest = actual ? `sha256:${sha256Hex(actual.raw)}` : "absent";
+          const stable = () => readSetIdentity(path) === identity;
+          guard = {
+            verify() {
+              testStage("ledger-effect-pre-rename");
+              try {
+                const location = archiveFileFor(ledgerPath);
+                if ("path" in location && location.path === path && stable() && readSetContent(path) === digest && stable()) return undefined;
+              } catch {
+                // The observed path stopped resolving during this apply.
+              }
+              return changed();
+            },
+            recheck: () => stable() ? undefined : changed(),
+          };
+          return actual;
+        } });
+      } catch (error) {
+        return { problem: error instanceof Error ? error.message : "archive location could not be verified" };
+      }
+    },
+    guard: () => guard,
+  };
+}

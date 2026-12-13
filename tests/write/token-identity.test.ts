@@ -19,7 +19,9 @@ async function preview(argv: string[]): Promise<{ ifUnchanged: string; inputs?: 
   const dry = await run([...argv, "--dry-run", "--json"]);
   expect(dry.code).toBe(0);
   const json = JSON.parse(dry.stdout);
-  expect(json.ifUnchanged).toMatch(TOKEN);
+  expect(json.ifUnchanged).toMatch(argv[0] === "body" && argv.includes("--body-file")
+    ? /^[0-9a-f]{16}-[0-9a-f]{48}-r1-\d{4}-\d{2}-\d{2}-[0-9a-f]{64}$/
+    : TOKEN);
   expect(json.nextCommand).toContain(json.ifUnchanged);
   return json;
 }

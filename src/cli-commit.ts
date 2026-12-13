@@ -141,6 +141,8 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
 export type CommitOptions = {
   /** Last read-dependent check for a ledger-only operation, under its lock. */
   beforeWrite?: () => CliResult | undefined;
+  /** Recheck only the dependencies of the finalized bytes at the atomic replace. */
+  beforeReplace?: { verify(): CliResult | undefined; recheck(): CliResult | undefined };
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -686,13 +688,20 @@ export function lockedWrite(
   expected: Document["stat"],
   /** Runs inside the lock, before the rename: a refusal here writes nothing (`retryPreview`, #326's read set). */
   beforeWrite?: () => CliResult | undefined,
+  beforeReplace?: CommitOptions["beforeReplace"],
 ): { result: ReturnType<typeof writeAtomically>; releaseWarning: string; durabilityNote: string } | { locked: CliResult } {
   const locked = withLedgerLock(context, path, (ownsLock): { result: ReturnType<typeof writeAtomically>; note: string } | { refused: CliResult } => {
     if (beforeWrite) testStage("ledger-only-locked");
     const refused = beforeWrite?.();
     if (refused) return { refused };
-    const result = writeAtomically(path, content, expected, ownsLock);
-    return { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
+    let drift: CliResult | undefined;
+    const mayReplace = beforeReplace ? () => {
+      drift = beforeReplace.recheck();
+      return !drift && ownsLock();
+    } : ownsLock;
+    const verify = beforeReplace ? () => !(drift = beforeReplace.verify()) : undefined;
+    const result = writeAtomically(path, content, expected, mayReplace, verify);
+    return drift ? { refused: drift } : { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
   });
   if ("locked" in locked) return locked;
   const value = locked.value;

@@ -146,7 +146,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
   }
   const read = readBodyFile(context, v["body-file"]!, "body");
   if ("code" in read) return read;
-  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planBodyReplace, {
+  return executeWrite(context, file, !!v["dry-run"], { ...UNGUARDED, reviewedLedger: true }, planBodyReplace, {
     idText, append: !!v.append, before: v.before, occurrence, lines: read.lines,
     dropCriteria: !!v["drop-criteria"], allowArchivedDrop: !!v["allow-archived-drop"],
   });

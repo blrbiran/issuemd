@@ -150,7 +150,7 @@ export function readSetIdentity(path: string): string {
   }
 }
 
-function readSetContent(path: string): string {
+export function readSetContent(path: string): string {
   try {
     const read = withRegularFileNoFollow(path, digestFile);
     return read ? `sha256:${read.sha}` : "absent";
@@ -354,11 +354,11 @@ export function withInputSnapshot(context: RunContext, result: CliResult): CliRe
  * Each run renders `nextCommand` from its own context (#242).
  */
 
-export function snapshotNote(context: RunContext, loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }): string {
+export function snapshotNote(context: RunContext, loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }, reviewed?: string): string {
   context.preview = apply;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
-  const token = ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
+  const token = reviewed ?? ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
   context.previewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;
   return `snapshot: ${loaded.snapshot} (apply this reviewed operation: add ${gate})\n`;

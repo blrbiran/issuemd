@@ -681,8 +681,8 @@ export type ArchiveCheckRead = ArchiveReadBase & { siblings?: SiblingIdentity[] 
  * cannot be used at all: no derivable name, missing, unreadable, or owned by
  * another ledger.
  */
-export function readArchiveFor(ledgerPath: string, { siblings = false }: { siblings?: boolean } = {}): ArchiveRead {
-  return readArchiveAndSiblings(ledgerPath, siblings ? siblingArchives : undefined);
+export function readArchiveFor(ledgerPath: string, { siblings = false, read }: { siblings?: boolean; read?: typeof readBytesNoFollow } = {}): ArchiveRead {
+  return readArchiveAndSiblings(ledgerPath, siblings ? siblingArchives : undefined, read);
 }
 
 export function readArchiveForCheck(ledgerPath: string): ArchiveCheckRead {
@@ -718,13 +718,14 @@ export function withArchiveCheckManifest<T>(
 function readArchiveAndSiblings<T extends SiblingIdentity>(
   ledgerPath: string,
   scanSiblings?: (dir: string, entries: readonly DirEntry[], own: string) => T[],
+  readArchive = readBytesNoFollow,
 ): ArchiveReadBase & { siblings?: T[] } {
   const location = archiveLocation(ledgerPath);
   if ("problem" in location) return location;
   const { name, dir, entries, ino } = location;
   let read: ReturnType<typeof readBytesNoFollow>;
   try {
-    read = readBytesNoFollow(join(dir, name));
+    read = readArchive(join(dir, name));
   } catch (error) {
     return archiveReadFailure(name, error);
   }

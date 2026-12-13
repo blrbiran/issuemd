@@ -84,7 +84,7 @@ test("--body-file -: the command applies when the same bytes are piped again", a
   const path = fixture(canonical);
   const body = "**现象**：甲。\n\n**验收判据**：乙。\n";
   const json = JSON.parse((await cliWithStdin(["body", path, "2", "--body-file", "-", "--dry-run", "--json"], body)).stdout);
-  expect(json.nextCommand).toMatch(/ --body-file - --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
+  expect(json.nextCommand).toMatch(/ --body-file - --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}-r1-\d{4}-\d{2}-\d{2}-[0-9a-f]{64}$/);
   const before = readFileSync(path, "utf8");
   const applied = await cliWithStdin(shellSplit(json.nextCommand).slice(1), body);
   expect(applied.code).toBe(0);
@@ -108,7 +108,7 @@ test("--body-file=- also gets the stdin note", async () => {
   expect(dry.code).toBe(0);
   const lines = dry.stderr.trimEnd().split("\n");
   expect(lines.at(-2)).toBe("note: the command reads stdin again; pipe the same bytes");
-  expect(lines.at(-1)).toMatch(/^next: issuemd body .* --body-file=- --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}$/);
+  expect(lines.at(-1)).toMatch(/^next: issuemd body .* --body-file=- --if-unchanged [0-9a-f]{16}-[0-9a-f]{48}-r1-\d{4}-\d{2}-\d{2}-[0-9a-f]{64}$/);
 });
 
 /** A shim `issuemd` on PATH, so a real shell can run the printed command. */

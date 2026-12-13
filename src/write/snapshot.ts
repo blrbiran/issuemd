@@ -33,6 +33,8 @@ import type { ReuseSnapshot } from "../archive-edit-plans.js";
 import type { ManifestOpenKind } from "./types.js";
 import type { Attachment, PreparedTarget, prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { nextStampSeq, stampSequenceLookup } from "../stamp-advice.js";
+import type { CommitOptions } from "../cli-commit.js";
+import { reviewedStampArchive } from "./reviewed-ledger.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
 import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
@@ -146,6 +148,7 @@ export interface WriteSnapshot {
   openedIdentityKey(): { real: string; parent: string };
   /** Today, and the date of the given plan token (a v2 `--if-plan`), which an apply writes instead. */
   dates(): { today: string; given?: string };
+  reviewedReadGuard(): CommitOptions["beforeReplace"];
   /** The S-I token a preview of this ledger and these inputs prints (it resolves the ledger identity), for a refusal that names it. */
   applyToken(): string;
   recapture(): Recaptured;
@@ -166,6 +169,7 @@ export type OpenHow = {
   manifest?: { path: string; verb: string; kind: ManifestOpenKind };
   /** The given plan token's date (v2). */
   givenDate?: string;
+  reviewedLedger?: true;
   /** Load and parse without the unusable-ledger refusal; check lazily (`ApplyPolicy.loadOnly`). */
   loadOnly?: true;
   /** The verb's readers behind `peek` (`ApplyPolicy.peek`). */
@@ -185,10 +189,13 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   let identityKey: { real: string; parent: string } | undefined;
   let openedIdentityKey: { real: string; parent: string } | undefined;
   let today: string | undefined;
+  let stampArchive: ReturnType<typeof reviewedStampArchive> | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
-    nextStampSeq: (ledger, id) => nextStampSeq(ledger, id, file),
+    nextStampSeq: (ledger, id) => how.reviewedLedger
+      ? stampSequenceLookup(ledger, (stampArchive ??= reviewedStampArchive(context, source.loaded.path)).read)(id)
+      : nextStampSeq(ledger, id, file),
     stampSequences: (ledger) => stampSequenceLookup(ledger, () => readArchiveOrProblem(source.loaded.path)),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
     reuseSnapshot: (ledger, includeAll) => reuseSnapshot(source.loaded.path, ledger, includeAll),
@@ -246,6 +253,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     identityKey: () => identityKey ??= ledgerIdentity(ledgerPath),
     openedIdentityKey: () => openedIdentityKey ??= ledgerIdentity(source.loaded.path),
     dates: () => ({ today: today ??= localDate(), ...(how.givenDate != null ? { given: how.givenDate } : {}) }),
+    reviewedReadGuard: () => stampArchive?.guard(),
     applyToken: () => applyToken(context, source.loaded),
     recapture: () => ({
       // Every manifest open captures the manifest with captureJsonManifest first.

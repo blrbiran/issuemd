@@ -307,7 +307,7 @@ type ReplaceInput = {
 export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, before, occurrence, lines: read, dropCriteria, allowArchivedDrop }) => {
   const { file } = snap;
   const { loaded, ledger, warnings } = snap.source;
-  const today = () => snap.dates().today;
+  const today = () => { const { given, today } = snap.dates(); return given ?? today; };
   let originalIncoming = read;
   let incoming = trimBlank(read);
   const found = writableIssue(snap, ledger, idText);
@@ -330,6 +330,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   let blockDelta = "";
   let blockChange: ReturnType<typeof blockReport>["changes"];
   let roundStamp: ReturnType<typeof stampWrittenRound> | undefined;
+  let appendLocation: string | undefined;
   let stampCounts: StampCounts | undefined;
   let relabeled: { from: string; to: string } | undefined;
   if (incoming.length === 0) return { change: { candidate: lines }, gate: {} };
@@ -379,6 +380,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
             `labels of #${idText} (the labels field): issuemd show ${shellQuote(file)} ${idText} --json\n`, 2);
         }
         const at = block.line - 1 + chosen.line;
+        if (snap.dryRun) appendLocation = `append in #${idText} (heading L${block.line}) before **${wanted}** at L${at}\n`;
         const candidate = insertBlock(lines, at, addition);
         const candidateLedger = parseLedger(candidate.join("\n"));
         const candidateBlock = bodyBlocksFor(candidateLedger, idText)[0];
@@ -409,6 +411,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       } else {
         const edit = planTailAppend(lines, block, idText, prepared, () => snap.archive().nextStampSeq(ledger, idText), today);
         if ("code" in edit) return edit;
+        if (snap.dryRun) appendLocation = `append in #${idText} (heading L${block.line}) at the end of its body, after L${edit.at}\n`;
         roundStamp = edit.stamp;
         if (edit.stamp.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: edit.stamp.stripped };
         lines = insertLines(lines, edit.at + 1, edit.added);
@@ -496,6 +499,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       // (round 38 §8 R5/R6): copied stamps go, then the tool stamps it.
       const created = bodyBlocks(parseLedger(lines.join("\n"))).find((entry) => spanText(entry.id) === idText);
       if (!created) return err("issuemd body: could not locate the body after inserting\n", 3);
+      if (snap.dryRun) appendLocation = `append in #${idText} by creating its body at L${created.line}\n`;
       const stamped = stampWrittenRound(lines, { from: created.line - 1, to: created.end },
         { from: created.line + 1, to: created.end }, () => snap.archive().nextStampSeq(ledger, idText), today);
       roundStamp = stamped;
@@ -512,6 +516,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
     ...(!append ? { requiresFullToken: needsFullToken("issuemd body", "replacement") } : {}),
     gate: {
       receipt,
+      report: appendLocation,
       previewReceipt: `${append ? "append" : "replace with"} ${bytes} bytes ${append ? "to" : "for"} #${idText}`,
       writeWarnings: bodyWarnings,
       archivedMarkers: { allowDrop: allowArchivedDrop, warn: "--allow-archived-drop" },
