@@ -7,8 +7,8 @@ Part of the issuemd skill; [SKILL.md](../SKILL.md) rules apply; more: [writing.m
 
 ```bash
 printf '**现象**：…\n\n**根因**：…\n\n**验收判据**：\n- …\n' > body.md
-issuemd new FILE --title "…" --priority P2 --body-file body.md --dry-run
-ID=$(issuemd new FILE --title "…" --priority P2 --body-file body.md)
+issuemd new FILE --title "…" --body-file body.md --dry-run
+# Apply its printed next: command and keep the ID it prints.
 ```
 
 Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--allow-empty-body`.

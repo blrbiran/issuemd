@@ -340,6 +340,9 @@ export const HELP = [
 const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof OPTION_HELP, string>>>> = {
   close: {
     note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note",
+    "notes-to-archive": OPTION_HELP["notes-to-archive"] + "\n" +
+      "                            To recover a note deleted outside issuemd, check version history. The newest\n" +
+      "                            or only note can disappear without leaving a gap for check to report.",
   },
   counts: {
     json: "--json                    counts: machine-readable counts; `counts.byPriority` groups open and closed per P0–P3\n" +
