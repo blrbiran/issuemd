@@ -3,9 +3,10 @@ import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
 import type { ApplyMode } from "./cli-preview.js";
 import type { CliResult } from "./cli-result.js";
+import { criteriaRecordLanded } from "./write/criteria-record.js";
 import type { MarkerAllowance } from "./marker-guard.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
-import { criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
 import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
@@ -99,6 +100,22 @@ export function insertNoteFrames(lines: string[], ledger: ReturnType<typeof pars
   // in a row must leave exactly one blank line between their frame groups.
   const intro = inventory.problems.length === 0 ? appendixIntroEnd(ledger) : undefined;
   return insertBlock(lines, (intro ?? appendixLine) + 1, frames);
+}
+
+export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines: string[], finalNewline: boolean, id: string, frames: string[]): string[] | CliResult {
+  const view = structuralView(lines, finalNewline);
+  const index = discoverArchives(view);
+  const problem = hiddenAppendixGuard(ledger, view) ??
+    duplicateAppendixRefusal("close", index.appendices.length > 1 ? discoverArchives(ledger).appendices : [], 3) ??
+    duplicateAppendixRefusal("close", index.appendices, 3);
+  if (problem) return problem;
+  const appendix = index.appendices[0];
+  if (appendix) {
+    if (endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+    return insertNoteFrames(lines, view, appendix.line_start, id, frames);
+  }
+  if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
+  return [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
 }
 
 export function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {
@@ -500,15 +517,17 @@ export function planOpenClose(input: {
   // prove the boundaries (see the record below).
   // `--keep-body` writes the record too: W274 reads only the cell and its
   // record, so a kept body alone left a fresh close flagged (round 38).
-  const criteriaItems = block && fromBody != null && criteria === fromBody
-    ? criteriaItemsFromOccurrences(promotedCriteria)
-    : undefined;
+  const bodyItems = block && fromBody != null && criteria === fromBody
+    ? criteriaItemsFromOccurrences(promotedCriteria) : undefined;
+  const inferred = bodyItems === undefined && cellCriteria != null && status !== ledger.statuses.defaults.merged
+    ? criteriaItemsFromCell(criteria).items : [];
+  const criteriaItems = bodyItems ?? (inferred.length > 1 ? inferred : undefined);
   // Closed reads give an exact match from the kept body priority over the
   // new record. A fence containing the label itself can change the legacy
   // items without changing the flat cell, so that match would undo the cut.
   if (promotedCriteria !== bodyCriteria &&
       criteriaTextFromOccurrences(bodyCriteria) === criteria &&
-      JSON.stringify(criteriaItemsFromOccurrences(bodyCriteria)) !== JSON.stringify(criteriaItems)) {
+      JSON.stringify(criteriaItemsFromOccurrences(bodyCriteria)) !== JSON.stringify(bodyItems)) {
     return err(
       `issuemd close: #${idText}: W268 the kept body and closed cell would disagree on the criteria items; ` +
       "move the fence under its own label, or choose a closed status and pass reviewed criteria with --criteria\n",
@@ -535,7 +554,7 @@ export function planOpenClose(input: {
     // of #169).
     const problem = criteriaItemsRecordProblem(criteriaItems);
     if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, criteria, criteriaItems);
+    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, bodyItems ? criteria : criteria.trim(), criteriaItems);
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
@@ -553,21 +572,9 @@ export function planOpenClose(input: {
     const date = closeDate;
     noteKey = note ? `${idText}.${sequence}` : undefined;
     noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
-    const beforeNote = structuralView(lines, loaded.doc.finalNewline);
-    const index = discoverArchives(beforeNote);
-    const appendixProblem = hiddenAppendixGuard(ledger, beforeNote) ??
-      duplicateAppendixRefusal("close", index.appendices.length > 1 ? discoverArchives(ledger).appendices : [], 3) ??
-      duplicateAppendixRefusal("close", index.appendices, 3);
-    if (appendixProblem) return appendixProblem;
-    const appendix = index.appendices[0];
-    if (appendix && endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
-    const frames = [...(itemsFrame ?? []), ...(noteFrame ?? [])];
-    if (appendix) {
-      lines = insertNoteFrames(lines, beforeNote, appendix.line_start, idText, frames);
-    } else {
-      if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-      lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
-    }
+    const withFrames = insertCloseFrames(ledger, lines, loaded.doc.finalNewline, idText, [...(itemsFrame ?? []), ...(noteFrame ?? [])]);
+    if ("code" in withFrames) return withFrames;
+    lines = withFrames;
     // This proof only needs the archive inventory: a structural scan of the
     // same bytes answers it without the full parse (round 63). The final
     // candidate is finalized once, below, and the gate reuses that parse.
@@ -656,6 +663,9 @@ export function planOpenClose(input: {
     // preservation check; only an actual note needs the appended-frame proof.
     ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
     ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
+    ...(inferred.length > 1 ? { validateCandidate: (candidate: ReturnType<typeof parseLedger>) =>
+      criteriaRecordLanded(candidate, idText, criteria.trim(), inferred) ? undefined
+        : err(`issuemd close: #${idText}'s explicit criteria record did not land; nothing written\n`, 3) } : {}),
     candidateParse: final,
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
     allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,

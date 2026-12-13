@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { canonicalLedger, round42Fixtures } from "../ledger-fixtures.js";
 
@@ -23,7 +23,10 @@ const THREE = "**验收判据**\n\n1. 甲\n2. 乙；乙里含分号\n3. 丙\n";
 test("a legacy cell with no record uses the compatibility heuristic", async () => {
   const path = fixture(canonical);
   // Simulate a ledger closed by an older build: cell only, no record frame.
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "Legacy placeholder", "--drop-body"])).code).toBe(0);
+  const old = readFileSync(path, "utf8");
+  expect(old).toContain("| Legacy placeholder |");
+  writeFileSync(path, old.replace("| Legacy placeholder |", "| 1. 甲；2. 乙 |"));
   expect(readFileSync(path, "utf8")).not.toContain("criteria-items:v1");
   expect((await show(path)).criteriaItems).toEqual(["甲", "乙"]);
   // The read view still reports the compatibility split, but reopen does not

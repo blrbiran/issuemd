@@ -28,20 +28,20 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 
 ## Quick reference
 
-Choose status names from the ledger’s `## 状态口径`. The English starter uses `Open`, `Partially Resolved`, `Watching`, and `Fixed` where legacy examples use `未决`, `部分解决`, `观察`, and `已修`.
+Use the ledger’s status names. The English starter defaults to `Open` and `Fixed`.
 
 | Task | Command | Read |
 |---|---|---|
-| Survey / read | `issuemd list FILE --status 未决` · `issuemd show FILE 65` | `references/reading.md` |
+| Survey / read | `issuemd list FILE` · `issuemd show FILE 65` | `references/reading.md` |
 | All bodies, one snapshot | `issuemd list FILE --json --with-body` | `references/reading.md` |
 | Search | `issuemd find FILE '词' --json` | `references/reading.md` |
 | Counts by status and priority | `issuemd counts FILE --json` → `counts.byStatus`, `counts.byPriority` | `references/reading.md#counts-by-priority` |
 | New issue | `issuemd new FILE --title "…" --body-file body.md` | `references/new-and-close.md` |
 | Body / criteria | `issuemd body FILE 16 --append --body-file r.md` · `issuemd criteria FILE 57 --criteria-file l.md` | `references/writing.md` |
-| Review round | `issuemd narrow FILE 57 --criteria-file l.md --status 部分解决 --note "…"` | `references/writing.md` |
+| Review round | `issuemd narrow FILE 57 --criteria-file l.md --note "…"` | `references/writing.md` |
 | Close | `issuemd close FILE 57 --dry-run`, then run the printed `next:` line | `references/new-and-close.md` |
 | Reopen / closed-row notes | `issuemd reopen FILE 57` · `issuemd close FILE 57 --note "…"` | `references/writing.md` |
-| Status / title / priority | `issuemd status FILE 56 观察` · `issuemd rename FILE 16 "…"` · `issuemd priority FILE 16 P1` | `references/writing.md` |
+| Status / title / priority | `issuemd status FILE 56 STATUS` · `issuemd rename FILE 16 "…"` · `issuemd priority FILE 16 P1` | `references/writing.md` |
 | Batch bodies | `issuemd body FILE --from-manifest m.json --dry-run` | `references/writing.md` |
 | Verify, codes, drift | `issuemd check FILE --json` · `issuemd sync FILE --titles --dry-run` | `references/check-codes.md` |
 | Compact | `issuemd compact FILE --bodies keep-latest=1 --dry-run` · `issuemd prune FILE 57 --to-archive --dry-run` · `issuemd section FILE "T" --drop --dry-run` | `references/compaction.md` |

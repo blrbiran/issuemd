@@ -146,14 +146,18 @@ export function closedCriteriaItems(
   bodyOccurrences?: CriteriaOccurrence[],
 ): { criteriaItems?: string[]; criteriaJoined?: true } {
   if (source.unavailable || source.lost) return { criteriaItems: [] };
-  if (bodyOccurrences && criteriaTextFromOccurrences(bodyOccurrences) === source.cell) {
-    const items = criteriaItemsFromOccurrences(bodyOccurrences);
-    if (items) return { criteriaItems: items };
-  }
+  const itemsFromBody = exactBodyCriteriaItems(source.cell, bodyOccurrences);
+  if (itemsFromBody) return { criteriaItems: itemsFromBody };
   if (source.record) return { criteriaItems: source.record };
   if (source.cell === "") return {};
   const { items, joined } = criteriaItemsFromCell(source.cell);
   return { criteriaItems: items, ...(joined ? { criteriaJoined: true as const } : {}) };
+}
+
+/** Exact body boundaries outrank a flat cell or a derived record. */
+export function exactBodyCriteriaItems(cell: string, occurrences?: CriteriaOccurrence[]): string[] | undefined {
+  return occurrences && criteriaTextFromOccurrences(occurrences) === cell
+    ? criteriaItemsFromOccurrences(occurrences) : undefined;
 }
 
 export type PlannedCriteriaMove = {
@@ -217,7 +221,7 @@ export function planCriteriaMove(
   // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
   // criteria: moving it would hide the target and leave nothing worth moving.
   // The status decides; any other row's text is criteria, whatever it cites.
-  if (row.status === "并入") {
+  if (row.status === ledger.statuses.defaults.merged) {
     return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move`, code: 2 };
   }
 

@@ -119,6 +119,8 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 
 ## close
 
+Use the ledger’s status names; the new English template defaults to `Open` and `Fixed`. For a list, prefer `--criteria-from-body`, which reads its original item boundaries. Explicit one-line criteria such as `1. A；2. B` record a proven split; a separator inside quotes, brackets or code is literal. To confirm that an existing closed cell is one item, preview `issuemd sync FILE --criteria-items --accept-flat ID --dry-run` and run its `next:` command. A preserved body with conflicting boundaries takes precedence.
+
 - **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — choose a closed status (for example `--status 已修`) and pass `--criteria TEXT`, or use `--keep-body` / `--no-criteria` to choose deliberately.
   - On an already closed id, `close FILE ID --criteria TEXT` updates only the table cell; status, summary, and body stay untouched, and stderr reports the old and new values.
   - If that cell was moved to `<stem>.archive.md` (`…（全文已外移）` with a `kind=criteria` pointer), the rewrite exits `2` and writes nothing: it would drop the pointer and orphan the frame. Read the text with `show FILE ID --archived`, `reopen` to get it back into the body, or add `--replace-archived-criteria` to rewrite anyway (`check` then reports the frame as W279). See `compaction.md`.

@@ -7,9 +7,10 @@ import { expungedIds, formatIdRanges, parseIdRanges } from "../ledger.js";
 import { idText, parseId } from "../issue-id.js";
 import { operationDigest } from "../preview-operation.js";
 import {
-  planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaItems, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
+  planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
   planSyncMergeNearby, planSyncTitles,
 } from "../write/planners/sync.js";
+import { planSyncCriteriaItems } from "../write/planners/sync-criteria-items.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
 import { archiveWritesSupported } from "../archive-file.js";
 import { planRepairExport, repairExportVerb, repairPreviewOnly } from "../expunge-repair.js";
@@ -66,6 +67,10 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   if (v["drop-record"] != null && !v["criteria-items"]) {
     return err("issuemd sync: --drop-record requires --criteria-items\n", 2);
   }
+  const acceptFlat = v["accept-flat"];
+  if (acceptFlat != null && (!v["criteria-items"] || v["drop-record"] != null)) {
+    return err("issuemd sync: --accept-flat requires --criteria-items and cannot be combined with --drop-record\n", 2);
+  }
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
@@ -111,7 +116,13 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   if (v["fix-hashes"]) return sync(planSyncFixHashes, { requireComplete: !!v["require-complete"] });
   if (v["criteria-items"]) {
     // Without --confirm this is a preview, exactly like --dry-run (#212/#233).
-    return executeWrite(context, file, dry || !v.confirm, { ...UNGUARDED, apply: { kind: "confirm" } }, planSyncCriteriaItems, { confirm: !!v.confirm, dropRecord: v["drop-record"] });
+    const verb = "issuemd sync --criteria-items --accept-flat";
+    const policy = acceptFlat == null ? UNGUARDED : {
+      ...previewRequired(needsPreview(verb), needsFullToken(verb, "criteria item acceptance")),
+      readSet: () => archiveReadSet(file),
+    };
+    return executeWrite(context, file, dry || !v.confirm, { ...policy, apply: { kind: "confirm" } },
+      planSyncCriteriaItems, { confirm: !!v.confirm, dropRecord: v["drop-record"], acceptFlat });
   }
   if (v.expunged) {
     const selected = v.ids && parseIdRanges(v.ids.join(","));

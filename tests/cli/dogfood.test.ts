@@ -56,7 +56,7 @@ describe("#298 missing ledger discovery", () => {
     if (process.platform !== "win32") expect(nextCommand).toMatch(/\.md' '\//);
     const copy = () => spawnSync(nextCommand, { shell: true, cwd: dir }).status;
     expect(copy()).toBe(0);
-    expect(text(path)).toBe(TEMPLATE);
+    expect(text(path)).toBe(readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8"));
     expect((await run(["check", path, "--strict"])).code).toBe(0);
     writeFileSync(path, "existing user bytes\n");
     expect(copy()).not.toBe(0);

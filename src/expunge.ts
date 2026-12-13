@@ -226,9 +226,8 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
   const holders = new IdSet([...ledger.rows.open, ...ledger.rows.closed].flatMap(({ ids }) => ids));
   const kept = new IdSet(remaining.flatMap(({ ids }) => ids));
   const dangling = remainingClosed
-    .filter((row) => row.status === "并入")
     .flatMap((row) => {
-      const target = mergeTargetOf(row);
+      const target = mergeTargetOf(row, ledger.statuses.defaults.merged);
       return target && holders.has(target) && !kept.has(target) ? [{ row, target }] : [];
     });
   if (dangling.length === 0) return undefined;

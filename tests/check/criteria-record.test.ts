@@ -19,7 +19,12 @@ async function wrongSplit(extra?: string): Promise<[string, string]> {
   const path = join(dir, `${++sequence}.md`);
   writeFileSync(path, canonical);
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", CELL, "--drop-body"])).code).toBe(0);
-  if (extra) expect((await run(["close", path, "3", "--status", "已修", "--criteria", extra, "--drop-body"])).code).toBe(0);
+  if (extra) {
+    expect((await run(["close", path, "3", "--status", "已修", "--criteria", "Legacy placeholder", "--drop-body"])).code).toBe(0);
+    const text = readFileSync(path, "utf8");
+    expect(text).toContain("| Legacy placeholder |");
+    writeFileSync(path, text.replace("| Legacy placeholder |", `| ${extra} |`));
+  }
   const clean = readFileSync(path, "utf8");
   const record = [
     "### 关闭判据记录 #2（2026-12-01）",

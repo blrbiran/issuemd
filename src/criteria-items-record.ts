@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, readFencedPayload } from "./frame-grammar.js";
+import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
 
 /**
  * Closed tables store criteria as one `；`-joined cell. That text cannot prove
@@ -66,85 +67,98 @@ const CELL_ITEM_MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+/u;
 const CELL_ITEM_SPLIT = /；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/gu;
 const MARKER_SHAPE = /^[ \t]*(?:(\d{1,9})([.)])|([-*+]))[ \t]+/u;
 
-/** Offsets of `；`+marker separators that sit outside inline code spans. */
-function separatorsOutsideCode(cell: string): number[] {
-  const inCode: boolean[] = new Array(cell.length).fill(false);
-  for (let i = 0; i < cell.length;) {
-    if (cell[i] !== "`") { i++; continue; }
-    let run = 0;
-    while (cell[i + run] === "`") run++;
-    const fence = "`".repeat(run);
-    let close = cell.indexOf(fence, i + run);
-    while (close !== -1 && cell[close + run] === "`") close = cell.indexOf(fence, close + run + 1);
-    if (close === -1) { i += run; continue; }
-    for (let k = i; k < close + run; k++) inCode[k] = true;
-    i = close + run;
+const groups: Readonly<Record<string, string>> = { "(": ")", "（": "）", "[": "]", "【": "】", "{": "}", "《": "》" };
+const quotes: Readonly<Record<string, string>> = { "「": "」", "『": "』", "“": "”", "‘": "’", '"': '"', "'": "'" };
+const endGroups = new Set(Object.values(groups));
+const endQuotes = new Set(Object.values(quotes));
+
+/** Classify each potential cut in one scan; a broken context defeats the whole split. */
+function listCuts(cell: string): { all: number[]; visible: number[]; uncertain: boolean } {
+  const all = Array.from(cell.matchAll(CELL_ITEM_SPLIT), (match) => match.index!);
+  if (all.length === 0) return { all, visible: [], uncertain: false };
+  const code = inlineCodeRanges(cell);
+  const stack: string[] = [];
+  let quote: string | undefined;
+  let span = 0;
+  let next = 0;
+  let uncertain = false;
+  const visible: number[] = [];
+  const firstMarker = MARKER_SHAPE.exec(cell);
+  for (let at = firstMarker?.[0].length ?? 0; at < cell.length; at++) {
+    const range = code[span];
+    if (range?.[0] === at) {
+      at = range[1] - 1;
+      while (all[next] !== undefined && all[next]! <= at) next++;
+      span++;
+      continue;
+    }
+    if (all[next] === at) {
+      next++;
+      if (!quote && !stack.length) {
+        visible.push(at);
+        // The `)` in an ordered continuation is punctuation, not a group closer.
+        at += MARKER_SHAPE.exec(cell.slice(at + 1))?.[0].length ?? 0;
+        continue;
+      }
+    }
+    const ch = cell[at]!;
+    if (ch === "'" && /[\p{L}\p{N}]/u.test(cell[at - 1] ?? "") && /[\p{L}\p{N}]/u.test(cell[at + 1] ?? "")) continue;
+    if ((groups[ch] || quotes[ch] || endGroups.has(ch) || endQuotes.has(ch) || ch === "`") && isEscapedMarkdownChar(cell, at)) continue;
+    if (quote) {
+      if (ch === quote) quote = undefined;
+    } else if (quotes[ch]) quote = quotes[ch];
+    else if (groups[ch]) stack.push(groups[ch]);
+    else if (endGroups.has(ch)) {
+      if (stack.pop() !== ch) uncertain = true;
+    } else if (endQuotes.has(ch) || ch === "`") uncertain = true;
   }
-  const out: number[] = [];
-  for (const match of cell.matchAll(CELL_ITEM_SPLIT)) if (!inCode[match.index!]) out.push(match.index!);
-  return out;
+  return { all, visible, uncertain: uncertain || quote !== undefined || stack.length > 0 };
 }
 
-/**
- * Split a flattened cell only when the split is provable (dogfood #211): the
- * cell opens with a list marker, every part continues that same list (all
- * bullets, or numbers counting up by one with the same delimiter), and no
- * separator sits inside a code span. Anything else is one item; a `；` in it
- * means the boundary "may be joined" and stays unproven.
- */
 export function criteriaItemsFromCell(criteria: string): { items: string[]; joined?: true } {
   const cell = criteria.trim();
   if (cell === "") return { items: [] };
-  const strip = (part: string) => part.replace(CELL_ITEM_MARKER, "").trim();
   const first = MARKER_SHAPE.exec(cell);
-  const cuts = separatorsOutsideCode(cell);
-  if (first && cuts.length > 0) {
-    const parts = provenCellParts(cell);
-    if (parts) return { items: parts.map(strip) };
-    return { items: [strip(cell)], joined: true };
-  }
-  // One part that opens with a list marker is a proven single item unless a
-  // separator-shaped `；` remains in it. Without a marker the cell may be
-  // flattened multi-item text, so `；` is only "may be joined".
-  const marked = first !== null;
-  const ambiguous = marked ? cuts.length > 0 : cell.includes("；");
-  return { items: [marked ? strip(cell) : cell], ...(ambiguous ? { joined: true as const } : {}) };
+  const strip = (part: string) => part.replace(CELL_ITEM_MARKER, "").trim();
+  if (!first) return { items: [cell], ...(cell.includes("；") ? { joined: true as const } : {}) };
+  const { visible, uncertain } = listCuts(cell);
+  const parts = uncertain ? undefined : splitList(cell, first, visible);
+  if (parts) return { items: parts.map(strip) };
+  return { items: [strip(cell)], ...(visible.length > 0 || uncertain ? { joined: true as const } : {}) };
 }
 
-/**
- * The list items of a flat cell, markers kept, when the #211 rule proves the
- * split (opens with a list marker, every part continues the same list, no cut
- * inside inline code); undefined otherwise. Shared by `sync --criteria-items`
- * and the `criteria`/`narrow` input (round 37 B1), so one rule decides both.
- */
+/** A single, contiguous list grammar shared by inference, display and repair. */
 export function provenCellParts(criteria: string): string[] | undefined {
   const cell = criteria.trim();
   const first = MARKER_SHAPE.exec(cell);
-  const cuts = separatorsOutsideCode(cell);
-  if (!first || cuts.length === 0) return undefined;
-  const parts: string[] = [];
-  let from = 0;
-  for (const cut of cuts) { parts.push(cell.slice(from, cut)); from = cut + 1; }
-  parts.push(cell.slice(from));
-  const shapes = parts.map((part) => MARKER_SHAPE.exec(part.trim()));
-  const proven = shapes.every((shape, index) => {
-    if (!shape || parts[index]!.trim() === "") return false;
-    if (first[3] !== undefined) return shape[3] !== undefined;
-    return shape[1] !== undefined && shape[2] === first[2] && Number(shape[1]) === Number(first[1]) + index;
-  });
-  return proven ? parts.map((part) => part.trim()) : undefined;
+  if (!first) return undefined;
+  const { visible, uncertain } = listCuts(cell);
+  return uncertain ? undefined : splitList(cell, first, visible);
 }
 
-/** Offsets (UTF-16 index into the trimmed cell) of the old splitter's cuts the current rule does not prove. */
+function splitList(cell: string, first: RegExpExecArray, cuts: number[]): string[] | undefined {
+  if (!cuts.length) return undefined;
+  const parts: string[] = [];
+  let from = 0;
+  for (const end of [...cuts, cell.length]) {
+    const part = cell.slice(from, end).trim();
+    const shape = MARKER_SHAPE.exec(part);
+    if (!shape || (first[3] !== undefined ? shape[3] === undefined
+      : shape[1] === undefined || shape[2] !== first[2] || Number(shape[1]) !== Number(first[1]) + parts.length)) return undefined;
+    parts.push(part);
+    from = end + 1;
+  }
+  return parts;
+}
+
+/** Offsets of legacy cuts excluded by the visible list grammar. */
 export function unprovenCutOffsets(criteria: string): number[] {
   const cell = criteria.trim();
-  if (provenCellParts(cell)) return [];
-  const inCode = new Set(separatorsOutsideCode(cell));
-  const out: number[] = [];
-  for (const match of cell.matchAll(CELL_ITEM_SPLIT)) out.push(match.index!);
-  // Prefer the cuts that sit inside code; otherwise every cut is unproven.
-  const coded = out.filter((offset) => !inCode.has(offset));
-  return coded.length > 0 ? coded : out;
+  const { all, visible, uncertain } = listCuts(cell);
+  const safe = new Set(visible);
+  const protectedCuts = all.filter((offset) => !safe.has(offset));
+  if (protectedCuts.length > 0) return protectedCuts;
+  return uncertain || !provenCellParts(cell) ? all : [];
 }
 
 /** The pre-#211 splitter: any `；`+marker was a boundary. Used only to recognise records it wrote. */

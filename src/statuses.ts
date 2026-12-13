@@ -21,9 +21,9 @@ const ENGLISH_STATUS_BEGIN = "<!-- issuemd:statuses:begin english -->";
 export const STATUS_END = "<!-- issuemd:statuses:end -->";
 const header = ["状态", "分类"];
 
-type StatusDefaults = { marker: string; open: string; fixed: string; unclassified: string };
-const legacy: StatusDefaults = { marker: STATUS_BEGIN, open: "未决", fixed: "已修", unclassified: "未分类" };
-const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, open: "Open", fixed: "Fixed", unclassified: "Unclassified" };
+type StatusDefaults = { marker: string; open: string; fixed: string; merged: string; unclassified: string };
+const legacy: StatusDefaults = { marker: STATUS_BEGIN, open: "未决", fixed: "已修", merged: "并入", unclassified: "未分类" };
+const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, open: "Open", fixed: "Fixed", merged: "Merged", unclassified: "Unclassified" };
 
 function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, shared?: ReadonlyMap<string, StatusClass>) {
   return {
@@ -39,7 +39,7 @@ function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, s
 export const DEFAULT_STATUSES = vocabulary(Object.entries(STATUS_CLASSES).map(([name, kind]) => ({ name, kind })), legacy);
 const ENGLISH_STATUSES = vocabulary([
   ...[english.open, "Partially Resolved", "Watching"].map((name) => ({ name, kind: "open" as const })),
-  ...[english.fixed, "Deferred", "Won't Fix", "Not a Bug", "Out of Scope", "Withdrawn", "Merged", english.unclassified]
+  ...[english.fixed, "Deferred", "Won't Fix", "Not a Bug", "Out of Scope", "Withdrawn", english.merged, english.unclassified]
     .map((name) => ({ name, kind: "closed" as const })),
 ], english);
 const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));

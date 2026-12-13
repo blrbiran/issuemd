@@ -103,8 +103,8 @@ export type LedgerRow = {
  * criteria, whatever they cite. Missing or unreadable → undefined, which W210
  * reports and `expunge` treats as no relationship to protect.
  */
-export function mergeTargetOf(row: Pick<LedgerRow, "status" | "criteria">): IdSpan | undefined {
-  if (row.status !== "并入") return undefined;
+export function mergeTargetOf(row: Pick<LedgerRow, "status" | "criteria">, mergedStatus: string): IdSpan | undefined {
+  if (row.status !== mergedStatus) return undefined;
   return parseId(/#(\d+[a-z]?)\b/.exec(row.criteria)?.[1] ?? "");
 }
 

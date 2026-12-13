@@ -12,7 +12,10 @@ const fixture = writer(dir);
 
 async function legacyClosed(cell: string): Promise<string> {
   const path = fixture(canonical);
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", cell, "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "Legacy placeholder", "--drop-body"])).code).toBe(0);
+  const old = readFileSync(path, "utf8");
+  expect(old).toContain("| Legacy placeholder |");
+  writeFileSync(path, old.replace("| Legacy placeholder |", `| ${cell} |`));
   expect(readFileSync(path, "utf8")).not.toContain("criteria-items:v1");
   return path;
 }
@@ -65,3 +68,20 @@ test("a correctable stale record is replaced through the preview", async () => {
   expect(view.criteriaItems).toEqual(["甲", "乙", "丙"]);
 });
 
+
+test("bulk criteria repair preserves the stronger evidence in a kept body", async () => {
+  const path = fixture(canonical);
+  const body = fixture("**验收判据**：1. First；2. Second\n");
+  expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
+  expect((await run(["close", path, "2", "--criteria-from-body", "--keep-body"])).code).toBe(0);
+  // A small historical fixture: the exact body was kept but no item record survived.
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("criteria-items:v1 id=2");
+  writeFileSync(path, text.replace(/^### 关闭判据记录 #2[^\n]*\n[\s\S]*?^<!-- issuemd:criteria-items:end -->\n/m, ""));
+  const before = readFileSync(path);
+  const preview = await run(["sync", path, "--criteria-items", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("preserved body supplies different item boundaries");
+  expect(preview.stdout).not.toContain("+<!-- issuemd:criteria-items:v1");
+  expect(readFileSync(path)).toEqual(before);
+});

@@ -129,8 +129,11 @@ test.each([
   ["sync --criteria-items --drop-record", (path: string) => ["sync", path, "--criteria-items", "--drop-record", "2"]],
 ] as const)("%s --confirm without a token names the runnable S-I, and that token applies", async (_name, argvFor) => {
   const path = fixture();
-  // A closed cell with a provable split is what --criteria-items records.
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
+  // Recreate a recordless cell from before close itself recorded explicit lists.
+  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "Legacy placeholder", "--drop-body"])).code).toBe(0);
+  const historic = readFileSync(path, "utf8");
+  expect(historic).toContain("| Legacy placeholder |");
+  writeFileSync(path, historic.replace("| Legacy placeholder |", "| 1. 甲；2. 乙 |"));
   const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout);
   if (_name.endsWith("--drop-record")) {
     // Apply the record first; --drop-record needs one to drop.

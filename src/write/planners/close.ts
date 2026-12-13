@@ -32,7 +32,7 @@ import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../c
 import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { shellQuote, shortenNote } from "../../cli-text.js";
 import {
-  planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
+  planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
@@ -44,7 +44,8 @@ import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { createHash } from "node:crypto";
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
-import { inventoryCriteriaItemsRecords } from "../../criteria-items-record.js";
+import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
+import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record.js";
 import { joinDocument } from "../../io.js";
 import { type PublishedFrame, archiveNameOf, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
 import { planCriteriaBatch, planSectionCandidate } from "../../archive-edit-plans.js";
@@ -383,13 +384,34 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
     );
   }
   if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
+  const decoded = criteria.trim();
+  // Replacement of a moved cell can re-claim its existing frame later. A
+  // legacy frame lacks a record and cannot claim a source that now has one.
+  const inferred = !moved && found.row.status !== ledger.statuses.defaults.merged ? criteriaItemsFromCell(decoded).items : [];
+  let items: string[] | undefined;
+  if (inferred.length > 1) {
+    const exact = closedCriteriaEvidence(snap, found, decoded, "issuemd close");
+    if (exact && "code" in exact) return exact;
+    items = exact ?? inferred;
+    const problem = criteriaItemsRecordProblem(items);
+    if (problem) return err(`issuemd close: #${idText} cannot record its criteria items: ${problem}; nothing written\n`, 3);
+    const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items);
+    const withFrame = insertCloseFrames(ledger, lines, loaded.doc.finalNewline, idText, frame);
+    if ("code" in withFrame) return withFrame;
+    lines = withFrame;
+  }
+  const confirmedItems = items;
   return {
     change: { candidate: lines },
     gate: {
       report: `${snap.dryRun ? "would update" : "updated"} #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria) +
-        (record ? `${snap.dryRun ? "would remove" : "removed"} the stale criteria items record at L${record.start}; item boundaries ${snap.dryRun ? "would be" : "are now"} unknown\n` : "") +
+        (confirmedItems ? `${snap.dryRun ? "would record" : "recorded"} ${confirmedItems.length} criteria items for #${idText}\n`
+          : record ? `${snap.dryRun ? "would remove" : "removed"} the stale criteria items record at L${record.start}; item boundaries ${snap.dryRun ? "would be" : "are now"} unknown\n` : "") +
         (pointer ? `note: #${idText} criteria were archived; the new cell ${snap.dryRun ? "would replace" : "replaces"} the short summary, the archived frame ${pointer.sha16} ${snap.dryRun ? "would stay as" : "stays and is now"} an orphan (W279)\n` : ""),
       receipt: `#${idText} criteria`,
+      ...(confirmedItems ? { validateCandidate: (candidate: typeof ledger) =>
+        criteriaRecordLanded(candidate, idText, decoded, confirmedItems, ledger) ? undefined
+          : err(`issuemd close: #${idText}'s criteria correction did not preserve the records; nothing written\n`, 3) } : {}),
     },
     // #308: the new cell came from the command line, so a bare snapshot (which
     // binds only the ledger's bytes) cannot prove it was the reviewed text.

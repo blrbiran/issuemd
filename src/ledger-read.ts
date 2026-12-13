@@ -307,9 +307,9 @@ function archivePayload(
   };
 }
 
-function archiveBodies(
+export function archiveBodies(
   ledger: ReturnType<typeof parseLedger>,
-  requestedIds: Set<string>,
+  requestedIds: ReadonlySet<string>,
 ): Map<string, ArchivedBody | null> {
   const result = new Map<string, ArchivedBody | null>();
   if (requestedIds.size === 0) return result;

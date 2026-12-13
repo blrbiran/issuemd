@@ -380,8 +380,8 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
           message: `Move progress text from the summary into the body (matched ${JSON.stringify(progress.cue)} at column ${progress.column})`,
         });
       }
-      if (kind === "closed" && row.status === "并入") {
-        const target = mergeTargetOf(row);
+      if (kind === "closed" && row.status === ledger.statuses.defaults.merged) {
+        const target = mergeTargetOf(row, ledger.statuses.defaults.merged);
         if (!target || (!ids.open.has(target) && !ids.closed.has(target))) {
           warnings.push({ ...info, code: "W210", message: "Merge target is missing from the ledger" });
         }
