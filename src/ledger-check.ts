@@ -2,11 +2,11 @@ import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { compareIds, idText, IdSet, parseId, rowHolding, spanCovers, type IdSpan } from "./issue-id.js";
+import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatIdRanges, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, inspectExpungeTarget, inventoryExpungeTo } from "./expunge-to.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -923,12 +923,15 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   const closedRow = (id: string) => rowHolding(ledger.rows.closed, id);
   // Expunge takes the pointers out on purpose and leaves frames as history.
   const expunged = expungedIds(ledger).ids;
+  let live: IdSet | undefined;
   const namedOrRetired = ({ kind, key, sha256 }: FrameHeader): boolean => {
     if (named.has(`${kind}\0${key}\0${sha256.slice(0, 16)}`)) return true;
     // Body frames use equalsOpenBody below, not the retired-ID test.
     if (kind === "body" || kind === "section") return false;
-    const id = kind === "close-note" ? key.split(".")[0]! : key;
-    return /^\d+$/.test(id) && expunged.has(Number(id)) && !closedRow(id) && !openId(ledger, id);
+    const owner = frameIssueId(kind, key);
+    if (!owner || !expunged.has(retirementId(owner))) return false;
+    live ??= new IdSet([...ledger.rows.open, ...ledger.rows.closed].flatMap(({ ids }) => ids));
+    return !live.has(singletonSpan(owner));
   };
   const known = ({ kind }: FrameHeader) => FRAME_KINDS.some((supported) => supported === kind);
   // Exclude claimed/retired frames before building any payload index. Keep
@@ -1177,10 +1180,10 @@ function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warni
  * `check` words them and `sync --expunged` retires them from this one list.
  */
 export function registeredRemovedIds(parsed: Ledger, references: readonly ProseReference[]): number[] {
-  const expungedHere = expungedIds(parsed).ids;
+  const retired = expungedIds(parsed);
   const skippedHere = skippedIds(parsed).ids;
   const upperBound = allocatedMax(parsed);
-  const suffixed = new Set<number>();
+  const suffixed = new Set(retired.suffixedBases);
   for (const row of [...parsed.rows.open, ...parsed.rows.closed]) for (const span of row.ids) if (span.suffix !== "") suffixed.add(span.start);
   for (const row of [...parsed.unreadable, ...parsed.cited]) for (const span of row.ids ?? []) if (span.suffix !== "") suffixed.add(span.start);
   // A close note still holds its id (W282 skips it too): not retired here.
@@ -1189,7 +1192,7 @@ export function registeredRemovedIds(parsed: Ledger, references: readonly ProseR
   for (const { id } of references) {
     if (!/^\d+$/.test(id)) continue;
     const number = Number(id);
-    if (expungedHere.has(number) || skippedHere.has(number) || suffixed.has(number) || noted.has(number)) continue;
+    if (retired.ids.has(number) || skippedHere.has(number) || suffixed.has(number) || noted.has(number)) continue;
     if (number >= 1 && number <= upperBound) found.add(number);
   }
   return [...found].sort((a, b) => a - b);
@@ -1220,7 +1223,7 @@ function missingTableIds(parsed: Ledger, prose: ReadonlySet<number> = new Set(),
   };
   for (const row of [...parsed.rows.open, ...parsed.rows.closed]) row.ids.forEach(markSpan);
   for (const row of [...parsed.unreadable, ...parsed.cited]) (row.ids ?? []).forEach(markSpan);
-  for (const id of expungedIds(parsed).ids) mark(id);
+  for (const id of expungedIds(parsed).ids) mark(retirementBase(id));
   for (const id of skippedIds(parsed).ids) mark(id);
   framed.forEach(markSpan);
   for (const id of prose) mark(id);
@@ -1314,7 +1317,7 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
   for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
   if (!full) return;
   // errors-scope: skip
-  const maximum = [...expunged.ids].reduce((top, id) => Math.max(top, id), maxIssueId(ledger.rows, ledger.unreadable));
+  const maximum = Math.max(maxIssueId(ledger.rows, ledger.unreadable), expunged.max);
   const highWater = highWaterRecords(ledger);
   if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
     warnings.push({
@@ -1334,22 +1337,19 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
   // expunge (a crash between the target write and the ledger write) or a
   // hand edit. The row wins everywhere; rerunning expunge finishes the job.
   if (expunged.ids.size > 0) {
+    const retired = new IdSet([...expunged.ids].map((id) => parseId(String(id))!));
     for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
-      const held = row.ids.flatMap((span) => {
-        if (span.suffix !== "") return [];
-        if (span.end - span.start >= expunged.ids.size) return [...expunged.ids].filter((id) => span.start <= id && id <= span.end);
-        const out: number[] = [];
-        for (let id = span.start; id <= span.end; id++) if (expunged.ids.has(id)) out.push(id);
-        return out;
-      });
-      for (const id of held) {
-        warnings.push({
-          code: "W265",
-          line: row.line,
-          id: String(id),
-          message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
-            "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
-        });
+      for (const span of row.ids) for (const overlap of retired.overlaps(span)) {
+        for (let base = overlap.start; base <= overlap.end; base++) {
+          const id = exactKey({ base, suffix: overlap.suffix });
+          warnings.push({
+            code: "W265",
+            line: row.line,
+            id,
+            message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
+              "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
+          });
+        }
       }
     }
   }
@@ -1379,7 +1379,8 @@ const proseReferences = missingProseReferences(parsed, framed);
 const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
 for (const { id, line, start } of proseReferences) {
   const number = Number(id);
-  if (/^\d+$/.test(id) && expungedHere.has(number)) continue;
+  const exact = parseExactId(id);
+  if (exact && expungedHere.has(retirementId(exact))) continue;
   const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
   if (/^\d+$/.test(id) && skippedHere.has(number)) {
     warnings.push({ code: "W271", id, line, column,
@@ -1582,15 +1583,26 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     : basename(file);
   const closedTableEmpty = destinations.length > 0 && closedPhysicalRows(ledger) === 0;
   const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
+  const suffixTargets = new Map<string, Set<string>>();
+  if (targetDir !== undefined && file !== "-") for (const { path, ids } of destinations) {
+    let target: string | undefined;
+    for (const id of ids) {
+      if (typeof id !== "string") continue;
+      target ??= resolve(targetDir, path);
+      let suffixes = suffixTargets.get(target);
+      if (!suffixes) suffixTargets.set(target, suffixes = new Set());
+      suffixes.add(id);
+    }
+  }
   const compareAlias = targetDir !== undefined && targetDir !== dirname(resolve(file));
   const aliasPaths = new Map<string, string | undefined>();
   const expunged = targetDir === undefined || file === "-" ? [] : destinations.map(({ ids, path, line }) => {
     const target = resolve(targetDir, path);
     let checked = checkedTargets.get(target);
-    if (!checked) checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName, countTargets.has(path)));
+    if (!checked) checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName, countTargets.has(path), suffixTargets.get(target)));
     const { exists, problem, rows } = checked;
     if (!exists || problem) {
-      const range = formatIdRanges(ids).replaceAll("-", "–");
+      const range = formatRetirementIds(ids).replaceAll("-", "–");
       warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${problem ?? "is missing"}; restore it (for example from git)` });
     }
     if (compareAlias) {

@@ -61,12 +61,27 @@ test("markers count in the preamble only, not in a fence or after the first H2",
 
 test("expungedIds and skippedIds read their own markers", () => {
   const ledger = parseLedger(withPreamble("<!-- issuemd:high-water: 9 -->\n<!-- issuemd:expunged: 4,6-7 -->\n<!-- issuemd:skipped: 8 -->"));
-  expect([...expungedIds(ledger).ids].sort((a, b) => a - b)).toEqual([4, 6, 7]);
+  expect([...expungedIds(ledger).ids]).toEqual([4, 6, 7]);
   expect([...skippedIds(ledger).ids]).toEqual([8]);
   expect(expungedIds(ledger).problems).toEqual([]);
   const bad = parseLedger(withPreamble("<!-- issuemd:skipped: x -->"));
   expect(skippedIds(bad).problems).toHaveLength(1);
   expect(skippedIds(bad).problems[0]!.line).toBe(3);
+});
+
+test("mixed retirement records are canonicalized without widening numeric skipped markers", () => {
+  const ledger = parseLedger(withPreamble("<!-- issuemd:expunged: 6b,5-7,3,6b -->\n<!-- issuemd:skipped: 6b -->"));
+  expect([...expungedIds(ledger).ids]).toEqual([3, 5, 6, "6b", 7]);
+  expect(expungedIds(ledger).problems).toEqual([]);
+  expect(skippedIds(ledger).problems).toHaveLength(1);
+  expect(setIdMarker(ledger.lines, ledger, "expunged", [...expungedIds(ledger).ids])).toContain("<!-- issuemd:expunged: 3,5-7,6b -->");
+  for (const list of ["0b", "03b", "3B", "3bb", "3-5b", "3b-5", "3b,,5", "9007199254740992b", "1-100000,6b", "1-100000,1-1"]) {
+    const marker = parseLedger(withPreamble(`<!-- issuemd:expunged: ${list} -->`));
+    expect(expungedIds(marker).problems).toHaveLength(1);
+  }
+  const atLimit = parseLedger(withPreamble("<!-- issuemd:expunged: 1-99998,99999b,9007199254740991 -->"));
+  expect(expungedIds(atLimit).ids.size).toBe(100_000);
+  expect(expungedIds(atLimit).problems).toEqual([]);
 });
 
 test("setIdMarker writes under the high-water marker, rewrites in place, and adds a high-water marker first when missing", async () => {

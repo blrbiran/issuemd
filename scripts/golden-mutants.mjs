@@ -349,7 +349,11 @@ export const RETIRED_REACH = [
   // round42-batch-summary "batch preview and apply report matching totals before the final next line"
   { name: "reach: batch summary wording", edits: [{ find: "kept ${kept} ids unchanged; skipped ${totals.skipped}", replace: "kept ${kept} id(s) unchanged; skipped ${totals.skipped}" }] },
   // round42-expunge-merge "a suffixed merge target is a different id: #98a is not covered by #98"
-  { name: "reach: merge target coverage ignores the suffix", edits: [{ find: "rows.some((row) => row.ids.some((span) => spanCovers(span, id)));", replace: "rows.some((row) => row.ids.some((span) => spanCovers({ ...span, suffix: id.suffix }, id)));" }] },
+  { name: "reach: merge target coverage ignores the suffix", edits: [
+    { find: "const holders = new IdSet([...ledger.rows.open, ...ledger.rows.closed].flatMap(({ ids }) => ids));", replace: 'const holders = new IdSet([...ledger.rows.open, ...ledger.rows.closed].flatMap(({ ids }) => ids.map((span) => ({ ...span, suffix: "" }))));' },
+    { find: "const kept = new IdSet(remaining.flatMap(({ ids }) => ids));", replace: 'const kept = new IdSet(remaining.flatMap(({ ids }) => ids.map((span) => ({ ...span, suffix: "" }))));' },
+    { find: "holders.has(target) && !kept.has(target)", replace: 'holders.has({ ...target, suffix: "" }) && !kept.has({ ...target, suffix: "" })' },
+  ] },
   // round42-expunge-merge "a remaining range row still covers the target: no refusal"
   { name: "reach: a remaining range row does not hold a merge target", edits: [{ find: "const remainingClosed = ledger.rows.closed.filter((row) => !removedLines.has(row.line));", replace: "const remainingClosed = ledger.rows.closed.filter((row) => !removedLines.has(row.line) && row.ids.every((span) => span.start === span.end));" }] },
   // round42-token-identity: four "another file" refusals

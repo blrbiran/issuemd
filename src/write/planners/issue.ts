@@ -249,7 +249,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status, priority, id: 
     reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max && !claimsSkipped;
     if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
     if (isExpunged(ledger, idText)) {
-      const { path, suffix, notes } = expungedDestination(ledger, Number(idText));
+      const { path, suffix, notes } = expungedDestination(ledger, idText);
       return expungedRefusal(`issuemd new: id ${idText} was expunged${suffix}; expunged ids are never reused, pick another id`, 2, path, notes);
     }
     if (noteReservations.has(idText)) return err(`issuemd new: id ${idText} is reserved by close note history\n`, 2);
@@ -571,7 +571,7 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, reopenStatus, w
   const { loaded, ledger } = snap.source;
   const found = findRow(ledger, idText);
   if (!found && isExpunged(ledger, idText)) {
-    const { path, suffix, notes } = expungedDestination(ledger, Number(idText));
+    const { path, suffix, notes } = expungedDestination(ledger, idText);
     return expungedRefusal(`issuemd reopen: no such issue: ${idText}; #${idText} was expunged${suffix} and cannot be reopened`, 2, path, notes);
   }
   if (!found) return missingIssue("reopen", idText);

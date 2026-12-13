@@ -10,6 +10,7 @@ import { err } from "./cli-result.js";
 import { type Values } from "./cli-shared.js";
 import { withRegularFileNoFollow } from "./io.js";
 import { digestFile } from "./sidecar-write.js";
+import type { parseLedger } from "./ledger.js";
 
 export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
 
@@ -182,6 +183,8 @@ export type RunContext = {
   readonly gate?: ParsedIfUnchanged;
   readonly file?: string;
   operation?: string;
+  /** Derive a versioned operation from the exact document opened by the write gate. */
+  operationForLedger?: (ledger: ReturnType<typeof parseLedger>) => string | undefined;
   readonly destination?: string;
   readonly rejectOperation?: string;
   /**
@@ -239,6 +242,13 @@ function currentInputs(context: RunContext): string | undefined {
 function ifUnchangedToken(context: RunContext, snapshot: string, file: string, inputs: string | undefined): string {
   const operation = context.operation ?? operationDigest("internal", [], {});
   return `${snapshot}-${ledgerIdentityDigest(file)}${inputs ?? inputDigest([])}${operation}`;
+}
+
+/** Keep legacy operations byte-compatible unless exact retirement changes their effects. */
+export function bindExactRetirementOperation(context: RunContext, usesExactRetirement: (ledger: ReturnType<typeof parseLedger>) => boolean): void {
+  const operation = context.operation;
+  context.operationForLedger = (ledger) => operation && usesExactRetirement(ledger)
+    ? operationDigest("exact-retirement-v1", [operation], {}) : operation;
 }
 
 /** Reconstruct the S-I token a preview of this ledger and these inputs would print. */

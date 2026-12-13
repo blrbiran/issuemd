@@ -576,7 +576,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // Round 40: an expunged id left the tables on purpose; say so instead of
     // "no such issue" (spec §3.2).
     if (isExpunged(ledger, id)) {
-      const { path, suffix, notes } = expungedDestination(ledger, Number(id));
+      const { path, suffix, notes } = expungedDestination(ledger, id);
       const error = `issuemd show: #${id} was expunged${suffix}`;
       const gone = expungedRefusal(error, 1, path, notes);
       return v.json

@@ -217,7 +217,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
     "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
     "                            criteria items record and kept body follow under '## Attachments of #ID' (verbatim, fenced);\n" +
-    "                            archive-file frames stay. The ledger records the ids in its expunged marker and the\n" +
+    "                            archive-file frames stay. Closed singleton IDs may have a suffix, e.g. 27b.\n" +
+    "                            The ledger records the exact ids in its expunged marker and the\n" +
     "                            destination in an issuemd:expunged-to preamble record. Relative --to starts at the\n" +
     "                            current working directory; the record is relative to the resolved ledger's directory.\n" +
     "                            body --relabel: the new name of the label line (no '**', one line)",
@@ -259,7 +260,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            W274 names). Preview first, then apply with --confirm --if-unchanged S-I.",
   force: "--force                   sync --criteria-labels: rename even when the block has no list items",
   expunged:
-    "--expunged                sync: record every id W282 reports as missing in the expunged marker\n" +
+    "--expunged                sync: record missing bare IDs and preserve existing suffix retirements\n" +
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
   ids: "--ids <LIST>              sync --expunged: retire only these ids (a comma list and ranges, repeatable),\n" +

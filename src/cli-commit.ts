@@ -53,7 +53,9 @@ export function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
   return undefined;
 }
 
-export function loadWritable(context: RunContext, file: string, expected?: string): Loaded | CliResult {
+export function loadWritable(
+  context: RunContext, file: string, expected?: string, beforeToken?: (content: string) => void,
+): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
     const path = ledgerFilePath(file, () => {
@@ -87,7 +89,9 @@ export function loadWritable(context: RunContext, file: string, expected?: strin
     const lines = doc.text === ""
       ? []
       : (doc.finalNewline ? doc.text.slice(0, -1) : doc.text).split("\n");
-    const snapshot = snapshotOf(joinDocument(lines, doc));
+    const content = joinDocument(lines, doc);
+    const snapshot = snapshotOf(content);
+    beforeToken?.(content);
     const refusal = expected == null ? undefined : inputsRefusal(context, file, path);
     if (refusal) return refusal;
     if (expected != null && expected !== snapshot) {
@@ -758,10 +762,15 @@ export function openLedger(
   file: string,
   expected?: string,
 ): EditSource | CliResult {
-  const loaded = loadWritable(context, file, expected);
+  let parsed: ReturnType<typeof parseLedger> | undefined;
+  const operationForLedger = context.operationForLedger;
+  const loaded = loadWritable(context, file, expected, operationForLedger && ((content) => {
+    parsed = parseLedger(content);
+    context.operation = operationForLedger(parsed);
+  }));
   if ("code" in loaded) return loaded;
   const content = joinDocument(loaded.lines, loaded.doc);
-  const ledger = parseLedger(content);
+  const ledger = parsed ?? parseLedger(content);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   // Baseline diagnostics must be the checker's full set, not just the parser's:

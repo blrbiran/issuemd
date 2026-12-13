@@ -211,3 +211,34 @@ test("sync --expunged --ids refuses a non-candidate id, an empty set, or use wit
   expect(read(path)).toBe(before);
 });
 
+
+
+test("numeric gap repair carries suffix retirement without inferring that the bare sibling had a row", async () => {
+  const text = withPreamble("<!-- issuemd:expunged: 5b -->", gapped.replace("## 附录", "见本台账 #5、#5b 与 #5c。\n\n## 附录"));
+  const path = fresh(text);
+  const { w282, json } = await report(path);
+  expect(w282[0]?.missingIds).toEqual([6]);
+  const prose = json.warnings.filter(({ code }: { code: string }) => code === "W271");
+  expect(prose.map(({ id }: { id: string }) => id)).toEqual(["5", "5c"]);
+  expect(prose[0].message).not.toContain("its row was removed");
+  expect((await run(["sync", path, "--expunged", "--ids", "5b", "--dry-run"])).code).toBe(2);
+  expect((await run(["sync", path, "--expunged", "--ids", "5", "--dry-run"])).code).toBe(2);
+  expect((await syncExpunged(path)).code).toBe(0);
+  expect(read(path)).toContain("<!-- issuemd:expunged: 5b,6 -->");
+  const skipped = fresh(withPreamble("<!-- issuemd:expunged: 5b -->\n<!-- issuemd:skipped: 5 -->"));
+  const claimed = await run(["new", skipped, "--id", "5", "--title", "claim the skipped bare id"]);
+  expect(claimed.code).toBe(0);
+  expect(read(skipped)).toContain("| 5 | 未决 |");
+  expect(read(skipped)).toContain("<!-- issuemd:expunged: 5b -->");
+});
+
+test("numeric gap repair refuses malformed or duplicate retirement metadata", async () => {
+  for (const markers of ["<!-- issuemd:expunged: 5B -->", "<!-- issuemd:expunged: 5b -->\n<!-- issuemd:expunged: 4a -->", "<!-- issuemd:skipped: 4b -->"]) {
+    const text = withPreamble(markers);
+    const path = fresh(text);
+    const result = await run(["sync", path, "--expunged", "--dry-run"]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("E133");
+    expect(read(path)).toBe(text);
+  }
+});

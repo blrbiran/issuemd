@@ -56,3 +56,15 @@ test("expunging only the dependent leaves the target and succeeds", async () => 
   expect(checked.stdout).not.toContain("W210");
 });
 
+
+
+test("a suffix merge target needs its exact dependent even when the bare target survives", async () => {
+  const path = fixture(mergedLedger("| 91b | 并入 | | dependent | 并入 #98b |\n| 98 | 已修 | | sibling | done |\n| 98b | 已修 | | exact target | done |\n"));
+  const result = await applyExpungePreview(path, ["98b"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("#91b is merged into #98b");
+  expect(result.stderr).toContain("add 91b to the ids");
+  expect(existsSync(targetOf(path))).toBe(false);
+  expect((await applyExpungePreview(path, ["98b", "91b"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain("| 98 | 已修 | | sibling | done |");
+});

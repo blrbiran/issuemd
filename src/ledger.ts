@@ -1,7 +1,7 @@
 import { bodyVisibility, fencedLines, scanFences, inlineCodeRanges, inlineCodeRangesInDocument, isEscapedMarkdownChar, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd, unclosedCommentOpener } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { ledgerLines, scanSections, type Section } from "./sections.js";
-import { idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
+import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import { STATUS_CLASSES } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 
@@ -43,8 +43,8 @@ function parseLostRecord(line: string): { kind: string; key: string; sha256: str
 
 /** The id a lost record belongs to (body/criteria/evidence: the key; close-note: the id of `ID.N`; section: none). */
 export function lostRecordOwner(record: { kind: string; key: string }): string | undefined {
-  if (record.kind === "section") return undefined;
-  return record.kind === "close-note" ? record.key.split(".")[0] : record.key;
+  const owner = frameIssueId(record.kind, record.key);
+  return owner && exactKey(owner);
 }
 
 /** The lost-record line for one pointer (round 41 E3), exactly as `sync --archive-lost` writes it. */
@@ -693,7 +693,12 @@ export function highWaterRecords(ledger: { lines: string[]; sections: Section[] 
 }
 
 /** Most ids one expunged/skipped marker may name; a larger list is treated as malformed. */
-const ID_MARKER_LIMIT = 100_000;
+export const ID_MARKER_LIMIT = 100_000;
+
+/** Stored bare IDs retain their numeric JSON representation. Suffix IDs use canonical text. */
+export type RetirementId = number | string;
+export const retirementId = (id: ExactId): RetirementId => id.suffix === "" ? id.base : exactKey(id);
+export const retirementBase = (id: RetirementId): number => typeof id === "number" ? id : Number.parseInt(id, 10);
 
 /**
  * Parse an id-marker list such as `3,5-9`: comma-separated positive ids and
@@ -701,18 +706,41 @@ const ID_MARKER_LIMIT = 100_000;
  * or undefined when the text is not such a list.
  */
 export function parseIdRanges(text: string): number[] | undefined {
+  return parseMarkerIds(text, false);
+}
+
+export function parseRetirementIds(text: string): RetirementId[] | undefined {
+  return parseMarkerIds(text, true);
+}
+
+function parseMarkerIds(text: string, allowSuffix: false): number[] | undefined;
+function parseMarkerIds(text: string, allowSuffix: boolean): RetirementId[] | undefined;
+function parseMarkerIds(text: string, allowSuffix: boolean): RetirementId[] | undefined {
   if (text === "") return undefined;
-  const ids = new Set<number>();
+  const ids = new Set<RetirementId>();
   for (const token of text.split(",")) {
     const match = /^([1-9]\d*)(?:-([1-9]\d*))?$/.exec(token);
-    if (!match) return undefined;
+    if (!match) {
+      const id = allowSuffix && parseExactId(token);
+      if (!id || id.suffix === "" || exactKey(id) !== token || ids.size === ID_MARKER_LIMIT) return undefined;
+      ids.add(token);
+      continue;
+    }
     const start = Number(match[1]);
     const end = match[2] == null ? start : Number(match[2]);
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return undefined;
     if (end - start + 1 + ids.size > ID_MARKER_LIMIT) return undefined;
     for (let id = start; id <= end; id++) ids.add(id);
   }
-  return [...ids].sort((a, b) => a - b);
+  return [...ids].sort(allowSuffix ? compareRetirementIds : (a, b) => Number(a) - Number(b));
+}
+
+function compareRetirementIds(a: RetirementId, b: RetirementId): number {
+  const base = retirementBase(a) - retirementBase(b);
+  if (base !== 0 || a === b) return base;
+  if (typeof a === "number") return -1;
+  if (typeof b === "number") return 1;
+  return a < b ? -1 : 1;
 }
 
 /** Format ids ascending and deduplicated, consecutive runs as `a-b`: `[9,3,5,6,7,8]` → `3,5-9`. */
@@ -728,35 +756,64 @@ export function formatIdRanges(ids: number[]): string {
   return parts.join(",");
 }
 
+/** Serialize a mixed list, coalescing consecutive bare IDs independently of suffixes. */
+export function formatRetirementIds(ids: readonly RetirementId[]): string {
+  const bare: number[] = [];
+  const suffixed = new Set<string>();
+  for (const id of ids) {
+    if (typeof id === "number") bare.push(id);
+    else suffixed.add(id);
+  }
+  const runs = formatIdRanges(bare);
+  if (suffixed.size === 0) return runs;
+  const parts = runs === "" ? [] : runs.split(",");
+  return parts.concat([...suffixed]).sort(compareRetirementIds).join(",");
+}
+
+/** Validate the bounded serialization before a retirement write can publish. */
+export function boundedRetirementList(ids: readonly RetirementId[]): string | undefined {
+  if (ids.length > ID_MARKER_LIMIT && new Set(ids).size > ID_MARKER_LIMIT) return undefined;
+  const text = formatRetirementIds(ids);
+  return text === "" || parseRetirementIds(text) !== undefined ? text : undefined;
+}
+
 type IdMarkerKind = "expunged" | "skipped";
-type IdMarkerRecord = { line: number; ids?: number[] };
-type IdMarkerSet = { ids: Set<number>; problems: { line: number; message: string }[] };
+type IdMarkerRecord<T> = { line: number; ids?: T[] };
+type IdMarkerSet<T> = { ids: ReadonlySet<T>; problems: { line: number; message: string }[] };
+type Preamble = { lines: string[]; sections: Section[] };
+type RetirementFacts = IdMarkerSet<RetirementId> & { max: number; suffixedBases: ReadonlySet<number> };
+const retirementCache = new WeakMap<readonly string[], RetirementFacts>();
+const retirementRecordCache = new WeakMap<readonly string[], IdMarkerRecord<RetirementId>[]>();
 
 /**
  * Read the `<!-- issuemd:expunged: … -->` / `<!-- issuemd:skipped: … -->`
  * markers from the document preamble, by the high-water rule: only before the
  * first H2, never inside a fence.
  */
-export function idMarkerRecords(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerRecord[] {
+export function idMarkerRecords(ledger: Preamble, kind: "skipped"): IdMarkerRecord<number>[];
+export function idMarkerRecords(ledger: Preamble, kind: IdMarkerKind): IdMarkerRecord<RetirementId>[];
+export function idMarkerRecords(ledger: Preamble, kind: IdMarkerKind): IdMarkerRecord<RetirementId>[] {
+  const cached = kind === "expunged" ? retirementRecordCache.get(ledger.lines) : undefined;
+  if (cached) return cached;
   const lines = preambleLines(ledger);
   const fenced = fencedLines(lines, true);
   const prefix = new RegExp(`^ {0,3}<!-- issuemd:${kind}:`);
   const full = new RegExp(`^ {0,3}<!-- issuemd:${kind}: (\\S+) -->[ \\t]*$`);
-  const records: IdMarkerRecord[] = [];
+  const records: IdMarkerRecord<RetirementId>[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
     if (fenced[index] || !prefix.test(line)) continue;
     const match = full.exec(line);
-    const ids = match ? parseIdRanges(match[1]!) : undefined;
+    const ids = match ? parseMarkerIds(match[1]!, kind === "expunged") : undefined;
     records.push({ line: index + 1, ...(ids ? { ids } : {}) });
   }
+  if (kind === "expunged") retirementRecordCache.set(ledger.lines, records);
   return records;
 }
 
-function idMarkerSet(ledger: { lines: string[]; sections: Section[] }, kind: IdMarkerKind): IdMarkerSet {
-  const records = idMarkerRecords(ledger, kind);
-  const ids = new Set<number>();
-  const problems: IdMarkerSet["problems"] = [];
+function idMarkerSet<T>(records: IdMarkerRecord<T>[], kind: IdMarkerKind): IdMarkerSet<T> {
+  const ids = new Set<T>();
+  const problems: IdMarkerSet<T>["problems"] = [];
   records.forEach((record, index) => {
     for (const id of record.ids ?? []) ids.add(id);
     if (!record.ids) {
@@ -769,21 +826,31 @@ function idMarkerSet(ledger: { lines: string[]; sections: Section[] }, kind: IdM
 }
 
 /** Ids removed from the tables by `expunge`: never allocated again (spec §11 B2). */
-export function expungedIds(ledger: { lines: string[]; sections: Section[] }): IdMarkerSet {
-  return idMarkerSet(ledger, "expunged");
+export function expungedIds(ledger: Preamble): RetirementFacts {
+  const existing = retirementCache.get(ledger.lines);
+  if (existing) return existing;
+  const marker = idMarkerSet(idMarkerRecords(ledger, "expunged"), "expunged");
+  let max = 0;
+  const suffixedBases = new Set<number>();
+  for (const id of marker.ids) {
+    const base = retirementBase(id);
+    max = Math.max(max, base);
+    if (typeof id === "string") suffixedBases.add(base);
+  }
+  const facts = { ...marker, max, suffixedBases };
+  retirementCache.set(ledger.lines, facts);
+  return facts;
 }
 
 /** Ids `new` stepped over because prose cited them (spec §11 S3). */
-export function skippedIds(ledger: { lines: string[]; sections: Section[] }): IdMarkerSet {
-  return idMarkerSet(ledger, "skipped");
+export function skippedIds(ledger: Preamble): IdMarkerSet<number> {
+  return idMarkerSet(idMarkerRecords(ledger, "skipped"), "skipped");
 }
 
 /** The highest id allocation must stay above: table rows, high-water mark and expunged ids. */
 export function allocatedMax(ledger: ReturnType<typeof parseLedger>): number {
   const highWater = highWaterRecords(ledger).reduce((top, record) => Math.max(top, record.value ?? 0), 0);
-  let max = Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater);
-  for (const id of expungedIds(ledger).ids) max = Math.max(max, id);
-  return max;
+  return Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater, expungedIds(ledger).max);
 }
 
 /**
@@ -795,9 +862,11 @@ export function allocatedMax(ledger: ReturnType<typeof parseLedger>): number {
  * `ids` included (spec §11 B2). `lines` may differ from `ledger.lines` only
  * after the first H2: preamble line numbers come from `ledger`.
  */
-export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: IdMarkerKind, ids: number[]): string[] {
+export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: "skipped", ids: number[]): string[];
+export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: "expunged", ids: RetirementId[]): string[];
+export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: IdMarkerKind, ids: RetirementId[]): string[] {
   const records = idMarkerRecords(ledger, kind);
-  const marker = ids.length ? `<!-- issuemd:${kind}: ${formatIdRanges(ids)} -->` : undefined;
+  const marker = ids.length ? `<!-- issuemd:${kind}: ${formatRetirementIds(ids)} -->` : undefined;
   const out = [...lines];
   if (records.length > 0) {
     for (const record of records.slice(1).reverse()) out.splice(record.line - 1, 1);
@@ -813,7 +882,7 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
     out.splice(after, 0, marker);
     return out;
   }
-  const value = ids.reduce((top, id) => Math.max(top, id), allocatedMax(ledger));
+  const value = ids.reduce<number>((top, id) => Math.max(top, retirementBase(id)), allocatedMax(ledger));
   const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
   const at = firstH2 > 1 && lines[firstH2 - 2]?.trim() === "" ? firstH2 - 1 : firstH2;
   out.splice(at - 1, 0, `${HIGH_WATER_MARKER} ${value} -->`, marker);

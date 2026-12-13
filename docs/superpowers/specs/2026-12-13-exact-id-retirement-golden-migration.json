@@ -1,0 +1,145 @@
+{
+  "reason": "Suffix retirement help, exact missing ID response, and merge-target recovery guidance",
+  "entries": [
+    {
+      "id": "00b075475522d1db",
+      "retired": false,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 0,
+      "afterCode": 0,
+      "changed": [
+        "stdout"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "2137804aa414c1c0",
+      "retired": false,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 2,
+      "afterCode": 1,
+      "changed": [
+        "stderr"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "retired": true,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 0,
+      "afterCode": 0,
+      "changed": [
+        "stdout"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "765132199c7986ae",
+      "retired": false,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 0,
+      "afterCode": 0,
+      "changed": [
+        "stdout"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "991ebe4f82f69ab0",
+      "retired": true,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 2,
+      "afterCode": 2,
+      "changed": [
+        "stderr"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "retired": false,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 0,
+      "afterCode": 0,
+      "changed": [
+        "stdout"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "b1ce841be1d63978",
+      "retired": true,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 0,
+      "afterCode": 0,
+      "changed": [
+        "stdout"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "c687d7621099f769",
+      "retired": true,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 2,
+      "afterCode": 2,
+      "changed": [
+        "stderr"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "d55d740115c61ef2",
+      "retired": true,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 2,
+      "afterCode": 2,
+      "changed": [
+        "stderr"
+      ],
+      "filesUnchanged": true
+    },
+    {
+      "id": "ec3df9303143a65e",
+      "retired": true,
+      "platforms": [
+        "default",
+        "win32"
+      ],
+      "beforeCode": 0,
+      "afterCode": 0,
+      "changed": [
+        "stdout"
+      ],
+      "filesUnchanged": true
+    }
+  ]
+}

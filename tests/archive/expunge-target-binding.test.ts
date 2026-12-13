@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
 import { lockPath } from "../../src/lock.js";
+import { expungeOperationDestination, resolveExpungeDestination } from "../../src/expunge-destination.js";
+import { operationDigest } from "../../src/preview-operation.js";
 import { canonical, tempDir } from "../kit.js";
 
 // Round 74 Task 9c (owner decision 2026-12-09): `expunge --to TARGET`'s
@@ -127,4 +129,18 @@ test("a target edited while the preview plans is named as such, not as a differe
   expect(result.code).toBe(4);
   expect(result.stderr).toContain("expunge: --to target changed while planning; re-run --dry-run\n");
   expect(result.stderr).not.toContain("different destination");
+});
+
+test("a pre-suffix numeric token cannot rewrite a newly recognized mixed destination", async () => {
+  const { file, target } = ledger();
+  const text = canonical.replace("## 怎么用", '<!-- issuemd:expunged-to: 1,5b path="closed.md" -->\n\n## 怎么用');
+  writeFileSync(file, text);
+  const token = await preview(file, target, "5");
+  const destination = resolveExpungeDestination(target);
+  if ("refusal" in destination) throw new Error(destination.refusal);
+  const to = expungeOperationDestination(destination.path, destination.dirStat, "absent");
+  const legacy = token.slice(0, -16) + operationDigest("expunge", ["5"], { to });
+  await refusedAfter(file, target, legacy);
+  expect((await run([...expungeArgs(file, target, "5"), "--if-unchanged", token])).code).toBe(0);
+  expect(readFileSync(file, "utf8")).toContain('<!-- issuemd:expunged-to: 1,5,5b path="closed.md" -->');
 });

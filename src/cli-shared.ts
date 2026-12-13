@@ -1,3 +1,4 @@
+import { exactKey, parseExactId } from "./issue-id.js";
 /**
  * Small, CLI-wide helpers that depend only on the standard library or on
  * modules outside `cli.ts`: argument merging, archive-name hints and the two "this ledger cannot be used"
@@ -16,7 +17,7 @@ import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, typ
 import type { ReadSetEntry } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
 import { shellQuote } from "./cli-text.js";
-import { expungedIds, type parseLedger } from "./ledger.js";
+import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
 import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
 import { STATUS_CLASSES } from "./statuses.js";
@@ -292,9 +293,10 @@ export function statusCategory(status: string): "open" | "closed" | undefined {
     : undefined;
 }
 
-/** A plain numeric id named by the expunged marker (suffixed ids are never expunged). */
+/** An exact canonical ID reserved by the expunged marker. */
 export function isExpunged(ledger: ReturnType<typeof parseLedger>, id: string): boolean {
-  return /^[1-9]\d*$/.test(id) && expungedIds(ledger).ids.has(Number(id));
+  const exact = parseExactId(id);
+  return exact !== undefined && exactKey(exact) === id && expungedIds(ledger).ids.has(retirementId(exact));
 }
 
 /** A failure can carry the decoded destination alongside its human-readable message. */

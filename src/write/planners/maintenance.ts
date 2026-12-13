@@ -3,11 +3,9 @@
  *
  * `prune`: delete an issue's kept-body archive from 附录, or with `--to-archive` move it into a frame (leaving a
  * pointer; the executor publishes the frame). The `--dry-run` xor `--confirm --if-unchanged` guard is the executor's.
- *
- * `expunge`: remove closed rows (and their attachments) and move them to the plain Markdown file `--to` names.
- * The target is read through `snap.peek` and published by the executor under the ledger lock before the ledger
- * is written (`WritePlan.target`), with its own words for a crash after it landed. The preview-required guard
- * is the executor's.
+ * `expunge`: move closed rows and attachments to Markdown at `--to`.
+ * `snap.peek` captures the target; the executor publishes it under the ledger
+ * lock before writing the ledger, and handles the preview gate and crash receipt.
  */
 import { createdNote } from "../../cli-commit.js";
 import { err, type CliResult } from "../../cli-result.js";
@@ -16,7 +14,7 @@ import { freedIds, freedIdList } from "../../drop.js";
 import { terminate } from "../../edit-plan.js";
 import { joinDocument } from "../../io.js";
 import {
-  archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, closedPhysicalRows, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
+  archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, closedPhysicalRows, ID_MARKER_LIMIT, locateArchivePayload, parseLedger, retirementId, type ArchivePruneTarget, type Diagnostic,
 } from "../../ledger.js";
 import { checkParsedLedger, unlinkedEvidence } from "../../ledger-check.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
@@ -25,7 +23,8 @@ import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { expungedRefusal } from "../../cli-shared.js";
 import { receiptIds } from "../../cli-format.js";
 import { differentExpungeAliasPath, inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
-import { expungeConservationProblem, planExpunge, targetTailDiff } from "../../expunge.js";
+import { expungeConservationProblem, planExpunge, removedAttachmentLine, targetTailDiff } from "../../expunge.js";
+import { parseExactId } from "../../issue-id.js";
 import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 
 type PruneInput = { idText: string; toArchive: boolean };
@@ -163,9 +162,10 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
       ? `${verb}: --to target changed while planning; re-run --dry-run\n`
       : `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
-  const destination = { ids: plan.ids.map(Number), path: prepared.recordedPath };
+  const destination = { ids: plan.ids.map((id) => retirementId(parseExactId(id)!)), path: prepared.recordedPath };
   const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
   const lines = setExpungeTo(plan.lines, destinations, destination);
+  if (!lines) return err(`${verb}: the expunge destination record would exceed the ${ID_MARKER_LIMIT}-id limit; nothing written\n`, 3);
   const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
   // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
@@ -196,7 +196,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
     plan.rows.map((row) => `  ${row}\n`).join("") + carried +
     `  ${dry ? "records" : "recorded"} the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n` +
     (alternate === undefined ? "" : `  writes to ${JSON.stringify(prepared.path)}; interpreting the marker from the supplied directory would give ${JSON.stringify(alternate)}\n`);
-  const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
+  const removedLine = (line: number) => removedAttachmentLine(plan.removed, line);
   const extra = {
     expunged: plan.ids,
     attachments: plan.attachments.map(({ id, chunks }) => ({ id, blocks: chunks.length, lines: chunks.reduce((total, chunk) => total + chunk.length, 0) })),

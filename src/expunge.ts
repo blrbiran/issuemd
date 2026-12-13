@@ -29,17 +29,17 @@ export { resolveExpungeDestination };
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { archiveHeaderLedger, directoryEntries, fileId, type ArchiveRead } from "./archive-file.js";
-import { inventoryCloseNotes } from "./close-notes.js";
-import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { expungedDestination } from "./expunge-to.js";
+import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type ArchiveRead } from "./archive-file.js";
+import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
+import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
-import { compareIds, idText, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
+import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
-  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, bodyBlocks, expungedIds, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
-  mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, setIdMarker, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
+  mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
-import { findRow, spanText } from "./ledger-read.js";
+import { spanText } from "./ledger-read.js";
 import { closesTopLevelFence, openTopLevelFence } from "./scan.js";
 import { unifiedDiff } from "./write.js";
 
@@ -76,20 +76,37 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     const at = marker.problems.map(({ line }) => `L${line}`).join(", ");
     return { error: `E133 at ${at}: the expunged id marker cannot be read; repair it before expunging more ids`, code: 3 };
   }
-  const wanted = [...new Set(ids)];
-  const rows = new Map<number, { id: string; line: number }>();
-  for (const given of wanted) {
-    const parsed = parseId(given);
+  const skipped = skippedIds(ledger).problems[0];
+  if (skipped) return { error: `E133 at L${skipped.line}: ${skipped.message}; repair it before expunging more ids`, code: 3 };
+  const wanted = new Map<string, ExactId>();
+  for (const given of ids) {
+    const parsed = parseExactId(given);
     if (!parsed) return { error: `'${given}' is not an issue id`, code: 2 };
-    if (parsed.suffix) {
-      return { error: `#${given} has a suffix; the expunged marker records whole numbers only, so suffixed ids cannot be expunged`, code: 2 };
+    wanted.set(exactKey(parsed), parsed);
+    if (wanted.size > ID_MARKER_LIMIT) return { error: `expunge selects more than ${ID_MARKER_LIMIT} ids`, code: 2 };
+  }
+  const selected = new IdSet([...wanted.values()].map(singletonSpan));
+  const holders = new Map<string, { row: LedgerRow; span: IdSpan; table: "open" | "closed" }>();
+  const ambiguous = new Set<string>();
+  for (const table of ["open", "closed"] as const) {
+    for (const row of ledger.rows[table]) for (const span of row.ids) {
+      for (const overlap of selected.overlaps(span)) for (let base = overlap.start; base <= overlap.end; base++) {
+        const id = exactKey({ base, suffix: span.suffix });
+        if (holders.has(id)) ambiguous.add(id);
+        else holders.set(id, { row, span, table });
+      }
     }
-    const id = String(parsed.start);
-    if ([...rows.values()].some((row) => row.id === id)) continue;
-    const found = findRow(ledger, id);
+  }
+  const unreadable = new IdSet(ledger.unreadable.flatMap(({ ids }) => ids ?? []));
+  const rows: { id: string; line: number; criteria: string }[] = [];
+  for (const [id, parsed] of wanted) {
+    const found = holders.get(id);
+    if (unreadable.has(singletonSpan(parsed))) {
+      return { error: `#${id} is held by an unreadable row; repair the row before expunging it`, code: 3 };
+    }
     if (!found) {
-      if (marker.ids.has(parsed.start)) {
-        const { path, suffix, notes } = expungedDestination(ledger, parsed.start);
+      if (marker.ids.has(retirementId(parsed))) {
+        const { path, suffix, notes } = expungedDestination(ledger, id);
         return { error: `#${id} is already expunged${suffix}; nothing to do`, code: 2, expungedTo: path, notes };
       }
       return { error: `no such issue: ${id}`, code: 1 };
@@ -97,16 +114,18 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     if (found.table === "open") {
       return { error: `#${id} is open; only closed rows can be expunged. Choose the appropriate closed status and preview closing it (see issuemd close --help)`, code: 2 };
     }
-    if (found.inRange || found.row.ids.length !== 1) {
+    if (found.span.start !== found.span.end || found.row.ids.length !== 1) {
       const what = found.row.ids.length > 1 ? `shares a row with other ids (${found.row.ids.map(spanText).join(", ")})` : `is inside the range ${spanText(found.span)}`;
-      return { error: `#${id} ${what}; expunge takes single-id rows. Split the row first: issuemd split ${file} ${id}`, code: 2 };
+      const remedy = rowMembers(found.row) <= SPLIT_ID_LIMIT ? `Split the row first: issuemd split ${file} ${id}` : "Separate the row by hand, preserving each exact id";
+      return { error: `#${id} ${what}; expunge takes single-id rows. ${remedy}`, code: 2 };
     }
-    rows.set(found.row.line, { id, line: found.row.line });
+    if (ambiguous.has(id)) return { error: `#${id} appears in more than one row; repair its ownership before expunging it`, code: 3 };
+    rows.push({ id, line: found.row.line, criteria: found.row.criteria });
   }
-  const ordered = [...rows.values()].sort((left, right) => left.line - right.line);
+  const ordered = rows.sort((left, right) => left.line - right.line);
   const mergeRefusal = danglingMergeRefusal(ledger, ordered);
   if (mergeRefusal) return { error: mergeRefusal, code: 2 };
-  const evidence = expungeEvidence(ledger, new Set(ordered.map(({ id }) => id)), readArchive);
+  const evidence = expungeEvidence(ledger, new Set(wanted.keys()), readArchive);
   if (typeof evidence === "string") return { error: evidence, code: 3 };
   const notes = inventoryCloseNotes(ledger);
   if (notes.problems.length > 0) {
@@ -114,28 +133,44 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     return { error: `the close-note history is damaged (W273 at ${at}); repair it before expunging, so the move can be proven`, code: 3 };
   }
   // Each id's attachments: refusals first, then the line ranges.
-  const owned: { id: string; range: Range }[] = evidence;
+  const owned = evidence;
   const blocked: string[] = [];
-  for (const { id } of ordered) {
-    const found = attachmentRanges(ledger, notes, id);
+  const attachmentFacts = indexAttachments(ledger, notes, wanted);
+  for (const { id, criteria } of ordered) {
+    if (wanted.get(id)!.suffix !== "" && criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) && !attachmentFacts.criteria.has(id)) {
+      blocked.push(`#${id} cannot be expunged: its criteria cell names moved text but it lacks a criteria pointer (W278)`);
+      continue;
+    }
+    const found = attachmentRanges(ledger, attachmentFacts, id);
     if ("refusal" in found) blocked.push(`#${id} cannot be expunged: it ${found.refusal}`);
-    else owned.push(...found.ranges.map((range) => ({ id, range })));
+    else for (const range of found.ranges) owned.push({ id, range });
   }
   if (blocked.length > 0) return { error: `${blocked.join(". ")}. The row stays`, code: 3 };
   owned.sort((left, right) => left.range.start - right.range.start);
-  for (let index = 1; index < owned.length; index++) {
-    const previous = owned[index - 1]!;
-    const current = owned[index]!;
-    if (current.range.start > previous.range.end) continue;
+  const exclusive: typeof owned = [];
+  for (const current of owned) {
+    const previous = exclusive.at(-1);
+    if (!previous || current.range.start > previous.range.end) {
+      exclusive.push(current);
+      continue;
+    }
     if (current.id !== previous.id) {
       return { error: `#${current.id}'s attachments overlap #${previous.id}'s at L${current.range.start}; nothing can be moved safely`, code: 3 };
     }
     previous.range = { start: previous.range.start, end: Math.max(previous.range.end, current.range.end) };
-    owned.splice(index--, 1);
+  }
+  const proof = verifyRemovedPointers(attachmentFacts, exclusive, wanted, readArchive);
+  if (proof) return { error: proof, code: 3 };
+  const removed = exclusive.map(({ range }) => range);
+  const byOwner = new Map<string, Range[]>();
+  for (const { id, range } of exclusive) {
+    const group = byOwner.get(id) ?? [];
+    group.push(range);
+    byOwner.set(id, group);
   }
   const attachments: Attachment[] = [];
   for (const { id } of ordered) {
-    const own = owned.filter((entry) => entry.id === id).map(({ range }) => range);
+    const own = byOwner.get(id) ?? [];
     // Contiguous runs of one id become one chunk.
     const merged: Range[] = [];
     for (const range of own) {
@@ -146,21 +181,25 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     if (merged.length > 0) attachments.push({ id, chunks: merged.map(({ start, end }) => ledger.lines.slice(start - 1, end)) });
   }
 
-  const drop = deletionMask(ledger, owned.map(({ range }) => range));
+  const drop = deletionMask(ledger, removed);
   for (const { line } of ordered) drop[line - 1] = true;
   const lines = ledger.lines.filter((_, index) => !drop[index]);
-  const added = ordered.map(({ id }) => Number(id)).filter((id) => !marker.ids.has(id));
-  // Only a new id changes the marker: a rerun after a crash leaves it byte for byte.
-  const candidate = added.length > 0 ? setIdMarker(lines, ledger, "expunged", [...marker.ids, ...added]) : lines;
+  const added = [...wanted.values()].map(retirementId).filter((id) => !marker.ids.has(id));
+  const retired = [...marker.ids, ...added];
+  if (added.length > 0 && boundedRetirementList(retired) === undefined) {
+    return { error: `the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit`, code: 3 };
+  }
+  // An already recorded selection leaves the marker byte for byte.
+  const candidate = added.length > 0 ? setIdMarker(lines, ledger, "expunged", retired) : lines;
   const closed = ledger.sections.find((section) => section.level === 2 && section.title === "已关闭")!;
   const table = ledger.blocks.find((block) => block.line > closed.line_start && block.line <= closed.line_end)!;
   return {
     lines: candidate,
-    ids: [...ordered].sort((left, right) => Number(left.id) - Number(right.id)).map(({ id }) => id),
+    ids: [...wanted.values()].map(singletonSpan).sort(compareIds).map(idText),
     rows: ordered.map(({ line }) => ledger.lines[line - 1]!),
     header: [ledger.lines[table.line - 1]!, ledger.lines[table.line]!],
     attachments,
-    removed: owned.map(({ range }) => range),
+    removed,
   };
 }
 
@@ -184,13 +223,13 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
   // Only closed rows can be expunged (checked above), so open rows all stay.
   const remainingClosed = ledger.rows.closed.filter((row) => !removedLines.has(row.line));
   const remaining = [...ledger.rows.open, ...remainingClosed];
-  const holders = [...ledger.rows.open, ...ledger.rows.closed];
-  const covered = (rows: readonly LedgerRow[], id: IdSpan) => rows.some((row) => row.ids.some((span) => spanCovers(span, id)));
+  const holders = new IdSet([...ledger.rows.open, ...ledger.rows.closed].flatMap(({ ids }) => ids));
+  const kept = new IdSet(remaining.flatMap(({ ids }) => ids));
   const dangling = remainingClosed
     .filter((row) => row.status === "并入")
     .flatMap((row) => {
       const target = mergeTargetOf(row);
-      return target && covered(holders, target) && !covered(remaining, target) ? [{ row, target }] : [];
+      return target && holders.has(target) && !kept.has(target) ? [{ row, target }] : [];
     });
   if (dangling.length === 0) return undefined;
   // Most affected target first, then by target id, then by the dependent row.
@@ -201,35 +240,83 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
     compareIds(left.target, right.target) || left.row.line - right.row.line);
   const named = dangling.slice(0, 5).map(({ row, target }) => {
     const merged = idText(target);
-    // The hint must be a valid command for the shape it names (not a promise
-    // that split's own limits accept this row). A single plain id goes with
-    // "add"; a plain multi-id row has a one-step `split`; a suffixed member or
-    // a row wider than split takes has only the manual route.
+    // Split can separate shared rows of exact IDs within its own limit.
     const only = row.ids[0]!;
-    const plain = row.ids.length === 1 && only.start === only.end && only.suffix === "";
-    const members = row.ids.reduce((total, span) => total + (span.end - span.start + 1), 0);
-    const splittable = row.ids.every((span) => span.suffix === "") && members <= SPLIT_ID_LIMIT;
-    const remedy = plain
+    const singleton = row.ids.length === 1 && only.start === only.end;
+    const remedy = singleton
       ? `add ${idText(only)} to the ids, or keep ${merged}`
-      : splittable
+      : rowMembers(row) <= SPLIT_ID_LIMIT
         ? `split ${row.ids.map(spanText).join(", ")} first (issuemd split FILE ${idText(only)}), then expunge it with the target, or keep ${merged}`
-        : `split the source row into plain single ids by hand, then expunge it with the target, or keep #${merged}`;
+        : `split the source row into single ids by hand, preserving each exact id, then expunge it with the target, or keep #${merged}`;
     return `#${idText(only)} is merged into #${merged}; expunging #${merged} would leave it dangling (W210); ${remedy}`;
   });
   if (dangling.length > 5) named.push(`… and ${dangling.length - 5} more`);
   return named.join("\n  ");
 }
 
-/** One id's attachment line ranges, or why it cannot be expunged (spec §11 S1 as ruled for Task 2). */
-function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryCloseNotes>, id: string): { ranges: Range[] } | { refusal: string } {
+const rowMembers = (row: LedgerRow): number => row.ids.reduce((total, span) => total + (span.end - span.start + 1), 0);
+
+type AttachmentPointer = { kind: string; key: string; sha16: string; line: number; appendix?: true; labelled?: boolean };
+
+/** Build the attachment inventory once for the selected set. */
+function indexAttachments(ledger: Ledger, notes: ReturnType<typeof inventoryCloseNotes>, selected: ReadonlyMap<string, unknown>) {
+  const ranges = new Map<string, Range[]>();
+  const add = (id: string | undefined, start: number, end = start) => {
+    if (id === undefined || !selected.has(id)) return;
+    const group = ranges.get(id) ?? [];
+    group.push({ start, end });
+    ranges.set(id, group);
+  };
+  const pointers = new Map<number, AttachmentPointer>();
+  const criteria = new Set<string>();
+  const capture = ({ kind, id, sha16, line }: ReturnType<typeof archivedPointers>[number], appendix?: true) => {
+    pointers.set(line, { kind, key: id, sha16, line, appendix });
+  };
+  for (const pointer of archivedPointers(ledger)) {
+    if (pointer.kind === "criteria") criteria.add(pointer.id);
+    capture(pointer, true);
+    add(pointer.id, pointer.line);
+  }
+  for (const marker of inPlaceMarkers(ledger)) capture(marker);
+  const foreignEvidence = new Map<string, number>();
+  for (const marker of strayEvidenceMarkers(ledger)) {
+    capture(marker);
+    if (!selected.has(marker.id)) continue;
+    if (marker.owner !== undefined) {
+      foreignEvidence.set(marker.id, marker.line);
+      continue;
+    }
+    const { line, id } = marker;
+    const next = parseArchivedMarker(ledger.lines[line] ?? "");
+    const sameBlock = next?.kind === "evidence" && next.id === id;
+    const label = POINTER_LABEL_LINE.test(ledger.lines[line - 2] ?? "") &&
+      (sameBlock || !(ledger.lines[line] ?? "").startsWith("<!-- issuemd:archived "));
+    add(id, label ? line - 1 : line, line);
+  }
+  for (const { id, start, end } of inventoryCriteriaItemsRecords(ledger).records) add(id, start, end);
+  for (const { id, start, end } of notes.notes) add(id, start, end);
+  for (const { id, key, sha16, labelled, line } of notes.pointers) {
+    pointers.set(line, { kind: "close-note", key, sha16, line, labelled });
+    const label = labelled && POINTER_LABEL_LINE.test(ledger.lines[line - 2] ?? "");
+    add(id, label ? line - 1 : line, line);
+  }
+  for (const record of lostRecordLines(ledger)) add(lostRecordOwner(record), record.line);
+  const inventory = archiveInventory(ledger);
+  const kept = new Set([...inventory.archives, ...inventory.hiddenArchives].map(({ id }) => id));
+  return { ranges, kept, foreignEvidence, pointers, criteria };
+}
+
+/** One id's provably owned line ranges. */
+function attachmentRanges(ledger: Ledger, facts: ReturnType<typeof indexAttachments>, id: string): { ranges: Range[] } | { refusal: string } {
   const at = (lines: number[]) => lines.map((line) => `L${line}`).join(", ");
   const body = bodyBlocksFor(ledger, id);
   if (body.length > 0) {
     return { refusal: `still has a body under ## 正文 (${at(body.map(({ line }) => line))}); a closed issue's body belongs in 附录 or the archive file — repair it by hand first` };
   }
-  const ranges: Range[] = [];
-  const inventory = archiveInventory(ledger);
-  if (inventory.archives.some((archive) => archive.id === id) || inventory.hiddenArchives.some((hidden) => hidden.id === id)) {
+  const foreign = facts.foreignEvidence.get(id);
+  if (foreign !== undefined) return { refusal: `has an evidence pointer inside another issue's body (L${foreign}); move it by hand first` };
+  const ranges = facts.ranges.get(id) ?? [];
+  if (facts.kept.has(id)) {
     const kept = prunableArchive(ledger, id);
     if (kept.refusal) {
       const where = kept.refusal.lines.length ? ` (${at(kept.refusal.lines)})` : "";
@@ -237,36 +324,60 @@ function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryClos
     }
     ranges.push({ start: kept.target.start, end: kept.target.end });
   }
-  const inKept = (line: number) => ranges.some(({ start, end }) => line >= start && line <= end);
-  for (const pointer of archivedPointers(ledger)) if (pointer.id === id) ranges.push({ start: pointer.line, end: pointer.line });
-  // Evidence pointers of this id outside its kept body: only stray ones
-  // outside every body may go (one inside another issue's body is that issue's text).
-  const bodies = bodyBlocks(ledger);
-  const evidence = [...inPlaceMarkers(ledger), ...strayEvidenceMarkers(ledger)]
-    .filter((marker) => marker.kind === "evidence" && marker.id === id && !inKept(marker.line));
-  for (const line of [...new Set(evidence.map((marker) => marker.line))]) {
-    if (bodies.some((block) => line > block.line && line <= block.end)) {
-      return { refusal: `has an evidence pointer inside another issue's body (L${line}); move it by hand first` };
+  return { ranges };
+}
+
+/** An exact move may remove only its own provably readable pointers. */
+function verifyRemovedPointers(
+  facts: ReturnType<typeof indexAttachments>, removed: readonly { id: string; range: Range }[],
+  selected: ReadonlyMap<string, ExactId>, readArchive: () => ArchiveRead,
+): string | undefined {
+  if (![...selected.values()].some(({ suffix }) => suffix !== "")) return undefined;
+  const claims = new Map<string, number>();
+  const leaving: AttachmentPointer[] = [];
+  const claimKey = ({ kind, key, sha16, appendix }: AttachmentPointer) =>
+    appendix || kind === "close-note" ? `${kind}\0${key}` : `${kind}\0${key}\0${sha16}`;
+  let rangeAt = 0;
+  for (const pointer of [...facts.pointers.values()].sort((a, b) => a.line - b.line)) {
+    const { kind, key, line } = pointer;
+    while (removed[rangeAt] && removed[rangeAt]!.range.end < line) rangeAt++;
+    const attachment = removed[rangeAt];
+    if (attachment && attachment.range.start <= line) {
+      const owner = frameIssueId(kind, key);
+      if (!owner || exactKey(owner) !== attachment.id) {
+        return `removing #${attachment.id}'s attachments would also remove another owner's archive pointer ${kind} ${key} at L${line}`;
+      }
+      leaving.push(pointer);
     }
-    const next = parseArchivedMarker(ledger.lines[line] ?? "");
-    const sameBlock = next?.kind === "evidence" && next.id === id;
-    const label = POINTER_LABEL_LINE.test(ledger.lines[line - 2] ?? "") &&
-      (sameBlock || !(ledger.lines[line] ?? "").startsWith("<!-- issuemd:archived "));
-    ranges.push({ start: label ? line - 1 : line, end: line });
+    const claim = claimKey(pointer);
+    claims.set(claim, (claims.get(claim) ?? 0) + 1);
   }
-  for (const record of inventoryCriteriaItemsRecords(ledger).records) if (record.id === id) ranges.push({ start: record.start, end: record.end });
-  for (const note of notes.notes) if (note.id === id) ranges.push({ start: note.start, end: note.end });
-  for (const pointer of notes.pointers) {
-    if (pointer.id !== id) continue;
-    // The block's `**外移记录**` label sits above its first marker only.
-    const label = pointer.labelled && POINTER_LABEL_LINE.test(ledger.lines[pointer.line - 2] ?? "");
-    ranges.push({ start: label ? pointer.line - 1 : pointer.line, end: pointer.line });
+  if (leaving.length === 0) return undefined;
+  const archive = readArchive();
+  const lookup = archive.parsed && !archive.problem && archive.parsed.problems.length === 0 && archive.parsed.tornTail == null
+    ? indexFrameLookup(archive.parsed) : undefined;
+  for (const pointer of leaving) {
+    const { kind, key, sha16, line, appendix, labelled } = pointer;
+    const match = lookup?.(kind, key, sha16);
+    if (claims.get(claimKey(pointer)) !== 1 || !match || !("frame" in match) ||
+        (kind === "body" && appendix && facts.kept.has(key)) ||
+        (kind === "close-note" && (!labelled || !parseMovedNotePayload(key, match.frame.payload)))) {
+      return `archive pointer ${kind} ${key} at L${line} cannot be verified uniquely (W278); repair it before expunging`;
+    }
   }
-  // Round 41 J2: the id's lost-record lines (sync --archive-lost) go with it.
-  for (const record of lostRecordLines(ledger)) {
-    if (lostRecordOwner(record) === id && !inKept(record.line)) ranges.push({ start: record.line, end: record.line });
+  return undefined;
+}
+
+/** Allow-list lookup over the plan's sorted, disjoint attachment ranges. */
+export function removedAttachmentLine(ranges: readonly Range[], line: number): boolean {
+  let low = 0;
+  let high = ranges.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (ranges[mid]!.end < line) low = mid + 1;
+    else high = mid;
   }
-  return { ranges: ranges.sort((left, right) => left.start - right.start) };
+  return ranges[low] !== undefined && ranges[low]!.start <= line;
 }
 
 /**
@@ -279,7 +390,7 @@ function attachmentRanges(ledger: Ledger, notes: ReturnType<typeof inventoryClos
  */
 export function expungeConservationProblem(before: Ledger, after: Ledger, plan: Pick<ExpungePlan, "ids" | "removed">): string | undefined {
   const ids = new Set(plan.ids);
-  const removedLine = (line: number) => plan.removed.some(({ start, end }) => line >= start && line <= end);
+  const removedLine = (line: number) => removedAttachmentLine(plan.removed, line);
   const bag = (items: string[]) => items.sort().join("\n");
   const pointers = (ledger: Ledger, filter: (line: number, id: string) => boolean) => bag([
     ...archivedPointers(ledger).filter(({ line, id }) => filter(line, id)).map(({ line }) => ledger.lines[line - 1]!),
@@ -303,7 +414,7 @@ export function expungeConservationProblem(before: Ledger, after: Ledger, plan: 
   if (archivePayloadSnapshot(before, ids) !== archivePayloadSnapshot(after) || archiveFramingSnapshot(before, ids) !== archiveFramingSnapshot(after)) {
     return "another kept-body archive's payload or framing would change";
   }
-  if (plan.ids.some((id) => archiveInventory(after).archives.some((archive) => archive.id === id))) return "an expunged id's kept body would remain";
+  if (archiveInventory(after).archives.some(({ id }) => ids.has(id))) return "an expunged id's kept body would remain";
   return undefined;
 }
 
@@ -431,9 +542,14 @@ export function prepareExpungeTarget(
   }
   const finalNewline = text.endsWith("\n");
   const lines = (finalNewline ? text.slice(0, -1) : text).split("\n");
+  const wanted = new Map(rows.map((row) => [exportedRowIds(splitCells(row)[0]) as string, row]));
+  const exactExport = [...wanted.keys()].some((id) => /[a-z]$/.test(id));
   const generatedOwner = /^# Expunged rows from (.+)$/.exec(lines[0] ?? "")?.[1];
   if (generatedOwner !== undefined && generatedOwner !== basename(ledgerReal)) {
     return { refusal: `--to '${target}' belongs to another ledger ('${generatedOwner}'); name a different file`, code: 3 };
+  }
+  if (exactExport && (generatedOwner === undefined || lines[1] !== "")) {
+    return { refusal: `--to '${target}' is not a verifiable generated export; name a new file`, code: 3 };
   }
   const headerAt = generatedOwner !== undefined ? 2 : lines.findIndex((line) => line.trimStart().startsWith("|"));
   const found = headerAt < 0 || headerAt + 1 >= lines.length ? undefined : [lines[headerAt]!, lines[headerAt + 1]!];
@@ -449,30 +565,28 @@ export function prepareExpungeTarget(
   // An interrupted publication can only be resumed from the exact planned row.
   // A matching id in another row isn't a de-duplication key for different bytes.
   const present = new Set<string>();
-  const wanted = new Map(rows.map((row) => [parseIds(splitCells(row)[0]!)![0]!.start, row]));
-  const sorted = [...wanted.keys()].sort((a, b) => a - b);
+  const selection = new IdSet([...wanted.keys()].map((id) => parseId(id)!));
   for (const line of lines.slice(headerAt + 2, tableEnd + 1)) {
-    for (const id of parseIds(splitCells(line)[0] ?? "") ?? []) {
-      if (id.suffix) continue;
-      let lo = 0, hi = sorted.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (sorted[mid]! < id.start) lo = mid + 1;
-        else hi = mid;
+    const identity = exportedRowIds(splitCells(line)[0]);
+    let conflict: string | undefined;
+    if (Array.isArray(identity)) {
+      for (const span of identity) {
+        const base = selection.firstOverlap(span);
+        if (base !== undefined) { conflict = exactKey({ base, suffix: span.suffix }); break; }
       }
-      const first = sorted[lo];
-      if (first == null || first > id.end) continue;
-      if (wanted.get(first) !== line || present.has(line)) {
-        return { refusal: `--to '${target}' already has a conflicting or duplicate row for #${first}; name a different file`, code: 3 };
-      }
-      present.add(line);
+    } else if (identity !== undefined && wanted.has(identity)) {
+      if (wanted.get(identity) !== line || present.has(line)) conflict = identity;
+      else present.add(line);
+    }
+    if (conflict !== undefined) {
+      return { refusal: `--to '${target}' already has a conflicting or duplicate row for #${conflict}; name a different file`, code: 3 };
     }
   }
   const fresh = rows.filter((row) => !present.has(row));
-  const existing = attachmentSections(lines.slice(tableEnd + 1));
+  const { sections: existing, hiddenEnd } = attachmentSections(lines.slice(tableEnd + 1));
   const hasAttachment = new Set(attachments.map(({ id }) => id));
   for (const [id, row] of wanted) {
-    if (existing.has(String(id)) !== (present.has(row) && hasAttachment.has(String(id)))) {
+    if (existing.has(id) !== (present.has(row) && hasAttachment.has(id))) {
       return { refusal: `--to '${target}' has an incomplete row and attachment pair for #${id}; name a different file`, code: 3 };
     }
   }
@@ -490,6 +604,7 @@ export function prepareExpungeTarget(
         code: 3,
       };
     }
+    if (exactExport && hiddenEnd) return { refusal: `--to '${target}' ends in a block that would hide the attachment; name a different file`, code: 3 };
     next += (next.endsWith("\n") || next === "" ? "" : "\n") + `\n${section}`;
     appendedAttachments++;
   }
@@ -507,33 +622,40 @@ export function prepareExpungeTarget(
  * the next unfenced H1/H2 or EOF, trailing blank lines dropped, `\n`-terminated
  * like `attachmentSection` writes it.
  */
-function attachmentSections(lines: readonly string[]): Map<string, string[]> {
+function attachmentSections(lines: readonly string[]): { sections: Map<string, string[]>; hiddenEnd: boolean } {
   const out = new Map<string, string[]>();
   let fence: ReturnType<typeof openTopLevelFence>;
   let current: { id: string; lines: string[] } | undefined;
+  let htmlEnd: RegExp | "blank" | undefined;
   const flush = () => {
     if (!current) return;
     const body = [...current.lines];
     while (body.length > 0 && body.at(-1) === "") body.pop();
-    out.set(current.id, [...(out.get(current.id) ?? []), body.join("\n") + "\n"]);
+    const group = out.get(current.id) ?? [];
+    group.push(body.join("\n") + "\n");
+    out.set(current.id, group);
     current = undefined;
   };
   for (const line of lines) {
-    if (!fence) {
+    if (htmlEnd !== undefined) {
+      if (htmlEnd === "blank" ? /^[ \t]*$/.test(line) : htmlEnd.test(line)) htmlEnd = undefined;
+    } else if (!fence) {
+      const html = exportHtmlEnd(line);
       const heading = /^##? /.test(line);
       if (heading) {
         flush();
-        const own = /^## Attachments of #([1-9]\d*)$/.exec(line);
-        if (own) current = { id: own[1]!, lines: [] };
+        const own = exportAttachmentOwner(line);
+        if (own !== undefined) current = { id: own, lines: [] };
       }
-      fence = openTopLevelFence(line);
+      htmlEnd = html ?? undefined;
+      if (html === undefined) fence = openTopLevelFence(line);
     } else if (closesTopLevelFence(line, fence)) {
       fence = undefined;
     }
     current?.lines.push(line);
   }
   flush();
-  return out;
+  return { sections: out, hiddenEnd: fence !== undefined || (htmlEnd !== undefined && htmlEnd !== "blank") };
 }
 
 /** The target part of a preview, as a diff: the whole new file, or what this write inserts. */

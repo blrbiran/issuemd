@@ -12,12 +12,30 @@ export function rowHolding<R extends { ids: readonly IdSpan[] }>(rows: readonly 
   return wanted === undefined ? undefined : rows.find((row) => row.ids.some((span) => spanCovers(span, wanted)));
 }
 
-export function parseId(value: string): IdSpan | undefined {
+export type ExactId = { base: number; suffix: string };
+
+export function parseExactId(value: string): ExactId | undefined {
   const match = /^(\d+)([a-z]?)$/.exec(value);
   if (!match) return undefined;
-  const number = Number(match[1]);
-  if (!Number.isSafeInteger(number) || number < 1) return undefined;
-  return { start: number, end: number, suffix: match[2] };
+  const base = Number(match[1]);
+  if (!Number.isSafeInteger(base) || base < 1) return undefined;
+  return { base, suffix: match[2] };
+}
+
+export const exactKey = ({ base, suffix }: ExactId): string => `${base}${suffix}`;
+export const singletonSpan = ({ base, suffix }: ExactId): IdSpan => ({ start: base, end: base, suffix });
+
+export function parseId(value: string): IdSpan | undefined {
+  const id = parseExactId(value);
+  return id && singletonSpan(id);
+}
+
+/** The canonical owner of an issue frame, including a close-note key's issue prefix. */
+export function frameIssueId(kind: string, key: string): ExactId | undefined {
+  if (kind === "body" || kind === "criteria" || kind === "evidence") return parseExactId(key);
+  if (kind !== "close-note") return undefined;
+  const match = /^([^.]+)\.([1-9]\d*)$/.exec(key);
+  return match && Number.isSafeInteger(Number(match[2])) ? parseExactId(match[1]!) : undefined;
 }
 
 export function parseIds(cell: string): IdSpan[] | undefined {
@@ -52,7 +70,7 @@ export class IdSet {
     for (const span of [...spans].sort(compareIds)) {
       const group = this.groups.get(span.suffix) ?? [];
       const last = group.at(-1);
-      if (last && span.start <= last.end) {
+      if (last && span.start <= last.end + 1) {
         last.end = Math.max(last.end, span.end);
       } else {
         group.push({ ...span });
@@ -66,18 +84,32 @@ export class IdSet {
     this.count = count;
   }
 
-  firstOverlap(span: IdSpan): number | undefined {
-    const group = this.groups.get(span.suffix);
-    if (!group) return undefined;
+  private overlapStart(group: readonly IdSpan[], start: number): number {
     let low = 0;
     let high = group.length;
     while (low < high) {
       const mid = low + Math.floor((high - low) / 2);
-      if (group[mid].end < span.start) low = mid + 1;
+      if (group[mid].end < start) low = mid + 1;
       else high = mid;
     }
-    const match = group[low];
+    return low;
+  }
+
+  firstOverlap(span: IdSpan): number | undefined {
+    const group = this.groups.get(span.suffix);
+    if (!group) return undefined;
+    const match = group[this.overlapStart(group, span.start)];
     return match && match.start <= span.end ? Math.max(match.start, span.start) : undefined;
+  }
+
+  *overlaps(span: IdSpan): Iterable<IdSpan> {
+    const group = this.groups.get(span.suffix);
+    if (!group) return;
+    for (let at = this.overlapStart(group, span.start); at < group.length; at++) {
+      const match = group[at]!;
+      if (match.start > span.end) break;
+      yield { start: Math.max(match.start, span.start), end: Math.min(match.end, span.end), suffix: span.suffix };
+    }
   }
 
   has(id: IdSpan): boolean {

@@ -1,8 +1,8 @@
 import { sectionFrameTitle } from "./archive-file.js";
-import { IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
+import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { inventoryExpungeTo, visitExpungeExport } from "./expunge-to.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
@@ -636,16 +636,20 @@ export function sectionHitOwner(heading: string | undefined, key: string): Archi
 
 /** Owners for one `find` call; the expunged set and open ids are built once. */
 export function ownerResolver(ledger: Ledger): (frame: { kind: string; key: string }) => ArchiveHitOwner {
-  let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
   let open: IdSet | undefined;
-  return (frame) => {
-    // Archive close-note keys carry their owning issue as a prefix.
-    const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
-    const parsed = parseId(id);
-    expunged ??= expungedIds(ledger).ids;
+  let closed: IdSet | undefined;
+  return ({ kind, key }) => {
+    const owner = frameIssueId(kind, key);
+    if (!owner) return { id: key, table: "closed" };
+    const id = exactKey(owner);
+    const span = singletonSpan(owner);
     open ??= new IdSet(ledger.rows.open.flatMap((row) => row.ids));
-    const table = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : parsed && open.has(parsed) ? "open" : "closed";
-    return { id, table };
+    if (open.has(span)) return { id, table: "open" };
+    if (expungedIds(ledger).ids.has(retirementId(owner))) {
+      closed ??= new IdSet(ledger.rows.closed.flatMap((row) => row.ids));
+      if (!closed.has(span)) return { id, table: "expunged" };
+    }
+    return { id, table: "closed" };
   };
 }
 
@@ -654,8 +658,7 @@ function appendArchiveHits<F extends SearchFrame>(
   archive: { name: string; frames: Iterable<F> }, load: (frame: F) => readonly string[] | undefined,
 ): void {
   // Archive lines belong to another file: preserve frame order after ledger hits.
-  let expunged: ReturnType<typeof expungedIds>["ids"] | undefined;
-  let open: IdSet | undefined;
+  const resolveOwner = ownerResolver(ledger);
   for (const frame of archive.frames) {
     const payload = load(frame);
     if (!payload) continue;
@@ -664,19 +667,7 @@ function appendArchiveHits<F extends SearchFrame>(
       if (!text.includes(pattern)) return;
       const columns = findColumns(text, pattern, text, undefined, allPositions);
       if (!columns.length) return;
-      if (!owner) {
-        if (frame.kind === "section") {
-          owner = { id: null, section: sectionFrameTitle(frame.heading) ?? frame.key };
-        } else {
-          // Archive close-note keys carry their owning issue as a prefix.
-          const id = frame.kind === "close-note" ? frame.key.replace(/\.\d+$/, "") : frame.key;
-          const parsed = parseId(id);
-          expunged ??= expungedIds(ledger).ids;
-          open ??= new IdSet(ledger.rows.open.flatMap((row) => row.ids));
-          const table = /^\d+$/.test(id) && expunged.has(Number(id)) ? "expunged" : parsed && open.has(parsed) ? "open" : "closed";
-          owner = { id, table };
-        }
-      }
+      owner ??= frame.kind === "section" ? sectionHitOwner(frame.heading, frame.key) : resolveOwner(frame);
       // Heading, marker and opening fence precede the payload.
       hits.push({ ...owner, line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: archive.name, text, column: columns[0]!, columns });
     });
@@ -701,9 +692,14 @@ type ExpungeTargetHits = { targets: NonNullable<FindScope["expungeTargets"]>; ma
 /** Scan each distinct recorded path once, withholding hits until the read is verified. */
 export function findExpungeExports(ledger: Ledger, location: { dir: string; name: string } | undefined, pattern: string, allPositions: boolean): ExpungeTargetHits {
   const paths = new Map<string, Set<string>>();
+  const unretired = new Set<string>();
+  const retired = expungedIds(ledger).ids;
   for (const { path, ids } of inventoryExpungeTo(ledger).records) {
     const known = paths.get(path) ?? new Set<string>();
-    for (const id of ids) known.add(String(id));
+    for (const id of ids) {
+      if (typeof id === "string" && !retired.has(id)) unretired.add(path);
+      known.add(String(id));
+    }
     paths.set(path, known);
   }
   const targets: ExpungeTargetHits["targets"] = [];
@@ -711,6 +707,10 @@ export function findExpungeExports(ledger: Ledger, location: { dir: string; name
   for (const [path, ids] of paths) {
     if (!location) {
       targets.push({ path, status: "not-searched", reason: "stdin has no ledger directory" });
+      continue;
+    }
+    if (unretired.has(path)) {
+      targets.push({ path, status: "skipped", reason: "a recorded suffix id is not retired" });
       continue;
     }
     const start = matches.length;

@@ -46,6 +46,7 @@ Run `command -v issuemd`. Missing: `npm install -g @blrbiran/issuemd` (Node.js 2
 | Batch bodies | `issuemd body FILE --from-manifest m.json --dry-run` | `references/writing.md` |
 | Verify, codes, drift | `issuemd check FILE --json` · `issuemd sync FILE --titles --dry-run` | `references/check-codes.md` |
 | Compact | `issuemd compact FILE --bodies keep-latest=1 --dry-run` · `issuemd prune FILE 57 --to-archive --dry-run` · `issuemd section FILE "T" --drop --dry-run` | `references/compaction.md` |
+| Retire a closed singleton | `issuemd expunge FILE 27b --to closed.md --dry-run` | `references/writing.md#expunge` |
 | Several agents / lock | `--if-unchanged S` · `issuemd unlock FILE --dry-run` | `references/concurrency.md` |
 | Format error / old ledger | `issuemd adopt OLD.md --dry-run --report d.md` | `references/format-and-adopt.md` |
 

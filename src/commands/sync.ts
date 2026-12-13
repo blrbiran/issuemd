@@ -1,9 +1,9 @@
 import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
 import { archiveReadSet, type Values } from "../cli-shared.js";
-import type { RunContext } from "../cli-preview.js";
+import { bindExactRetirementOperation, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { COMMANDS } from "../cli-help.js";
-import { formatIdRanges, parseIdRanges } from "../ledger.js";
+import { expungedIds, formatIdRanges, parseIdRanges } from "../ledger.js";
 import { idText, parseId } from "../issue-id.js";
 import { operationDigest } from "../preview-operation.js";
 import {
@@ -77,6 +77,7 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     const selected = v.ids && parseIdRanges(v.ids.join(","));
     if (v.ids && !selected) return err("issuemd sync --expunged: --ids needs a bounded comma list of ids or ranges, e.g. 1-10,15\n", 2);
     if (selected) context.operation = operationDigest("sync", [], { ...v, ids: [formatIdRanges(selected)] });
+    bindExactRetirementOperation(context, (ledger) => expungedIds(ledger).suffixedBases.size > 0);
     return executeWrite(context, file, dry, { ...UNGUARDED, readSet: () => archiveReadSet(file) }, planSyncExpunged, { selected });
   }
 

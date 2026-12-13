@@ -15,7 +15,7 @@ import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
 import {
-  parseLedger, type Diagnostic, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, expungedIds, formatIdRanges, setIdMarker,
+  parseLedger, type Diagnostic, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds,
 } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, rewriteBlock, statusBlockLines, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
@@ -685,6 +685,9 @@ export type SyncExpungedInput = { selected?: number[] };
 export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
+  const marker = expungedIds(ledger);
+  const badMarker = [...marker.problems, ...skippedIds(ledger).problems][0];
+  if (badMarker) return err(`issuemd sync --expunged: E133 at L${badMarker.line}: ${badMarker.message}; repair it before retiring more ids; nothing written\n`, 3);
   const archive = snap.archive().archiveForCheck(false);
   if (archive && !archive.missing && (archive.problem || !archive.parsed || archive.parsed.problems.length > 0 || archive.parsed.tornTail != null)) {
     return err(`issuemd sync --expunged: cannot prove the retirement set with an unreadable or damaged archive${archive.name ? ` '${archive.name}'` : ""}; restore it first; nothing written\n`, 3);
@@ -714,11 +717,13 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   }
   const refused = previewFirst(snap, "expunged");
   if (refused) return refused;
-  const before = [...expungedIds(ledger).ids];
+  const before = [...marker.ids];
   const after = [...before, ...ids];
+  const formatted = boundedRetirementList(after);
+  if (formatted === undefined) return err(`issuemd sync --expunged: the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit; nothing written\n`, 3);
   const chosen = selected == null ? candidates : new Set(ids);
   const retirement = { ids, missing: missing.filter((id) => chosen.has(id)), registeredRemoved: registeredRemoved.filter((id) => chosen.has(id)),
-    before: formatIdRanges(before), after: formatIdRanges(after) };
+    before: formatRetirementIds(before), after: formatted };
   return {
     change: { candidate: setIdMarker(loaded.lines, ledger, "expunged", after) },
     gate: {

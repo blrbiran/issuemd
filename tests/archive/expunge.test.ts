@@ -159,7 +159,7 @@ test("refusals: open rows, ranges, shared rows, suffixed and unknown ids", async
   await refused(f, ["2", "--to", f.target, "--dry-run"], 2, "#2 is open");
   await refused(f, ["8", "--to", f.target, "--dry-run"], 2, "split");
   await refused(f, ["21", "--to", f.target, "--dry-run"], 2, "split");
-  await refused(f, ["4a", "--to", f.target, "--dry-run"], 2, "suffix");
+  await refused(f, ["4a", "--to", f.target, "--dry-run"], 1, "no such issue: 4a");
   await refused(f, ["99", "--to", f.target, "--dry-run"], 1, "no such issue");
   // One bad id refuses the whole command.
   await refused(f, ["5", "2", "--to", f.target, "--dry-run"], 2, "#2 is open");
