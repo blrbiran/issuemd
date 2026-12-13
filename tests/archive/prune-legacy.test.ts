@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir, printedToken } from "../kit.js";
+import { archiveWrites, canonical, tempDir, printedToken } from "../kit.js";
 
 const dir = tempDir("issuemd-prune-legacy-");
 let n = 0;
@@ -45,5 +45,26 @@ test("prune deletes a safe legacy archive and leaves other payloads intact", asy
   expect(after).not.toContain("legacy evidence");
   expect(after).toContain("v3 evidence");
   expect((await run(["check", ledger])).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites)("prune --to-archive preserves the reopened body of a provable legacy archive", async () => {
+  const base = fixture(canonical);
+  await closeKeepBody(base, "2", "**现象**：legacy evidence\n\n**验收判据**：works\n");
+  const ledger = toLegacy(base, "2");
+  const source = readFileSync(ledger, "utf8");
+  const direct = fixture(source);
+  const args = ["prune", ledger, "2", "--to-archive"];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(readFileSync(ledger, "utf8")).toBe(source);
+  const moved = await run([...args, "--confirm", "--if-unchanged", printedToken(preview.stderr)]);
+  expect(moved.code, moved.stderr).toBe(0);
+  expect(readFileSync(ledger, "utf8")).not.toContain("legacy evidence");
+  expect((await run(["check", ledger, "--strict"])).code).toBe(0);
+  expect((await run(["reopen", ledger, "2"])).code).toBe(0);
+  expect((await run(["reopen", direct, "2"])).code).toBe(0);
+  const movedBody = (await run(["show", ledger, "2", "--body-only"])).stdout;
+  expect(movedBody).toContain("legacy evidence");
+  expect(movedBody).toBe((await run(["show", direct, "2", "--body-only"])).stdout);
 });
 
