@@ -1,0 +1,13 @@
+{
+  "purpose": "Advertise the historic export repair preview",
+  "cases": [
+    "54f73fcaed25ce01",
+    "aaa3f24084c47caa",
+    "b1ce841be1d63978"
+  ],
+  "platforms": [
+    "default",
+    "win32"
+  ],
+  "stdoutOnly": true
+}

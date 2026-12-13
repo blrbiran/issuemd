@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, pinnedDate, tempDir } from "../kit.js";
 
@@ -29,6 +30,347 @@ async function setup(kept: boolean, twice = false) {
 }
 
 type Fixture = Awaited<ReturnType<typeof setup>>;
+
+// Reproduce the old export effect: the recorded row and body pointer traveled,
+// while the generated evidence definition stayed under the ledger's appendix.
+async function historicExport(cell = "1-1") {
+  const f = await setup(false);
+  const before = read(f.ledger).replace(/^\| 1 \|/m, `| ${cell} |`);
+  writeFileSync(f.ledger, before.replace(evidence, ""));
+  const p = await preview(f);
+  expect(p.code).toBe(0);
+  expect((await apply(f, JSON.parse(p.stdout).ifUnchanged)).code).toBe(0);
+  expect(read(f.target)).not.toContain(anchor);
+  const source = read(f.ledger).trimEnd() + `\n\n${evidence}\n`;
+  writeFileSync(f.ledger, source);
+  expect((await run(["check", f.ledger, "--strict"])).stdout).toContain("W289");
+  return { ...f, repair: ["sync", f.ledger, "--repair-export", "1"], source, exported: read(f.target), archived: read(f.archive) };
+}
+
+test.skipIf(!archiveWrites)("historic repair previews a fully proved singleton with byte-faithful evidence", async () => {
+  const f = await historicExport();
+  const p = await run([...f.repair, "--dry-run", "--json"]);
+  expect(p.code).toBe(0);
+  const result = JSON.parse(p.stdout);
+  expect(result.target).toMatchObject({ file: "closed.md", reused: false });
+  expect(result.diff).toContain(`+${evidence.replaceAll("\n", "\n+")}`);
+  expect(result.diff).toContain(`-${evidence.replaceAll("\n", "\n-")}`);
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(f.exported);
+  expect(read(f.archive)).toBe(f.archived);
+});
+
+if (archiveWrites) test.each([
+  ["a different owner", /Ledger\.md/, "Other.md", "owner"],
+  ["an overlapping row", /^(\| 1-1 \|[^\n]+)\n/m, "$1\n| 1-2 | 已解决 | 重叠 | 2026-12-12 | 重叠 |\n", "row"],
+  ["a row with an open status", /^\| 1-1 \| [^|]+ \|/m, "| 1-1 | 未决 |", "row"],
+  ["a duplicate attachment", /\n(## Attachments of #1[\s\S]+)$/, "\n$1\n$1", "attachment"],
+  ["a quoted attachment marker", /\n(## Attachments of #1[\s\S]+)$/, "\n<!--\n$1-->\n", "attachment"],
+  ["a cross-owner attachment reference", /$/, `\n[still needed](#${anchor})\n`, "attachment"],
+])("historic repair rejects %s", async (_name, pattern, replacement, reason) => {
+  const f = await historicExport();
+  const invalid = f.exported.replace(pattern, replacement);
+  expect(invalid).not.toBe(f.exported);
+  writeFileSync(f.target, invalid);
+  const refused = await run([...f.repair, "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain(reason);
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(invalid);
+  expect(read(f.archive)).toBe(f.archived);
+});
+
+test.skipIf(!archiveWrites)("historic repair rejects physical duplicate frames", async () => {
+  const f = await historicExport();
+  const duplicate = f.archived + "\n" + f.archived.slice(f.archived.indexOf("### "));
+  writeFileSync(f.archive, duplicate);
+  const refused = await run([...f.repair, "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("duplicate");
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(f.exported);
+  expect(read(f.archive)).toBe(duplicate);
+});
+test.skipIf(!archiveWrites)("historic repair refuses a target that find would skip for missing registered rows", async () => {
+  const f = await historicExport();
+  const source = f.source.replace("issuemd:expunged: 1 -->", "issuemd:expunged: 1-2 -->")
+    .replace('issuemd:expunged-to: 1 path="closed.md"', 'issuemd:expunged-to: 1-2 path="closed.md"');
+  expect(source).not.toBe(f.source);
+  writeFileSync(f.ledger, source);
+  const result = await run([...f.repair, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("recorded rows");
+  expect(read(f.ledger)).toBe(source);
+  expect(read(f.target)).toBe(f.exported);
+});
+
+test.skipIf(!archiveWrites)("historic repair rejects a linked attachment owned by another recorded export", async () => {
+  const f = await historicExport();
+  const other = join(f.dir, "other.md");
+  const otherExport = f.exported.slice(0, f.exported.indexOf("\n## Attachments")).replace(/^\| 1-1 \|/m, "| 2 |") +
+    `\n## Attachments of #2\n\n\`\`\`\n[still needed](#${anchor})\n\`\`\`\n`;
+  writeFileSync(other, otherExport);
+  const source = f.source.replace(/^(<!-- issuemd:expunged-to:[^\n]+)$/m, '$1\n<!-- issuemd:expunged-to: 2 path="other.md" -->');
+  writeFileSync(f.ledger, source);
+  const result = await run([...f.repair, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("attachment reference");
+  expect(read(f.ledger)).toBe(source);
+  expect(read(f.target)).toBe(f.exported);
+  expect(read(other)).toBe(otherExport);
+});
+
+test.skipIf(!archiveWrites)("historic repair does not move a proved definition if a second definition lacks an owner link", async () => {
+  const f = await historicExport();
+  const source = f.source + `\n${evidence.replace(anchor, `${anchor}-2`)}\n`;
+  writeFileSync(f.ledger, source);
+  const result = await run([...f.repair, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain(`no verified generated owner-body link to #${anchor}-2`);
+  expect(read(f.ledger)).toBe(source);
+  expect(read(f.target)).toBe(f.exported);
+  expect(read(f.archive)).toBe(f.archived);
+});
+
+test.skipIf(!archiveWrites)("historic repair cannot use a body pointer quoted inside an attachment", async () => {
+  const f = await historicExport();
+  const forged = f.exported.replace(/^```\n(<!-- issuemd:archived kind=body[^\n]+)\n```$/m, "```\n~~~\n$1\n~~~\n```");
+  expect(forged).not.toBe(f.exported);
+  writeFileSync(f.target, forged);
+  const result = await run([...f.repair, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("original body pointer");
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(forged);
+});
+
+test.skipIf(!archiveWrites)("historic repair requires one integer ID and does not choose the last of repeated flags", async () => {
+  const f = await historicExport();
+  for (const idFlags of [["--repair-export", "1-1"], ["--repair-export", "1a"], ["--repair-export", "2", "--repair-export", "1"]]) {
+    expect((await run(["sync", f.ledger, ...idFlags, "--dry-run"])).code).toBe(2);
+  }
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(f.exported);
+});
+
+test.skipIf(!archiveWrites)("historic repair cannot use a pointer hidden among arbitrary attachment prose", async () => {
+  const f = await historicExport();
+  const marker = f.exported.match(/^<!-- issuemd:archived kind=body[^\n]+ -->$/m)?.[0];
+  expect(marker).toBeDefined();
+  const forged = f.exported.replace(`\`\`\`\n${marker}\n\`\`\``, `\`\`\`\narbitrary prose\n${marker}\nmore prose\n\`\`\``);
+  expect(forged).not.toBe(f.exported);
+  writeFileSync(f.target, forged);
+  const result = await run([...f.repair, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("original body pointer");
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(forged);
+});
+
+test.skipIf(!archiveWrites)("historic repair rejects a foreign body pointer interleaved in the selected attachment", async () => {
+  const f = await historicExport();
+  const marker = f.exported.match(/^<!-- issuemd:archived kind=body[^\n]+ -->$/m)?.[0];
+  expect(marker).toBeDefined();
+  const forged = f.exported.replace(`\`\`\`\n${marker}\n\`\`\``,
+    `\`\`\`\n${marker}\n<!-- issuemd:archived kind=body key=2 sha256=0000000000000000 -->\n\`\`\``);
+  expect(forged).not.toBe(f.exported);
+  writeFileSync(f.target, forged);
+  const result = await run([...f.repair, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("original body pointer");
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(forged);
+});
+
+test.skipIf(!archiveWrites)("historic repair cannot remove a definition still linked with URL-normalized whitespace", async () => {
+  const f = await historicExport();
+  // These live in a separate section; only the reference scan sees them,
+  // and the literal spelling alone misses the split anchor.
+  const variants = [
+    `\n## Unowned\n\n[keep](#issuemd-evi\tdence-1)\n`,
+    `\n## Unowned\n\n<a\n  href="#issuemd-evi\ndence-1">keep</a>\n`,
+    `\n## Unowned\n\n<a href="#issuemd-evi&#9;dence-&#49;">keep</a>\n`,
+  ];
+  for (const tail of variants) {
+    const source = f.source + tail;
+    writeFileSync(f.ledger, source);
+    const result = await run([...f.repair, "--dry-run"]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("reference");
+    expect(read(f.ledger)).toBe(source);
+    expect(read(f.target)).toBe(f.exported);
+  }
+});
+
+test.skipIf(!archiveWrites)("historic repair does not overwrite a ledger edit made during final dependency verification", async () => {
+  const f = await historicExport();
+  const p = await repairPreview(f);
+  const edited = f.source.replace("## 附录", "## 附录\n\n编辑在验证期间");
+  expect(edited).not.toBe(f.source);
+  let once = false;
+  const old = __setTestHook((stage) => {
+    if (stage !== "repair-export-before-ledger-rename" || once) return;
+    once = true;
+    writeFileSync(f.ledger, edited);
+  });
+  try {
+    const result = await repairApply(f, p.ifUnchanged);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("changed after it was read");
+  } finally { __setTestHook(old); }
+  expect(once).toBe(true);
+  expect(read(f.ledger)).toBe(edited);
+});
+
+const repairPreview = async (f: Awaited<ReturnType<typeof historicExport>>) => {
+  const p = await run([...f.repair, "--dry-run", "--json"]);
+  expect(p.code).toBe(0);
+  return JSON.parse(p.stdout);
+};
+
+const repairApply = (f: Awaited<ReturnType<typeof historicExport>>, token: string) => run([...f.repair, "--if-unchanged", token, "--json"]);
+
+const carried = `\n\`\`\`\n${evidence}\n\`\`\`\n`;
+
+test.skipIf(!archiveWrites)("historic repair applies its reviewed byte effects and leaves the evidence searchable", async () => {
+  const f = await historicExport("1");
+  const p = await repairPreview(f);
+  expect((await repairApply(f, p.snapshot)).code).toBe(4);
+  expect((await repairApply(f, p.ifUnchanged)).code).toBe(0);
+  expect(read(f.ledger)).toBe(f.source.replace(`${evidence}\n`, ""));
+  expect(read(f.target)).toBe(f.exported + carried);
+  expect(read(f.archive)).toBe(f.archived);
+  expect((await run(["check", f.ledger, "--strict"])).code).toBe(0);
+  const found = await run(["find", f.ledger, "字节保留", "--include-expunged", "--json"]);
+  expect(found.code).toBe(0);
+  expect(JSON.parse(found.stdout).matches).toEqual([expect.objectContaining({ id: "1", where: "expunge", text: "**现场**：字节保留" })]);
+});
+
+test.skipIf(!archiveWrites)("historic repair reuses only the complete exact attachment after interruption", async () => {
+  const f = await historicExport();
+  const p = await repairPreview(f);
+  const old = __setTestHook((stage) => { if (stage === "ledger-write") throw new Error("interrupted"); });
+  try {
+    const stopped = await repairApply(f, p.ifUnchanged);
+    expect(stopped.code).toBe(2);
+    expect(stopped.stderr).toContain("ledger was not changed");
+  } finally { __setTestHook(old); }
+  const published = read(f.target);
+  expect(published).toBe(f.exported + carried);
+  expect(read(f.ledger)).toBe(f.source);
+  expect((await repairApply(f, p.ifUnchanged)).code).toBe(4);
+  const bad = [published + carried, published.replace("字节保留", "different"), published.slice(0, -4)];
+  for (const target of bad) {
+    writeFileSync(f.target, target);
+    const refused = await run([...f.repair, "--dry-run"]);
+    expect(refused.code).toBe(3);
+    expect(read(f.target)).toBe(target);
+    expect(read(f.ledger)).toBe(f.source);
+  }
+  writeFileSync(f.target, published);
+  const retry = await repairPreview(f);
+  expect(retry.target.reused).toBe(true);
+  expect(retry.diff).not.toContain("+++ b/closed.md");
+  expect((await repairApply(f, retry.ifUnchanged)).code).toBe(0);
+  expect(read(f.target)).toBe(published);
+  expect(read(f.archive)).toBe(f.archived);
+  expect((await run(["check", f.ledger, "--strict"])).code).toBe(0);
+});
+
+if (archiveWrites) test.each([
+  ["the target before fresh read-back", "expunge-target-renamed", "target"],
+  ["the target after read-back", "expunge-target-verified", "target"],
+  ["the archive just before ledger replacement", "repair-export-before-ledger-rename", "archive"],
+  ["the target just before ledger replacement", "repair-export-before-ledger-rename", "target"],
+])("historic repair keeps the ledger when %s is replaced", async (_label, at, dependency) => {
+  const f = await historicExport();
+  const p = await repairPreview(f);
+  const path = dependency === "target" ? f.target : f.archive;
+  let replaced = false;
+  const old = __setTestHook((stage) => {
+    if (stage !== at || replaced) return;
+    replaced = true;
+    // Same bytes, new entry. A content-only guard would accept the swap.
+    renameSync(path, join(f.dir, "previous.md"));
+    writeFileSync(path, read(join(f.dir, "previous.md")));
+  });
+  try { expect((await repairApply(f, p.ifUnchanged)).code).toBe(4); }
+  finally { __setTestHook(old); }
+  expect(replaced).toBe(true);
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.archive)).toBe(f.archived);
+});
+
+test.skipIf(!archiveWrites)("historic repair keeps the ledger when target directory durability is unavailable", async () => {
+  const f = await historicExport();
+  const p = await repairPreview(f);
+  const old = __setTestHook((stage) => {
+    if (stage === "fsync-dir") throw Object.assign(new Error("directory sync unsupported"), { code: "ENOTSUP" });
+  });
+  try {
+    const stopped = await repairApply(f, p.ifUnchanged);
+    expect(stopped.code).toBe(3);
+    expect(stopped.stderr).toContain("durability");
+  } finally { __setTestHook(old); }
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.archive)).toBe(f.archived);
+  expect(read(f.target)).toBe(f.exported + carried);
+  const retry = await repairPreview(f);
+  expect(retry.target.reused).toBe(true);
+  expect((await repairApply(f, retry.ifUnchanged)).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites)("historic repair previews on Windows without offering an apply command", async () => {
+  const f = await historicExport();
+  const token = (await repairPreview(f)).ifUnchanged;
+  const previous = process.env.ISSUEMD_TEST_PLATFORM;
+  process.env.ISSUEMD_TEST_PLATFORM = "win32";
+  try {
+    const p = await repairPreview(f);
+    expect(p.diff).toContain("+++ b/closed.md");
+    expect(p.ifUnchanged).toBeUndefined();
+    expect(p.nextCommand).toBeUndefined();
+    expect(p.report).toContain("Windows");
+    const text = await run([...f.repair, "--dry-run"]);
+    expect(text.code).toBe(0);
+    expect(text.stderr).toContain("read-only preview");
+    expect(text.stderr).not.toContain("next:");
+    expect(text.stderr).not.toContain("--if-unchanged");
+    const refused = await repairApply(f, token);
+    expect(refused.code).toBe(2);
+    expect(refused.stderr).toContain("Windows");
+  } finally {
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_PLATFORM;
+    else process.env.ISSUEMD_TEST_PLATFORM = previous;
+  }
+  expect(read(f.ledger)).toBe(f.source);
+  expect(read(f.target)).toBe(f.exported);
+  expect(read(f.archive)).toBe(f.archived);
+});
+
+test.skipIf(archiveWrites)("Windows can inspect older archived evidence without issuing an apply token", async () => {
+  const dir = tempDir("issuemd-windows-repair-");
+  const ledger = join(dir, "Ledger.md");
+  const target = join(dir, "closed.md");
+  const archive = join(dir, "Ledger.archive.md");
+  const source = template.replace("## 怎么用", '<!-- issuemd:high-water: 1 -->\n<!-- issuemd:expunged: 1 -->\n<!-- issuemd:expunged-to: 1 path="closed.md" -->\n\n## 怎么用').trimEnd() + `\n\n${evidence}\n`;
+  const payload = ["### Issue 1: 证据", "", `**现场**： [移动证据](#${anchor})`];
+  const archived = [...ARCHIVE_HEADER("Ledger.md"), "", ...serializeArchiveFrame({ kind: "body", key: "1", date: "2026-12-12", payload }), ""].join("\n");
+  const exported = `# Expunged rows from Ledger.md\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1-1 | 已修 | P2 | 证据 | 保留原文。 |\n\n## Attachments of #1\n\n\`\`\`\n<!-- issuemd:archived kind=body key=1 sha256=${payloadSha(payload).slice(0, 16)} -->\n\`\`\`\n`;
+  for (const [file, text] of [[ledger, source], [target, exported], [archive, archived]] as const) writeFileSync(file, text);
+  const args = ["sync", ledger, "--repair-export", "1"];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect({ code: preview.code, error: preview.stderr }).toEqual({ code: 0, error: "" });
+  const view = JSON.parse(preview.stdout);
+  expect(view.diff).toContain(`+${evidence.replaceAll("\n", "\n+")}`);
+  expect(view.nextCommand).toBeUndefined();
+  expect(view.ifUnchanged).toBeUndefined();
+  const refusal = await run([...args, "--if-unchanged", `${view.snapshot}-${"0".repeat(48)}`]);
+  expect(refusal.code).toBe(2);
+  expect(refusal.stderr).toContain("preview-only on Windows");
+  for (const [file, text] of [[ledger, source], [target, exported], [archive, archived]] as const) expect(read(file)).toBe(text);
+});
+
 const preview = ({ argv }: Fixture) => run([...argv, "--dry-run", "--json"]);
 const apply = ({ argv }: Fixture, token: string) => run([...argv, "--if-unchanged", token, "--json"]);
 

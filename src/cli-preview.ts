@@ -12,7 +12,7 @@ import { withRegularFileNoFollow } from "./io.js";
 import { digestFile } from "./sidecar-write.js";
 import type { parseLedger } from "./ledger.js";
 
-export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string };
+export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind: "if-plan"; token: string } | { kind: "preview-only" };
 
 /** The flags that gate an apply: they are replaced, never carried over from the preview's argv. */
 const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
@@ -161,10 +161,11 @@ export function readSetContent(path: string): string {
 }
 
 /** Compare local identity after planning, and actual bytes at publication. */
-export function readSetRefusal(context: RunContext, verifyContents = false): CliResult | undefined {
+export function readSetRefusal(context: RunContext, verifyContents = false, replaced: readonly string[] = []): CliResult | undefined {
   if (!context.readSet) return undefined;
-  const present = context.readSet();
-  const expected = new Map(context.reads.filter(({ flag }) => flag.startsWith(READ_SET_PREFIX)).map((entry) => [entry.flag, entry]));
+  const present = context.readSet().filter(({ name }) => !replaced.includes(name));
+  const expected = new Map(context.reads.filter(({ flag }) => flag.startsWith(READ_SET_PREFIX) &&
+    !replaced.includes(flag.slice(READ_SET_PREFIX.length))).map((entry) => [entry.flag, entry]));
   const changed = present.find(({ name, path, state }) => {
     const read = expected.get(`${READ_SET_PREFIX}${name}`);
     return read?.spec !== path || read.stamp !== (state ?? readSetIdentity(path)) ||
@@ -346,6 +347,7 @@ export function withInputSnapshot(context: RunContext, result: CliResult): CliRe
     // Close with --note-file also accepts --if-unchanged, while its text and
     // nextCommand recommend --if-plan. Other plan modes have no input digest.
     const snapshot = result.meta.snapshot;
+    if (context.preview?.kind === "preview-only") return result;
     const token = context.previewToken ?? (target && inputs != null && snapshot != null ? ifUnchangedToken(context, snapshot, target.path, inputs) : undefined);
     return token == null ? result : { ...result, meta: { ...result.meta, inputs, ifUnchanged: token } };
   }
@@ -366,6 +368,7 @@ export function withInputSnapshot(context: RunContext, result: CliResult): CliRe
 
 export function snapshotNote(context: RunContext, loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }, reviewed?: string): string {
   context.preview = apply;
+  if (apply.kind === "preview-only") return `snapshot: ${loaded.snapshot} (read-only preview)\n`;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
   const token = reviewed ?? ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
@@ -395,6 +398,7 @@ export function withNextCommand(context: RunContext, result: CliResult): CliResu
   if (result.code !== 0 || !meta?.dryRun || meta.snapshot == null) return result;
   const argv = context.argv;
   const apply: ApplyMode = context.preview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
+  if (apply.kind === "preview-only") return result;
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);

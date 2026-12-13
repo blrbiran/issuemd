@@ -425,12 +425,15 @@ function fenceFor(chunk: readonly string[]): string {
   return "`".repeat(Math.max(3, longest + 1));
 }
 
+/** A contiguous run of ledger lines, wrapped to keep every internal fence literal. */
+export function expungeAttachmentChunk(chunk: readonly string[]): string {
+  const fence = fenceFor(chunk);
+  return `${fence}\n${chunk.join("\n")}\n${fence}`;
+}
+
 /** One id's section in the target, without the separating blank line before it; ends with `\n`. */
 function attachmentSection({ id, chunks }: Attachment): string {
-  return `## Attachments of #${id}\n\n` + chunks.map((chunk) => {
-    const fence = fenceFor(chunk);
-    return `${fence}\n${chunk.join("\n")}\n${fence}`;
-  }).join("\n\n") + "\n";
+  return `## Attachments of #${id}\n\n` + chunks.map(expungeAttachmentChunk).join("\n\n") + "\n";
 }
 
 
@@ -669,7 +672,8 @@ export function targetTailDiff(prepared: PreparedTarget): string {
   return unifiedDiff(split(prepared.current.raw), split(prepared.next), prepared.shown, true);
 }
 
-type PublishedTarget = { created: boolean; durable: boolean; code?: string };
+type TargetIdentity = { dev: number; ino: number };
+type PublishedTarget = { created: boolean; durable: boolean; code?: string; verified?: TargetIdentity };
 
 function targetParentMatches(prepared: PreparedTarget): boolean {
   try {
@@ -714,14 +718,22 @@ function createTarget(prepared: PreparedTarget, stillOwned: () => boolean): Publ
   return { created: true, ...fsyncDir(dirname(prepared.path)) };
 }
 
-/**
- * Write the target under the ledger lock (spec §11 B1): its bytes must still
- * be the ones `prepareExpungeTarget` read (else exit 4); then create, replace
- * whole, or — when every row is already there — fsync it as it is; then read
- * it back through a new descriptor and compare every byte.
- */
+function verifiedTarget(prepared: PreparedTarget, read: ReturnType<typeof readBytesNoFollow>, expected: TargetIdentity): boolean {
+  return !!read && read.stat.nlink === 1 && read.stat.dev === expected.dev && read.stat.ino === expected.ino && read.raw.equals(prepared.next);
+}
+
+/** Check the exact published file again inside the final ledger rename guard. */
+export function publishedExpungeTargetMatches(prepared: PreparedTarget, expected: TargetIdentity): boolean {
+  try {
+    return targetParentMatches(prepared) && verifiedTarget(prepared, readBytesNoFollow(prepared.path), expected);
+  } catch { return false; }
+}
+
+/** Verify the reviewed target, publish or sync it under the lock, and read it back through a new fd. */
 export function publishExpungeTarget(
   prepared: PreparedTarget, stillOwned: () => boolean,
+  /** Historic repair additionally binds the published inode and gates replacement on its reads. */
+  dependenciesCurrent?: () => boolean,
 ): PublishedTarget | { refusal: string; code: 2 | 3 | 4 } | { lockLost: true } {
   const changed = targetChanged(prepared);
   if (!targetParentMatches(prepared)) return changed;
@@ -734,7 +746,7 @@ export function publishExpungeTarget(
   const same = now
     ? prepared.current !== undefined && sha256Hex(now.raw) === prepared.sha && now.stat.dev === prepared.current.dev && now.stat.ino === prepared.current.ino
     : prepared.sha === "absent";
-  if (!same) return changed;
+  if (!same || (dependenciesCurrent && (!prepared.current || now?.stat.nlink !== 1))) return changed;
   if (prepared.recoverTmp) {
     const twin = lstatSync(prepared.recoverTmp, { throwIfNoEntry: false });
     if (!twin || twin.ino !== now!.stat.ino || twin.dev !== now!.stat.dev) return changed;
@@ -742,13 +754,14 @@ export function publishExpungeTarget(
     fsyncDir(dirname(prepared.path));
   }
   let published: PublishedTarget;
+  let installed: TargetIdentity | undefined = prepared.current;
   if (!prepared.current) {
     const created = createTarget(prepared, stillOwned);
     if (!("created" in created)) return created;
     published = created;
   } else if (!prepared.next.equals(prepared.current.raw)) {
     const written = writeBufferAtomically(prepared.path, prepared.next, prepared.sha, prepared.mode, "expunge-target-renamed", stillOwned, prepared.current,
-      () => targetParentMatches(prepared));
+      () => targetParentMatches(prepared), dependenciesCurrent, dependenciesCurrent && ((identity) => { installed = identity; }));
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     published = { created: false, durable: written.durable, ...(written.code ? { code: written.code } : {}) };
@@ -757,6 +770,7 @@ export function publishExpungeTarget(
     // Windows cannot flush a read-only handle (EPERM), so it opens for
     // writing there; nothing is written through it (round 74).
     const access = process.platform === "win32" ? constants.O_RDWR : constants.O_RDONLY;
+    if (dependenciesCurrent && !dependenciesCurrent()) return changed;
     const fd = openSync(prepared.path, access | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const stat = fstatSync(fd);
@@ -773,9 +787,12 @@ export function publishExpungeTarget(
   } catch {
     back = undefined;
   }
+  if (dependenciesCurrent && (!installed || !targetParentMatches(prepared) || !verifiedTarget(prepared, back, installed))) {
+    return { refusal: `--to '${prepared.shown}' changed during publication; the ledger was not changed. Re-run the preview`, code: 4 };
+  }
   if (!back || !back.raw.equals(prepared.next)) {
     return { refusal: `--to '${prepared.shown}' did not read back as written; the ledger was not changed`, code: 3 };
   }
   testStage("expunge-target-verified");
-  return published;
+  return dependenciesCurrent ? { ...published, verified: installed } : published;
 }

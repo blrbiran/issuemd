@@ -57,7 +57,7 @@ export const COMMANDS = {
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "dry-run", "if-unchanged", "json"] },
-  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]", options: ["guide", "fix-tables", "expunged", "ids", "archive-lost", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]", options: ["guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     mode: "write",
@@ -275,6 +275,10 @@ const OPTION_HELP: Record<string, string> = {
     "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that).\n" +
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
+  "repair-export":
+    "--repair-export ID        sync: preview moving one retired integer ID's W289 evidence into a trusted local\n" +
+    "                            recorded export. The source companion archive is retained. Apply with the\n" +
+    "                            preview's S-I token; on Windows only --dry-run is available.",
   "blank-lines":
     "--blank-lines             sync: collapse W286 blank runs in ## 附录 to one (plain prose or complete close-note frames);\n" +
     "                            skips protected Markdown and managed content, and never adds a blank.\n" +

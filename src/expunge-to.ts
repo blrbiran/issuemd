@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
 import { exactKey, IdSet, idText, parseExactId, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { boundedRetirementList, COLUMNS, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
+import { STATUS_CLASSES } from "./statuses.js";
 import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = Pick<ReturnType<typeof parseLedger>, "lines" | "sections">;
@@ -131,6 +132,20 @@ export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
 }
 
 
+export function historicExportRecords(ledger: Ledger, id: number): { target: string; paths: string[]; targetIds: Set<string> } | { problem: string } {
+  const markers = idMarkerRecords(ledger, "expunged");
+  if (markers.length !== 1 || !markers[0]?.ids?.includes(id) ||
+      !preambleVisibility(ledger, preambleEnd(ledger)).visible[markers[0].line - 1]) {
+    return { problem: "no unique visible retirement record" };
+  }
+  const { records, notes } = inventoryExpungeTo(ledger);
+  const owners = records.filter(({ ids }) => ids.includes(id));
+  if (notes.length > 0 || owners.length !== 1) return { problem: "no unique valid expunged-to record" };
+  const target = owners[0]!.path;
+  const targetIds = new Set(records.filter(({ path }) => path === target).flatMap(({ ids }) => ids.map(String)));
+  return { target, targetIds, paths: [...new Set(records.map(({ path }) => path))] };
+}
+
 const EXPORT_HEADING = "# Expunged rows from ";
 
 type ExportInspection = { exists: boolean; problem?: string; rows?: number };
@@ -213,6 +228,69 @@ export function exportAttachmentOwner(line: string): string | undefined {
 
 export const exportHtmlEnd = (line: string): RegExp | "blank" | null | undefined =>
   /^ {0,3}<!--/.test(line) ? (line.includes("-->") ? null : /-->/) : rawHtmlBlockEnd(line);
+
+type ExportChunk = { start: number; end: number; lines: string[] };
+type ExportAttachments = { chunks: ExportChunk[]; end: number };
+
+export type VerifiedExpungeExport = {
+  lines: string[];
+  rows: ReadonlyMap<string, string>;
+  attachments: ReadonlyMap<string, ExportAttachments>;
+};
+
+/** The literal LF format old builds generated. Search keeps its tolerant reader. */
+export function verifyExpungeExport(raw: Buffer, ledgerName: string): VerifiedExpungeExport | { problem: string } {
+  const text = raw.toString("utf8");
+  if (text.includes("\r") || text.includes("\0") || !text.endsWith("\n") || !Buffer.from(text).equals(raw)) {
+    return { problem: "the export is not complete LF UTF-8" };
+  }
+  const lines = text.slice(0, -1).split("\n");
+  if (lines[0] !== `${EXPORT_HEADING}${ledgerName}`) return { problem: "the generated export owner does not match the ledger" };
+  const header = lines[2]?.startsWith("|") ? splitCells(lines[2]) : [];
+  const columns = mappingFor(header, header.length);
+  const separator = lines[3]?.startsWith("|") ? splitCells(lines[3]) : [];
+  if (lines[1] !== "" || !columns || columns.guess || columns.status === undefined || new Set(header).size !== header.length || separator.length !== header.length ||
+      !separator.every((cell) => /^:?-+:?$/.test(cell))) return { problem: "invalid generated export table" };
+  const rows = new Map<string, string>();
+  let at = 4;
+  for (; at < lines.length && lines[at] !== ""; at++) {
+    const line = lines[at]!;
+    const cells = line.startsWith("|") ? splitCells(line) : [];
+    const id = exportedRowIds(cells[columns.id]);
+    const status = cells[columns.status] as keyof typeof STATUS_CLASSES;
+    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || STATUS_CLASSES[status] !== "closed") {
+      return { problem: `invalid, overlapping or duplicate export row at L${at + 1}` };
+    }
+    rows.set(id, line);
+  }
+  const attachments = new Map<string, ExportAttachments>();
+  while (at < lines.length) {
+    while (lines[at] === "") at++;
+    if (at === lines.length) break;
+    const id = exportAttachmentOwner(lines[at]!);
+    if (!id || !rows.has(id) || attachments.has(id) || lines[at + 1] !== "") {
+      return { problem: `invalid, unowned or duplicate export attachment at L${at + 1}` };
+    }
+    at += 2;
+    const chunks: ExportChunk[] = [];
+    while (at < lines.length && /^`{3,}$/.test(lines[at]!)) {
+      const start = at;
+      const fence = lines[at++]!;
+      const payloadAt = at;
+      while (at < lines.length && !lines[at]!.includes(fence)) at++;
+      if (at === payloadAt || lines[at] !== fence) return { problem: `invalid or incomplete export attachment fence at L${start + 1}` };
+      chunks.push({ start, end: at + 1, lines: lines.slice(payloadAt, at) });
+      at++;
+      if (at < lines.length && lines[at] !== "") return { problem: `missing separator after export attachment at L${at + 1}` };
+      while (lines[at] === "") at++;
+    }
+    const last = chunks.at(-1);
+    if (!last) return { problem: `missing generated export attachment for #${id}` };
+    attachments.set(id, { chunks, end: last.end });
+  }
+  return { lines, rows, attachments };
+}
+
 
 type ExportSearchResult = { status: "searched" | "missing" } | { status: "skipped"; reason: string };
 

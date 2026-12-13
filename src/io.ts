@@ -289,7 +289,9 @@ export function writeBufferAtomically(
   expectedIdentity?: { dev: number; ino: number },
   /** A derived destination may also depend on a stable parent. */
   destinationStable?: () => boolean,
+  beforeRename?: () => boolean,
+  preparedIdentity?: (stat: Stats) => void,
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   return writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
-    path, [data], expectedSha, mode, renamedStage, stillOwned, expectedIdentity, destinationStable);
+    path, [data], expectedSha, mode, renamedStage, stillOwned, expectedIdentity, destinationStable, beforeRename, preparedIdentity);
 }

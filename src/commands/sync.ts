@@ -10,7 +10,10 @@ import {
   planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaItems, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
   planSyncMergeNearby, planSyncTitles,
 } from "../write/planners/sync.js";
-import { needsFullToken } from "../write/text.js";
+import { needsFullToken, needsPreview } from "../write/text.js";
+import { archiveWritesSupported } from "../archive-file.js";
+import { planRepairExport, repairExportVerb, repairPreviewOnly } from "../expunge-repair.js";
+import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import type { Planner, PlannerInput } from "../write/types.js";
 
 /** `--ids` also accepts suffix IDs in this mode. Numeric ranges keep the retirement parser's bounds. */
@@ -35,6 +38,28 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
+  }
+  if (v["repair-export"] !== undefined) {
+    const [id] = v["repair-export"];
+    if (v["repair-export"].length !== 1 || id == null || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
+      return err(`${repairExportVerb}: expected one positive integer ID\n`, 2);
+    }
+    if (Object.keys(v).some((option) => !["repair-export", "dry-run", "if-unchanged", "json"].includes(option))) {
+      return err(`${repairExportVerb}: run this repair on its own\n`, 2);
+    }
+    const dry = !!v["dry-run"];
+    if (dry && context.gate) return err(`${repairExportVerb}: choose --dry-run or --if-unchanged\n`, 2);
+    const previewOnly = process.platform === "win32" || !archiveWritesSupported();
+    if (!dry && previewOnly) return err(`${repairExportVerb}: ${repairPreviewOnly}. Use --dry-run\n`, 2);
+    return executeWrite(context, file, dry, {
+      ...previewRequired(needsPreview(repairExportVerb), needsFullToken(repairExportVerb, "repair")),
+      // The planner derives its read set from the opened ledger. The target
+      // branch compares the resulting full token before publication.
+      sourceGate: false,
+      ...(!dry ? { stalePlanning: `${repairExportVerb}: the reviewed repair no longer fits; re-run --dry-run\n` } : {}),
+      ...(previewOnly ? { apply: { kind: "preview-only" } } : {}),
+      peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
+    }, planRepairExport, { id, previewOnly });
   }
   if (v["drop-record"] != null && !v["criteria-items"]) {
     return err("issuemd sync: --drop-record requires --criteria-items\n", 2);

@@ -28,6 +28,7 @@ import {
   type FrameInput, type PreparedArchive, type PreparedPublication, type PublishedArchive, type PublishedFrame, type SiblingScan,
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
+import { targetPublicationGuards } from "./target-dependency.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
@@ -312,13 +313,7 @@ function commitLedgerOnly(
   return applied(loaded, content, (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning, meta);
 }
 
-/**
- * The before-ledger target branch (moved verbatim from commands/maintenance.ts
- * `cmdExpunge`, round 73): the ledger passes the gate; then, under one lock,
- * its bytes are proved unchanged, the target is published (a crash leaves
- * rows a rerun finds and does not append again), and only then the ledger is
- * replaced. A preview shows the target's diff after the ledger's.
- */
+/** Preview both files or publish the export under the lock before replacing the ledger. */
 function commitWithTarget(
   context: RunContext, file: string, loaded: Loaded, before: Diagnostic[], candidate: string[], dryRun: boolean,
   target: ExpungeToTarget, publish: NonNullable<NonNullable<ApplyPolicy["peek"]>["expungeTarget"]>["publish"], options: CommitOptions,
@@ -348,13 +343,19 @@ function commitWithTarget(
       const drift = readSetRefusal(context, true);
       if (drift) return { refusal: () => drift };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const published = publish(target.prepared, ownsLock);
+      const guards = targetPublicationGuards(context, target);
+      const published = publish(target.prepared, ownsLock, guards?.beforePublish);
+      const before = guards?.refused();
+      if (before) return before;
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: target.refused(published.refusal) }) };
       landed = true;
       const targetNote = published.durable ? "" : target.notDurable(published.code ?? "unknown");
+      if (guards && !published.durable) return { refusal: () => err(`${targetNote}the ledger was not changed; ${target.kept}\n`, 3) };
       testStage("ledger-write");
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
+      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock, guards?.beforeLedger(published.verified));
+      const after = guards?.refused();
+      if (after) return after;
       if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${target.kept}`) };
       if (!written.ok) return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${target.kept}. Re-read and retry\n`, "ledger-changed") };
       return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };

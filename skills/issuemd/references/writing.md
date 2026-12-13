@@ -238,6 +238,13 @@ The same write adds or updates a preamble `<!-- issuemd:expunged-to: 3,5-7,6b pa
 - Exit 3 covers ambiguous row ownership, invalid retirement or skipped markers, an unverified suffix pointer, a body still under 正文, and attachment bounds or ownership the planner cannot prove. A symlink, hard-linked or other-device target and a move that would free another ID's reservation also return exit 3. Choose a separate plain Markdown target for `--to`.
 - If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. `check` reports an id that is in the marker but still has a row as W265.
 
+<a id="repair-evidence-left-behind-by-an-older-export"></a>
+## Repair evidence left behind by an older export
+
+`issuemd sync FILE --repair-export ID --dry-run` previews moving an orphan W289 definition for a retired integer ID into its recorded export. The tool checks the export's owner, original body pointer, and surviving links before offering an apply command. A missing archive, another reference, or ambiguous ownership prevents the move. This command does not remove any companion archive frames.
+
+On POSIX, review both diffs and run `next:`. If publication stops after the export lands, preview again against the same ledger and export; an identical complete attachment can be reused. On Windows, the command previews without an apply token because it cannot confirm export directory durability.
+
 ## Write cost grows with the file
 
 **Batch append:** `body FILE --append --from-manifest PATH --dry-run` reviews all items together. Supply only `id` and `file` per item, for existing open bodies. Apply the printed `--if-plan`; the preview date and input are bound, and an invalid or changed input prevents all writes. A batch replacement names rewritten or removed blocks from the latest review round (including its attached labels), in the preview and the apply report. It still requires `allowRemove` for removal or emptying of a non-empty block.

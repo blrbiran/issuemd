@@ -14,7 +14,7 @@ const generatedLink = /^ {0,3}\*\*[^*\r\n]+\*\*： \[移动证据\]\(#(issuemd-e
 const refuse = ({ id, heading }: Evidence, reason: string) => `#${id} has moved evidence at L${heading}; ${reason}. Keep the row and review its evidence`;
 
 /** Only the literal envelope written by move-evidence is eligible to move. */
-function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): Evidence[] | string {
+export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): Evidence[] | string {
   const { appendices, masks } = archiveInventory(ledger);
   const lines = ledger.lines;
   const out: Evidence[] = [];
@@ -58,7 +58,7 @@ function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): Evidence
 }
 
 /** A proof starts only at an actual visible link written by move-evidence. */
-function ownerLinks(lines: string[]): { anchor: string; offset: number }[] {
+export function ownerLinks(lines: string[]): { anchor: string; offset: number }[] {
   const fenced = fencedLines(lines, true);
   const visible = bodyVisibility(lines, fenced);
   const html = htmlBlockLines(visible.text, fenced, visible.hidden, false);
@@ -73,20 +73,23 @@ function ownerLinks(lines: string[]): { anchor: string; offset: number }[] {
   });
 }
 
-/** Literal and commonly escaped forms count as possible references, even in historical frames. */
-function possibleAnchors(line: string): Iterable<string> {
-  if (!line.includes("issuemd") && !line.includes("%") && !line.includes("&")) return [];
+export function decodeEvidenceAnchorLine(line: string): string {
   // Markdown decodes entities before the renderer interprets the URI fragment.
   const entities = line.replace(/\\(?=[#_-])/g, "").replace(/&#(?:x([\da-f]{1,6})|(\d{1,7}));?|&(percnt|num);/gi, (match, hex, decimal, named) => {
     if (named) return named.toLowerCase() === "percnt" ? "%" : "#";
     const code = hex ? parseInt(hex, 16) : Number(decimal);
     return code > 0 && code < 128 ? String.fromCharCode(code) : match;
   });
-  const decoded = entities.replace(/%([\da-f]{2})/gi, (match, hex) => {
+  return entities.replace(/%([\da-f]{2})/gi, (match, hex) => {
     const code = parseInt(hex, 16);
     return code > 0 && code < 128 ? String.fromCharCode(code) : match;
   });
-  return new Set([...decoded.matchAll(/issuemd-evidence-[1-9]\d*[a-z]?(?:-[1-9]\d*)?/g)].map(([anchor]) => anchor));
+}
+
+/** Literal and commonly escaped forms count as possible references, even in historical frames. */
+export function possibleAnchors(line: string): Iterable<string> {
+  if (!line.includes("issuemd") && !line.includes("%") && !line.includes("&")) return [];
+  return new Set([...decodeEvidenceAnchorLine(line).matchAll(/issuemd-evidence-[1-9]\d*[a-z]?(?:-[1-9]\d*)?/g)].map(([anchor]) => anchor));
 }
 
 export function expungeEvidence(ledger: Ledger, selected: ReadonlySet<string>, readArchive: () => ArchiveRead): Owned[] | string {

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, fchmodSync, openSync, readSync, renameSync, unlinkSync, writeSync, type Stats } from "node:fs";
+import { closeSync, fchmodSync, fstatSync, openSync, readSync, renameSync, unlinkSync, writeSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 
 /**
@@ -98,6 +98,7 @@ export function writeBufferSegmentsAtomically(
   expectedIdentity?: { dev: number; ino: number },
   destinationStable?: () => boolean,
   beforeRename?: () => boolean,
+  preparedIdentity?: (stat: Stats) => void,
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   const shaNow = () => {
     let current: ReturnType<typeof digestFile> | undefined;
@@ -128,6 +129,7 @@ export function writeBufferSegmentsAtomically(
       // An existing archive keeps its own mode; a new one takes the ledger's (S4).
       fchmodSync(fd, before.current ? before.current.stat.mode & 0o7777 : mode);
       io.fsyncFile(fd);
+      if (preparedIdentity) preparedIdentity(fstatSync(fd));
     } finally {
       closeSync(fd);
     }
