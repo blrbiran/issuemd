@@ -41,7 +41,7 @@ export const COMMANDS = {
   reopen: { mode: "write", tagId: true, usage: "issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] [--json]", options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { mode: "write", tagId: true, usage: "issuemd status  FILE ID [ID…] NEW_STATUS [--json]", options: ["dry-run", "if-unchanged", "json"] },
   rename: { mode: "write", tagId: true, usage: "issuemd rename  FILE ID \"NEW TITLE\" [--allow-duplicate-title] [--json]", options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
-  body: { mode: "write", tagId: true, usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--dry-run | --if-unchanged S-I] [--json]\n" +
+  body: { mode: "write", tagId: true, usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--dry-run | --if-unchanged TOKEN] [--json]\n" +
     "                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S) [--json]\n" +
     "                or: issuemd body FILE [--append] --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +

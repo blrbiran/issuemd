@@ -1,5 +1,6 @@
 {
   "purpose": "Reviewed ordinary body write effects and append ownership",
+  "help": {"change":"the ordinary body usage placeholder is TOKEN, not S-I","cases":["00b075475522d1db","54f73fcaed25ce01","7cddc40831b754f5","aaa3f24084c47caa","ec3df9303143a65e"],"platforms":["default","win32"],"exitCodesAndFilesIdentical":true},
   "entries": [
     {"id":"0426b81e3a0756d6","platform":"default","retired":false,"reason":"obsolete or differently dated body result refused before writing","changes":["code","stderr","meta","files"],"beforeCode":0,"afterCode":4,"zeroWrites":true},
     {"id":"09c3ff961cf2f0dc","platform":"default","retired":false,"reason":"reviewed body token and append owner report","changes":["stderr","meta"],"beforeCode":0,"afterCode":0,"zeroWrites":true},

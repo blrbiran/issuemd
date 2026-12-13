@@ -128,6 +128,13 @@ test("a reviewed-effect token never turns a no-change body candidate into a succ
   expect(readFileSync(f.path, "utf8")).toBe(f.source);
 });
 
+test("body help uses an opaque placeholder for the full file-write token", async () => {
+  const result = await run(["body", "--help"]);
+  expect(result.code).toBe(0);
+  const fileForm = result.stdout.split("\n").find((line) => line.includes("--body-file PATH|-"));
+  expect(fileForm).toContain("--dry-run | --if-unchanged TOKEN");
+});
+
 test("tail append previews name the owner when diff context includes the next issue", async () => {
   const f = fixture(false);
   const text = await run([...f.args, "--dry-run"]);
