@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Track issues and acceptance criteria in one Markdown ledger, query them from the CLI, and review changes in Git.">
+  <meta name="color-scheme" content="light">
+  <meta property="og:title" content="IssueMD — Review issue changes in Git">
+  <meta property="og:description" content="One Markdown issue ledger alongside your code, with structured reads and reviewable writes.">
+  <title>IssueMD — Review issue changes in Git</title>
+  <link rel="icon" href="./assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="./home.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./">
+        <img src="./assets/mark.png" alt="" width="28" height="28">
+        IssueMD
+      </a>
+      <nav aria-label="Main">
+        <a href="#example">Quickstart</a>
+        <a href="#contribute">Contribute</a>
+        <a href="https://github.com/blrbiran/issuemd">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="shell hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <h1 id="hero-title">Review issue changes in the same Git diff as your code.</h1>
+        <p class="lede">IssueMD is a CLI for tracking issues and their acceptance criteria in one <code>issues.md</code> file alongside your code.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#example">See an example issues.md</a>
+          <a class="button secondary" href="#install">Install the CLI</a>
+        </div>
+      </div>
+
+      <figure class="sample">
+        <div class="ledger">
+          <div class="file-bar">
+            <code>issues.md</code>
+            <a href="https://github.com/blrbiran/issuemd/blob/6fc83f3676195b3221905ad4532622e1c86e7c96/fixtures/canonical-clean.md">View the sample file</a>
+          </div>
+          <div class="ledger-sheet" lang="zh-Hans">
+            <table>
+              <caption>索引</caption>
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">P</th>
+                  <th scope="col">摘要</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">2</th>
+                  <td>未决</td>
+                  <td>P1</td>
+                  <td>侧栏宽度不可调</td>
+                </tr>
+                <tr class="example-row">
+                  <th scope="row">3</th>
+                  <td>部分解决</td>
+                  <td>P2</td>
+                  <td>导出 CSV 丢空行</td>
+                </tr>
+                <tr>
+                  <th scope="row">4</th>
+                  <td>观察</td>
+                  <td>P3</td>
+                  <td>长列表滚动掉帧</td>
+                </tr>
+              </tbody>
+            </table>
+            <dl class="criterion">
+              <dt>#3 · 验收判据</dt>
+              <dd>含 3 个连续空行的样本导出后仍为 3 行。</dd>
+            </dl>
+          </div>
+        </div>
+        <figcaption>
+          Open issues from the repository’s demo ledger.
+          <span lang="zh-Hans">未决</span> means open, <span lang="zh-Hans">部分解决</span> means partially resolved, and <span lang="zh-Hans">观察</span> means monitoring. Issue #3 asks CSV exports to preserve three consecutive blank lines.
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="band" id="example" tabindex="-1" aria-labelledby="example-heading">
+      <div class="shell">
+        <div class="split">
+          <div>
+            <h2 id="example-heading">Run the example.</h2>
+            <p>Read the sample as JSON and preview closing issue #3. The preview shows what will change in the Markdown ledger.</p>
+          </div>
+          <div class="steps">
+            <section aria-labelledby="build-heading">
+              <h3 id="build-heading">Build the source version</h3>
+              <p>Use Git, Bash, and Node.js 20 or later with npm. This example uses the source build <code>0.2.0</code> at the commit below.</p>
+              <section class="code-panel" tabindex="0" aria-label="Source build commands">
+                <pre><code>git clone https://github.com/blrbiran/issuemd.git
+cd issuemd
+git checkout --detach 6fc83f3676195b3221905ad4532622e1c86e7c96
+npm ci
+npm run build
+cli="$PWD/dist/bin/issuemd.js"
+issuemd() { node "$cli" "$@"; }</code></pre>
+              </section>
+            </section>
+            <section aria-labelledby="preview-heading">
+              <h3 id="preview-heading">Read and preview on a copy</h3>
+              <p>In the same Bash session, copy the fixture into a temporary directory. The preview leaves the copy untouched.</p>
+              <section class="code-panel" tabindex="0" aria-label="Commands for the demo ledger">
+                <pre><code>demo=$(mktemp -d)
+cp fixtures/canonical-clean.md "$demo/issues.md"
+cd "$demo"
+issuemd list issues.md --json
+issuemd close issues.md 3 --criteria-from-body --keep-body --dry-run</code></pre>
+              </section>
+            </section>
+          </div>
+        </div>
+
+        <div class="results">
+          <figure>
+            <figcaption>
+              <strong>Open issues, JSON excerpt</strong>
+              <a href="./assets/example-list.json">Full JSON</a>
+            </figcaption>
+            <section class="code-panel" tabindex="0" aria-label="Excerpt from the real list output">
+              <pre><code>      "id": "3",
+      "ids": [
+        "3"
+      ],
+      "count": 1,
+      "status": "<span lang="zh-Hans">部分解决</span>",
+      "priority": "P2",
+      "summary": "<span lang="zh-Hans">导出 CSV 丢空行</span>"</code></pre>
+            </section>
+            <p>The full response contains the three open issues in the table above.</p>
+          </figure>
+          <figure>
+            <figcaption>
+              <strong>Close preview excerpt</strong>
+              <a href="./assets/example-close-preview.txt">Full preview</a>
+            </figcaption>
+            <section class="code-panel" tabindex="0" aria-label="Diff and next command from the real close preview">
+              <pre><code class="diff"><span>--- a/issues.md</span>
+<span>+++ b/issues.md</span>
+<span class="removed">-| 3 | <span lang="zh-Hans">部分解决</span> | P2 | <span lang="zh-Hans">导出 CSV 丢空行</span> |</span>
+<span class="added">+| 3 | <span lang="zh-Hans">已修</span> | P2 | <span lang="zh-Hans">导出 CSV 丢空行 | 含 3 个连续空行的样本导出后仍为 3 行。</span> |</span>
+<span>next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged 9982ff0f21b60ba4-b900353854ef61a7e3b0c44298fc1c145c9466b43e03ee72</span></code></pre>
+            </section>
+            <p>Issue #3 moves to the closed table as <span lang="zh-Hans">已修</span> (fixed). Its acceptance criterion moves with it, and <code>--keep-body</code> keeps its original body in the appendix.</p>
+          </figure>
+        </div>
+        <p class="apply">To apply the change, run the <code>next:</code> command from your own preview in the same directory. Its token is specific to that file and operation. Then run <code>issuemd list issues.md --closed</code> and <code>issuemd check issues.md</code>. The closed list contains issue #3 and its criterion. The check exits <code>0</code> with a kept-body advisory.</p>
+      </div>
+    </section>
+
+    <section class="band" id="install" tabindex="-1" aria-labelledby="install-heading">
+      <div class="shell split">
+        <div>
+          <h2 id="install-heading">Install the CLI.</h2>
+          <p>Use Node.js 20 or later with npm. The command below installs the published <code>0.1.0</code> release.</p>
+        </div>
+        <div>
+          <section class="code-panel" tabindex="0" aria-label="Published CLI install and version check">
+            <pre><code>npm install -g @blrbiran/issuemd@0.1.0
+npm ls -g @blrbiran/issuemd
+issuemd --help</code></pre>
+          </section>
+          <p><code>npm ls</code> reports <code>@blrbiran/issuemd@0.1.0</code>. Use the README and skill from the matching tag for its commands. <a href="https://github.com/blrbiran/issuemd/tree/v0.1.0">Docs at tag v0.1.0</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band resources" id="contribute" tabindex="-1" aria-labelledby="contribute-heading">
+      <div class="shell split">
+        <div>
+          <h2 id="contribute-heading">Contribute.</h2>
+          <p>Bring a minimal ledger, the exact command you ran, and what you expected to happen.</p>
+          <ul class="links">
+            <li><a href="https://github.com/blrbiran/issuemd/blob/main/CONTRIBUTING.md">Contribution guide</a></li>
+            <li><a href="https://github.com/blrbiran/issuemd/issues">GitHub issues</a></li>
+          </ul>
+        </div>
+        <div>
+          <h3>Docs and integrations</h3>
+          <ul class="links">
+            <li><a href="https://github.com/blrbiran/issuemd/blob/main/skills/issuemd/references/navigation.md">Command reference</a></li>
+            <li><a href="https://github.com/blrbiran/issuemd/blob/main/skills/issuemd/SKILL.md">Skill for coding agents</a></li>
+            <li><a href="https://github.com/blrbiran/issuemd/blob/main/docs/library.md">Library API</a></li>
+          </ul>
+          <div id="studio" class="integration">
+            <h3>Team acceptance in Orca Studio</h3>
+            <p>Register the checkout and ledger in Studio, then import an issue. Its Markdown <span lang="zh-Hans">验收判据</span> become candidate criteria for the team to review. Studio records the team’s verification evidence and acceptance decision.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span>IssueMD</span>
+      <a href="https://github.com/blrbiran/issuemd/blob/main/LICENSE">MIT License</a>
+      <a href="https://github.com/blrbiran/issuemd/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a>
+    </div>
+  </footer>
+</body>
+</html>

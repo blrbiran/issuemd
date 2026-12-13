@@ -2,24 +2,31 @@
 
 Track issues in `issues.md` alongside your code. Read the tracker on GitHub, review issue updates in Git diffs, and query the same file from scripts or coding agents with `--json`.
 
+**[See an example issues.md](#example-issuesmd)** · [Install the CLI](#install-the-published-cli)
+
 issuemd keeps the Markdown tables and issue bodies in sync. Open issues have a status row and a body. Closing an issue moves its row and acceptance criteria to the closed table. Run `issuemd check` to catch problems such as a title that differs from its table summary. [Example issue ledger](fixtures/canonical-clean.md)
 
 ## For coding agents
 
-Run `issuemd --version` to identify the active build. Use the skill and references from the matching release tag for an npm installation, or from the checkout that built the CLI. Load the [issuemd skill](skills/issuemd/SKILL.md) before working with a ledger. It routes reads, reviewed writes, and recovery to the relevant command reference.
+Use the skill and references from the checkout that built the CLI, or the matching release tag for an npm installation. Run `issuemd --version` for a current source build and `npm ls -g @blrbiran/issuemd` for the published CLI below. Load the [issuemd skill](skills/issuemd/SKILL.md) before working with a ledger. It routes reads, reviewed writes, and recovery to the relevant command reference.
 
 ## Install the published CLI
 
-The npm package requires Node.js 20 or later. Use the [release tag matching `issuemd --version`](https://github.com/blrbiran/issuemd/tags) for that version’s commands, template, and library API.
+The published npm package is `0.1.0` and requires Node.js 20 or later with npm. Use the README and skill at tag `v0.1.0` for its commands, template, and library API. [v0.1.0 source and docs](https://github.com/blrbiran/issuemd/tree/v0.1.0) · [All release tags](https://github.com/blrbiran/issuemd/tags)
 
 ```bash
-npm install -g @blrbiran/issuemd
-issuemd --version
+npm install -g @blrbiran/issuemd@0.1.0
+npm ls -g @blrbiran/issuemd
+issuemd --help
 ```
+
+The version check prints `@blrbiran/issuemd@0.1.0`, and the CLI prints its usage.
 
 ## Quickstart from source
 
-From the root of a clone, run these commands in Bash with Node.js 20 or later. The shell function uses the checkout’s build for this session.
+### Example issues.md
+
+From the root of a clone, run these commands in Bash with Node.js 20 or later and npm. The shell function uses the checkout’s build for this session. The example was verified with source version `0.2.0`. [Example source commit](https://github.com/blrbiran/issuemd/commit/6fc83f3676195b3221905ad4532622e1c86e7c96)
 
 ```bash
 npm ci
@@ -27,6 +34,20 @@ npm run build
 issuemd() { node "$PWD/dist/bin/issuemd.js" "$@"; }
 issuemd --version
 ```
+
+Copy the repository’s demo ledger to a temporary directory. The preview moves issue `3` from `部分解决` (partially resolved) to `已修` (fixed), promotes the acceptance criterion to the closed table, and retains the body in the appendix.
+
+```bash
+demo=$(mktemp -d)
+ledger="$demo/issues.md"
+cp fixtures/canonical-clean.md "$ledger"
+issuemd list "$ledger" --json
+issuemd close "$ledger" 3 --criteria-from-body --keep-body --dry-run
+```
+
+The JSON lists open issues `2`, `3`, and `4`. The dry run prints the Markdown diff and a `next:` command with a token for that copy. Run your own printed command to apply it, then run `issuemd list "$ledger" --closed` to see issue `3` and its criterion. `issuemd check "$ledger"` exits `0` with a kept-body advisory. [View the ledger](fixtures/canonical-clean.md)
+
+### Create a ledger from the template
 
 Stay in the clone and copy the template into a fresh temporary directory. In this empty ledger, `new` prints `1`, the ID you’ll use in the remaining commands. The template uses Chinese headings and status labels. `未决` means open and `已修` means fixed. Issue titles and criteria can be in English. [View the template.](TEMPLATE.md)
 
@@ -65,6 +86,14 @@ The closed list now shows issue `1` as fixed with `Reject empty input.` as its a
 ## Development
 
 With Bun available, run `npm test` for the test suite and `npm run golden` to verify the recorded CLI contracts. `npm test` builds into `.dist-test/`. Use `npm run build` to refresh `dist/`. [Specification](docs/spec.md) · [Architecture decision records](docs/adr/)
+
+## Contributing
+
+Use the contribution guide to set up the development environment, run checks, and prepare a minimal ledger for a bug report. [Contribution guide](CONTRIBUTING.md) · [GitHub issues](https://github.com/blrbiran/issuemd/issues) · [Code of conduct](CODE_OF_CONDUCT.md) · [Security reports](SECURITY.md)
+
+## Team acceptance in Orca Studio
+
+Register the checkout and issue ledger in Studio and import an issue. Its Markdown `验收判据` (acceptance criteria) become candidates for the team to review. Studio tracks verification evidence and the team’s acceptance decision.
 
 ## License
 

@@ -1,0 +1,68 @@
+--- a/issues.md
++++ b/issues.md
+@@ -37,7 +37,6 @@
+ | # | 状态 | P | 摘要 |
+ |---|---|---|---|
+ | 2 | 未决 | P1 | 侧栏宽度不可调 |
+-| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |
+ | 4 | 观察 | P3 | 长列表滚动掉帧 |
+ 
+ ## 已关闭
+@@ -48,6 +47,7 @@
+ | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+ | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+ | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
++| 3 | 已修 | P2 | 导出 CSV 丢空行 | 含 3 个连续空行的样本导出后仍为 3 行。 |
+ 
+ ## 正文
+ 
+@@ -58,13 +58,6 @@
+ **期望**：可拖拽并记忆。
+ **验收判据**：重启后保持上次宽度。
+ 
+-### Issue 3: 导出 CSV 丢空行
+-
+-**现象**：导出时连续空行被折叠成一行。
+-**根因**：写入前对行数组做了去空。
+-**期望**：保留原样。
+-**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。
+-
+ ### Issue 4: 长列表滚动掉帧
+ 
+ **现象**：2000 行列表滚动时降至 20fps。
+@@ -74,8 +67,28 @@
+ 
+ ## 附录
+ 
++### 关闭判据记录 #3（2026-12-13）
++<!-- issuemd:criteria-items:v1 id=3 cell=45125d99b2990c72 lines=1 -->
++~~~
++含 3 个连续空行的样本导出后仍为 3 行。
++~~~
++<!-- issuemd:criteria-items:end -->
++
+ ### 2026-11-20 复核记录
+ 
+ | 命令 | 结果 |
+ |---|---|
+-| `npm test` | 128/128 |
+\ No newline at end of file
++| `npm test` | 128/128 |
++
++### #3 导出 CSV 丢空行（已关闭，正文保留）
++<!-- issuemd:kept-body:v3 -->
++<!-- issuemd:kept-body:start -->
++<!-- issuemd:kept-body:lines:6 -->
++
++**现象**：导出时连续空行被折叠成一行。
++**根因**：写入前对行数组做了去空。
++**期望**：保留原样。
++**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。
++
++
++<!-- issuemd:kept-body:end -->
+\ No newline at end of file
+kept 6 body line(s), 210 bytes in 附录 at L83
+snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged 9982ff0f21b60ba4-b900353854ef61a7e3b0c44298fc1c145c9466b43e03ee72)
+W250: kept the body of #3 by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed
+next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged 9982ff0f21b60ba4-b900353854ef61a7e3b0c44298fc1c145c9466b43e03ee72

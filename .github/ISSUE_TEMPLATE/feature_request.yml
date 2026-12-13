@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a change to the IssueMD workflow.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the ledger workflow and where you get stuck.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example and desired behavior
+      description: Include sample Markdown, a command, or expected output if it helps explain the change.
+    validations:
+      required: true

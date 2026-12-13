@@ -1,0 +1,27 @@
+name: Bug report
+description: Report a problem with IssueMD using a minimal ledger and command.
+body:
+  - type: markdown
+    attributes:
+      value: Keep vulnerabilities out of public issues. See the [security policy](https://github.com/blrbiran/issuemd/security/policy).
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your IssueMD npm version or source commit, Node.js version, and operating system.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Paste a small sanitized issues.md or attach it and any required companion archive. Include the exact command and any setup.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Include the exit code and any relevant output or diagnostics.
+    validations:
+      required: true

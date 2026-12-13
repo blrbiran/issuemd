@@ -1,0 +1,43 @@
+{
+  "file": "issues.md",
+  "snapshot": "9982ff0f21b60ba4",
+  "table": "open",
+  "rowCount": 3,
+  "issueCount": 3,
+  "issues": [
+    {
+      "id": "2",
+      "ids": [
+        "2"
+      ],
+      "count": 1,
+      "status": "未决",
+      "priority": "P1",
+      "summary": "侧栏宽度不可调"
+    },
+    {
+      "id": "3",
+      "ids": [
+        "3"
+      ],
+      "count": 1,
+      "status": "部分解决",
+      "priority": "P2",
+      "summary": "导出 CSV 丢空行"
+    },
+    {
+      "id": "4",
+      "ids": [
+        "4"
+      ],
+      "count": 1,
+      "status": "观察",
+      "priority": "P3",
+      "summary": "长列表滚动掉帧"
+    }
+  ],
+  "diagnostics": {
+    "errors": [],
+    "warnings": []
+  }
+}

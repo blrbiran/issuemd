@@ -3,3 +3,6 @@
 * text=auto eol=lf
 # Preserve BOM, CRLF, and final-newline behavior in the byte fixture.
 fixtures/crlf-bom.md -text -diff
+
+# Preserve blank-line context in the captured CLI diff.
+docs/assets/example-close-preview.txt whitespace=-blank-at-eol
