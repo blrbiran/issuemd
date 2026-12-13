@@ -10,19 +10,15 @@ description: |
 
 `issuemd` keeps the status table, the body blocks and the criteria in agreement. The rule that matters: **never hand-edit a ledger**; use the verb that changes every affected place at once, then prove it with `check`.
 
-## When to use
-
-Any task that reads or changes a ledger (its status tables and `### Issue N:` bodies): file, review, close, reopen, count, search, fix a failed `check`.
-
 ## Check the tool first
 
-Run `issuemd --version`; use the skill from the checkout that built it. Missing: `npm install -g @blrbiran/issuemd`, or `npm ci && npm run build && npm link` in a checkout. If neither works, read with `lilmd` and report the missing CLI before any write. New ledgers start from the packaged `TEMPLATE.md`.
+Run `issuemd --version`; use the skill from that release tag or the checkout that built it. Missing: `npm install -g @blrbiran/issuemd` (Node.js 20+) or `npm ci && npm run build && npm link` in a checkout. If neither works, read with `lilmd` and report the missing CLI before any write. Start a new ledger from the packaged `TEMPLATE.md`.
 
 ## Non-negotiable rules
 
 1. Write only through issuemd. An external whole-file save can lose writes or reuse IDs; issuemd cannot detect or undo a full rollback (`references/concurrency.md`).
 2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288 (advisory) (`references/check-codes.md`).
-3. Preview with `--dry-run`, then run the preview's last `next:` line (`--json`: `nextCommand`), using the complete token it prints (`--if-unchanged S-I` or `--if-plan TOKEN`), not a bare read snapshot. Exit `4` = re-read, retry (`references/concurrency.md`).
+3. Read with `list`, `show` or `check` and add `--json` for structured output. Preview writes with `--dry-run`, then run the last `next:` line (`nextCommand` in JSON). Use its complete `--if-unchanged S-I…` or `--if-plan TOKEN`. For exit `4`, use the `reason` in the [recovery table](references/concurrency.md#exit-4-recovery).
 4. Commit the archive file with the ledger: a default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames; if it is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
 5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
