@@ -65,6 +65,11 @@ test("counts --json byPriority splits open and closed, each summing to its table
   const check = JSON.parse((await run(["check", path, "--json"])).stdout).counts;
   expect(check.byPriority).toEqual(counts.byPriority);
 });
+test("counts --help names byPriority so the one-read path is discoverable (#344)", async () => {
+  const help = (await run(["counts", "--help"])).stdout;
+  expect(help).toContain("counts.byPriority");
+  expect(help).toContain("--json");
+});
 test("an empty element in a --priority list is a usage error", async () => {
   const path = await seeded();
   const result = await run(["list", path, "--priority", "P2,"]);

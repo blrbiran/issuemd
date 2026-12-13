@@ -341,6 +341,10 @@ const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof O
   close: {
     note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note",
   },
+  counts: {
+    json: "--json                    counts: machine-readable counts; `counts.byPriority` groups open and closed per P0–P3\n" +
+      "                            (one read instead of several `list --priority` calls)",
+  },
 };
 
 export function commandHelp(name: Command): string {

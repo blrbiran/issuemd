@@ -27,7 +27,7 @@ test.skipIf(!archiveWrites)(jq ? "the documented jq example finds moving ids and
   const example = docs.split("\n").find((line) => line.startsWith(`issuemd body FILE ${batchArgs.join(" ")} --dry-run --json | jq -c `));
   expect(example).toBeDefined();
   const filter = /\| jq -c '([^']+)'$/.exec(example!)?.[1];
-  expect(filter).toBe(`.items[] | select(.runs | length > 0) | {id, bytes: ([.runs[].bytes] | add)}`);
+  expect(filter).toBe(`.items[] | select(.runs | length > 0) | {id, bytes: (.selectedBytes // ([.runs[].bytes] | add))}`);
   expect(docs).toContain("`runs` is empty = this id does not move");
   const file = fixture("jq");
   const result = await run(["body", file, ...batchArgs, "--dry-run", "--json"]);
@@ -39,7 +39,8 @@ test.skipIf(!archiveWrites)(jq ? "the documented jq example finds moving ids and
     expect(filtered.stdout.toString().trimEnd().split("\n").map((line) => JSON.parse(line))).toEqual([{ id: "2", bytes }]);
   } else {
     const extracted = items.filter(({ runs }: { runs: unknown[] }) => runs.length > 0)
-      .map(({ id, runs }: { id: string; runs: { bytes: number }[] }) => ({ id, bytes: runs.reduce((sum, run) => sum + run.bytes, 0) }));
+      .map(({ id, runs, selectedBytes }: { id: string; runs: { bytes: number }[]; selectedBytes?: number }) =>
+        ({ id, bytes: selectedBytes ?? runs.reduce((sum, run) => sum + run.bytes, 0) }));
     expect(extracted).toEqual([{ id: "2", bytes }]);
   }
   expect(report).toContain("kept 1 ids unchanged; skipped 1");
