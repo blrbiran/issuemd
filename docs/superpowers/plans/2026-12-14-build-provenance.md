@@ -1,6 +1,6 @@
 # Build provenance Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Identify the checkout that actually built the active CLI without inspecting the caller's repository at runtime.
 
@@ -22,7 +22,7 @@ Do not publish or tag; preserve the exported package `VERSION`, unrelated golden
 
 ## Task 1: Build and report provenance
 
-- [x] Add a built-bin test in `tests/tools/runtime-dependencies.test.ts`: match a full `git rev-parse HEAD` when run from the repo; otherwise verify `unknown`. Add raw `run` coverage for `unknown` and normalizer tests for clean, dirty, missing and malformed suffixes.
+- [x] Add a built-bin test in `tests/tools/runtime-dependencies.test.ts`: assert that the reported provenance matches the packaged witness without runtime Git. Check capture separately in controlled clean, dirty, copied and precompiled builds, and pin the normalizer’s field boundaries.
 - [x] Use the frozen comparison build to see the missing source clause fail.
 - [x] Implement the staged witness and `--version` suffix. Git sampling uses an exact real root, verified HEAD, full porcelain state and no inherited Git overrides. Do not reuse copied metadata.
 - [x] Run `node scripts/build.mjs --out .dist-test`, the focused tests, and compare the five `--version` cases in both policies against the frozen comparison build. Only intended version output differences should be accepted into the corpus. Verify the shipped package layout and update the README in the starter cycle.
