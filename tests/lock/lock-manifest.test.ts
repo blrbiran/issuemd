@@ -10,7 +10,7 @@ import { tempDir, withoutLockPoll } from "../kit.js";
 // lock ages are never negative. A7: a manifest that never existed is a usage error (exit 2).
 
 const dir = tempDir("issuemd-r41-lock-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const dead = 999_999;
 const pidns = currentPidNamespace();

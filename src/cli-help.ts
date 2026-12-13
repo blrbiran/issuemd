@@ -108,9 +108,9 @@ const OPTION_HELP: Record<string, string> = {
   // Built from the one status table so the open set cannot drift (#232).
   status:
     "--status <S>              list: filter by status (closed statuses alone read the closed table; mixed open+closed needs --all); new/reopen/narrow: any open status; close: a closed status\n" +
-    `                            open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
-    `                            closed: ${statusesOf("closed").join(" / ")} (default 已修)\n` +
-    "                            A ledger can declare additional statuses in ## 状态口径.",
+    `                            legacy open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
+    `                            legacy closed: ${statusesOf("closed").join(" / ")} (default 已修)\n` +
+    "                            The packaged English template defaults to Open and Fixed. Use status names from the ledger’s ## 状态口径.",
   priority:
     "--priority <P>            list: filter; new/priority: P0–P3 or \"\" (default P2). issuemd stores the value\n" +
     "                            and defines no tiers; a P1 that no longer matches the issue is yours to change",

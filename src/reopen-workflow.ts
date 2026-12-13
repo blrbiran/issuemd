@@ -465,7 +465,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
     // read the same before and after reopen, or the next close drifts the cell.
     const items = criteriaSource.record ?? [];
-    const label = found.row.status === "已修" ? "验收判据" : "关闭理由";
+    const label = found.row.status === ledger.statuses.defaults.fixed ? "验收判据" : "关闭理由";
     const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
     if (criteriaAt >= 0 && closedCell.trim() !== "") {
       spliceLines(bodyLines, criteriaAt, 1, items.length > 1
@@ -496,7 +496,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // Only a cell that holds criteria is promoted: the skeleton path's rule
   // (已修 → 验收判据, any other closed status → 关闭理由) decides, so a
   // closure reason never becomes acceptance criteria.
-  if (hasRestoredBody && !matchesProjectedKeep && criteria !== "" && found.row.status === "已修") {
+  if (hasRestoredBody && !matchesProjectedKeep && criteria !== "" && found.row.status === ledger.statuses.defaults.fixed) {
     const occurrences = criteriaOccurrences(restored!);
     const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
     const tableItems = closedCriteriaItems(criteriaSource, occurrences).criteriaItems ?? [];

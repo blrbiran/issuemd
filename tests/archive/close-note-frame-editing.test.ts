@@ -7,7 +7,7 @@ import { tempDir, printedToken } from "../kit.js";
 // Round 36: smaller dogfood fixes (issuemd_dogfooding/issue-20261124.md).
 
 const dir = tempDir("issuemd-r36-small-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, `${++seq}-${name}`); writeFileSync(p, text); return p; };
 const ledger = () => write("L.md", template);

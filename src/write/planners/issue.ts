@@ -170,7 +170,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   const { statuses } = ledger;
   const malformed = malformedStatusMessage(statuses);
   if (malformed) return err(`issuemd new: ${malformed}\n`, 3);
-  const status = wantedStatus ?? "未决";
+  const status = wantedStatus ?? statuses.defaults.open;
   const category = statusCategory(statuses, status);
   if (!category) return err(`issuemd new: unknown status '${status}'${statusChoices(statuses)}\n`, 2);
   if (category === "closed") {
@@ -584,7 +584,7 @@ type ReopenInput = {
 export const planReopen: Planner<ReopenInput> = (snap, { idText, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
-  const reopenStatus = wanted ?? "未决";
+  const reopenStatus = wanted ?? ledger.statuses.defaults.open;
   const malformed = malformedStatusMessage(ledger.statuses);
   if (wanted != null && malformed) return err(`issuemd reopen: ${malformed}\n`, 3);
   if (statusCategory(ledger.statuses, reopenStatus) !== "open") {

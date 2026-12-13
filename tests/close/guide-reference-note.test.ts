@@ -66,7 +66,7 @@ test("#214 the W203 note names only real guide references", async () => {
 
 // ---- #228 edge: body writes next to a hand-written unclosed fence ----
 
-const templateText = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const templateText = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 async function twoIssues(): Promise<string> {
   const f = fresh(templateText);
   for (const [title, body] of [["t1", "**现象**：a\n"], ["t2", "**现象**：b\n"]] as const) {

@@ -7,7 +7,7 @@ import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, pinnedDate, tempDir } from "../kit.js";
 
 pinnedDate("2026-12-12");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const anchor = "issuemd-evidence-1";
 const evidence = `<a id="${anchor}"></a>\n\n### Evidence from Issue #1\n\n~~~\n**现场**：字节保留\n~~~`;
 const body = "**现象**：例子。\n\n**现场**：字节保留\n\n**结果**：二号取证。\n\n**验收判据**：保留原文。\n";

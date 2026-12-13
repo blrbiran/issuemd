@@ -28,6 +28,8 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 
 ## Quick reference
 
+Choose status names from the ledger’s `## 状态口径`. The English starter uses `Open`, `Partially Resolved`, `Watching`, and `Fixed` where legacy examples use `未决`, `部分解决`, `观察`, and `已修`.
+
 | Task | Command | Read |
 |---|---|---|
 | Survey / read | `issuemd list FILE --status 未决` · `issuemd show FILE 65` | `references/reading.md` |

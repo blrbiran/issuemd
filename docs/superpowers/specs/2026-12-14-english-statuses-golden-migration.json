@@ -1,0 +1,106 @@
+{
+  "baselineCorpusSha256": "4ae671184a467b8853693312abb91fb7cc67ab2e3dd6f00ebf87333b1239e2bd",
+  "reason": "Legacy help rows labeled explicitly; status defaults mention the packaged English template. No write behavior changes in legacy inputs.",
+  "records": [
+    {
+      "id": "07dde621d021c5d4",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "51908de63e4eed3e",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "5a73328f3028bca4",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "898a073cc6d3dc33",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "91e1bf4cafbff008",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "9a8ba8bfb95ae207",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "9d671adf2cdc2fc8",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    },
+    {
+      "id": "f357b178da004e44",
+      "changes": [
+        "expected",
+        "expectedWin32"
+      ],
+      "fields": [
+        "stdout"
+      ]
+    }
+  ]
+}

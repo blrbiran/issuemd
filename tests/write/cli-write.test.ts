@@ -15,7 +15,7 @@ import { built } from "../built.js";
 import { tempDir } from "../kit.js";
 
 const fixture = new URL("../../fixtures/canonical-clean.md", import.meta.url);
-const TEMPLATE = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const TEMPLATE = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const bin = built("bin/issuemd.js");
 const dir = tempDir("issuemd-write-");
 

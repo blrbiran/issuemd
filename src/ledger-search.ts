@@ -440,7 +440,7 @@ function framePseudo(kind: string, payload: readonly string[], vocabulary: Statu
   // Evidence still belongs to its owning ledger. A declaration pasted into a
   // payload is content and cannot change which status words reserve ids.
   const statuses = kind !== "evidence" ? undefined
-    : vocabulary.size === DEFAULT_STATUSES.classOf.size ? DEFAULT_STATUSES.classOf : vocabulary;
+    : vocabulary;
   let pseudo = framePseudos.get(payload);
   if (!pseudo || pseudo.statuses !== statuses) {
     noteProjection("framePseudo");

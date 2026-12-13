@@ -16,7 +16,7 @@ import { tempDir } from "../kit.js";
 // plan, apply and restore moves of old review-round runs out of an open body.
 
 const dir = tempDir("issuemd-r37-evidence-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const PLACEHOLDER = "PLACEHOLDER-BODY\n\n**验收判据**\n- 甲\n";
 
 /** Ledger text with `count` issues; issue 1's body is `body` verbatim. */

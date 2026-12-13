@@ -17,13 +17,18 @@ export type StatusClass = "open" | "closed";
 export type StatusEntry = { readonly name: string; readonly kind: StatusClass };
 
 export const STATUS_BEGIN = "<!-- issuemd:statuses:begin -->";
+const ENGLISH_STATUS_BEGIN = "<!-- issuemd:statuses:begin english -->";
 export const STATUS_END = "<!-- issuemd:statuses:end -->";
 const header = ["状态", "分类"];
 
-function vocabulary(entries: readonly StatusEntry[]) {
+type StatusDefaults = { marker: string; open: string; fixed: string; unclassified: string };
+const legacy: StatusDefaults = { marker: STATUS_BEGIN, open: "未决", fixed: "已修", unclassified: "未分类" };
+const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, open: "Open", fixed: "Fixed", unclassified: "Unclassified" };
+
+function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, shared?: ReadonlyMap<string, StatusClass>) {
   return {
-    entries,
-    classOf: new Map(entries.map(({ name, kind }) => [name, kind])) as ReadonlyMap<string, StatusClass>,
+    entries, defaults,
+    classOf: shared ?? new Map(entries.map(({ name, kind }) => [name, kind])),
     names: entries.map(({ name }) => name),
     maxNameLength: entries.reduce((max, { name }) => Math.max(max, name.length), 0),
     open: entries.filter(({ kind }) => kind === "open").map(({ name }) => name),
@@ -31,7 +36,13 @@ function vocabulary(entries: readonly StatusEntry[]) {
   };
 }
 
-export const DEFAULT_STATUSES = vocabulary(Object.entries(STATUS_CLASSES).map(([name, kind]) => ({ name, kind })));
+export const DEFAULT_STATUSES = vocabulary(Object.entries(STATUS_CLASSES).map(([name, kind]) => ({ name, kind })), legacy);
+const ENGLISH_STATUSES = vocabulary([
+  ...[english.open, "Partially Resolved", "Watching"].map((name) => ({ name, kind: "open" as const })),
+  ...[english.fixed, "Deferred", "Won't Fix", "Not a Bug", "Out of Scope", "Withdrawn", "Merged", english.unclassified]
+    .map((name) => ({ name, kind: "closed" as const })),
+], english);
+const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));
 
 type SectionSpan = { line_start: number; line_end: number };
 
@@ -71,7 +82,7 @@ export function readStatusDeclaration(
     const text = lines[line - 1]!;
     if (!/^\s*<!--\s*issuemd:statuses\b/u.test(text)) continue;
     markers.push(line);
-    if (text === STATUS_BEGIN && visible.has(line)) firstOldBegin ??= line;
+    if (profiles.has(text) && visible.has(line)) firstOldBegin ??= line;
   }
   const diagnosticLine = firstOldBegin ?? section.line_start;
   const malformed = (line: number, message: string, report = true): StatusDeclaration => ({
@@ -81,7 +92,8 @@ export function readStatusDeclaration(
     ? malformed(duplicate.line_start, "duplicate ## 状态口径 section")
     : { ...DEFAULT_STATUSES, state: "default", diagnosticLine, section };
   const [begin, end] = markers;
-  if (markers.length !== 2 || lines[begin! - 1] !== STATUS_BEGIN || lines[end! - 1] !== STATUS_END ||
+  const profile = profiles.get(lines[begin! - 1]!);
+  if (markers.length !== 2 || !profile || lines[end! - 1] !== STATUS_END ||
       markers.some((line) => !visible.has(line) || hidden(line))) {
     return malformed(begin!, "expected one visible, ordered status marker pair");
   }
@@ -111,15 +123,18 @@ export function readStatusDeclaration(
     if (!validStatusName(name) || /(?!\t)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(lines[line - 1]!)) return malformed(line, "expected a plain status name without commas, markup or control characters");
     if (kind !== "open" && kind !== "closed") return malformed(line, `status ${JSON.stringify(name)} needs the class open or closed`);
     if (names.has(name)) return malformed(line, `duplicate status ${JSON.stringify(name)}`);
-    const builtIn = DEFAULT_STATUSES.classOf.get(name);
+    const builtIn = profile.classOf.get(name);
     if (builtIn && builtIn !== kind) return malformed(line, `built-in status ${JSON.stringify(name)} must stay ${builtIn}`);
     names.add(name);
     entries.push({ name, kind });
   }
-  const missing = DEFAULT_STATUSES.names.filter((name) => !names.has(name));
+  const missing = profile.names.filter((name) => !names.has(name));
   if (missing.length) return malformed(first, `missing built-in statuses: ${missing.join(" / ")}`);
   if (duplicate) return malformed(duplicate.line_start, "duplicate ## 状态口径 section", false);
-  return { ...vocabulary(entries), state: "declared", section, range: { begin: begin!, end: end!, lastRow: last } };
+  // A complete declaration without extensions has the exact built-in class map;
+  // share it even when the author orders the display rows differently.
+  const shared = entries.length === profile.entries.length ? profile.classOf : undefined;
+  return { ...vocabulary(entries, profile.defaults, shared), state: "declared", section, range: { begin: begin!, end: end!, lastRow: last } };
 }
 
 export function malformedStatusMessage(statuses: StatusDeclaration): string | undefined {

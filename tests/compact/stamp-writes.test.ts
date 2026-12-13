@@ -10,7 +10,7 @@ import { printedToken, tempDir, archiveWrites, pinnedDate, skipOnWin32, WIN32 } 
 // and `narrow --note` stamp the round they write.
 
 const dir = tempDir("issuemd-r38-stamp-writes-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 // Round 74 (spec §6): the date the stamps carry is pinned, so a golden
 // harvest on any day records the same cases.
 const D = "2026-12-08";

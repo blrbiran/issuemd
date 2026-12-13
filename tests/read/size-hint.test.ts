@@ -11,7 +11,7 @@ import { tempDir, archiveWrites, printedToken } from "../kit.js";
 // carries the same numbers. Small ledgers print exactly what they did.
 
 const dir = tempDir("issuemd-r41-size-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 const rounds = [1, 2, 3].map((n) => `**复测记录（2026-11-0${n}）**${stamp(n)}\n第${n}轮\n`).join("\n");
 

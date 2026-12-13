@@ -4,7 +4,7 @@ Track issues in `issues.md` alongside your code. Read the tracker on GitHub, rev
 
 **[See an example issues.md](#example-issuesmd)** · [Install the CLI](#install-the-published-cli)
 
-issuemd keeps the Markdown tables and issue bodies in sync. Open issues have a status row and a body. Closing an issue moves its row and acceptance criteria to the closed table. Run `issuemd check` to catch problems such as a title that differs from its table summary. [Example issue ledger](fixtures/canonical-clean.md)
+issuemd keeps the Markdown tables and issue bodies in sync. Open issues have a status row and a body. Closing an issue moves its row and acceptance criteria to the closed table. Run `issuemd check` to catch problems such as a title that differs from its table summary. [Example issue ledger](fixtures/example-issues.md)
 
 ## For coding agents
 
@@ -35,21 +35,21 @@ issuemd() { node "$PWD/dist/bin/issuemd.js" "$@"; }
 issuemd --version
 ```
 
-Copy the repository’s demo ledger to a temporary directory. The preview moves issue `3` from `部分解决` (partially resolved) to `已修` (fixed), promotes the acceptance criterion to the closed table, and retains the body in the appendix.
+Copy the repository’s demo ledger to a temporary directory. The preview moves issue `3` from `Partially Resolved` to `Fixed`, promotes the acceptance criterion to the closed table, and retains the body in the appendix.
 
 ```bash
 demo=$(mktemp -d)
 ledger="$demo/issues.md"
-cp fixtures/canonical-clean.md "$ledger"
+cp fixtures/example-issues.md "$ledger"
 issuemd list "$ledger" --json
 issuemd close "$ledger" 3 --criteria-from-body --keep-body --dry-run
 ```
 
-The JSON lists open issues `2`, `3`, and `4`. The dry run prints the Markdown diff and a `next:` command with a token for that copy. Run your own printed command to apply it, then run `issuemd list "$ledger" --closed` to see issue `3` and its criterion. `issuemd check "$ledger"` exits `0` with a kept-body advisory. [View the ledger](fixtures/canonical-clean.md)
+The JSON lists open issues `2`, `3`, and `4`. The dry run prints the Markdown diff and a `next:` command with a token for that copy. Run your own printed command to apply it, then run `issuemd list "$ledger" --closed` to see issue `3` and its criterion. `issuemd check "$ledger"` exits `0` with a kept-body advisory. [View the ledger](fixtures/example-issues.md)
 
 ### Create a ledger from the template
 
-Stay in the clone and copy the template into a fresh temporary directory. In this empty ledger, `new` prints `1`, the ID you’ll use in the remaining commands. The template uses Chinese headings and status labels. `未决` means open and `已修` means fixed. Issue titles and criteria can be in English. [View the template.](TEMPLATE.md)
+Stay in the clone and copy the template into a fresh temporary directory. In this empty ledger, `new` prints `1`, the ID you’ll use in the remaining commands. The starter uses English status values: `new` and `reopen` default to `Open`, and `close` defaults to `Fixed`. Keep the template’s structural Markdown headings and write titles, descriptions, and criteria in any language. Existing ledgers retain their own status vocabulary. [View the template.](TEMPLATE.md)
 
 ```bash
 demo=$(mktemp -d)

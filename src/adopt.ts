@@ -25,7 +25,7 @@ import { archiveEnvelopeDiagnostics, archiveInventory, countSuffix, KEPT_BODY_VE
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { checkParsedLedger } from "./ledger-check.js";
-import { DEFAULT_STATUSES, STATUS_BEGIN, STATUS_END, malformedStatusMessage, statusBlockLines, type StatusDeclaration } from "./statuses.js";
+import { DEFAULT_STATUSES, STATUS_END, malformedStatusMessage, statusBlockLines, type StatusDeclaration } from "./statuses.js";
 
 
 type DecisionKind =
@@ -122,6 +122,7 @@ function statusFromHeading(title: string, statuses: StatusDeclaration): string |
   if (statuses.classOf.has(title)) return title;
   const bare = title.replace(/[（(]\s*\d+\s*[）)]\s*$/, "").trim();
   if (statuses.classOf.has(bare)) return bare;
+  if (statuses.defaults !== DEFAULT_STATUSES.defaults) return undefined;
   return DEFAULT_STATUSES.names.filter((word) => bare.startsWith(word)).sort((a, b) => b.length - a.length)[0];
 }
 
@@ -686,7 +687,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
         kind: "unknown-status",
         id: idText,
         line: group[0]!.line,
-        message: `状态「${declared}」不在词表里；按 ${category === "closed" ? "未分类" : "未决"} 处理，原词以「原状态：」写进` +
+        message: `状态「${declared}」不在词表里；按 ${category === "closed" ? statuses.defaults.unclassified : statuses.defaults.open} 处理，原词以「原状态：」写进` +
           `${category === "closed" ? "判据" : "正文的 **原表格判据**"}，需人工确认`,
       });
     } else if (decorated) {
@@ -702,7 +703,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
       // silently.
       // 未分类 is the vocabulary's word for "unknown". 已修 claims a fix
       // nobody made: a ruling like 不是缺陷 must never read as fixed.
-      const assumed = category === "closed" ? "未分类" : "未决";
+      const assumed = category === "closed" ? statuses.defaults.unclassified : statuses.defaults.open;
       decisions.push({
         kind: "unknown-status",
         id: idText,
@@ -779,8 +780,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
       }
     }
 
-    if (category === "closed") closed.push({ ...merged, status: status ?? "未分类" });
-    else open.push({ ...merged, status: status ?? "未决" });
+    if (category === "closed") closed.push({ ...merged, status: status ?? statuses.defaults.unclassified });
+    else open.push({ ...merged, status: status ?? statuses.defaults.open });
 
     // A closed-table summary that differs from the index summary is the
     // "third copy" drift the spec measured at 60/61.
@@ -984,7 +985,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
       line: section.line_start,
       message:
         `分组标题「${section.title}」不对应任何状态词；其下 ${ids.length} 行（${ids.join("、")}）` +
-        "按行内状态处理；行内也没有的，在开放表里记为「未决」、在已关闭表里记为「未分类」，需人工确认",
+        `按行内状态处理；行内也没有的，在开放表里记为「${statuses.defaults.open}」、在已关闭表里记为「${statuses.defaults.unclassified}」，需人工确认`,
     });
   }
 
@@ -1355,7 +1356,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     return { before, after, block: ordered ? { from: from!, to: to! } : undefined };
   };
   const guide = controlled("怎么用", "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->");
-  const statusText = controlled("状态口径", STATUS_BEGIN, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
+  const statusText = controlled("状态口径", statuses.defaults.marker, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
   const around = (part: string[]) => (part.length > 0 ? [...neutralizePreserved(part), ""] : []);
   changes.push("重写「怎么用」与「状态口径」受控块（块外文字保留）");
   if (bodySection) changes.push("正文块改为按编号升序");
@@ -1377,7 +1378,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     "## 状态口径",
     "",
     ...around(statusText.before),
-    STATUS_BEGIN,
+    statuses.defaults.marker,
     ...statusBlockLines(statuses.entries),
     STATUS_END,
     "",
@@ -1386,13 +1387,13 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     "",
     formatRow(["#", "状态", "P", "摘要"]),
     "|---|---|---|---|",
-    ...sortedOpen.map((row) => formatRow([row.idText, row.status ?? "未决", row.priority, row.summary])),
+    ...sortedOpen.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.open, row.priority, row.summary])),
     "",
     "## 已关闭",
     "",
     formatRow(["#", "状态", "P", "摘要", "判据"]),
     "|---|---|---|---|---|",
-    ...closed.map((row) => formatRow([row.idText, row.status ?? "未分类", row.priority, row.summary,
+    ...closed.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.unclassified, row.priority, row.summary,
       [row.criteria, row.extras].filter((value) => value !== "").join("；")])),
     "",
     "## 正文",

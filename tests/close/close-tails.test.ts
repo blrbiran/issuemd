@@ -114,7 +114,7 @@ test("G4: a forged S-I on other no-change returns exits 4 (E132)", async () => {
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 const table = ["| 编号 | 摘要 |", "|---|---|", "| 2 | 旧引用 |", "| 485 | 远处的旧引用 |"];
 const rounds = [`**复测记录（2026-11-01）**${stamp(1)}`, "一轮", "", ...table, "", `**复测记录（2026-11-02）**${stamp(2)}`, "二轮", ""].join("\n");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 
 async function framed(close: boolean) {
   const f = fresh(template);

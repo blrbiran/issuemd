@@ -12,7 +12,7 @@ import { printedToken, tempDir, archiveWrites } from "../kit.js";
 // that would still move criteria items or boundary hints.
 
 const root = tempDir("issuemd-r41-lost-criteria-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 
 async function must(args: string[]) {
   const result = await run(args);

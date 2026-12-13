@@ -97,7 +97,7 @@ test.skipIf(!archiveWrites)("an id held only by a moved round's table in the arc
   const dir = join(root, `moved${++seq}`);
   mkdirSync(dir);
   const path = join(dir, "ledger.md");
-  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
   writeFileSync(path, template);
   const stamp = (n: number) => ` <!-- issuemd:seq ${n} 2026-12-02 -->`;
   const body = ["**复测记录（2026-11-01）**" + stamp(1), "一轮", "", "| 编号 | 摘要 |", "|---|---|", "| 4 | 旧引用 |", "",
@@ -123,7 +123,7 @@ test.skipIf(!archiveWrites)("sync --expunged refuses an apply when the archive c
   const dir = join(root, `readset${++seq}`);
   mkdirSync(dir);
   const path = join(dir, "ledger.md");
-  writeFileSync(path, readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8"));
+  writeFileSync(path, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8"));
   const stamp = (n: number) => ` <!-- issuemd:seq ${n} 2026-12-02 -->`;
   const body = ["**复测记录（2026-11-01）**" + stamp(1), "一轮", "", "| 编号 | 摘要 |", "|---|---|", "| 4 | 旧引用 |", "",
     "**复测记录（2026-11-02）**" + stamp(2), "二轮", "", "**验收判据**", "- 甲", ""].join("\n");

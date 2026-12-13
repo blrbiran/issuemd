@@ -174,7 +174,7 @@ test.skipIf(skipOnWin32(WIN32.fifo))("a concurrent change is exit 4 (E130, retry
   const work = mkdtempSync(join(tmpdir(), "issuemd-race-"));
   try {
     const ledger = join(work, "l.md");
-    writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+    writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
     const fifo = join(work, "body.fifo");
     expect(spawnSync("mkfifo", [fifo]).status).toBe(0);
     // `new` reads the ledger first, then blocks opening the FIFO body.
@@ -236,7 +236,7 @@ test("parallel writers: every exit-0 write is in the file; the rest exit 4", asy
     let lost = 0;
     let applied = 0;
     for (let trial = 0; trial < 12; trial++) {
-      writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+      writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
       for (const title of ["a", "b", "c", "d", "e", "f"]) {
         expect(spawnSync("node", [bin, "new", ledger, "--title", title]).status).toBe(0);
       }
@@ -264,7 +264,7 @@ test("live, old, empty and dead locks remain untouched while writers exit 4", as
   const work = mkdtempSync(join(tmpdir(), "issuemd-lock-"));
   try {
     const ledger = join(work, "l.md");
-    writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+    writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
     const lock = join(work, ".l.md.issuemd-lock");
     const before = readFileSync(ledger, "utf8");
     for (const value of [`${process.pid}\n`, "2147483646\n", ""]) {
@@ -293,7 +293,7 @@ test.skipIf(skipOnWin32(WIN32.fifo))("a FIFO at the lock path cannot hang a writ
   const work = mkdtempSync(join(tmpdir(), "issuemd-lock-fifo-"));
   try {
     const ledger = join(work, "l.md");
-    writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+    writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
     expect(spawnSync("mkfifo", [join(work, ".l.md.issuemd-lock")]).status).toBe(0);
     const result = spawnSync("node", [bin, "new", ledger, "--title", "x"], { encoding: "utf8", timeout: 5000 });
     expect(result.signal).toBeNull();
@@ -311,7 +311,7 @@ test("a committed write warns when its lock cannot be released", async () => {
   try {
     const ledger = join(work, "l.md");
     const hook = join(work, "hook.cjs");
-    writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+    writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
     writeFileSync(hook, `const fs = require('node:fs');\nconst original = fs.unlinkSync;\nfs.unlinkSync = function(p) { if (String(p).endsWith('.issuemd-lock')) { const e = new Error('injected unlock failure'); e.code = 'EACCES'; throw e; } return original.apply(this, arguments); };\nrequire('node:module').syncBuiltinESMExports();\n`);
     const result = spawnSync("node", ["--require", hook, bin, "new", ledger, "--title", "committed"], { encoding: "utf8" });
     expect(result.status).toBe(0);
@@ -339,7 +339,7 @@ test("lock initialization failures report both the write and cleanup errors", as
   try {
     const ledger = join(work, "l.md");
     const hook = join(work, "hook.cjs");
-    writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+    writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
     const before = readFileSync(ledger);
     writeFileSync(hook, `const fs = require('node:fs');\nconst write = fs.writeSync; const unlink = fs.unlinkSync;\nfs.writeSync = function(fd, data) { if (String(data).startsWith(String(process.pid) + '\\n')) { const e = new Error('injected lock write failure'); e.code = 'EEXIST'; throw e; } return write.apply(this, arguments); };\nfs.unlinkSync = function(p) { if (String(p).endsWith('.issuemd-lock')) { const e = new Error('injected lock cleanup failure'); e.code = 'EACCES'; throw e; } return unlink.apply(this, arguments); };\nrequire('node:module').syncBuiltinESMExports();\n`);
     const result = spawnSync("node", ["--require", hook, bin, "new", ledger, "--title", "blocked"], { encoding: "utf8" });
@@ -360,7 +360,7 @@ test("an unreadable lock path (a directory, a dangling link) gives exit 4 after 
   const work = mkdtempSync(join(tmpdir(), "issuemd-lockdir-"));
   try {
     const ledger = join(work, "l.md");
-    writeFileSync(ledger, readFileSync(new URL("../../TEMPLATE.md", import.meta.url)));
+    writeFileSync(ledger, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url)));
     const { symlinkSync } = await import("node:fs");
     for (const make of [() => mkdirSync(join(work, ".l.md.issuemd-lock")), () => symlinkSync(join(work, "nowhere"), join(work, ".l.md.issuemd-lock"))]) {
       rmSync(join(work, ".l.md.issuemd-lock"), { recursive: true, force: true });

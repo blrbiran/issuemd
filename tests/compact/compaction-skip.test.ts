@@ -12,7 +12,7 @@ import { printedToken, tempDir, archiveWrites } from "../kit.js";
 // `check` says so instead of suggesting a command that will fail.
 
 const dir = tempDir("issuemd-r38-compaction-skip-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 
 let files = 0;

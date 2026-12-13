@@ -5,7 +5,7 @@ import { run } from "../../src/cli.js";
 import { tempDir, withoutLockPoll } from "../kit.js";
 
 const dir = tempDir("issuemd-round30-small-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let sequence = 0;
 function ledger(content = template): string {
   const path = join(dir, `${++sequence}.md`);

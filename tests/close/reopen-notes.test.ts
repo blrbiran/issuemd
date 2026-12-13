@@ -14,7 +14,7 @@ afterAll(() => { rmSync(dir, { recursive: true, force: true }); });
 
 test.skipIf(!archiveWrites)("close notes survive reopen, show lists them, and numbering continues at 1.2", async () => {
   const path = join(dir, "L.md");
-  writeFileSync(path, readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8"));
+  writeFileSync(path, readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8"));
   const body = join(dir, "b.md");
   writeFileSync(body, "**现象**：x\n\n**验收判据**：\n- y\n");
   expect((await run(["new", path, "--title", "t", "--body-file", body])).code).toBe(0);

@@ -10,7 +10,7 @@ import { tempDir, archiveWrites } from "../kit.js";
 // archive to restore, and names the recovery path.
 
 const dir = tempDir("issuemd-reopen-empty-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const fixture = () => { const p = join(dir, `${++seq}.md`); writeFileSync(p, template); return p; };
 const body = (text: string) => { const p = join(dir, `b-${++seq}.md`); writeFileSync(p, text); return p; };

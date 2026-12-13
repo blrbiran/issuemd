@@ -71,16 +71,16 @@ test("TEMPLATE.md is an empty ledger that already passes check", async () => {
   // It must be usable as a base: `new` should work against it untouched.
   expect(template).toContain("## 索引");
   expect(template).toContain("## 正文");
-  expect(template).toContain("<!-- issuemd:statuses:begin -->");
+  expect(template).toContain("<!-- issuemd:statuses:begin english -->");
 
   const dir = mkdtempSync(join(tmpdir(), "issuemd-template-"));
   try {
     const path = join(dir, "ledger.md");
     writeFileSync(path, template);
-    const added = await run(["new", path, "--title", "first", "--status", "未决", "--priority", "P1"]);
+    const added = await run(["new", path, "--title", "first", "--status", "Open", "--priority", "P1"]);
     expect(added.code).toBe(0);
     const after = readFileSync(path, "utf8");
-    expect(after).toContain("| 1 | 未决 | P1 | first |");
+    expect(after).toContain("| 1 | Open | P1 | first |");
     expect(checkLedger(after, path).errors).toEqual([]);
   } finally {
     rmSync(dir, { recursive: true, force: true });

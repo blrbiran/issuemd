@@ -19,20 +19,20 @@
 
 ## 状态口径
 
-<!-- issuemd:statuses:begin -->
+<!-- issuemd:statuses:begin english -->
 | 状态 | 分类 |
 |---|---|
-| 未决 | open |
-| 部分解决 | open |
-| 观察 | open |
-| 已修 | closed |
-| 延后 | closed |
-| 决定不改 | closed |
-| 不是缺陷 | closed |
-| 范围外 | closed |
-| 撤回 | closed |
-| 并入 | closed |
-| 未分类 | closed |
+| Open | open |
+| Partially Resolved | open |
+| Watching | open |
+| Fixed | closed |
+| Deferred | closed |
+| Won't Fix | closed |
+| Not a Bug | closed |
+| Out of Scope | closed |
+| Withdrawn | closed |
+| Merged | closed |
+| Unclassified | closed |
 <!-- issuemd:statuses:end -->
 
 ## 索引

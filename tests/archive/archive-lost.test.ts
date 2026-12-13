@@ -12,7 +12,7 @@ const root = tempDir("issuemd-r41-lost-");
 // Round 74 (spec §6): the date the lost-record lines carry is pinned, so a
 // golden harvest on any day records the same cases.
 pinnedDate("2026-12-08");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 const rounds = [1, 2, 3].map((n) => `**复测记录（2026-11-0${n}）**${stamp(n)}\n第${n}轮\n`).join("\n");
 const LOST = "> 外移内容已丢失：";

@@ -4,7 +4,7 @@ import { run } from "../../src/cli.js";
 import { canonical, tempDir, writer } from "../kit.js";
 
 const fixture = writer(tempDir("issuemd-status-vocabulary-"));
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const begin = "<!-- issuemd:statuses:begin -->";
 const end = "<!-- issuemd:statuses:end -->";
 const word = "待复测";

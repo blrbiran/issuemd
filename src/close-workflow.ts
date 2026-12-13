@@ -198,7 +198,7 @@ type OpenClosePlan = {
 export function resolveCloseStatus(statuses: StatusDeclaration, requested?: string): string | CliResult {
   const malformed = malformedStatusMessage(statuses);
   if (malformed) return err(`issuemd close: ${malformed}\n`, 3);
-  const status = requested ?? "已修";
+  const status = requested ?? statuses.defaults.fixed;
   const kind = statuses.classOf.get(status);
   return kind === "closed" ? status
     : err(`issuemd close: '${status}' is not a closed status${kind === undefined ? statusChoices(statuses, "closed") : ""}\n`, 2);
@@ -241,7 +241,7 @@ export function planOpenClose(input: {
     // criteria-only verb (dogfood #188).
     return err(
       `issuemd close: #${idText} is open; to close it with supplied criteria, pass a closed status explicitly ` +
-        `(for example --status 已修) together with --criteria TEXT; a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
+        `(for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT; a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
         `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
         `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
       2,
@@ -322,8 +322,8 @@ export function planOpenClose(input: {
     return err(
       `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ${extracted}` +
         (continuation
-          ? "fix the body first, or close with reviewed criteria: choose a closed status (for example --status 已修) and pass --criteria TEXT, or use --no-criteria (--keep-body does not help: the cell would still miss the item)\n"
-          : "review and merge with chosen criteria: choose a closed status (for example --status 已修) and pass --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body " +
+          ? `fix the body first, or close with reviewed criteria: choose a closed status (for example --status ${ledger.statuses.defaults.fixed}) and pass --criteria TEXT, or use --no-criteria (--keep-body does not help: the cell would still miss the item)\n`
+          : `review and merge with chosen criteria: choose a closed status (for example --status ${ledger.statuses.defaults.fixed}) and pass --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body ` +
             "(the default close then backs the body up to the archive file)\n"),
       2,
     );
@@ -342,7 +342,7 @@ export function planOpenClose(input: {
       return err(
         `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
-          "pass a closed status (for example --status 已修) and --criteria TEXT, or --no-criteria (the default close then backs the body up to the archive file)\n",
+          `pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) and --criteria TEXT, or --no-criteria (the default close then backs the body up to the archive file)\n`,
         2,
       );
     }
@@ -354,7 +354,7 @@ export function planOpenClose(input: {
   } else if (v["keep-body"]) {
     return err(
       `issuemd close: #${idText} has no body to keep and no criteria to record; ` +
-        "pass a closed status (for example --status 已修) and --criteria TEXT, or --no-criteria to close it without criteria on purpose\n",
+        `pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) and --criteria TEXT, or --no-criteria to close it without criteria on purpose\n`,
       2,
     );
   } else {
@@ -362,7 +362,7 @@ export function planOpenClose(input: {
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
-        "Pass a closed status (for example --status 已修) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty " +
+        `Pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty ` +
         `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
         "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
       2,

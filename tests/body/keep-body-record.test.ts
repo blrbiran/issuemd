@@ -7,7 +7,7 @@ import { tempDir } from "../kit.js";
 // Round 38 batch 1: close --keep-body writes the criteria-items record.
 
 const dir = tempDir("issuemd-r38-keep-body-record-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };
 async function ledgerWith(body: string): Promise<string> {

@@ -11,7 +11,7 @@ import { tempDir, archiveWrites } from "../kit.js";
 // unstamped block that is not provably older than the stamped rounds.
 
 const dir = tempDir("issuemd-r38-order-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const PLACEHOLDER = "PLACEHOLDER-BODY\n\n**验收判据**\n- 甲\n";
 const stamp = (seq: number, date = "2026-12-02") => ` <!-- issuemd:seq ${seq} ${date} -->`;
 

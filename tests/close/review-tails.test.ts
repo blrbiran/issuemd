@@ -7,7 +7,7 @@ import { tempDir, skipOnWin32, WIN32, printedToken } from "../kit.js";
 // Round 36 batch 1, independent review findings: each fix has a regression.
 
 const dir = tempDir("issuemd-r36-review-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, `${++seq}-${name}`); writeFileSync(p, text); return p; };
 const warningsOf = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string }[];

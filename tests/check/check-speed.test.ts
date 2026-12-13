@@ -14,7 +14,7 @@ import { tempDir } from "../kit.js";
 // full comparison then decides, so skip-and-name stays exactly as before.
 
 const dir = tempDir("issuemd-r38-check-speed-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 
 let files = 0;

@@ -21,7 +21,7 @@ const dir = tempDir("issuemd-body-scope-");
 const BODIES = 200;
 
 function canonicalWithBodies(n: number): string {
-  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
   const tableEnd = "|---|---|---|---|\n\n## 已关闭";
   const rows: string[] = [];
   const bodies: string[] = [];

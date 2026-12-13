@@ -10,7 +10,7 @@ import { tempDir } from "../kit.js";
 // this host, its mtime is at least 10 minutes old, and its bytes are unchanged.
 
 const dir = tempDir("issuemd-r37-unlock-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const dead = 999_999;
 function legacyLock(content = `${dead}\n`, ageSeconds = 3600): { path: string; lock: string } {

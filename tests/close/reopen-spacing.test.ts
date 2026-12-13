@@ -8,7 +8,7 @@ import { tempDir } from "../kit.js";
 // separator before the next issue heading (pre-existing spacing bug).
 
 const dir = tempDir("issuemd-r36-spacing-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 
 test("reopen with a differing closed criterion keeps the separators", async () => {
   const path = join(dir, "L.md");

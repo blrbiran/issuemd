@@ -134,7 +134,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   if (found.table !== "closed" && note && v.status == null) {
     return { done: err(
       `issuemd close: #${idText} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
-        `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), "--status 已修")}\n` +
+        `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), `--status ${ledger.statuses.defaults.fixed}`)}\n` +
         `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${dates.today}）**：…`)} | ` +
         `issuemd body ${shellWord(file)} ${shellWord(idText)} --append --body-file -\n`,
       2,
@@ -424,7 +424,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
       const noteFlag = v["notes-manifest"] != null ? "--notes-manifest" : v["notes-dir"] != null ? "--notes-dir" : "--note";
       return err(
         `issuemd close: #${first} is open; ${noteFlag} on an open issue closes it, so name the closed status explicitly.\n` +
-          `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), ungated ? "--status 已修 --dry-run" : "--status 已修")}\n` +
+          `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), ungated ? `--status ${ledger.statuses.defaults.fixed} --dry-run` : `--status ${ledger.statuses.defaults.fixed}`)}\n` +
           `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${today}）**：…`)} | ` +
           `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
         2,

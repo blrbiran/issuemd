@@ -12,7 +12,7 @@ import { printedToken, tempDir, archiveWrites } from "../kit.js";
 // the line and the way out.
 
 const dir = tempDir("issuemd-r39-tables-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const stamp = (seq: number) => ` <!-- issuemd:seq ${seq} 2026-12-02 -->`;
 let sequence = 0;
 

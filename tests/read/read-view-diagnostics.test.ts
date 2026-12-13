@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { tempDir } from "../kit.js";
 
-const TEMPLATE = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const TEMPLATE = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const CANONICAL = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const dir = tempDir("issuemd-round13-");
 

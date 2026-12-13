@@ -245,7 +245,7 @@ test("expunge refuses a nonexistent parent component even if a later .. cancels 
 test("a complete bulk export names physical rows and check reports the verified target count", async () => {
   const header = "| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n";
   const { readFileSync } = await import("node:fs");
-  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
   const rows = Array.from({ length: 63 }, (_, at) => `| ${at + 1} | 已修 | P3 | case ${at + 1} | verified |\n`).join("");
   const file = fixture(template.replace(header, header + rows));
   const target = join(dirname(file), "all.md");
@@ -261,7 +261,7 @@ test("a complete bulk export names physical rows and check reports the verified 
 
 test("the checked and searched export recognises a singleton range without changing its row bytes", async () => {
   const header = "| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n";
-  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
   const row = "| 1-1 | 已修 | P3 | singleton witness | verified |\n";
   const file = fixture(template.replace(header, header + row));
   const target = join(dirname(file), "singleton.md");
@@ -801,7 +801,7 @@ test("marker and destination cap overflow refuse before publishing a suffix row"
 
 
 test("exact retirement moves a kept body and its exclusively linked suffix evidence", async () => {
-  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
   const file = fixture(template);
   const target = join(dirname(file), "exact.md");
   const body = join(dirname(file), "body.md");

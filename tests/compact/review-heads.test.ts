@@ -12,7 +12,7 @@ import { printedToken, tempDir, archiveWrites } from "../kit.js";
 // `narrow --note` wrote right after the label's colon is order evidence.
 
 const dir = tempDir("issuemd-r39-review-heads-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const PLACEHOLDER = "PLACEHOLDER-BODY\n\n**验收判据**\n- 甲\n";
 const snapshot = printedToken;
 const stamp = (seq: number, date = "2026-12-02") => ` <!-- issuemd:seq ${seq} ${date} -->`;

@@ -8,7 +8,7 @@ import { inputDigest } from "../../src/cli-token.js";
 import { tempDir, skipOnWin32, WIN32 } from "../kit.js";
 
 const dir = tempDir("issuemd-round42-drop-block-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const body = "**现象**：甲\n**根因**：乙\n**现场**：复现步骤\n**验收判据**：丙\n";
 let sequence = 0;
 

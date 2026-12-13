@@ -106,7 +106,7 @@ test("comparable (§15.4)", () => {
 });
 
 const dir = tempDir("issuemd-r37-classify-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 /**
  * A one-issue ledger whose body is `body` verbatim. `new` would refuse a
  * dangling evidence link or an unclosed fence, so the body is spliced in over

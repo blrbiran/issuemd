@@ -9,7 +9,7 @@ import { tempDir } from "../kit.js";
 // splitter can prove. Unprovable cells stay one item.
 
 const dir = tempDir("issuemd-r37-flat-");
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, name); writeFileSync(p, text); return p; };
 
