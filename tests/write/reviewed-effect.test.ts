@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
+import { reviewedLedgerToken } from "../../src/cli-token.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonical, pinnedDate, tempDir } from "../kit.js";
 
@@ -93,6 +94,38 @@ test("the reviewed append accepts the same input bytes at a different path and f
   const applied = await json(["body", f.path, "2", `--body-file=${alternate}`, "--if-unchanged", view.ifUnchanged, "--append"]);
   expect(applied.code).toBe(0);
   expect(readFileSync(f.path, "utf8")).toContain("**复核记录（2026-12-01）**：新增。");
+});
+
+test("a reviewed body token cannot be applied in another operation or with a second guard", async () => {
+  const f = fixture(false);
+  const { view } = await json([...f.args, "--dry-run"]);
+  const token = view.ifUnchanged;
+  for (const args of [
+    ["status", f.path, "2", "未决", "--if-unchanged", token],
+    [...f.args, "--if-unchanged", token, "--if-plan", "v2:2026-12-01:" + "0".repeat(64)],
+    [...f.args, "--if-unchanged", token, "--dry-run"],
+  ]) {
+    const result = await json(args);
+    expect(result.code).toBe(4);
+    expect(result.view.reason).toBe("plan-changed");
+  }
+  expect(readFileSync(f.path, "utf8")).toBe(f.source);
+});
+
+test("a reviewed-effect token never turns a no-change body candidate into a successful apply", async () => {
+  const f = fixture(false);
+  const shown = await run(["show", f.path, "2", "--body-only"]);
+  const input = f.args.at(-1)!;
+  writeFileSync(input, shown.stdout);
+  const args = ["body", f.path, "2", "--body-file", input];
+  const { view } = await json([...args, "--dry-run"]);
+  expect(view.noChanges).toBe(true);
+  expect(view.nextCommand).toBeUndefined();
+  const token = reviewedLedgerToken(view.ifUnchanged, "2026-12-01", f.source);
+  const result = await json([...args, "--if-unchanged", token]);
+  expect(result.code).toBe(4);
+  expect(result.view.reason).toBe("plan-changed");
+  expect(readFileSync(f.path, "utf8")).toBe(f.source);
 });
 
 test("tail append previews name the owner when diff context includes the next issue", async () => {
