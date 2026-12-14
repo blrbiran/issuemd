@@ -219,7 +219,16 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
       out.push(normalize(await runner([...argv(c.path), "--if-unchanged", again!, "--json", ...applyFlags]), c.dir, c.path, expunged, select, criteriaWipe));
       out.push(readFileSync(c.path, "utf8"), archiveText(c.path));
     }
-    out.push(normalize(await runner([...argv(b.path), "--json", ...applyFlags]), b.dir, b.path, expunged, select, criteriaWipe));
+    const beforeDirect = readFileSync(b.path);
+    const direct = [...argv(b.path), "--json", ...applyFlags];
+    let effect = await runner(direct);
+    if (reviewedBody && effect.code === 2 && /^(?:issuemd criteria|issuemd narrow): removing or replacing existing criteria needs --dry-run/m.test(effect.stderr)) {
+      expect(readFileSync(b.path)).toEqual(beforeDirect);
+      const again = tokenOf((await runner([...argv(b.path), "--dry-run"])).stderr);
+      expect(again).toBeDefined();
+      effect = await runner([...direct, "--if-unchanged", again!]);
+    }
+    out.push(normalize(effect, b.dir, b.path, expunged, select, criteriaWipe));
     out.push(readFileSync(b.path, "utf8"), archiveText(b.path));
     out.push(normalize(await runner([...argv(b.path), ...applyFlags]), b.dir, b.path, expunged, select, criteriaWipe));
     return out;
@@ -467,7 +476,7 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["close (body backup)", "canonical-clean.md", (path) => ["close", path, "2"], undefined, true],
   ["close --archive-patch (body backup)", "canonical-clean.md", (path) => ["close", path, "3", "--status", "已修", "--archive-patch"], undefined, true],
   ["close --no-criteria (body backup of the whole body)", "canonical-clean.md", (path) => ["close", path, "4", "--no-criteria"], undefined, true],
-  ["close --status --criteria with a pipe (body backup)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修", "--criteria", "宽度 | 记忆"], undefined, true],
+  ["close --status --criteria with a pipe (body backup)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "延后", "--criteria", "宽度 | 记忆"], undefined, true],
   ["close --note --status (body backup, plan line)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修", "--note", "复核：通过"]],
   ["close a backed-up id again (resume, no changes)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修"], closed("2")],
   ["close a backed-up id with its frame gone (W278)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修"], closed("2", undefined, true)],
@@ -488,7 +497,7 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["close --keep-body --note with a failing v3 proof", "appendix-comment.md", (path) => ["close", path, "2", "--keep-body", "--status", "已修", "--note", "x"]],
   ["close batch of three (body backups)", "canonical-clean.md", (path) => ["close", path, "2", "3", "4", "--status", "已修"], undefined, true],
   // Task 10c: close --criteria-to-archive and --notes-to-archive publish frames.
-  ["close --criteria-to-archive", "canonical-clean.md", (path) => ["close", path, "1", "--criteria-to-archive"], undefined, true],
+  ["close --criteria-to-archive", "canonical-clean.md", (path) => ["close", path, "1", "--criteria-to-archive", "--summary", "1 条判据"], undefined, true],
   ["close --criteria-to-archive --summary", "crlf-bom.md", (path) => ["close", path, "5", "--criteria-to-archive", "--summary", "产品裁决"], undefined, true],
   ["close --criteria-to-archive already moved (no changes)", "canonical-clean.md", (path) => ["close", path, "1", "--criteria-to-archive"],
     async (runner, path) => applied(runner, ["close", path, "1", "--criteria-to-archive"])],
@@ -900,11 +909,11 @@ type CriteriaItem = { id: string; summary: string | null };
 /** Move #1's criteria to the archive with --criteria-to-archive (base build). */
 const criteriaMoved = (id: string): Setup => async (runner, path) => applied(runner, ["close", path, id, "--criteria-to-archive"]);
 const CRITERIA_MANIFESTS: [string, unknown, Setup?][] = [
-  ["two closed ids", [{ id: "1", summary: null }, { id: "5", summary: "产品裁决" }] satisfies CriteriaItem[]],
-  ["the version envelope", { version: 1, items: [{ id: "5", summary: null }] }],
+  ["two closed ids", [{ id: "1", summary: "1 条判据" }, { id: "5", summary: "产品裁决" }] satisfies CriteriaItem[]],
+  ["the version envelope", { version: 1, items: [{ id: "5", summary: "1 条判据" }] }],
   ["an open id and a missing id (refusal)", [{ id: "2", summary: null }, { id: "99", summary: null }] satisfies CriteriaItem[]],
   ["an id already moved (no changes)", [{ id: "1", summary: null }] satisfies CriteriaItem[], criteriaMoved("1")],
-  ["one to move, one already moved", [{ id: "1", summary: null }, { id: "5", summary: null }] satisfies CriteriaItem[], criteriaMoved("1")],
+  ["one to move, one already moved", [{ id: "1", summary: null }, { id: "5", summary: "1 条判据" }] satisfies CriteriaItem[], criteriaMoved("1")],
   ["a malformed manifest (refusal)", { items: [] }],
 ];
 for (const name of FIXTURES) {
@@ -1052,10 +1061,10 @@ const OLD_INTENT = `v3:2000-01-01:${Buffer.from(JSON.stringify({ snapshot: "0".r
 const COMPACT_CASES: [string, string, (path: string) => string[], Setup?][] = [
   ["--bodies keep-latest=1", "two-rounds.md", (path) => ["compact", path, "--bodies", "keep-latest=1"]],
   ["--section", "custom-h2.md", (path) => ["compact", path, "--section", "设计笔记"]],
-  ["--criteria-manifest", "canonical-clean.md", (path) => ["compact", path, ...manifestArg(path, [{ id: "1", summary: null }, { id: "5", summary: "产品裁决" }])]],
+  ["--criteria-manifest", "canonical-clean.md", (path) => ["compact", path, ...manifestArg(path, [{ id: "1", summary: "1 条判据" }, { id: "5", summary: "产品裁决" }])]],
   ["--close-notes keep-latest=1", "canonical-clean.md", (path) => ["compact", path, "--close-notes", "keep-latest=1"], twoNotes],
   ["every kind at once", "compact-all.md", (path) => ["compact", path, "--bodies", "keep-latest=1", "--section", "设计笔记", "--close-notes", "keep-latest=1",
-    ...manifestArg(path, [{ id: "5", summary: null }])], twoNotes],
+    ...manifestArg(path, [{ id: "5", summary: "1 条判据" }])], twoNotes],
   ["nothing to move (no changes)", "canonical-clean.md", (path) => ["compact", path, "--bodies", "keep-latest=5"]],
   ["criteria already moved (no changes)", "canonical-clean.md", (path) => ["compact", path, ...manifestArg(path, [{ id: "1", summary: null }])], criteriaMoved("1")],
   ["a missing section (refusal)", "custom-h2.md", (path) => ["compact", path, "--section", "不存在的节"]],

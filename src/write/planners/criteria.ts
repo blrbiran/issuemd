@@ -1,10 +1,12 @@
+import { bodyVocabulary, isCanonicalCriteriaLabel } from "../../body-vocabulary.js";
 // `criteria` and `narrow` share the open-issue criteria writer and loss reporting.
 import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { type Diagnostic, parseLedger } from "../../ledger.js";
 import { editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, replaceCell } from "../../ledger-edit.js";
-import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, needsFullToken, type CriteriaLoss } from "../text.js";
+import { criteriaLoss, needsFullToken, type CriteriaLoss } from "../text.js";
+import { criteriaLossReport, criteriaReview } from "../criteria-effect.js";
 import { insertNarrowReviewNote, reviewNoteLanded } from "../review-note.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
@@ -19,14 +21,6 @@ function withBackslashPipeNote<T extends { report?: string }>(id: string, items:
       "or choose a closed status and pass reviewed criteria with --criteria (or --no-criteria, which backs the body up verbatim)\n",
   ]);
   return notes.length ? { ...result, report: (result.report ?? "") + notes.join("") } : result;
-}
-
-function criteriaLossReport(id: string, line: number, loss: CriteriaLoss): { report?: string; writeWarnings: Diagnostic[]; extra?: Record<string, unknown> } {
-  const counts = loss.before.length !== loss.after.length ? `criteria items: ${loss.before.length} → ${loss.after.length}\n` : "";
-  const changed = criteriaChangedLine(id, loss);
-  const extra = loss.changed.length > 0 ? { extra: { criteriaChanged: criteriaChangedJson(id, loss) } } : {};
-  if (loss.lost.length === 0) return { ...(counts + changed ? { report: counts + changed } : {}), writeWarnings: [], ...extra };
-  return { report: counts + changed + criteriaLossLine(id, loss), writeWarnings: [criteriaLossDiagnostic(id, line, loss)], ...extra };
 }
 
 type CriteriaInput = { idText: string; edit: { lines: string[]; note?: string } | { item: CriteriaItemMutation } };
@@ -48,7 +42,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
   const original = loaded.lines.slice(block.line - 1, block.end);
   const candidateOf = (body: string[]) => [...loaded.lines.slice(0, block.line - 1), ...body, ...loaded.lines.slice(block.end)];
   if ("item" in input) {
-    const edit = editOpenCriteriaItem(original, input.item, block.line - 1);
+    const edit = editOpenCriteriaItem(original, input.item, block.line - 1, bodyVocabulary(ledger.statuses));
     if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
     const { index, before, after } = edit.change;
     const action = input.item.kind;
@@ -64,7 +58,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
       preserveTrailingBlanks: true, writeWarnings, extra: { criteriaItemChange: edit.change },
     } };
   }
-  const edit = editOpenCriteria(original, input.lines, block.line - 1);
+  const edit = editOpenCriteria(original, input.lines, block.line - 1, bodyVocabulary(ledger.statuses));
   if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
   const candidate = candidateOf(edit.body);
   const loss = criteriaLoss(original, edit.body);
@@ -73,6 +67,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
   return {
     change: { candidate },
     requiresFullToken: needsFullToken("issuemd criteria", "replacement"),
+    ...criteriaReview("criteria", loss),
     gate: {
       receipt: `#${idText} acceptance criteria updated`,
       previewReceipt: `update acceptance criteria for #${idText}`,
@@ -122,21 +117,22 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   const criteria = input.lines;
   let lines = loaded.lines;
   let editedBlock = block;
+  let loss: CriteriaLoss | undefined;
   let lossReport: ReturnType<typeof criteriaLossReport> = { writeWarnings: [] };
   const changes: string[] = [];
   if (criteria === undefined) {
     changes.push("criteria unchanged");
   } else {
-    const edit = editOpenCriteria(original, criteria, block.line - 1);
+    const edit = editOpenCriteria(original, criteria, block.line - 1, bodyVocabulary(ledger.statuses));
     if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
     lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
-    const loss = criteriaLoss(original, edit.body);
+    loss = criteriaLoss(original, edit.body);
     lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
     const placed = bodyBlocksFor(parseLedger(lines.join("\n")), idText)[0];
     if (placed) editedBlock = placed;
     else if (noteLines.length > 0) return err("issuemd narrow: could not locate the body after the criteria edit\n", 3);
     const editedBody = placed ? lines.slice(placed.line - 1, placed.end) : [];
-    const criteriaLine = [...bodyLabels(editedBody, 1, editedBody.length)].find(({ label }) => label === "验收判据")?.line;
+    const criteriaLine = [...bodyLabels(editedBody, 1, editedBody.length)].find(({ label }) => isCanonicalCriteriaLabel(label))?.line;
     changes.push(criteriaLine ? `criteria replaced at L${editedBlock.line - 1 + criteriaLine}` : "criteria replaced");
   }
 
@@ -164,6 +160,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   return {
     change: { candidate: lines },
     requiresFullToken: needsFullToken("issuemd narrow", criteria === undefined ? "review note" : "replacement"),
+    ...criteriaReview("narrow", loss),
     gate: {
       receipt: criteria === undefined ? `#${idText} review recorded` : `#${idText} narrowed`,
       previewReceipt: criteria === undefined ? `record review for #${idText}` : `narrow #${idText}`,

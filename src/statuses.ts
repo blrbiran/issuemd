@@ -46,6 +46,8 @@ const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [
 
 type SectionSpan = { line_start: number; line_end: number };
 
+export const usesEnglishStarter = (status: Pick<StatusDeclaration, "defaults">) => status.defaults.marker === ENGLISH_STATUS_BEGIN;
+
 export type StatusDeclaration = ReturnType<typeof vocabulary> & (
   | { state: "default"; diagnosticLine?: number; section?: SectionSpan }
   | { state: "malformed"; diagnosticLine?: number; problem: { line: number; message: string } }

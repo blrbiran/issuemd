@@ -43,19 +43,20 @@ test.skipIf(!archiveWrites)("a big ledger of open bodies gets a size line after 
   expect(openBodies.largest.map(({ id }: { id: string }) => id)).toEqual(["1", "2", "3"]);
   expect(openBodies.largest[0].bytes).toBeGreaterThan(openBodies.largest[1].bytes);
   const text = (await run(["check", path])).stdout.trimEnd().split("\n");
-  const line = text.at(-1)!;
-  expect(text.at(-2)).toMatch(/^compaction: /);
+  const line = text.at(-2)!;
+  expect(text.at(-3)).toMatch(/^compaction: /);
+  expect(text.at(-1)).toMatch(/^0 errors, /);
   expect(line.startsWith("size: open bodies hold ")).toBe(true);
   expect(line).toContain(`hold ${(openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(openBodies.share * 100)}%)`);
   expect(line).toContain(`largest #1 ${(openBodies.largest[0].bytes / 1024).toFixed(1)} KiB, #2 `);
   expect(line).toContain(`closing a finished issue moves its body to ledger.archive.md (issuemd close '${path}' ID --dry-run)`);
 });
 
-test("without a compaction line the size line follows the summary", async () => {
+test("without a compaction line the size line still precedes the final summary", async () => {
   const path = await ledgerFile([filler(140, "a")]);
   const text = (await run(["check", path])).stdout.trimEnd().split("\n");
-  expect(text.at(-2)).toMatch(/^0 errors, /);
-  expect(text.at(-1)).toMatch(/^size: open bodies hold /);
+  expect(text.at(-2)).toMatch(/^size: open bodies hold /);
+  expect(text.at(-1)).toMatch(/^0 errors, /);
 });
 
 test("largest keeps five, bytes descending, ties by id", async () => {

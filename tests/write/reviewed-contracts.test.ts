@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,10 +30,10 @@ for (const verb of ["criteria", "narrow", "body"] as const) {
   });
 }
 
-test("a direct criteria edit and a subsequent byte-identical update under bare CAS are allowed", async () => {
+test("a reviewed criteria edit and a subsequent byte-identical update under bare CAS are allowed", async () => {
   const path = fixture(canonical);
   const argv = ["criteria", path, "2", "--criteria", "reviewed"];
-  expect((await run(argv)).code).toBe(0);
+  expect((await applyReviewed(argv)).code).toBe(0);
   const original = readFileSync(path);
   const repeat = await run([...argv, "--if-unchanged", await readGate(path)]);
   expect(repeat.code).toBe(0);

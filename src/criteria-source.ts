@@ -22,11 +22,13 @@ import {
   CRITERIA_LOST_SUFFIX,
   CRITERIA_MOVED_SUFFIX,
   inventoryCriteriaItemsRecords,
+  provenCellParts,
   unprovenCriteriaItemsRecords,
   type CriteriaItemsRecord,
 } from "./criteria-items-record.js";
 import {
   criteriaItemsFromOccurrences,
+  criteriaOccurrences,
   criteriaTextFromOccurrences,
   escapeCell,
   insertLines,
@@ -38,7 +40,7 @@ import {
   type CriteriaOccurrence,
 } from "./ledger-edit.js";
 import { parseId, spanCovers } from "./issue-id.js";
-import { parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
+import { archiveInventory, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 
 export { CRITERIA_LOST_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
 
@@ -49,6 +51,7 @@ export type ClosedCriteriaSource = {
   cell: string;
   /** The item list a criteria-items record proves for `cell`. */
   record?: string[];
+  explicit?: true;
   /** Set when the cell moved and its frame was found. */
   archived?: { file: string; sha256: string; frameLine: number };
   /** Set when the cell moved but its frame cannot be read; `cell` is then the short summary and must not be split. */
@@ -90,7 +93,7 @@ export function closedCriteriaSource(
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
     const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell);
-    return { cell, ...(recorded ? { record: recorded.items } : {}) };
+    return { cell, ...(recorded ? { record: recorded.items, ...(recorded.explicit ? { explicit: true } : {}) } : {}) };
   }
   if (pointers.length > 1) {
     return { cell, unavailable: `#${id} has ${pointers.length} criteria pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); see W278` };
@@ -103,9 +106,9 @@ export function closedCriteriaSource(
   if ("missing" in found) return { cell, unavailable: `no criteria frame for #${id} with sha256 ${sha16} in '${read.name}'` };
   if ("ambiguous" in found) return { cell, unavailable: `sha256 ${sha16} matches ${found.ambiguous.length} criteria frames for #${id} in '${read.name}'` };
   const { payload, sha256, line } = found.frame;
-  const { cell: original, record } = criteriaFramePayload(payload, id);
+  const { cell: original, record, explicit } = criteriaFramePayload(payload, id);
   const archived = { file: read.name!, sha256, frameLine: line };
-  return { cell: original, ...(record ? { record } : {}), archived };
+  return { cell: original, ...(record ? { record } : {}), ...(explicit ? { explicit } : {}), archived };
 }
 
 /**
@@ -113,11 +116,11 @@ export function closedCriteriaSource(
  * record, when there was one, follows one blank line and applies only while
  * it still fingerprints that cell.
  */
-export function criteriaFramePayload(payload: readonly string[], id: string): { cell: string; record?: string[] } {
+export function criteriaFramePayload(payload: readonly string[], id: string): Pick<ClosedCriteriaSource, "cell" | "record" | "explicit"> {
   const cell = decodeCell(payload[0] ?? "");
   const carried = payload.length > 2 && payload[1] === "" ? criteriaItemsRecordFromLines(payload.slice(2)) : undefined;
-  const record = carried && carried.id === id && carried.cell === criteriaCellFingerprint(cell) ? carried.items : undefined;
-  return { cell, ...(record ? { record } : {}) };
+  const record = carried && carried.id === id && carried.cell === criteriaCellFingerprint(cell) ? carried : undefined;
+  return { cell, ...(record ? { record: record.items, ...(record.explicit ? { explicit: true } : {}) } : {}) };
 }
 
 /** The item list of a cell: its record's when it has one, else the cell heuristic's. */
@@ -158,6 +161,23 @@ export function closedCriteriaItems(
 export function exactBodyCriteriaItems(cell: string, occurrences?: CriteriaOccurrence[]): string[] | undefined {
   return occurrences && criteriaTextFromOccurrences(occurrences) === cell
     ? criteriaItemsFromOccurrences(occurrences) : undefined;
+}
+
+type KeptSection = ReturnType<typeof archiveInventory>["archives"][number]["section"];
+const keptSections = new WeakMap<ReturnType<typeof archiveInventory>, Map<string, KeptSection | null>>();
+
+function exactKeptItems(ledger: Ledger, id: string, cell: string): string[] | undefined {
+  const inventory = archiveInventory(ledger);
+  let indexed = keptSections.get(inventory);
+  if (!indexed) {
+    indexed = new Map();
+    for (const { id } of inventory.hiddenArchives) indexed.set(id, null);
+    for (const { id, section } of inventory.archives) indexed.set(id, indexed.has(id) ? null : section);
+    keptSections.set(inventory, indexed);
+  }
+  const section = indexed.get(id);
+  const range = section && locateArchivePayload(ledger, section, inventory.masks).range;
+  return range ? exactBodyCriteriaItems(cell, criteriaOccurrences(ledger.lines.slice(range.start - 1, range.end))) : undefined;
 }
 
 export type PlannedCriteriaMove = {
@@ -225,11 +245,12 @@ export function planCriteriaMove(
     return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move`, code: 2 };
   }
 
+  const inventory = inventoryCriteriaItemsRecords(ledger);
   let text: string;
   if (summary === null) {
-    const inventory = inventoryCriteriaItemsRecords(ledger);
     const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
-    text = `${(recorded?.items ?? criteriaItemsFromCell(row.criteria).items).length} 条判据`;
+    const count = recorded?.items.length ?? exactKeptItems(ledger, id, row.criteria)?.length ?? provenCellParts(row.criteria)?.length;
+    text = count === undefined ? CRITERIA_MOVED_SUFFIX : `${count} 条判据`;
   } else {
     if (/[\r\n\u2028\u2029]/.test(summary)) return { error: `#${id}: --summary must be one line (a table cell cannot hold a newline)`, code: 2 };
     text = summary.trim();
@@ -245,7 +266,6 @@ export function planCriteriaMove(
     warnings.push(`#${id}: the new cell (${[...next].length} characters) is longer than the original cell (${[...row.criteria].length}); moving it out saves nothing`);
   }
 
-  const inventory = inventoryCriteriaItemsRecords(ledger);
   if (inventory.problems.some((problem) => problem.id === id)) {
     return { error: `#${id}'s criteria items record is malformed or duplicated; repair it first (see 'issuemd check' E131)`, code: 3 };
   }
@@ -271,7 +291,7 @@ export function planCriteriaMove(
   // items; a byte-identical payload is re-used by the archive writer anyway.
   // A frame without the record this cell carries would lose its proven item
   // boundaries, so such a cell appends.
-  const claim = claimableFrame(archive?.(), id, payload, criteriaItemsOf(row.criteria, record?.items), record != null);
+  const claim = claimableFrame(archive?.(), id, payload, criteriaItemsOf(row.criteria, record?.items), record != null, record?.explicit === true);
   const framePayload = claim?.payload ?? payload;
   const frame: FrameInput = { kind: "criteria", key: id, date, payload: framePayload };
 
@@ -306,12 +326,13 @@ function claimableFrame(
   payload: readonly string[],
   items: readonly string[],
   recorded: boolean,
+  explicit: boolean,
 ): { payload: string[]; sha256: string } | undefined {
   if (!read?.parsed || read.problem) return undefined;
   const newest = read.parsed.frames.filter((frame) => frame.kind === "criteria" && frame.key === id).at(-1);
   if (!newest || newest.sha256 === payloadSha([...payload])) return undefined;
   const archived = criteriaFramePayload(newest.payload, id);
-  if (recorded && !archived.record) return undefined;
+  if (recorded && !archived.record || Boolean(archived.explicit) !== explicit || archived.cell !== decodeCell(payload[0] ?? "")) return undefined;
   if (!sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), items)) return undefined;
   return { payload: [...newest.payload], sha256: newest.sha256 };
 }

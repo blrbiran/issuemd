@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,7 +38,7 @@ test("A2 body --body-file: rewording the only item is not a W276 removal", async
 test("A2 criteria: a reword plus a drop reports only the dropped item", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲条第一\n- 乙条第二\n- 丙条第三\n");
   const c = write(`c-${++seq}.txt`, "- 甲条第一（改）\n- 丙条第三\n");
-  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  const result = await applyReviewed(["criteria", path, "1", "--criteria-file", c, "--json"]);
   expect(result.code).toBe(0);
   const [w] = w276(result.stdout);
   expect(w.removed).toEqual(["乙条第二"]);
@@ -48,7 +49,7 @@ test("A2 criteria: a reword plus a drop reports only the dropped item", async ()
 test("A2 narrow: same count reworded is quiet on W276", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲\n- 乙\n");
   const c = write(`c-${++seq}.txt`, "- 甲\n- 乙改\n");
-  const result = await run(["narrow", path, "1", "--criteria-file", c, "--json"]);
+  const result = await applyReviewed(["narrow", path, "1", "--criteria-file", c, "--json"]);
   expect(result.code).toBe(0);
   expect(w276(result.stdout)).toEqual([]);
 });
@@ -73,7 +74,7 @@ test.skipIf(skipOnWin32(WIN32.manifest))("A2 manifest: reword is not W276; a man
 test("A2 two rewords plus one removal: only the removal is W276", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 启动后十秒内响应\n- 日志写入磁盘\n- 完全无关的第三条\n");
   const c = write(`c-${++seq}.txt`, "- 启动后五秒内响应\n- 日志写入本地磁盘\n");
-  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  const result = await applyReviewed(["criteria", path, "1", "--criteria-file", c, "--json"]);
   const [w] = w276(result.stdout);
   expect(w.removed).toEqual(["完全无关的第三条"]);
   expect(JSON.parse(result.stdout).criteriaChanged.map((x: { from: string }) => x.from)).toEqual(["启动后十秒内响应", "日志写入磁盘"]);
@@ -82,7 +83,7 @@ test("A2 two rewords plus one removal: only the removal is W276", async () => {
 test("A2 an unrelated replacement is a removal plus an addition, not a reword", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲乙丙丁\n");
   const c = write(`c-${++seq}.txt`, "- 子丑寅卯\n");
-  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  const result = await applyReviewed(["criteria", path, "1", "--criteria-file", c, "--json"]);
   expect(w276(result.stdout)[0].removed).toEqual(["甲乙丙丁"]);
   expect(JSON.parse(result.stdout).criteriaChanged).toBeUndefined();
 });
@@ -99,7 +100,7 @@ test("A2 reordered items: no W276 and no reworded note", async () => {
 test("A2 criteria: dropping one of two duplicate items is W276 for that copy", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲条\n- 甲条\n- 乙条\n");
   const c = write(`c-${++seq}.txt`, "- 甲条\n- 乙条\n");
-  const result = await run(["criteria", path, "1", "--criteria-file", c, "--json"]);
+  const result = await applyReviewed(["criteria", path, "1", "--criteria-file", c, "--json"]);
   expect(w276(result.stdout)[0].removed).toEqual(["甲条"]);
   expect(JSON.parse(result.stdout).criteriaChanged).toBeUndefined();
 });
@@ -107,6 +108,6 @@ test("A2 criteria: dropping one of two duplicate items is W276 for that copy", a
 test("A2 the reworded note quotes items without JSON escaping", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲条\n");
   const c = write(`c-${++seq}.txt`, "- 甲条改\n");
-  const result = await run(["criteria", path, "1", "--criteria-file", c]);
+  const result = await applyReviewed(["criteria", path, "1", "--criteria-file", c]);
   expect(result.stderr).toContain("note: reworded 1 criteria item for #1: '甲条' → '甲条改'");
 });

@@ -1,3 +1,4 @@
+import { bodyVocabulary, mixedCriteriaLines } from "./body-vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -250,7 +251,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         const locations = positions.map((current) => `L${line + current - 1}`).join(", ");
         // A repeated criteria label is a data question (which block is the
         // criteria?); any other repeat only affects addressing (#155, W275).
-        const criteria = name === "验收判据" || isCriteriaLabel(name);
+        const criteria = isCriteriaLabel(name);
         // Round 41 H3b: say how many items the merged read view holds.
         const itemCount = criteria ? criteriaItemsFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced, visibility))?.length : undefined;
         const merged = itemCount ? `; read as one list of ${itemCount} items` : "";
@@ -261,6 +262,9 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         }
       }
       const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
+      const mixed = mixedCriteriaLines(sourceBlocks, line - 1);
+      if (mixed) warnings.push({ code: "W206", line: mixed[0]!, id,
+        message: `Mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; keep one canonical spelling before promoting criteria` });
       const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
       const diagnosticView = criteriaDiagnosticView(bodyLines);
       const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks, diagnosticView);
@@ -300,9 +304,10 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         const hint = bare
           ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
           : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: "FILE", id });
+        const label = occurrences.find(({ kind }) => kind === "canonical")?.label ?? bodyVocabulary(ledger.statuses).criteria;
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
-          message: "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it" +
+          message: `Open issue has no non-empty **${label}**; \`close --criteria-from-body\` will refuse it` +
             (hint ? `. ${hint.message}` : `. Write one criterion per line with issuemd criteria FILE ${id} --criteria-file -`),
         });
       } else if (ids.open.has(span)) {

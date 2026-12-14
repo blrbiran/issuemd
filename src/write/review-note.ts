@@ -1,3 +1,4 @@
+import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { bodyLabels, criteriaOccurrencesFromLabelBlocks, insertBlock, isCriteriaLabel, labelBlocksIn, trimBlank } from "../ledger-edit.js";
@@ -34,7 +35,7 @@ export function insertNarrowReviewNote(
 ) {
   const body = lines.slice(block.line - 1, block.end);
   const labels = [...bodyLabels(body, 1, body.length)];
-  const canonical = labels.find(({ label }) => label === "验收判据");
+  const canonical = labels.find(({ label }) => isCanonicalCriteriaLabel(label));
   if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
   const used = new Set(labels.map(({ label }) => label));
   const label = authorLabel && !used.has(authorLabel) ? authorLabel : unusedReviewLabel(`复核记录（${today()}）`, used);

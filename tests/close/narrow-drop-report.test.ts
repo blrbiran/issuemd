@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +30,7 @@ function manifest(entries: Record<string, unknown>[]): string {
 test("#220 narrow names the items it drops, in text and as W276 in --json", async () => {
   const path = await ledgerWith(three);
   const c = write(`c-${++seq}.txt`, "- 甲条\n");
-  const result = await run(["narrow", path, "1", "--criteria-file", c, "--status", "部分解决", "--note", "r", "--json"]);
+  const result = await applyReviewed(["narrow", path, "1", "--criteria-file", c, "--status", "部分解决", "--note", "r", "--json"]);
   expect(result.code).toBe(0);
   const envelope = JSON.parse(result.stdout);
   const w = envelope.warnings.find((d: { code: string }) => d.code === "W276");
@@ -46,7 +47,7 @@ test("#220 criteria: dry-run shows the item count change; feeding the flat strin
   const flat = JSON.parse((await run(["show", path, "1", "--json"])).stdout).criteria;
   const dry = await run(["criteria", path, "1", "--criteria", flat, "--dry-run"]);
   expect(dry.stderr).toContain("criteria items: 3 → 1");
-  const real = await run(["criteria", path, "1", "--criteria", flat]);
+  const real = await applyReviewed(["criteria", path, "1", "--criteria", flat]);
   expect(real.code).toBe(0);
   // Round 37 A2: 3 → 1 removes two items; the third became the joined text
   // (a reword, reported as a note, not a removal).

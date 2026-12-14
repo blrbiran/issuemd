@@ -194,7 +194,7 @@ export function withStampCounts(result: CliResult, counts: StampCounts | undefin
   };
 }
 
-export type CriteriaLoss = { before: string[]; after: string[]; lost: string[]; changed: { from: string; to: string }[] };
+export type CriteriaLoss = { before: string[]; after: string[]; unpreserved: number; lost: string[]; changed: { from: string; to: string }[] };
 
 export function criteriaLoss(beforeBlock: string[], afterBlock: string[]): CriteriaLoss {
   const before = criteriaItemsFromOccurrences(criteriaOccurrences(beforeBlock, 0)) ?? [];
@@ -222,7 +222,7 @@ export function criteriaLoss(beforeBlock: string[], afterBlock: string[]): Crite
   // Keep document order for the reworded pairs.
   pairs.sort((a, b) => a.from - b.from);
   for (const { from, to } of pairs) changed.push({ from: gone[from]!, to: added[to]! });
-  return { before, after, lost: gone.filter((_, index) => !paired.has(index)), changed };
+  return { before, after, unpreserved: gone.length, lost: gone.filter((_, index) => !paired.has(index)), changed };
 }
 
 const REWORD_MIN_SIMILARITY = 0.3;

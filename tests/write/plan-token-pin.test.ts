@@ -26,7 +26,7 @@ const PINNED: Record<string, string> = {
   "body --from-manifest: two items":
     "v2:2026-12-08:114289bef7486d9f02e9e68893e012fdd75cec1fe3032e41b5182ddb931daf31",
   "close --criteria-manifest: auto and given summaries":
-    "v2:2026-12-08:b7b6346589f5b291607b1507ccd0bc6f5a5d36a9986e29ca3318d178648a3777",
+    "v2:2026-12-08:3fbdf695a697e8d697e20aefdc77d6053b98b43e215aef7d41d7cd3c083ff519",
   "compact: --bodies keep-latest=1":
     "v3:2026-12-08:eyJzbmFwc2hvdCI6Ijc4MjQ3YmU4ODdiMTVlMzciLCJpdGVtcyI6W3sia2luZCI6ImV2aWRlbmNlIiwic2VsZWN0b3IiOiIyIiwibGFiZWxzIjpbIuWkjeaguOiusOW9le-8iDIwMjYtMTEtMjjvvIkiXSwic2hhMjU2IjoiMjU4ZmNiOWQ0OTM1YTQxMTEzNzA4MTRlNzEyZDkwYzc2ZDlmMzNiYzI1OWRlZDk1YTk2OWYzMTk5Y2ZhY2ZkNiIsInBvaW50ZXJzIjpbXX1dfQ:6d222eda14f9dec5163acee7e5f760eb6e4f93e6d16b866ef09dea1cfa569394",
   "compact: --section":

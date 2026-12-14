@@ -31,7 +31,7 @@ test.skipIf(!archiveWrites)("two different ids closed in a row leave exactly one
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--note", "one"])).code).toBe(0);
   expect((await run(["close", path, "3", "--status", "已修", "--criteria", "y", "--note", "two"])).code).toBe(0);
   const text = readFileSync(path, "utf8");
-  expect(text).toMatch(/<!-- issuemd:close-note:end -->\n[ \t]*\n### 关闭复核记录 #2（/);
+  expect(text).toMatch(/<!-- issuemd:close-note:end -->\n[ \t]*\n### 关闭判据记录 #2（/);
   expect(maxBlankRun(text)).toBe(1);
   expect(await w286(path)).toEqual([]);
 });

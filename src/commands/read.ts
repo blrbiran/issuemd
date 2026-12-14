@@ -213,9 +213,6 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     if (archiveFile?.duplicates) {
       lines.push(`note: ${archiveFile.name} has ${archiveFile.duplicates} duplicate frame(s) (identical copies, e.g. from a git merge); each counts once`);
     }
-    lines.push(
-      `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
-    );
     for (const note of notes) lines.push(`note: ${note}`);
     // Round 38 §4.4: at most one advisory line, never a warning.
     const compaction = compactionReport(ledger, file, probe);
@@ -247,6 +244,9 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
         lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);
       }
     }
+    lines.push(
+      `${report.errors.length} errors, ${report.warnings.length} warnings${warningGroups ? ` · ${warningGroups}` : ""} · ${(size.bytes / 1024).toFixed(1)} KiB / ${size.lines} lines · body ${size.bodyLines}${archived}`,
+    );
     return { code, stdout: lines.join("\n") + "\n", stderr: "" };
   } catch (error) {
     return err(`issuemd check: ${(error as Error).message}\n`, 2);

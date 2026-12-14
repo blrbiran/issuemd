@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +37,7 @@ type Warning = { code: string; id?: string; line?: number; message: string };
 const w285 = async (path: string) =>
   (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as Warning[]).filter(({ code }) => code === "W285");
 const ok = async (args: string[]) => {
-  const result = await run(args);
+  const result = args[0] === "criteria" && !args.includes("--dry-run") ? await applyReviewed(args) : await run(args);
   expect({ args: args.slice(2), code: result.code, stderr: result.code === 0 ? "" : result.stderr })
     .toEqual({ args: args.slice(2), code: 0, stderr: "" });
   return result;

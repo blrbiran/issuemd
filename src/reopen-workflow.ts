@@ -1,3 +1,4 @@
+import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./body-vocabulary.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
@@ -15,7 +16,7 @@ import {
   bodyInsertAt, bodySkeleton, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, extractCriteria, fencedLines,
   formatRow, insertBlock, insertLines,
-  isCriteriaLabel, labelBlocksIn, normalizedCriteriaItems, reclaimEmptyAutoAppendix,
+  isCriteriaLabel, labelBlocksIn, reclaimEmptyAutoAppendix,
   removeArchivedPointer, removeLines, tableRange,
 } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
@@ -84,9 +85,8 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
   const archivedCriteria = extractCriteria(restored);
   if (criteria === "") return { lines: restored };
   const history = labelBlocksIn(restored).filter(({ label }) => label === "关闭时判据").at(-1);
-  const wanted = JSON.stringify(normalizedCriteriaItems(criteria));
   if (history) {
-    if (JSON.stringify(normalizedCriteriaItems([history.inline, ...history.lines.slice(1)].join("\n"))) === wanted) return { lines: restored };
+    if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return { lines: restored };
     // Only the one-line form is rewritten; a hand-written block with more
     // lines stays, and the new line goes after it (the last one counts).
     if (history.lines.slice(1).every((line) => line.trim() === "")) {
@@ -168,7 +168,7 @@ function rewriteLabelSpan(
  * criteria block, or when the result does not read back as exactly one
  * criteria block holding `items` (the caller then keeps round 38's restore).
  */
-function promoteTableCriteria(restored: string[], items: string[]): string[] | undefined {
+function promoteTableCriteria(restored: string[], items: string[], words: ReturnType<typeof bodyVocabulary>): string[] | undefined {
   const fenced = fencedLines(restored, true);
   const visibility = bodyVisibility(restored, fenced);
   const blocks = labelBlocksIn(restored, 1, restored.length, fenced, visibility).filter(({ label }) => isCriteriaLabel(label));
@@ -193,14 +193,16 @@ function promoteTableCriteria(restored: string[], items: string[]): string[] | u
   }
   // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
   // read the same before and after reopen, or the next close drifts the cell.
+  const name = blocks.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? words.criteria;
+  const label = `**${name}**${name === "Acceptance criteria" ? ":" : "："}`;
   const canonical = items.length > 1
-    ? ["**验收判据**：", ...items.map((item, index) => `${index + 1}. ${item}`)]
-    : [`**验收判据**：${items[0]!}`];
+    ? [label, ...items.map((item, index) => `${index + 1}. ${item}`)]
+    : [`${label}${items[0]!}`];
   spliceLines(lines, first.line - 1, first.lines.length, [...canonical, "", ...history]);
   // Post-condition: the parser must see one criteria block with these items.
   const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
   const readBack = criteriaItemsFromOccurrences(criteriaOccurrences(lines)) ?? [];
-  if (after.length !== 1 || after[0]!.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(items)) return undefined;
+  if (after.length !== 1 || after[0]!.label !== name || JSON.stringify(readBack) !== JSON.stringify(items)) return undefined;
   return lines;
 }
 
@@ -452,7 +454,8 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   if (hasRestoredBody) {
     bodyLines = [`### Issue ${spanText(found.span)}: ${found.row.summary}`, ...restored!];
   } else {
-    bodyLines = bodySkeleton(spanText(found.span), found.row.summary);
+    const words = bodyVocabulary(ledger.statuses);
+    bodyLines = bodySkeleton(spanText(found.span), found.row.summary, "", words);
     // The record written at close time is authoritative: it was produced from
     // the body items, not guessed from the flattened cell (dogfood #169).
     // Cells with no record (closed before the record shipped, or corrected
@@ -465,12 +468,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
     // read the same before and after reopen, or the next close drifts the cell.
     const items = criteriaSource.record ?? [];
-    const label = found.row.status === ledger.statuses.defaults.fixed ? "验收判据" : "关闭理由";
-    const criteriaAt = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
+    const label = found.row.status === ledger.statuses.defaults.fixed ? words.criteria : "关闭理由";
+    const criteriaAt = bodyLines.indexOf(`**${words.criteria}**${words.colon}`);
     if (criteriaAt >= 0 && closedCell.trim() !== "") {
       spliceLines(bodyLines, criteriaAt, 1, items.length > 1
-        ? [`**${label}**：`, ...items.map((item, index) => `${index + 1}. ${item}`)]
-        : [`**${label}**：${closedCell}`]);
+        ? [`**${label}**${words.colon}`, ...items.map((item, index) => `${index + 1}. ${item}`)]
+        : [`**${label}**${words.colon}${words.colon === ":" ? " " : ""}${closedCell}`]);
     }
   }
   const restoreAtEof = appendToEnd;
@@ -500,9 +503,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     const occurrences = criteriaOccurrences(restored!);
     const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
     const tableItems = closedCriteriaItems(criteriaSource, occurrences).criteriaItems ?? [];
-    const promoted = JSON.stringify(tableItems) === JSON.stringify(bodyItems)
+    // The original cell is already visible as closing history when it differs.
+    // A legacy record or inferred split proves boundaries at most, not intent.
+    const keepsUnprovenHistory = bodyItems.length > 0 && !criteriaSource.explicit;
+    const promoted = keepsUnprovenHistory || mixedCriteriaLines(occurrences) || JSON.stringify(tableItems) === JSON.stringify(bodyItems)
       ? undefined
-      : promoteTableCriteria(restored!, tableItems);
+      : promoteTableCriteria(restored!, tableItems, bodyVocabulary(ledger.statuses));
     if (promoted) {
       const headingAt = bodyAt - 1 + (restoredBlock.length - bodyLines.length);
       lines = [...lines.slice(0, headingAt + 1), ...promoted, ...lines.slice(headingAt + 1 + restored!.length)];

@@ -12,7 +12,7 @@ import {
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, renderArchiveReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
-import { guardRefusal, lenientGate, stalePlanning, wrapIfPlanFailure } from "./policy.js";
+import { guardRefusal, lenientGate, plannedReviewRefusal, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { retryPreview } from "../cli-token.js";
 import { reviewLedgerEffect, reviewedEffectChanged } from "./reviewed-ledger.js";
@@ -98,11 +98,9 @@ function writeOnce<I extends PlannerInput>(
   if ("done" in plan) return { result: context.gate?.reviewedEffect && plan.done.code === 0 ? reviewedEffectChanged(context) : plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
   if ("code" in plan) return { result: local && plan.code !== 4 ? reviewedEffectChanged(context) : stalePlanning(context, policy, wrap(plan)) };
-  // A read the plan declared must not have moved between capture and planning:
-  // otherwise the token about to be printed would bind a state the planner
-  // never saw.
-  const readSetDrift = readSetRefusal(context, dryRun);
-  if (readSetDrift) return { result: wrap(readSetDrift) };
+  // Check the declared destructive effect and the read set before publishing.
+  const refusal = plannedReviewRefusal(plan, context, file, dryRun) ?? readSetRefusal(context, dryRun);
+  if (refusal) return { result: wrap(refusal) };
   return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
 }
 

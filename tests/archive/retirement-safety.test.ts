@@ -90,6 +90,21 @@ test.each(["#", "编号"])("check names a missing numeric row with closed-table 
   expect(result.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W287", message: expect.stringContaining("#2") }));
 });
 
+test("a numeric issue cannot retire into a target that would hide its new attachment", async () => {
+  const f = fixture();
+  await ok(["close", f.ledger, "2", "--criteria-from-body", "--drop-body"]);
+  await apply(["expunge", f.ledger, "2", "--to", f.target]);
+  await ok(["close", f.ledger, "4", "--criteria-from-body", "--keep-body"]);
+  const target = readFileSync(f.target, "utf8") + "\n```md\nUnclosed appendix example\n";
+  writeFileSync(f.target, target);
+  const ledger = readFileSync(f.ledger);
+  const preview = await run(["expunge", f.ledger, "4", "--to", f.target, "--dry-run"]);
+  expect(preview.code, preview.stderr).toBe(3);
+  expect(preview.stderr).toContain("hide the attachment");
+  expect(readFileSync(f.ledger)).toEqual(ledger);
+  expect(readFileSync(f.target, "utf8")).toBe(target);
+});
+
 test("retiring numeric 2 does not implicitly reserve suffix 2a", async () => {
   const f = fixture();
   await ok(["close", f.ledger, "2", "--criteria-from-body", "--drop-body"]);

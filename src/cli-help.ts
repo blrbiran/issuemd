@@ -49,10 +49,10 @@ export const COMMANDS = {
     "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
   options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "relabel", "to", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
-  criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]\n" +
+  criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--dry-run | --if-unchanged S-I] [--json]\n" +
     "                or: issuemd criteria FILE ID (--add-item TEXT | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]",
     options: ["criteria", "criteria-file", "add-item", "set-item", "item-text", "remove-item", "dry-run", "if-unchanged", "json"] },
-  narrow: { mode: "write", tagId: true, usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH|-] [--json]\n" +
+  narrow: { mode: "write", tagId: true, usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH|-] [--dry-run | --if-unchanged S-I] [--json]\n" +
     "                or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) [--dry-run | --if-unchanged S-I] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { mode: "write", tagId: true, usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },

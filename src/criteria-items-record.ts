@@ -34,6 +34,8 @@ export type CriteriaItemsRecord = {
   cell: string;
   lines: number;
   items: string[];
+  /** A reviewed `close --criteria` explicitly overrode restored body criteria. */
+  explicit?: true;
   /** 1-based line of the record heading. */
   start: number;
   /** 1-based line of the end marker. */
@@ -51,7 +53,7 @@ export type CriteriaItemsRecord = {
 type CriteriaItemsProblem = { line: number; id?: string; message: string };
 
 const heading = /^### 关闭判据记录 #([1-9]\d*[a-z]?)（\d{4}-\d{2}-\d{2}）$/;
-const marker = /^<!-- issuemd:criteria-items:v1 id=([1-9]\d*[a-z]?) cell=([0-9a-f]{16}) lines=([1-9]\d*) -->$/;
+const marker = /^<!-- issuemd:criteria-items:v[12] id=([1-9]\d*[a-z]?) cell=([0-9a-f]{16}) lines=([1-9]\d*) -->$/;
 const markerSignature = /^[ \t]*(?:>[ \t]*)*<!--[ \t]*issuemd:criteria-items(?=[:\s]|$)/;
 const endMarker = "<!-- issuemd:criteria-items:end -->";
 const MAX_ITEMS = 500;
@@ -280,7 +282,7 @@ export function criteriaItemsRecordProblem(items: string[]): string | undefined 
   return undefined;
 }
 
-export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[]): string[] {
+export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[], explicit = false): string[] {
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) throw new Error("Invalid criteria items id");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid criteria items date");
@@ -288,7 +290,7 @@ export function serializeCriteriaItemsRecord(id: string, date: string, cell: str
   const fence = fenceFor(items);
   return [
     `### 关闭判据记录 #${id}（${date}）`,
-    `<!-- issuemd:criteria-items:v1 id=${id} cell=${criteriaCellFingerprint(cell)} lines=${items.length} -->`,
+    `<!-- issuemd:criteria-items:v${explicit ? 2 : 1} id=${id} cell=${criteriaCellFingerprint(cell)} lines=${items.length} -->`,
     fence, ...items, fence, endMarker,
   ];
 }
@@ -354,7 +356,7 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
       const trailing = lines[frame.end] === "" ? frame.end + 1 : frame.end;
       const removeStart = lineNo > 1 && lines[lineNo - 2] === "" ? lineNo - 1 : lineNo;
       records.push({
-        id, cell: match[2]!, lines: frame.payload.length, items: frame.payload,
+        id, cell: match[2]!, lines: frame.payload.length, items: frame.payload, ...(next.startsWith("<!-- issuemd:criteria-items:v2 ") ? { explicit: true } : {}),
         start: lineNo, end: frame.end, removeStart, removeEnd: trailing,
       });
       index = frame.end - 1;
@@ -372,13 +374,13 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
  * (round 37 §3: heading through end marker, nothing else), or undefined when
  * the lines are not exactly one well-formed record.
  */
-export function criteriaItemsRecordFromLines(lines: string[]): { id: string; cell: string; items: string[] } | undefined {
+export function criteriaItemsRecordFromLines(lines: string[]): Pick<CriteriaItemsRecord, "id" | "cell" | "items" | "explicit"> | undefined {
   const head = heading.exec(lines[0] ?? "");
   const match = marker.exec(lines[1] ?? "");
   if (!head || !match || match[1] !== head[1]) return undefined;
   const frame = readFrame(lines, 1, Number(match[3]));
   if (!frame || frame.end !== lines.length) return undefined;
-  return { id: head[1]!, cell: match[2]!, items: frame.payload };
+  return { id: head[1]!, cell: match[2]!, items: frame.payload, ...(lines[1]!.startsWith("<!-- issuemd:criteria-items:v2 ") ? { explicit: true } : {}) };
 }
 
 /** The record that describes this exact closed cell, if any. */

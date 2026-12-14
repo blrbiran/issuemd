@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -272,7 +273,7 @@ test.skipIf(!archiveWrites)("a kept body, a criteria pointer and a criteria item
   expect((await run(["close", f.path, "5", "--criteria-to-archive", "--if-unchanged", gateOf(moved.stderr)])).code).toBe(0);
   const items = join(f.dir, "c.md");
   writeFileSync(items, "- 第一条\n- 第二条\n");
-  expect((await run(["criteria", f.path, "2", "--criteria-file", items])).code).toBe(0);
+  expect((await applyReviewed(["criteria", f.path, "2", "--criteria-file", items])).code).toBe(0);
   expect((await run(["close", f.path, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);
   const before = read(f.path).split("\n");
   const keptStart = before.findIndex((line) => /^### #3 /.test(line));

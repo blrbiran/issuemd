@@ -1,3 +1,5 @@
+import { criteriaItemsFromCell } from "./criteria-items-record.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./body-vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -284,19 +286,10 @@ export function removeArchivedPointer(lines: string[], ledger: ReturnType<typeof
   return rewritePointers(lines, ledger, kind, id, undefined);
 }
 
-export function bodySkeleton(id: string, title: string, criteria = ""): string[] {
-  return [
-    `### Issue ${id}: ${title}`,
-    "",
-    "**现象**：",
-    "",
-    "**根因**：",
-    "",
-    "**期望**：",
-    "",
-    `**验收判据**：${criteria}`,
-    "",
-  ];
+export function bodySkeleton(id: string, title: string, criteria = "", words = bodyVocabulary(undefined)): string[] {
+  return [`### Issue ${id}: ${title}`, "", `**${words.symptom}**${words.colon}`, "",
+    `**${words.rootCause}**${words.colon}`, "", `**${words.expected}**${words.colon}`, "",
+    `**${words.criteria}**${words.colon}${criteria}`, ""];
 }
 
 export { bodyVisibility, type BodyVisibility } from "./scan.js";
@@ -387,7 +380,7 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
 /** Suggest a correction without treating a loosely named block as criteria. */
 function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], repair: CriteriaAliasRepair | undefined, target: { file: string; id: string }) {
   const blocks = labelBlocksIn(lines, 1, lines.length, fenced);
-  const emptyCanonical = blocks.find(({ label, text }) => label === "验收判据" && text === "");
+  const emptyCanonical = blocks.find(({ label, text }) => isCanonicalCriteriaLabel(label) && text === "");
   if (emptyCanonical && blocks.some(({ label, line, text }) => line > emptyCanonical.line && isCriteriaSupplement(label) && text !== "")) {
     const merged = mergeNearbyCriteria(lines, offset);
     const usable = "edit" in merged && merged.edit?.canonical ? merged.edit.removals.find(({ reason }) => reason === "merged") : undefined;
@@ -409,7 +402,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     return { line: repair.candidates[0]!.line,
       message: `Competing criteria at ${locations}; reconcile these blocks in a body copy, then preview replacing it with issuemd body ${criteriaFileArgument(target.file)} ${target.id} --body-file PATH --dry-run` };
   }
-  const likely = blocks.find(({ label }) => label !== "验收判据" && !historicalCriteriaLabel(label) &&
+  const likely = blocks.find(({ label }) => !isCanonicalCriteriaLabel(label) && !historicalCriteriaLabel(label) &&
     (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
   if (likely) {
     const at = likely.line + offset;
@@ -543,8 +536,8 @@ type CriteriaAliasRepair = {
 /** Share the exact automatic-rename eligibility used by `sync --criteria-labels`. */
 export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fencedLines(lines, true)): CriteriaAliasRepair | undefined {
   const labels = [...bodyLabels(lines, 1, lines.length, fenced)];
-  const canonical = labels.find(({ label }) => label === "验收判据");
-  const aliases = labels.filter(({ label }) => label !== "验收判据" && isCriteriaAlias(label));
+  const canonical = labels.find(({ label }) => isCanonicalCriteriaLabel(label));
+  const aliases = labels.filter(({ label }) => !isCanonicalCriteriaLabel(label) && isCriteriaAlias(label));
   const relevant = (canonical ? aliases.filter(({ line }) => line > canonical.line) : aliases)
     .filter(({ label, line }) => {
       // A pure pointer is never a rename candidate: renaming `判据（不变）`
@@ -729,7 +722,7 @@ function labelBlockAt(
       }
       if (/^ {0,3}#{1,6}(?:\s|$)/.test(text)) break;
     }
-    if (label === "验收判据" && lastMarker && !hidden && !inFence && text.trim() === "") {
+    if (isCanonicalCriteriaLabel(label) && lastMarker && !hidden && !inFence && text.trim() === "") {
       let look = stop + 1;
       while (look <= last && (visibility.hidden[look - 1] || visibility.text[look - 1]!.trim() === "")) look++;
       if (look <= last && !fenced[look - 1] && endsLabelBlock(visibility.text[look - 1]!)) {
@@ -799,7 +792,7 @@ function labelBlockAt(
   const text = labelBlockText(own, label, match.rest, ownFenced, visibility, line - 1);
   // W268 and the current projection both exempt a fence when the list
   // resumes across a later label boundary.
-  const listResumes = label === "验收判据" && boundary != null && mayContainFence(own) &&
+  const listResumes = isCanonicalCriteriaLabel(label) && boundary != null && mayContainFence(own) &&
     continuesCriteriaList(own, line, boundary.line, visibility, fenced);
   return { label, line, lines: own, text, inline: match.rest, boundary, ambiguousProse, ...(listResumes ? { listResumes: true } : {}) };
 }
@@ -1100,13 +1093,23 @@ function isCriteriaSupplement(label: string): boolean {
  * cut at newlines and `；`, list markers and `N.`/`N)` numbering are dropped,
  * whitespace is folded, and empty items go.
  */
+function normalizedCriteriaAtom(text: string): string {
+  return unescapeCell(text).replace(/(?<!`)(`+) (`*[0-9a-f]{7,40}`*) \1(?!`)/g, (whole, _ticks: string, content: string) =>
+    hashSpans(content.replace(/`/g, " ")).length > 0 ? content : whole).replace(/\s+/g, " ").trim();
+}
+
 export function normalizedCriteriaItems(text: string): string[] {
-  const unwrapped = unescapeCell(text).replace(/(?<!`)(`+) (`*[0-9a-f]{7,40}`*) \1(?!`)/g, (whole, _ticks: string, content: string) =>
-    hashSpans(content.replace(/`/g, " ")).length > 0 ? content : whole);
-  return unwrapped
-    .split(/\n|；/)
-    .map((item) => item.replace(/^\s*(?:[-*+]|\d+[.)])(?=\s|$)/, "").replace(/\s+/g, " ").trim())
-    .filter((item) => item !== "");
+  return text.split(/\n|；/).map((item) => normalizedCriteriaAtom(item.replace(/^\s*(?:[-*+]|\d+[.)])(?=\s|$)/, ""))).filter(Boolean);
+}
+
+export function normalizedClosedCriteriaItems(text: string): string[] {
+  return criteriaItemsFromCell(text).items.map(normalizedCriteriaAtom).filter(Boolean);
+}
+
+export function closingHistoryItems(block: LabelBlock): string[] {
+  return block.lines.slice(1).every((line) => line.trim() === "")
+    ? normalizedClosedCriteriaItems(block.inline)
+    : criteriaItemsFromBlock(block.lines).map(normalizedCriteriaAtom).filter(Boolean);
 }
 
 /** W285's text after `L<n>: `, shared by `check` and the close refusal (round 41 I4). */
@@ -1117,9 +1120,6 @@ export function closingCriteriaAdvice(file = "FILE", id = "ID"): string {
     "or close with reviewed --criteria TEXT";
 }
 export const CLOSING_CRITERIA_ADVICE = closingCriteriaAdvice();
-
-/** A label block's content as written: the text after the label, then its other lines. */
-const labelBlockSource = (block: LabelBlock) => [block.inline, ...block.lines.slice(1)].join("\n");
 
 /**
  * Round 41 H1/I2/I3: the last non-empty `**关闭时判据**` of a body (fenced
@@ -1135,23 +1135,23 @@ export function closingCriteriaMismatch(bodyLines: string[], offset: number): { 
   const blocks = labelBlocksIn(bodyLines);
   const closing = blocks
     .filter(({ label }) => label === "关闭时判据")
-    .map((block) => ({ block, items: normalizedCriteriaItems(labelBlockSource(block)) }))
+    .map((block) => ({ block, items: closingHistoryItems(block) }))
     .filter(({ items }) => items.length > 0)
     .at(-1);
   if (!closing) return undefined;
   const seen = new Set<string>();
   const canonical: string[] = [];
   for (const block of blocks) {
-    if (block.label !== "验收判据" || block.text === "" || seen.has(block.text)) continue;
+    if (!isCanonicalCriteriaLabel(block.label) || block.text === "" || seen.has(block.text)) continue;
     seen.add(block.text);
-    canonical.push(...normalizedCriteriaItems(labelBlockSource(block)));
+    canonical.push(...criteriaItemsFromBlock(block.lines).map(normalizedCriteriaAtom).filter(Boolean));
   }
   if (JSON.stringify(canonical) === JSON.stringify(closing.items)) return undefined;
   return { line: closing.block.line + offset };
 }
 
 export function isCriteriaLabel(label: string): boolean {
-  return label === "验收判据" || isCriteriaSupplement(label);
+  return isCanonicalCriteriaLabel(label) || isCriteriaSupplement(label);
 }
 
 const CRITERIA_POINTER_LABEL = /^(?:判据|验收判据)[（(](?:不变|同上|同\s*#\d+[a-z]?|见上文|参见上文|见前文)[）)]$/u;
@@ -1178,13 +1178,13 @@ function criteriaSourceKey(block: LabelBlock): string {
 }
 
 export function criteriaOccurrencesFromLabelBlocks(blocks: LabelBlock[], offset = 0): CriteriaOccurrence[] {
-  const firstCanonical = blocks.findIndex(({ label }) => label === "验收判据");
+  const firstCanonical = blocks.findIndex(({ label }) => isCanonicalCriteriaLabel(label));
   if (firstCanonical < 0) return [];
-  const canonicalSources = new Set(blocks.filter(({ label, text }) => label === "验收判据" && text !== "").map(criteriaSourceKey));
+  const canonicalSources = new Set(blocks.filter(({ label, text }) => isCanonicalCriteriaLabel(label) && text !== "").map(criteriaSourceKey));
   const occurrences: CriteriaOccurrence[] = [];
   for (let index = firstCanonical; index < blocks.length; index++) {
     const found = blocks[index]!;
-    const kind = found.label === "验收判据" ? "canonical" : "supplement";
+    const kind = isCanonicalCriteriaLabel(found.label) ? "canonical" : "supplement";
     if (kind === "supplement" && !isCriteriaSupplement(found.label)) continue;
     if (kind === "supplement" && found.text === "") continue;
     const alreadyCovered = kind === "supplement" &&
@@ -1228,6 +1228,7 @@ function sentenceShaped(text: string): boolean {
  * `--before` treat an unstamped sentence as content (round 39 §12 item 1).
  */
 export function isSentenceLikeLabel(label: string): boolean {
+  if (isEnglishBodyLabel(label)) return false;
   // A copy number `body --append` gives a repeated review label
   // (`复核记录（2026-12-02） 2`) is not part of the name (round 39 #252).
   const name = label.trim().replace(/[ \t]+\d+$/u, "");
@@ -1263,7 +1264,7 @@ export function criteriaContinuation(
   visibility = bodyVisibility(body, fenced),
   blocks = labelBlocksIn(body, 1, body.length, fenced, visibility),
 ): { label: string; line: number; text: string } | undefined {
-  const firstCanonical = blocks.findIndex(({ label }) => label === "验收判据");
+  const firstCanonical = blocks.findIndex(({ label }) => isCanonicalCriteriaLabel(label));
   if (firstCanonical < 0) return undefined;
   let last: bigint | undefined;
   for (let index = firstCanonical; index < blocks.length; index++) {
@@ -1304,11 +1305,11 @@ export function criteriaCandidates(
   visibility = bodyVisibility(lines, fenced), diagnosticView?: CriteriaDiagnosticView, blocks?: LabelBlock[],
 ): CriteriaCandidate[] {
   blocks ??= labelBlocksIn(lines, 1, lines.length, fenced, visibility);
-  if (!blocks.some((block) => block.label === "验收判据" && blockHasListItems(block))) return [];
+  if (!blocks.some((block) => isCanonicalCriteriaLabel(block.label) && blockHasListItems(block))) return [];
   const { rawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? diagnosticVisibilityOf(lines);
   const candidates: CriteriaCandidate[] = [];
   for (const block of blocks) {
-    if (block.label !== "验收判据" || !blockHasListItems(block)) continue;
+    if (!isCanonicalCriteriaLabel(block.label) || !blockHasListItems(block)) continue;
     let boundary: number | undefined;
     let reason: CriteriaCandidate["reason"] = "prose";
     for (let n = block.line + block.lines.length; n <= lines.length; n++) {
@@ -1352,7 +1353,7 @@ export function criteriaBoundaryHints(
 ): { line: number; detail: string; numbered?: true }[] {
   const hints: { line: number; detail: string; numbered?: true }[] = [];
   for (const block of blocks) {
-    if (block.label !== "验收判据") continue;
+    if (!isCanonicalCriteriaLabel(block.label)) continue;
     if (block.ambiguousProse != null) {
       // When numbered items follow the prose, labelling the prose would move
       // them out of the criteria (#241); the hint must say so.
@@ -1402,7 +1403,7 @@ export function criteriaBoundaryHints(
     hints.push({ line: boundary.line + offset, detail: `standalone bold label **${standalone[1]}** separates possible criteria items` });
   }
   for (const block of blocks) {
-    if (block.label !== "验收判据") continue;
+    if (!isCanonicalCriteriaLabel(block.label)) continue;
     // A fence after the list (#124 criterion 4). When the list resumes past
     // a later boundary, the fence sits inside it and that boundary's own
     // diagnostic is the one to review.
@@ -1411,13 +1412,13 @@ export function criteriaBoundaryHints(
       hints.push({ line: block.line + fence + offset, detail: "code fence after the criteria list is outside the list; it may be a separate section" });
     }
   }
-  if (!blocks.some((block) => block.label === "验收判据" &&
+  if (!blocks.some((block) => isCanonicalCriteriaLabel(block.label) &&
       (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
   // A sentence-like boundary can precede a new list even when its marker or
   // numbering changes. Diagnose this without changing the read projection.
   const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? diagnosticVisibilityOf(lines);
   for (const block of blocks) {
-    if (block.label !== "验收判据") continue;
+    if (!isCanonicalCriteriaLabel(block.label)) continue;
     const hasList = LIST_ITEM.test(block.inline) || block.lines.some((line, index) => {
       const at = block.line + index - 1;
       return !diagnosticFenced[at] && !html[at] && !rawText[at] && LIST_ITEM.test(diagnosticVisibility.text[at] ?? line);
@@ -1484,8 +1485,8 @@ function editableCriteriaBlock(body: string[], offset: number, action: "replacin
   { fenced: boolean[]; blocks: LabelBlock[]; block: LabelBlock | undefined } | { error: string } {
   const fenced = fencedLines(body, true);
   const blocks = labelBlocksIn(body, 1, body.length, fenced);
-  const canonical = blocks.filter(({ label }) => label === "验收判据");
-  const competing = blocks.filter(({ label, text }) => label !== "验收判据" && isCriteriaLabel(label) && text !== "");
+  const canonical = blocks.filter(({ label }) => isCanonicalCriteriaLabel(label));
+  const competing = blocks.filter(({ label, text }) => !isCanonicalCriteriaLabel(label) && isCriteriaLabel(label) && text !== "");
   if (canonical.length > 1 || competing.length > 0) {
     const locations = [...canonical, ...competing].map(({ line }) => `L${line + offset}`).join(", ");
     return { error: `competing criteria at ${locations}; review the body before ${action} criteria` };
@@ -1501,7 +1502,7 @@ const CRITERIA_LINE_PREFIX = /^ {0,3}\*\*(?:[^*]+[:：]\*\*[ \t]*|[^*]+\*\*(?:[ 
  * Replace only the demonstrably owned portion of one acceptance-criteria block.
  * `value` is either one line of inline criteria or a list block.
  */
-export function editOpenCriteria(body: string[], value: string | string[], offset: number): { body: string[] } | { error: string } {
+export function editOpenCriteria(body: string[], value: string | string[], offset: number, words = bodyVocabulary(undefined)): { body: string[] } | { error: string } {
   const values = (Array.isArray(value) ? value : [value]).filter((line) => line.trim() !== "");
   if (values.length === 0) return { error: "criteria are empty" };
   const source = editableCriteriaBlock(body, offset, "replacing");
@@ -1522,8 +1523,8 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
   // Inserting a new block needs one blank separator; replacing an existing
   // block keeps the surrounding spacers untouched.
   let addition = listShaped
-    ? ["", "**验收判据**", ...values]
-    : ["", `**验收判据**：${values[0]!.trimStart()}`];
+    ? ["", `**${words.criteria}**`, ...values]
+    : ["", `**${words.criteria}**${words.colon}${values[0]!.trimStart()}`];
   if (block) {
     start = block.line - 1;
     count = block.lines.length;
@@ -1537,20 +1538,19 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
     if (unsafe >= 0) return { error: `unclear criteria ownership at L${block.line + offset + unsafe}; review the body before replacing criteria` };
     const prefix = CRITERIA_LINE_PREFIX.exec(block.lines[0]!)?.[0];
     if (!prefix) return { error: `cannot preserve the criteria label at L${block.line + offset}` };
-    const delimiter = /[:：](?:\*\*)?[ \t]*$/.test(prefix) ? "" : "：";
+    const delimiter = /[:：](?:\*\*)?[ \t]*$/.test(prefix) ? "" : isEnglishBodyLabel(block.label) ? ":" : "：";
     addition = additionLines(`${prefix}${delimiter}`);
   }
   const candidate = [...body.slice(0, start), ...addition, ...body.slice(start + count)];
   const after = labelBlocksIn(candidate);
-  const labelRows = addition.filter((line) => parseLabelLine(line) != null);
   const labelAt = addition.findIndex((line) => parseLabelLine(line) != null);
   const criteriaAt = start + labelAt + 1; // 1-indexed line of the label line
   const edited = after.find(({ line }) => line === criteriaAt);
   const readBack = edited ? criteriaItemsFromBlock(edited.lines) : [];
   // The label line itself is not an item; compare against the items below it.
-  const expected = criteriaItemsFromBlock([...(labelRows.at(-1) ? [] : []), ...addition.slice(labelAt)]);
-  const otherLabels = (entries: LabelBlock[]) => entries.filter(({ label }) => label !== "验收判据").map(({ label, inline }) => [label, inline]);
-  if (edited?.label !== "验收判据" || JSON.stringify(readBack) !== JSON.stringify(expected) ||
+  const expected = criteriaItemsFromBlock(addition.slice(labelAt));
+  const otherLabels = (entries: LabelBlock[]) => entries.filter(({ label }) => !isCanonicalCriteriaLabel(label)).map(({ label, inline }) => [label, inline]);
+  if (!isCanonicalCriteriaLabel(edited?.label) || JSON.stringify(readBack) !== JSON.stringify(expected) ||
       JSON.stringify(otherLabels(after)) !== JSON.stringify(otherLabels(blocks))) {
     return { error: `edit would obscure content or change a label boundary at L${criteriaAt + offset}` };
   }
@@ -1567,7 +1567,7 @@ const projectedItems = (blocks: LabelBlock[]) =>
 const itemText = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** Edit a provable physical item; use the normal read projection to verify its ordinal and boundaries. */
-export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutation, offset: number):
+export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutation, offset: number, words = bodyVocabulary(undefined)):
   { body: string[]; change: CriteriaItemChange; countBefore: number } | { error: string } {
   const source = editableCriteriaBlock(body, offset, "editing");
   if ("error" in source) return source;
@@ -1575,13 +1575,13 @@ export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutat
   const text = mutation.kind === "remove" ? undefined : mutation.text;
   if (!block) {
     if (mutation.kind !== "add") return { error: "criteria item index out of range (no items)" };
-    const added = editOpenCriteria(body, [`1. ${mutation.text}`], offset);
+    const added = editOpenCriteria(body, [`1. ${mutation.text}`], offset, words);
     return "error" in added ? added : { ...added, change: { index: 1, after: itemText(mutation.text) }, countBefore: 0 };
   }
   const start = block.line - 1;
   const unsupported = (line: number) => ({ error: `cannot prove a single-line criteria item at L${offset + line + 1}; review a whole-block replacement with --criteria-file` });
   const label = parseLabelLine(body[start]!);
-  if (!label || labelName(label.label) !== "验收判据") return unsupported(start);
+  if (!label || !isCanonicalCriteriaLabel(labelName(label.label))) return unsupported(start);
   const spans: { at: number; prefix: string; text: string; suffix: string }[] = [];
   let lastList: RegExpExecArray | undefined;
   for (let rel = 0; rel < block.lines.length; rel++) {
@@ -1626,8 +1626,8 @@ export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutat
     expected.splice(index - 1, 1, ...(text === undefined ? [] : [itemText(text)]));
   }
   const after = labelBlocksIn(candidate);
-  const neighborBytes = (all: LabelBlock[]) => all.filter(({ label }) => label !== "验收判据").map(({ lines }) => lines);
-  if (after.filter(({ label }) => label === "验收判据").length !== 1 ||
+  const neighborBytes = (all: LabelBlock[]) => all.filter(({ label }) => !isCanonicalCriteriaLabel(label)).map(({ lines }) => lines);
+  if (after.filter(({ label }) => isCanonicalCriteriaLabel(label)).length !== 1 ||
       JSON.stringify(projectedItems(after)) !== JSON.stringify(expected) ||
       JSON.stringify(neighborBytes(after)) !== JSON.stringify(neighborBytes(blocks))) {
     return { error: `item edit would change a criteria boundary at L${start + offset + 1}; review a whole-block replacement` };
@@ -1741,8 +1741,10 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   const fenced = fencedLines(body, true);
   const visibility = bodyVisibility(body, fenced);
   const blocks = labelBlocksIn(body, 1, body.length, fenced, visibility);
-  const canonicalBlocks = blocks.filter(({ label, text }) => label === "验收判据" && text !== "");
-  const emptyCanonicals = blocks.filter(({ label, text }) => label === "验收判据" && text === "");
+  const mixed = mixedCriteriaLines(blocks, offset);
+  if (mixed) return { line: mixed[0]!, error: `has mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; review which block holds the criteria` };
+  const canonicalBlocks = blocks.filter(({ label, text }) => isCanonicalCriteriaLabel(label) && text !== "");
+  const emptyCanonicals = blocks.filter(({ label, text }) => isCanonicalCriteriaLabel(label) && text === "");
   // Two empty `**验收判据**` blocks give no single destination; merging into
   // the first would silently guess (review finding 5).
   if (emptyCanonicals.length > 1) return { error: "has more than one empty **验收判据** block; review which one should hold the criteria" };
@@ -1945,7 +1947,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     for (const { line, count } of [...removals].sort((a, b) => b.line - a.line)) candidate.splice(line - 1, count);
     spliceLines(candidate, canonicalAt - 1, canonical.lines.length, canonicalLines);
     const after = labelBlocksIn(candidate, 1, candidate.length, fencedLines(candidate, true), bodyVisibility(candidate, fencedLines(candidate, true)));
-    const merged = after.find(({ label }) => label === "验收判据");
+    const merged = after.find(({ label }) => isCanonicalCriteriaLabel(label));
     const actual = merged ? criteriaItemsFromBlock(merged.lines) : [];
     if (!expectedItems.every((item) => actual.includes(item))) {
       return { line: canonicalAt + offset, error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };

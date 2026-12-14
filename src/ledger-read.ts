@@ -223,7 +223,7 @@ function labelViews(bodyLines: string[], sourceBlocks: LabelBlock[], visibility:
         labels[block.label] = block.text;
         labelBlocks[block.label] = block.lines;
       }
-      const criteria = block.label === "验收判据" || isCriteriaLabel(block.label);
+      const criteria = isCriteriaLabel(block.label);
       target = { ...(first ? { key: block.label } : {}), line: block.line, criteria };
       continue;
     }

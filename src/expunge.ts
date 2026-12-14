@@ -623,7 +623,7 @@ export function prepareExpungeTarget(
         code: 3,
       };
     }
-    if (exactExport && hiddenEnd) return { refusal: `--to '${target}' ends in a block that would hide the attachment; name a different file`, code: 3 };
+    if (hiddenEnd) return { refusal: `--to '${target}' ends in a block that would hide the attachment; name a different file`, code: 3 };
     next += (next.endsWith("\n") || next === "" ? "" : "\n") + `\n${section}`;
     appendedAttachments++;
   }

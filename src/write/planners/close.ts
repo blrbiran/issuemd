@@ -396,15 +396,17 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   const decoded = criteria.trim();
   // Replacement of a moved cell can re-claim its existing frame later. A
   // legacy frame lacks a record and cannot claim a source that now has one.
-  const inferred = !moved && found.row.status !== ledger.statuses.defaults.merged ? criteriaItemsFromCell(decoded).items : [];
+  const explicitOverride = decoded !== "" && found.row.status === ledger.statuses.defaults.fixed &&
+    (discoverArchives(ledger).archives.some(({ id }) => id === idText) || archivedPointers(ledger).some((p) => p.kind === "body" && p.id === idText));
+  const inferred = (!moved || explicitOverride) && found.row.status !== ledger.statuses.defaults.merged ? criteriaItemsFromCell(decoded).items : [];
   let items: string[] | undefined;
-  if (inferred.length > 1) {
-    const exact = closedCriteriaEvidence(snap, found, decoded, "issuemd close");
+  if (inferred.length > 1 || explicitOverride) {
+    const exact = inferred.length > 1 ? closedCriteriaEvidence(snap, found, decoded, "issuemd close") : undefined;
     if (exact && "code" in exact) return exact;
-    items = exact ?? inferred;
+    items = exact ?? (inferred.length > 1 ? inferred : [decoded]);
     const problem = criteriaItemsRecordProblem(items);
     if (problem) return err(`issuemd close: #${idText} cannot record its criteria items: ${problem}; nothing written\n`, 3);
-    const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items);
+    const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items, explicitOverride);
     const withFrame = insertCloseFrames(ledger, lines, loaded.doc.finalNewline, idText, frame);
     if ("code" in withFrame) return withFrame;
     lines = withFrame;

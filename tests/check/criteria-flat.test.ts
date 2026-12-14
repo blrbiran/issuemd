@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,7 +39,7 @@ test("B1 criteria: the tool's own flat numbered output round-trips as 3 items", 
 
 test("B1 narrow splits a provable flat cell too", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲\n- 乙\n");
-  const result = await run(["narrow", path, "1", "--criteria=- 甲；- 乙改"]);
+  const result = await applyReviewed(["narrow", path, "1", "--criteria=- 甲；- 乙改"]);
   expect(result.code).toBe(0);
   expect(result.stderr).toContain("note: split flat criteria into 2 items");
   expect((await show(path)).criteriaItems).toEqual(["甲", "乙改"]);
@@ -47,7 +48,7 @@ test("B1 narrow splits a provable flat cell too", async () => {
 test("B1 an unprovable cell is written as one item, with no split note", async () => {
   const path = await ledgerWith("**背景**：p\n\n**验收判据**\n- 甲\n");
   // A `；1. ` inside inline code is not a boundary (#211).
-  const result = await run(["criteria", path, "1", "--criteria", "1. `a；2. b` 只有一条"]);
+  const result = await applyReviewed(["criteria", path, "1", "--criteria", "1. `a；2. b` 只有一条"]);
   expect(result.code).toBe(0);
   expect(result.stderr).not.toContain("split flat criteria");
   expect((await show(path)).criteriaItems).toEqual(["`a；2. b` 只有一条"]);

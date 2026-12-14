@@ -1,3 +1,4 @@
+import { isEnglishBodyLabel } from "./body-vocabulary.js";
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
@@ -99,7 +100,7 @@ function outerText(head: string): string {
 export function classifyLabel(label: string, sentence: boolean): LabelClass {
   const head = labelHead(label);
   const outer = outerText(head);
-  if (SKELETON.test(outer)) return "stop";
+  if (SKELETON.test(outer) || isEnglishBodyLabel(outer)) return "stop";
   if (CRITERIA_FAMILY.test(outer)) return "stop";
   if (DECISION_START.test(outer) || DECISION_ANYWHERE.test(outer)) return "stop";
   // Families 1 and 4 are unchanged by §15.3: the pointer words match the whole label.

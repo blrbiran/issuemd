@@ -92,7 +92,7 @@ test("#124 a matching cell without its projected record still follows legacy reo
   const criteria = "1. 甲。；2. 乙。";
   expect((await run(["close", path, "1", "--status", "已修", "--criteria", criteria, "--keep-body"])).code).toBe(0);
   const closed = readFileSync(path, "utf8");
-  expect(closed).toContain("criteria-items:v1 id=1");
+  expect(closed).toContain("criteria-items:v2 id=1");
   writeFileSync(path, closed.replace(/^### 关闭判据记录 #1[^\n]*\n[\s\S]*?^<!-- issuemd:criteria-items:end -->\n/m, ""));
   expect((await run(["reopen", path, "1"])).code).toBe(0);
   const view = JSON.parse((await run(["show", path, "1", "--json"])).stdout);

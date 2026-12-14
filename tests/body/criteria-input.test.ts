@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
 import { canonicalLedger, round42Fixtures } from "../ledger-fixtures.js";
@@ -21,7 +22,7 @@ async function show(path: string) {
 test("narrow --criteria-file keeps the items through status and note edits", async () => {
   const path = await ledger();
   const source = fixture("1. 甲。\n2. 乙。\n", "two.txt");
-  const result = await run(["narrow", path, "2", "--criteria-file", source, "--status", "部分解决", "--note", "复测。"]);
+  const result = await applyReviewed(["narrow", path, "2", "--criteria-file", source, "--status", "部分解决", "--note", "复测。"]);
   expect(result.code).toBe(0);
   const view = await show(path);
   expect(view.status).toBe("部分解决");

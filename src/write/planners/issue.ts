@@ -1,3 +1,4 @@
+import { bodyVocabulary } from "../../body-vocabulary.js";
 /**
  * The single-issue planners (round 73 Tasks 7, 8, 10a):
  * - `status` / `priority`: set one cell of one or more rows; a batch refuses as a whole when any id is refused, and skips ids already at the value.
@@ -330,7 +331,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     stampCounts = reconciled;
     body = [`### Issue ${idText}: ${title}`, "", ...reconciled.lines, ""];
   } else {
-    body = bodySkeleton(idText, title);
+    body = bodySkeleton(idText, title, "", bodyVocabulary(ledger.statuses));
   }
 
   const index = tableRange(ledger, "open");

@@ -1,3 +1,4 @@
+import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./body-vocabulary.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
@@ -68,7 +69,7 @@ function proseOf(payload: string[], promotes: boolean): { lines: number; bytes: 
     if (empty) skip.add(block.line);
     // Only what the cell will hold is deducted: a comment inside the criteria
     // block is hidden from the promoted text and would be lost (review #1).
-    if (promotes && block.label === "验收判据") for (const at of span) if (!visibility.hidden[at - 1]) skip.add(at);
+    if (promotes && isCanonicalCriteriaLabel(block.label)) for (const at of span) if (!visibility.hidden[at - 1]) skip.add(at);
   }
   const first = blocks[0]?.line ?? payload.length + 1;
   const counted = payload.map((line, index) => ({ line, at: index + 1 })).filter(({ line, at }) => line.trim() !== "" && !skip.has(at));
@@ -296,18 +297,22 @@ export function planOpenClose(input: {
   // Several canonical blocks are numbered like the read view's `.criteria`, so
   // a --keep-body cell does not read `1. A；2. B；1. C` (round 41 A11).
   const bodyCriteria = criteriaOccurrences(bodyText, block ? block.line - 1 : 0);
+  const mixed = cellCriteria == null && !v["no-criteria"] && mixedCriteriaLines(bodyCriteria);
+  if (mixed) return err(`issuemd close: #${idText} has mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; choose one canonical block or pass reviewed --criteria TEXT\n`, 2);
   // A detached example stays in the kept body. Only a body-derived cell and
   // its items record take the current projection.
   const promotedCriteria = keepBody && cellCriteria == null && !v["no-criteria"]
     ? currentCriteriaOccurrences(bodyCriteria)
     : bodyCriteria;
   const fromBody = criteriaViewText(promotedCriteria);
+  const activeCriteriaLabel = bodyCriteria.find(({ kind }) => kind === "canonical")?.label ?? bodyVocabulary(ledger.statuses).criteria;
   const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText }) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
-  const multipleCanonical = block && bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "").length > 1;
+  const canonical = bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "");
+  const duplicateCanonical = canonical.length > 1 ? `Duplicate body label: ${canonical[0]!.label};` : undefined;
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
     (warning.code === "W268" || warning.code === "W264" || warning.code === "W281" || warning.code === "W290" ||
-      (multipleCanonical && warning.code === "W206" && warning.message.startsWith("Duplicate body label: 验收判据;"))));
+      (duplicateCanonical !== undefined && warning.code === "W206" && warning.message.startsWith(duplicateCanonical))));
   // Round 41 H1/I1: the body's last **关闭时判据** (reopen's record of the
   // criteria it was closed with) differs from 验收判据, so a close that takes
   // its criteria from the body would silently put the old ones back (#237).
@@ -323,7 +328,7 @@ export function planOpenClose(input: {
     return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${advice}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
-  const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**验收判据**) so close can promote it; ` : "";
+  const bareText = bare ? `L${bare.line}: make '${bare.label}' bold (**${activeCriteriaLabel}**) so close can promote it; ` : "";
   // A numbered criteria item under another label (W281, #241) is missing from
   // the promoted criteria whether or not the body is kept, so --keep-body
   // does not get past it; refused at the same place as W268.
@@ -357,7 +362,7 @@ export function planOpenClose(input: {
     if (fromBody == null) {
       if (v["if-plan"]) return stalePlan();
       return err(
-        `issuemd close: #${idText} has no non-empty **验收判据** in its body; ` +
+        `issuemd close: #${idText} has no non-empty **${activeCriteriaLabel}** in its body; ` +
           (bareText || hintText || (fencedCriteriaLabel(bodyText) ? "a label line inside a code fence is an example and does not count; " : "")) +
           `pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) and --criteria TEXT, or --no-criteria (the default close then backs the body up to the archive file)\n`,
         2,
@@ -377,7 +382,7 @@ export function planOpenClose(input: {
   } else {
     if (v["if-plan"]) return stalePlan();
     return err(
-      `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **验收判据** in the body). ` +
+      `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **${activeCriteriaLabel}** in the body). ` +
         (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
         `Pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty ` +
         `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
@@ -521,7 +526,12 @@ export function planOpenClose(input: {
     ? criteriaItemsFromOccurrences(promotedCriteria) : undefined;
   const inferred = bodyItems === undefined && cellCriteria != null && status !== ledger.statuses.defaults.merged
     ? criteriaItemsFromCell(criteria).items : [];
-  const criteriaItems = bodyItems ?? (inferred.length > 1 ? inferred : undefined);
+  // Preserve authority separately from itemization. A nonempty legacy
+  // fallback by itself may be closure prose, not permission to replace a
+  // restored body criterion.
+  const explicitOverride = cellCriteria != null && criteria !== "" && fromBody != null && fromBody !== criteria &&
+    status === ledger.statuses.defaults.fixed && !v["drop-body"];
+  const criteriaItems = bodyItems ?? (inferred.length > 1 ? inferred : explicitOverride ? [criteria.trim()] : undefined);
   // Closed reads give an exact match from the kept body priority over the
   // new record. A fence containing the label itself can change the legacy
   // items without changing the flat cell, so that match would undo the cut.
@@ -554,7 +564,7 @@ export function planOpenClose(input: {
     // of #169).
     const problem = criteriaItemsRecordProblem(criteriaItems);
     if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, bodyItems ? criteria : criteria.trim(), criteriaItems);
+    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, bodyItems ? criteria : criteria.trim(), criteriaItems, explicitOverride);
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);

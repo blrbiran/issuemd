@@ -122,23 +122,21 @@ test.skipIf(!archiveWrites)("a re-move of the same payload claims the frame: poi
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test.skipIf(!archiveWrites)("item-wise equal but byte-different payload is claimed the same way", async () => {
+test.skipIf(!archiveWrites)("item-wise equal text must not reclaim a frame with different source cell bytes", async () => {
   const f = await moved();
-  const [frame] = criteriaFrames(f.archive);
   const archiveBefore = read(f.archive);
-  expect((await run(["close", f.path, "1", "--criteria", "1. 甲；  2. 乙；3.  丙", "--replace-archived-criteria"])).code).toBe(0);
-  const { preview, applied } = await moveOut(f.path);
-  expect(preview.stderr).toContain(`reuses archived frame ${frame!.sha256.slice(0, 16)}`);
-  expect(applied.stderr).toContain(`reuses archived frame ${frame!.sha256.slice(0, 16)}`);
-  // Fix wave: the line says the cell's own bytes give way to the frame's text.
-  expect(preview.stderr).toContain("no new frame; the cell's bytes are replaced by the archived frame's (item-equal) text");
-  expect(read(f.archive)).toBe(archiveBefore);
-  expect(criteriaFrames(f.archive)).toHaveLength(1);
-  expect(read(f.path)).toContain(`kind=criteria key=1 sha256=${frame!.sha256.slice(0, 16)}`);
+  const reviewed = "1. 甲；  2. 乙；3.  丙";
+  expect((await run(["close", f.path, "1", "--criteria", reviewed, "--replace-archived-criteria"])).code).toBe(0);
+  const { preview } = await moveOut(f.path);
+  expect(preview.stderr).not.toContain("reuses archived frame");
+  expect(read(f.archive).startsWith(archiveBefore)).toBe(true);
+  const frames = criteriaFrames(f.archive);
+  expect(frames).toHaveLength(2);
+  expect(read(f.path)).toContain(`kind=criteria key=1 sha256=${frames[1]!.sha256.slice(0, 16)}`);
   const found = await codes(f.path);
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
-  // Reading through the claimed pointer gives the archived original.
   const view = JSON.parse((await run(["show", f.path, "1", "--json"])).stdout);
+  expect(frames[1]!.payload[0]).toBe(reviewed);
   expect(view.criteriaItems).toEqual(["甲", "乙", "丙"]);
 });
 
@@ -165,10 +163,10 @@ test.skipIf(!archiveWrites)("reopen history: moved, reopened, closed with other 
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test.skipIf(!archiveWrites)("close --criteria-manifest claims the frame too", async () => {
+test.skipIf(!archiveWrites)("close --criteria-manifest reuses a byte-equivalent frame", async () => {
   const f = await moved();
   const archiveBefore = read(f.archive);
-  expect((await run(["close", f.path, "1", "--criteria", "1. 甲；  2. 乙；3.  丙", "--replace-archived-criteria"])).code).toBe(0);
+  expect((await run(["close", f.path, "1", "--criteria", FLAT, "--replace-archived-criteria"])).code).toBe(0);
   const manifest = join(f.dir, "m.json");
   writeFileSync(manifest, JSON.stringify([{ id: "1", summary: null }]));
   const preview = await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"]);
@@ -197,7 +195,7 @@ test.skipIf(!archiveWrites)("a recorded cell does not claim a frame without the 
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
 });
 
-test.skipIf(!archiveWrites)("compact --criteria-manifest claims the frame (dogfood #249 step 3)", async () => {
+test.skipIf(!archiveWrites)("compact binds the exact criteria cell before publishing a text-preserving frame", async () => {
   const f = await moved();
   const archiveBefore = read(f.archive);
   expect((await run(["close", f.path, "1", "--criteria", "1. 甲；  2. 乙；3.  丙", "--replace-archived-criteria"])).code).toBe(0);
@@ -218,6 +216,9 @@ test.skipIf(!archiveWrites)("compact --criteria-manifest claims the frame (dogfo
   writeFileSync(f.path, unedited);
   const applied = await run(["compact", f.path, "--criteria-manifest", manifest, "--if-plan", token]);
   expect({ code: applied.code, stderr: applied.stderr }).toMatchObject({ code: 0 });
-  expect(read(f.archive)).toBe(archiveBefore);
+  const frames = criteriaFrames(f.archive);
+  expect(frames).toHaveLength(2);
+  expect(frames[1]!.payload[0]).toBe("1. 甲；  2. 乙；3.  丙");
+  expect(read(f.archive).startsWith(archiveBefore)).toBe(true);
   expect((await checkJson(f.path)).warnings).toEqual([]);
 });

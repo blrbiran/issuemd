@@ -72,7 +72,16 @@ async function roundTrip(text: string, id: string, closeArgs: string[] = ["--cri
   const framedReopen = await run(["reopen", framed.path, id]);
   expect(keptReopen.code).toBe(0);
   expect(framedReopen.code).toBe(0);
-  expect(bodyOf(read(framed.path), id)).toEqual(bodyOf(read(kept.path), id)!);
+  const restored = bodyOf(read(framed.path), id)!;
+  const retained = bodyOf(read(kept.path), id)!;
+  if (closeArgs.includes("--criteria")) {
+    // The simulated legacy backup has no explicit override record. The
+    // closed value is visible on both paths, but only the real kept close
+    // authorizes it as the new active criteria.
+    const history = (lines: string[]) => lines.find((line) => /^\*\*关闭时判据\*\*[:：]/.test(line));
+    expect(history(restored)).toEqual(history(retained));
+    expect(restored).toContain(before.find((line) => line.startsWith("**验收判据**"))!);
+  } else expect(restored).toEqual(retained);
   expect(read(framed.path)).not.toContain("issuemd:archived");
   expect(read(framed.archive)).toBe(archiveBefore); // frames are append-only
   return { before, after: bodyOf(read(framed.path), id)!, framed, stderr: framedReopen.stderr };

@@ -1,7 +1,7 @@
 import { inputsRefusal, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
-import type { ApplyPolicy } from "./types.js";
+import type { ApplyPolicy, WritePlan } from "./types.js";
 
 /** A gate that compares only the ledger's bytes (a bare S): no identity/operation segments, not a legacy token. */
 export const lenientGate = (gate: RunContext["gate"]): boolean =>
@@ -43,4 +43,11 @@ export function guardRefusal({ guard, planToken }: ApplyPolicy, context: RunCont
       if (guard.confirm && context.gate == null) return err(guard.needsToken, 2);
       return !guard.confirm && context.gate != null ? err(guard.tokenWithoutConfirm, 2) : wholeTokenRefusal(guard.requiresFullToken);
   }
+}
+
+/** Some destructive effects are known only after the planner compares the candidate. */
+export function plannedReviewRefusal(plan: WritePlan, context: RunContext, file: string, dryRun: boolean): CliResult | undefined {
+  if (!("reviewRequired" in plan) || !plan.reviewRequired) return undefined;
+  const { message, requiresFullToken } = plan.reviewRequired;
+  return guardRefusal({ guard: { kind: "preview-required", message: () => message, requiresFullToken } }, context, file, dryRun);
 }

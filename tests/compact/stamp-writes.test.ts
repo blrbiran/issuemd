@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -131,7 +132,7 @@ test.skipIf(!archiveWrites)("--before a 补充 into an older block does not make
 test("narrow --note writes a dated, stamped **复核记录（date）** (§9 Q5)", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   expect((await append(path, "**第1轮复测**：a\n")).code).toBe(0);
-  const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "收窄判据"]);
+  const narrowed = await applyReviewed(["narrow", path, "1", "--criteria", "乙", "--note", "收窄判据"]);
   expect(narrowed.code).toBe(0);
   const text = readFileSync(path, "utf8");
   expect(text).toContain(`**复核记录（${D}）**：收窄判据${stamp(2)}`);
@@ -433,7 +434,7 @@ test.skipIf(!archiveWrites)("narrow --note reports an unstamped round when the a
   const archive = path.replace(/\.md$/u, ".archive.md");
   const raw = readFileSync(archive, "utf8");
   writeFileSync(archive, raw.slice(0, raw.lastIndexOf("<!-- issuemd:archive:end -->")));
-  const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "收窄判据"]);
+  const narrowed = await applyReviewed(["narrow", path, "1", "--criteria", "乙", "--note", "收窄判据"]);
   expect(narrowed.code).toBe(0);
   expect(narrowed.stderr).toMatch(/note: #1 round not stamped: .*\n/u);
   expect(narrowed.stderr.match(/not stamped/gu)?.length).toBe(1);
@@ -453,7 +454,7 @@ test("a label line stampLine refuses is named on stderr (R5)", async () => {
 
 test("narrow --note takes the 2 suffix after an existing dated 复核记录", async () => {
   const path = await ledgerFile(`**现象**：p\n\n**复核记录（${D}）**：早先\n\n**验收判据**\n\n- 甲\n`);
-  const narrowed = await run(["narrow", path, "1", "--criteria", "乙", "--note", "再收窄"]);
+  const narrowed = await applyReviewed(["narrow", path, "1", "--criteria", "乙", "--note", "再收窄"]);
   expect(narrowed.code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(`**复核记录（${D}） 2**：再收窄${stamp(1)}\n`);
 });

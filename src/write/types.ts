@@ -277,6 +277,8 @@ type GatedPlan = GatedReceipt & {
    * an unchanged plan are unaffected.
    */
   requiresFullToken?: string;
+  /** A destructive effect detected by the planner, not by the verb's argv. */
+  reviewRequired?: { message: string; requiresFullToken: string };
   /** Called on every result the executor produces for this plan (preview, apply, unchanged, gate refusal). */
   finish?: (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview }) => CliResult;
 };

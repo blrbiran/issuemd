@@ -71,14 +71,14 @@ test.skipIf(!archiveWrites)("check --json.compaction matches the all-open keep-l
   expect(readFileSync(path)).toEqual(before);
 });
 
-test.skipIf(!archiveWrites)("text check adds one compaction line after the summary only when candidates exist", async () => {
+test.skipIf(!archiveWrites)("text check puts advisory compaction before the final diagnostic summary", async () => {
   const path = await ledgerFile([stamped, unordered, single, stamped]);
   const { bytes } = await dryRunTotals(path);
   const text = await run(["check", path]);
   expect(text.code).toBe(0);
   const lines = text.stdout.trimEnd().split("\n");
-  expect(lines.at(-2)).toMatch(/^0 errors, /);
-  expect(lines.at(-1)).toBe(`compaction: 2 issue(s) hold ${(bytes / 1024).toFixed(1)} KiB of older rounds — issuemd body '${path}' --all-open --to-archive --keep-latest 1 --dry-run`);
+  expect(lines.at(-1)).toMatch(/^0 errors, /);
+  expect(lines.at(-2)).toBe(`compaction: 2 issue(s) hold ${(bytes / 1024).toFixed(1)} KiB of older rounds — issuemd body '${path}' --all-open --to-archive --keep-latest 1 --dry-run`);
   expect(text.stdout.split("compaction:").length).toBe(2);
 
   const quiet = await ledgerFile([unordered, single]);
@@ -101,8 +101,9 @@ test("check - (stdin) reports the compaction line without a command to run", asy
   const path = await ledgerFile([stamped]);
   const piped = spawnSync("node", [built("bin/issuemd.js"), "check", "-"], { input: readFileSync(path, "utf8"), encoding: "utf8" });
   expect(piped.status).toBe(0);
-  const line = piped.stdout.trimEnd().split("\n").at(-1)!;
-  expect(line).toMatch(/^compaction: 1 issue\(s\) hold [\d.]+ KiB of older rounds$/);
+  const lines = piped.stdout.trimEnd().split("\n");
+  expect(lines.at(-2)).toMatch(/^compaction: 1 issue\(s\) hold [\d.]+ KiB of older rounds$/);
+  expect(lines.at(-1)).toMatch(/^0 errors, /);
 });
 
 test("candidates change no warning count, no diagnostics and no --strict result", async () => {

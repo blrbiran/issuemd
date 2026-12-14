@@ -1,3 +1,4 @@
+import { applyReviewed } from "../reviewed-write.js";
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,7 +23,7 @@ for (const verb of ["criteria", "narrow"]) {
   test(`${verb} warns about '\\|' that close --criteria-from-body will refuse`, async () => {
     const dir = fresh();
     const path = join(dir, "x.md");
-    const result = await run([verb, path, "2", "--criteria-file", join(dir, "c.md")]);
+    const result = await applyReviewed([verb, path, "2", "--criteria-file", join(dir, "c.md")]);
     expect(result.code).toBe(0);
     expect(result.stderr).toContain("warning: #2 criteria item 1 contains '\\|'");
     expect(result.stderr).toContain("close --criteria-from-body");
