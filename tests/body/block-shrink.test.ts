@@ -104,7 +104,7 @@ test.skipIf(skipOnWin32(WIN32.manifest))("#215 a removed block is a W280 record 
 
 test.skipIf(skipOnWin32(WIN32.manifest))("#215 a same-size rewrite inside the newest round names that round", async () => {
   const path = await ledgerWith(original);
-  for (const [date, child, content] of [["2026-11-01", "本轮输出甲", "old evidence"], ["2026-11-02", "本轮输出乙", "new evidence"]]) {
+  for (const [date, child, content] of [["2026-11-01", "本轮输出（甲）", "old evidence"], ["2026-11-02", "本轮输出（乙）", "new evidence"]]) {
     const input = write(`a-${++seq}.md`, `**复核记录（${date}）**：\n\n**${child}**：${content}\n`);
     expect((await run(["body", path, "1", "--append", "--body-file", input])).code).toBe(0);
   }

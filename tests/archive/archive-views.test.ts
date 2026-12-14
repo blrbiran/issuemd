@@ -100,7 +100,7 @@ test.skipIf(!archiveWrites)("show --json archivedEvidence", async () => {
   const frames = parseArchive(Buffer.from(read(f.archive))).frames;
   const pointers = markerLines(read(f.path));
   expect(json.archivedEvidence).toEqual([
-    { file: "x.archive.md", sha256: frames[0]!.sha256, lines: 6, bytes: Buffer.byteLength(ROUNDS2.slice(1, 7).join("\n")), line: pointers[0] },
+    { file: "x.archive.md", sha256: frames[0]!.sha256, lines: 4, bytes: Buffer.byteLength(ROUNDS2.slice(1, 5).join("\n")), line: pointers[0] },
     { file: "x.archive.md", sha256: frames[1]!.sha256, lines: 1, bytes: Buffer.byteLength(ROUNDS2[10]!), line: pointers[1] },
   ]);
   // The payload is not inlined.

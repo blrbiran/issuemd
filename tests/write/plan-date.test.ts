@@ -84,7 +84,7 @@ test.skipIf(!archiveWrites)("compact accepts a v1 token bound to the current sel
   const args = ["compact", f.path, "--bodies", "keep-latest=1"];
   const preview = await run([...args, "--dry-run"]);
   const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
-  const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 2 };
+  const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 3 };
   const v1 = compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
   expect(planOf(preview.stderr)).toMatch(/^v3:2026-12-01:/);

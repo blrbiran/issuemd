@@ -268,8 +268,8 @@ test.skipIf(!archiveWrites)("review: nothing to move still carries plan in --jso
   expect(json.plan).toMatch(/^v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
   const g = fresh(ledger());
   const result = await run(["compact", g.path, "--bodies", "keep-latest=1", "--keep", "不存在", "--keep", "**不存在**", "--dry-run"]);
-  expect(result.code).toBe(0);
-  expect(result.stderr.split("\n").filter((line) => line === "#2 note: --keep **不存在** is not a round head here; ignored")).toHaveLength(1);
+  expect(result.code).toBe(2);
+  expect(result.stderr.match(/\*\*不存在\*\*/gu)).toHaveLength(1);
 });
 
 

@@ -243,11 +243,17 @@ function managedReason(lines: string[]): string | undefined {
  * heading line (§15.9), or the end of the body. Labels before the first round
  * head belong to no block.
  */
-type StopBlock = { label: string; line: number; end?: number };
+type StopBlock = { label: string; line: number; end?: number; structural?: true; exactRiding?: string[] };
+type RoundPartition = { blocks: RoundBlock[]; stops: StopBlock[]; unorderedHeads: { label: string; line: number }[]; labels: ReadonlyMap<number, string> };
 
-export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): { blocks: RoundBlock[]; stops: StopBlock[]; unorderedHeads: { label: string; line: number }[] } {
+// An append stamp can close a criteria continuation without proving archival
+// intent. Only a recognizable review head can use it to rank an automatic move.
+const RIDING_LABEL = /^(?:(?:本轮|补充|同轮)(?:实测|复核|复测|复跑|证据|记录|结果|输出)?|复核记录附件|复测结果|未复核项|踩中的坑)$/u;
+const BARE_ROUND = new RegExp(`^(?:${SEQUENCE.source})$`, "u");
+
+export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): RoundPartition {
   const matches = bodyBlocksFor(ledger, id);
-  if (matches.length !== 1) return { blocks: [], stops: [], unorderedHeads: [] };
+  if (matches.length !== 1) return { blocks: [], stops: [], unorderedHeads: [], labels: new Map() };
   const body = matches[0]!;
   // Body lines after the `### Issue` heading; source index k = ledger index body.line + k.
   const source = ledger.lines.slice(body.line, body.end);
@@ -276,7 +282,7 @@ export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): { bl
   };
 
   const labels = new Map<number, string>();
-  for (const { label, line } of bodyLabels(source, 1, source.length, fenced, visibility)) labels.set(line, label);
+  for (const { label, line } of bodyLabels(source, 1, source.length, fenced, visibility)) labels.set(offset + line - 1, label);
   for (let index = 0; index < source.length; index++) {
     const at = offset + index;
     if (!fenced[index] && !visibility.hidden[index] && HEADING.test(visibility.text[index]!)) {
@@ -284,40 +290,47 @@ export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): { bl
       closeStop(at);
       continue;
     }
-    const label = labels.get(index + 1);
+    const label = labels.get(at);
     if (label == null) continue;
+    const raw = ledger.lines[at]!;
+    const base = classifyLabel(label, false);
+    const outer = outerText(labelHead(label));
+    const review = base === "other" ? reviewHeadOrder(label, raw) : undefined;
+    const stamp = headStamp(raw);
+    const recognizedRound = base === "round" && (REVIEW.test(outer) || BARE_ROUND.test(outer));
+    const continuation = base !== "stop" && !isSentenceLikeLabel(label) && RIDING_LABEL.test(outer);
+    if (continuation && currentStop?.exactRiding) {
+      currentStop.exactRiding.push(label);
+      continue;
+    }
     closeStop(at);
-    const kind = classifyLabelLine(label, ledger.lines[at]!);
-    // Round 39 §4.5: a review-family label with no stamp, date or round
-    // number never rides on the round above it. With a narrow date after its
-    // colon it is a dated round head; without one it ends the open block,
-    // ranks nowhere and stays in place with what follows it.
-    const review = kind === "other" ? reviewHeadOrder(label, ledger.lines[at]!) : undefined;
-    if (review && review.date == null) {
+    if (recognizedRound || (review && (stamp.stamp != null || review.date != null))) {
       close(at);
-      unorderedHeads.push({ label, line: at + 1 });
+      open = { label, line: at + 1, from: at, order: review ?? roundOrder(label), riding: [], ...stamp };
     } else if (review) {
       close(at);
-      open = { label, line: at + 1, from: at, order: review, riding: [] };
-    } else if (kind === "stop") {
+      unorderedHeads.push({ label, line: at + 1 });
+    } else if (continuation) {
+      open?.riding.push(label);
+    } else {
       close(at);
-      const stop = { label, line: at + 1 };
+      const structural = base !== "stop" && classifyLabelLine(label, raw) !== "stop";
+      const stop: StopBlock = { label, line: at + 1, ...(structural ? { structural: true } : {}),
+        ...(stopSpans && structural && stamp.stamp != null ? { exactRiding: [] } : {}) };
       stops.push(stop);
       if (stopSpans) currentStop = stop;
-    } else if (kind === "round") {
-      close(at);
-      open = { label, line: at + 1, from: at, order: roundOrder(label), riding: [], ...headStamp(ledger.lines[at]!) };
-    } else if (open) {
-      open.riding.push(label);
     }
   }
   close(offset + source.length);
   closeStop(offset + source.length);
-  return { blocks, stops, unorderedHeads };
+  return { blocks, stops, unorderedHeads, labels };
 }
 
 /** The `skipped` reason of a review head with no stamp, date or round number (round 39 §4.5). */
 export const REVIEW_HEAD_WITHOUT_ORDER = "review head without order";
+
+/** Both exact blocks and automatic rounds share selection boundaries. */
+export const EVIDENCE_SELECTION_VERSION = 3;
 
 // ---- evidence runs: plan, apply, restore (spec §4.1, §5.2, §5.3, §5.6, §5.7) ----
 
@@ -333,6 +346,8 @@ export type PlannedRun = {
   sha256: string;
   /** Set only for a byte-exact portion pointing to a previously unclaimed frame. */
   reused?: true;
+  /** Another live copy was retained by this run's identity; keep it whole. */
+  witnessedDuplicate?: true;
   /** The visible line and the marker line. */
   pointer: string[];
 };
@@ -340,6 +355,8 @@ export type EvidencePlan = {
   id: string;
   runs: PlannedRun[];
   kept: { label: string; reason: string; roundKey?: string; group?: number }[];
+  /** Reuse the same source partition when explaining the plan. */
+  partition: RoundPartition;
   /** Source spans of ranked keeps, in report order, for explicit-keep no-ops. */
   retainedSpans?: { from: number; to: number }[];
   skipped: { label: string; reason: string }[];
@@ -445,19 +462,15 @@ function legacyOrder(blocks: readonly RoundBlock[]): { order: Exclude<OrderSourc
  * what the unstamped blocks' comparable pairs say. Undefined when unknown.
  */
 function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Direction | undefined {
-  if (new Set(stamped.map((block) => block.stamp)).size < 2) return evidence === "forward" || evidence === "reverse" ? evidence : undefined;
-  let forward = 0;
-  let reverse = 0;
-  for (let a = 0; a < stamped.length; a++) {
-    for (let b = a + 1; b < stamped.length; b++) {
-      const [x, y] = [stamped[a]!, stamped[b]!];
-      if (x.stamp === y.stamp) continue;
-      // `stamped` is in document order: y is later; forward when it is also newer.
-      if (y.stamp! > x.stamp!) forward++;
-      else reverse++;
-    }
+  let direction: Direction | undefined;
+  for (let index = 1; index < stamped.length; index++) {
+    const delta = stamped[index]!.stamp! - stamped[index - 1]!.stamp!;
+    if (delta === 0) continue;
+    const next = delta > 0 ? "forward" : "reverse";
+    if (direction !== undefined && direction !== next) return undefined;
+    direction = next;
   }
-  return forward > 0 && reverse === 0 ? "forward" : reverse > 0 && forward === 0 ? "reverse" : undefined;
+  return direction ?? (evidence === "forward" || evidence === "reverse" ? evidence : undefined);
 }
 
 type LogicalRound = { blocks: RoundBlock[]; key?: string; appends: number; first: number; last: number };
@@ -517,59 +530,74 @@ function logicalRounds(sorted: readonly RoundBlock[], ledgerLines?: readonly str
  * the N-th newest falls among unstamped blocks; when it cannot be had, nothing
  * moves and `order` is `unordered`.
  */
-export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: Set<string>, ledgerLines?: readonly string[]):
+export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: ReadonlySet<string>, ledgerLines?: readonly string[], incompleteHistory = false):
   { keep: Map<RoundBlock, string>; move: RoundBlock[]; order: OrderSource; unorderedReason?: string; unorderedBlocks?: RoundBlock[]; skip?: true;
     groups?: LogicalRound[]; roundSplit?: { key: string; groups: number } } {
   const sorted = [...blocks].sort(byPosition);
   const stamped = sorted.filter((block) => block.stamp != null);
-  const { evidence } = legacyEvidence(sorted.filter((block) => block.stamp == null));
+  const singleStamp = stamped.length > 0 && stamped.every((block) => block.stamp === stamped[0]!.stamp);
+  // Document order comes from the stamps whenever distinct stamps are present.
+  // Legacy evidence still matters for otherwise unorderable individual blocks.
+  const unstamped = sorted.filter((block) => block.stamp == null);
+  const historyVeto = incompleteHistory && stamped.length > 0;
+  const evidence = stamped.length > 0 && !historyVeto && unstamped.length > 1 &&
+    (singleStamp || unstamped.some(({ order }) => order.date == null))
+    ? legacyEvidence(unstamped).evidence : "none";
   const direction = stamped.length > 0 ? stampDirection(stamped, evidence) : undefined;
   const firstStamp = stamped[0]?.from ?? 0;
   const lastStamp = stamped.at(-1)?.from ?? 0;
-  const stampedDates = stamped.flatMap((block) => block.stampDate != null ? [block.stampDate] : []);
-  // Preserve the known-direction comparison when stamp dates are absent.
-  const comparableDates = direction === undefined ? stampedDates.filter(isCalendarDate) : [];
-  const earliestDate = stampedDates.reduce((min, date) => date < min ? date : min, "9999-99-99");
-  const stampedRounds = stamped.flatMap((block) => block.order.round != null ? [block.order.round] : []);
-  const singleStamp = stamped.length > 0 && stamped.every((block) => block.stamp === stamped[0]!.stamp);
-  const minStampedRound = stampedRounds.reduce((min, round) => Math.min(min, round), Infinity);
+  let earliestDate: string | undefined;
+  let earliestValidDate: string | undefined;
+  let hasStampedRound = false;
+  let minStampedRound = Infinity;
+  let maxStampedRound = -Infinity;
+  for (const { stampDate, order } of stamped) {
+    if (stampDate != null) {
+      if (earliestDate === undefined || stampDate < earliestDate) earliestDate = stampDate;
+      if (direction === undefined && isCalendarDate(stampDate) && (earliestValidDate === undefined || stampDate < earliestValidDate)) earliestValidDate = stampDate;
+    }
+    if (order.round != null) {
+      hasStampedRound = true;
+      minStampedRound = Math.min(minStampedRound, order.round);
+      maxStampedRound = Math.max(maxStampedRound, order.round);
+    }
+  }
   const provablyOlder = (block: RoundBlock): boolean => {
     const { date, round } = block.order;
     if (direction === undefined) {
       // Conflicting positions of distinct stamps still prevent inference.
       if (!singleStamp) return false;
-      const hasRoundEvidence = round != null && stampedRounds.length > 0;
-      // A label whose date is not a real calendar day proves nothing; a
-      // string comparison would let `2026-00-10` pass as the only evidence.
-      const hasDateEvidence = date != null && comparableDates.length > 0 && isCalendarDate(date);
+      const hasRoundEvidence = round != null && hasStampedRound;
+      // A non-calendar label date cannot be the only positive evidence.
+      const hasDateEvidence = date != null && earliestValidDate !== undefined && isCalendarDate(date);
       if (hasRoundEvidence && round >= minStampedRound) return false;
-      if (hasDateEvidence && comparableDates.some((stampedDate) => date >= stampedDate)) return false;
+      if (hasDateEvidence && date >= earliestValidDate!) return false;
       return hasRoundEvidence || hasDateEvidence;
     }
     if (direction === "forward" ? block.from > firstStamp : block.from < lastStamp) return false;
-    // A block's own evidence that it may be newer beats the legacy direction:
-    // a label date on or after the earliest stamp date (an older client's
-    // `--before` append), or a round number above every stamped round.
-    if (date != null) return date < earliestDate;
-    if (round != null && stampedRounds.length > 0 && round > Math.max(...stampedRounds)) return false;
-    if (round != null && stampedRounds.some((other) => round < other)) return true;
+    // A block's own evidence that it may be newer beats the legacy direction.
+    if (date != null) return date < (earliestDate ?? "9999-99-99");
+    if (round != null && maxStampedRound !== -Infinity) {
+      if (round > maxStampedRound) return false;
+      if (round < maxStampedRound) return true;
+    }
     return evidence === direction;
   };
 
   const kept = new Map<RoundBlock, string>();
   const moving: RoundBlock[] = [];
   const older: RoundBlock[] = [];
-  const keepNamed = keep;
-  for (const block of sorted) {
-    if (block.stamp != null) continue;
-    // `--keep` names an unstamped block too; it is in addition to N and never ranks.
-    if (keepNamed.has(block.label)) kept.set(block, "--keep");
+  const named = (block: RoundBlock) => keep.has(block.label) || block.riding.some((label) => keep.has(label));
+  for (const block of unstamped) {
+    // `--keep` is in addition to N and never ranks.
+    if (named(block)) kept.set(block, "--keep");
+    else if (historyVeto) kept.set(block, "may be newer (earlier ordering evidence is archived)");
     else if (stamped.length === 0 || provablyOlder(block)) older.push(block);
     else kept.set(block, "may be newer");
   }
 
   const groups = logicalRounds(sorted, ledgerLines);
-  const protectedByKeep = (group: LogicalRound) => group.blocks.some((block) => keepNamed.has(block.label));
+  const protectedByKeep = (group: LogicalRound) => group.blocks.some(named);
   const protectedByManaged = (group: LogicalRound) => group.blocks.some((block) => block.managed != null);
   // `--keep` is in addition to N; a managed block stays in the N ranking (the
   // old units behaved the same way) but its whole group cannot move.
@@ -579,7 +607,7 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   const keepGroups = new Set<LogicalRound>(rankable.slice(cut));
   for (const group of groups) {
     if (protectedByKeep(group)) {
-      for (const block of group.blocks) kept.set(block, keepNamed.has(block.label) ? "--keep" : "--keep (same round)");
+      for (const block of group.blocks) kept.set(block, named(block) ? "--keep" : "--keep (same round)");
       continue;
     }
     if (keepGroups.has(group)) {
@@ -619,7 +647,7 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
   const result = (order: OrderSource = "stamps", reason?: string) => ({
     keep: kept, move: moving.sort(byPosition), order,
     ...(reason ? { unorderedReason: reason } : {}),
-    ...(groups.some(({ appends }) => appends > 1) ? { groups } : {}),
+    ...(groups.length ? { groups } : {}),
   });
 
   // The cut between groups: every group below it moves, together with every
@@ -684,12 +712,19 @@ function openBody(ledger: Ledger, id: string, verb: string): OpenBody | PlanErro
 /** Evidence pointer blocks of `id` in its open body: 0-based label and marker lines. */
 function pointerBlocks(ledger: Ledger, body: OpenBody): { label: number; marker: number; sha16: string; k?: number }[] {
   const out: FoundPointer[] = [];
-  const labels = inPlacePointerLabels(ledger);
-  for (const marker of inPlaceMarkers(ledger)) {
-    if (marker.kind !== "evidence" || marker.id !== body.id || marker.inKeptBody) continue;
+  const markers = inPlaceMarkers(ledger);
+  let lo = 0, hi = markers.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (markers[mid]!.line - 1 <= body.start) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let index = lo; index < markers.length; index++) {
+    const marker = markers[index]!;
     const at = marker.line - 1;
-    if (at <= body.start || at >= body.end) continue;
-    const labelled = labels.get(marker.line);
+    if (at >= body.end) break;
+    if (marker.kind !== "evidence" || marker.id !== body.id || marker.inKeptBody) continue;
+    const labelled = inPlacePointerLabels(ledger).get(marker.line);
     const label = POINTER_LABEL.exec(ledger.lines[(labelled ?? at) - 1] ?? "");
     out.push({ label: (labelled ?? at) - 1, marker: at, sha16: marker.sha16, ...(labelled !== undefined && label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
   }
@@ -728,9 +763,11 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs
     if (joins) groups.at(-1)!.push(block);
     else groups.push([block]);
   }
+  if (groups.length === 0) return { runs: [], kept: [] };
   const existing = pointerBlocks(ledger, body);
   const used = new Set(existing.flatMap((pointer) => pointer.k === undefined ? [] : [pointer.k]));
-  const moved = new Map(existing.map((pointer) => [pointer.sha16, `identical to the run already moved at L${pointer.marker + 1}`]));
+  const moved = new Map<string, { reason: string; run?: PlannedRun }>(existing.map((pointer) =>
+    [pointer.sha16, { reason: `identical to the run already moved at L${pointer.marker + 1}` }]));
   const kept: { label: string; reason: string }[] = [];
   const runs: PlannedRun[] = [];
   let k = new Set(existing.map(({ label }) => label)).size;
@@ -741,12 +778,14 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs
     const sha16 = payloadSha(payload).slice(0, 16);
     const twin = moved.get(sha16);
     if (twin) {
-      for (const block of blocks) kept.push({ label: block.label, reason: twin });
+      if (twin.run) twin.run.witnessedDuplicate = true;
+      for (const block of blocks) kept.push({ label: block.label, reason: twin.reason });
       continue;
     }
-    moved.set(sha16, `identical to another run moved in this write (L${from + 1})`);
     do k++; while (used.has(k));
-    runs.push({ id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload) });
+    const run = { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload) };
+    moved.set(sha16, { run, reason: `identical to another run moved in this write (L${from + 1})` });
+    runs.push(run);
   }
   return { runs, kept };
 }
@@ -758,12 +797,13 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs
  * `--keep-latest` ranks with `rankRoundBlocks`; an id it cannot rank comes
  * back `unordered` with no runs.
  */
-export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSelect): EvidencePlan | PlanError {
+export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSelect, batch = false): EvidencePlan | PlanError {
   const verb = "issuemd body --to-archive";
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
   const hasKeep = "keepLatest" in select && select.keep.length > 0;
-  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id, hasKeep);
+  const partition = roundBlocks(ledger, id, hasKeep || "block" in select);
+  const { blocks, stops, unorderedHeads } = partition;
   const heads = () => blocks.length > 0 ? blocks.map((block) => `**${block.label}**`).join(", ") : "(none)";
 
   if ("keepLatest" in select) {
@@ -771,22 +811,24 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
     if (!Number.isSafeInteger(keepLatest) || keepLatest < 1) {
       return { error: `${verb}: --keep-latest must be at least 1; to move every round use --block`, code: 2 };
     }
-    for (const label of keep) {
-      if (!blocks.some((block) => block.label === label)) {
-        return { error: `${verb}: --keep **${label}** is not a round head of #${id}; round heads: ${heads()}`, code: 2 };
-      }
+    if (!batch && hasKeep) {
+      const visible = new Set(partition.labels.values());
+      const missing = keep.find((label) => !visible.has(label));
+      if (missing !== undefined) return { error: `${verb}: --keep **${missing}** is not a visible label of #${id}; round heads: ${heads()}`, code: 2 };
     }
-    const kept: EvidencePlan["kept"] = stops.map(({ label }) => ({ label, reason: "stop label" }));
+    const keepNames = new Set(keep);
+    const kept: EvidencePlan["kept"] = stops.map(({ label, structural }) => ({ label, reason: structural ? "structural label" : "stop label" }));
     // Round 39 §12 item 5: always kept, never counted toward N, named.
     const reviewSkips = unorderedHeads.map(({ label }) => ({ label, reason: REVIEW_HEAD_WITHOUT_ORDER }));
-    const ranking = rankRoundBlocks(blocks, keepLatest, new Set(keep), ledger.lines);
+    const mixed = blocks.some(({ stamp }) => stamp != null) && blocks.some(({ stamp }) => stamp == null);
+    const ranking = rankRoundBlocks(blocks, keepLatest, keepNames, ledger.lines, mixed && pointerBlocks(ledger, body).length > 0);
     if (ranking.roundSplit) {
       // One id skips with a typed reason (exit 3); `--all-open`/compact name it
       // and carry on, so a single split round cannot block a batch.
-      return { id, runs: [], kept, skipped: reviewSkips, roundSplit: ranking.roundSplit };
+      return { id, partition, runs: [], kept, skipped: reviewSkips, roundSplit: ranking.roundSplit };
     }
     if (ranking.skip) {
-      return { id, runs: [], kept, skipped: reviewSkips, unordered: true, order: "unordered", orderReason: ranking.unorderedReason!, unorderedBlocks: ranking.unorderedBlocks! };
+      return { id, partition, runs: [], kept, skipped: reviewSkips, unordered: true, order: "unordered", orderReason: ranking.unorderedReason!, unorderedBlocks: ranking.unorderedBlocks! };
     }
     const merged = (ranking.groups ?? []).filter(({ appends }) => appends > 1);
     const membership = new Map<RoundBlock, { roundKey: string; group: number }>();
@@ -804,16 +846,26 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       else moving.push(block);
     }
     const built = buildRuns(ledger, body, moving);
-    if (built.kept.length > 0 && merged.length > 0) {
+    if (built.kept.length > 0 && ranking.groups) {
       const archived = new Set(built.runs.flatMap(({ blocks }) => blocks));
-      const split = merged.find(({ blocks }) => blocks.some((block) => archived.has(block)) && blocks.some((block) => !archived.has(block)));
-      if (split) return { id, runs: [], kept, skipped, roundSplit: { key: split.key!, groups: split.appends } };
+      const rounds = new Map<string, { moved: number; total: number; groups: number }>();
+      for (const group of ranking.groups) {
+        const key = group.key ?? `append seq ${group.blocks[0]!.stamp}`;
+        const round = rounds.get(key) ?? { moved: 0, total: 0, groups: 0 };
+        for (const block of group.blocks) if (archived.has(block)) round.moved++;
+        round.total += group.blocks.length;
+        round.groups += group.appends;
+        rounds.set(key, round);
+      }
+      for (const [key, { moved, total, groups }] of rounds) {
+        if (moved > 0 && moved < total) return { id, partition, runs: [], kept, skipped, roundSplit: { key, groups } };
+      }
     }
     const retainedSpans = hasKeep && built.runs.length === 0 ? [
       ...stops.map(({ line, end }) => ({ from: line - 1, to: end ?? line })),
       ...blocks.filter((block) => ranking.keep.has(block)).map(({ from, to }) => ({ from, to })),
     ] : undefined;
-    return { id, runs: built.runs, kept: [...kept, ...built.kept], skipped, order: ranking.order,
+    return { id, partition, runs: built.runs, kept: [...kept, ...built.kept], skipped, order: ranking.order,
       ...(retainedSpans ? { retainedSpans } : {}),
       ...(merged.length > 0 ? {
         rounds: merged.map(({ key, blocks, appends }) => ({ key: key!, blocks: blocks.length, appends })),
@@ -847,11 +899,11 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
     const at = body.start + hit.line - 1;
     let range = blocks.find((block) => block.from === at);
     if (!range) {
-      const own = labelBlock(source, hit.line, source.length, label, fenced, visibility)!;
-      let to = at + own.lines.length;
+      const explicit = stops.find((stop) => stop.line === at + 1 && stop.exactRiding !== undefined);
+      let to = explicit?.end ?? at + labelBlock(source, hit.line, source.length, label, fenced, visibility)!.lines.length;
       while (to > at + 1 && isTailSeparator(ledger.lines, to - 1)) to--;
       const managed = managedReason(ledger.lines.slice(at, to));
-      range = { label, line: at + 1, from: at, to, order: roundOrder(label), riding: [], ...(managed ? { managed } : {}), ...headStamp(ledger.lines[at]!) };
+      range = { label, line: at + 1, from: at, to, order: roundOrder(label), riding: explicit?.exactRiding ?? [], ...(managed ? { managed } : {}), ...headStamp(ledger.lines[at]!) };
     }
     if (range.managed) return { error: `${verb}: **${label}** ${range.managed}; it cannot move`, code: 3 };
     if (chosen.some((other) => other.from < range.to && range.from < other.to)) {
@@ -860,7 +912,7 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
     chosen.push(range);
   }
   const built = buildRuns(ledger, body, chosen);
-  return { id, runs: built.runs, kept: built.kept, skipped: [] };
+  return { id, partition, runs: built.runs, kept: built.kept, skipped: [] };
 }
 
 /** Select the longest disjoint archived whole-block slices; all other blocks form new runs. */
@@ -881,6 +933,7 @@ export function reuseEvidenceRuns(ledger: Ledger, plans: EvidencePlan[], frames:
     const chosen = new Set<Frame>();
     const splits: { runs: PlannedRun[]; changed: boolean }[] = [];
     for (const run of plan.runs) {
+      if (run.witnessedDuplicate) { splits.push({ runs: [run], changed: false }); continue; }
       const ends = new Map(run.blocks.map(({ to }, i) => [to, i]));
       const matches = candidates.flatMap(frame => run.blocks.flatMap(({ from }, start) => {
         const end = ends.get(from + frame.payload.length);

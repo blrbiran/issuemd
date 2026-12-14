@@ -58,21 +58,22 @@ test("classifyLabelLine: a stamp promotes other and sentence labels; stop famili
   expect(classifyLabelLine("复测记录", `**复测记录** <!-- note${s}`)).toBe("other");
 });
 
-test("stamps order regardless of label text", async () => {
+test("stamps order recognized review heads without upgrading structural text", async () => {
   const ledger = await ledgerWith([
     `**复测记录（2026-12-01）**：a${stamp(1)}`,
     "",
     `**它依赖 PATH 里有 node。**${stamp(2)}`,
     "",
-    `**x**：c${stamp(3)}`,
+    `**复测记录**：c${stamp(3)}`,
   ]);
   const { blocks } = roundBlocks(ledger, "1");
-  expect(blocks.map((block) => [block.stamp, block.stampDate])).toEqual([[1, "2026-12-02"], [2, "2026-12-02"], [3, "2026-12-02"]]);
+  expect(blocks.map((block) => [block.stamp, block.stampDate])).toEqual([[1, "2026-12-02"], [3, "2026-12-02"]]);
   const result = plan(ledger);
   expect(result.order).toBe("stamps");
   expect(result.unordered).toBeUndefined();
-  expect(moved(result)).toEqual(["复测记录（2026-12-01）", "它依赖 PATH 里有 node。"]);
-  expect(keptAs(result, "latest 1")).toEqual(["x"]);
+  expect(moved(result)).toEqual(["复测记录（2026-12-01）"]);
+  expect(keptAs(result, "latest 1")).toEqual(["复测记录"]);
+  expect(keptAs(result, "structural label")).toContain("它依赖 PATH 里有 node。");
 });
 
 test("stamps beat document position: a --before block at the top is newest", async () => {
@@ -359,9 +360,9 @@ test.skipIf(!archiveWrites)("--block on stamped sentence label", async () => {
 });
 
 test("--keep accepts a stamped head and keeps it outside N", async () => {
-  const ledger = await ledgerWith([`**复测记录**：a${stamp(1)}`, "", `**x**：b${stamp(2)}`, "", `**复测记录 2**：c${stamp(3)}`]);
-  const result = plan(ledger, { keepLatest: 1, keep: ["x"] });
-  expect(keptAs(result, "--keep")).toEqual(["x"]);
+  const ledger = await ledgerWith([`**复测记录**：a${stamp(1)}`, "", `**复测记录 3**：b${stamp(2)}`, "", `**复测记录 2**：c${stamp(3)}`]);
+  const result = plan(ledger, { keepLatest: 1, keep: ["复测记录 3"] });
+  expect(keptAs(result, "--keep")).toEqual(["复测记录 3"]);
   expect(keptAs(result, "latest 1")).toEqual(["复测记录 2"]);
   expect(moved(result)).toEqual(["复测记录"]);
 });

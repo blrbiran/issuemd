@@ -230,10 +230,10 @@ test("--block, --keep and keep-latest refusals", async () => {
   expect(code({ block: ["第一轮复核"] })).toBe(3);
   expect(code({ block: ["没有这个"] })).toBe(2);
   expect(code({ keepLatest: 0, keep: [] })).toBe(2);
-  expect(code({ keepLatest: 1, keep: ["注"] })).toBe(2);
+  expect(code({ keepLatest: 1, keep: ["注"] })).toBe(0);
   expect(code({ keepLatest: 1, keep: ["没有这个"] })).toBe(2);
   expect(code({ block: ["第二轮复核", "第三轮复核"], occurrence: 1 })).toBe(2);
-  const keepError = planEvidenceMove(ledger, "1", { keepLatest: 1, keep: ["注"] });
+  const keepError = planEvidenceMove(ledger, "1", { keepLatest: 1, keep: ["没有这个"] });
   expect("error" in keepError && keepError.error).toContain("第二轮复核");
 });
 
@@ -248,15 +248,14 @@ test("--block moves a round block or a plain label block", async () => {
     "",
   ].join("\n"));
   const round = plan(ledger, "1", { block: ["第一轮复核"] });
-  // A round block carries its riding labels.
-  expect(round.runs.map((r) => r.payload)).toEqual([["**第一轮复核**：a", "- a1", "", "**注**：n"]]);
+  // An independent note is not an implicit part of the surrounding reviews.
+  expect(round.runs.map((r) => r.payload)).toEqual([["**第一轮复核**：a", "- a1"]]);
   const note = plan(ledger, "1", { block: ["注"] });
   expect(note.runs.map((r) => r.payload)).toEqual([["**注**：n"]]);
   const both = plan(ledger, "1", { block: ["第一轮复核", "第二轮复核"] });
-  expect(both.runs).toHaveLength(1);
-  expect(both.runs[0]!.blocks.map((block) => block.label)).toEqual(["第一轮复核", "第二轮复核"]);
-  const overlap = planEvidenceMove(ledger, "1", { block: ["第一轮复核", "注"] });
-  expect("error" in overlap && overlap.code).toBe(2);
+  expect(both.runs.map(({ blocks }) => blocks.map(({ label }) => label))).toEqual([["第一轮复核"], ["第二轮复核"]]);
+  const adjacent = plan(ledger, "1", { block: ["第一轮复核", "注"] });
+  expect(adjacent.runs[0]!.blocks.map(({ label }) => label)).toEqual(["第一轮复核", "注"]);
 });
 
 test("--block --occurrence picks one of repeated labels", async () => {

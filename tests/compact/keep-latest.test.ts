@@ -50,7 +50,7 @@ test.skipIf(!archiveWrites).each([
   { label: "复测（2026-12-01）", stamped: newest, reason: "older date alone" },
   { label: "复核记录（第六十七轮，HEAD `322327e`）", stamped: newest, reason: "older round number alone" },
   { label: "第六十七轮复核（2026-12-01）", stamped: newest, reason: "older round and date" },
-  { label: "第六十七轮复核（2026-12-01）", stamped: head("日志", 1), reason: "older date with no stamped round number" },
+  { label: "第六十七轮复核（2026-12-01）", stamped: head("复测记录", 1), reason: "older date with no stamped round number" },
 ])("one stamp moves an unstamped round with $reason", async ({ label, stamped }) => {
   await expectConsistentPreview(fixture(head(label), stamped), [label]);
 });
@@ -78,6 +78,12 @@ test("one stamp without a date cannot prove a date-only legacy block older", () 
 test("one stamp with a later date proves a date-only legacy block older", () => {
   const stamped = { ...datelessStamp, stampDate: "2026-12-04" };
   expect(rankRoundBlocks([datedLegacy, stamped], 1, new Set()).move).toEqual([datedLegacy]);
+});
+
+test("an overflowing equal round number cannot be ignored as evidence of a tie", () => {
+  const block = { ...datedLegacy, order: { date: "2026-12-03", round: Infinity } };
+  const stamped = { ...datelessStamp, order: { round: Infinity }, stampDate: "2026-12-04" };
+  expect(rankRoundBlocks([block, stamped], 1, new Set()).move).toEqual([]);
 });
 
 test("known stamp direction retains its existing date comparison when stamp dates are missing", () => {
@@ -111,14 +117,14 @@ test("a no-move preview with an explicit keep names retained blocks and their by
 
 
 test("retained bytes belong to the actual round when a skipped older round has the same label", async () => {
-  const older = `${head("日志", 1)}\n[archived evidence](#issuemd-evidence-10)`;
-  const recent = head("日志", 2);
+  const older = `${head("复测记录", 1)}\n[archived evidence](#issuemd-evidence-10)`;
+  const recent = head("复测记录", 2);
   const explicit = "复测（2026-12-04）";
   const path = fixture(older, recent, head(explicit, 3));
   const result = await dryRun(path, "2", "--keep", explicit);
   expect(result.code).toBe(0);
-  expect(result.stderr.split("\n").find((line) => line.includes("**日志** [latest 1]"))).toContain(`(${Buffer.byteLength(recent)} bytes)`);
-  expect(result.stderr).toContain("**日志** [contains a --move-evidence link]");
+  expect(result.stderr.split("\n").find((line) => line.includes("**复测记录** [latest 1]"))).toContain(`(${Buffer.byteLength(recent)} bytes)`);
+  expect(result.stderr).toContain("**复测记录** [contains a --move-evidence link]");
 });
 
 // #332: one human round written by two appends is one logical round. N counts

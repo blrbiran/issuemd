@@ -46,10 +46,32 @@ export function orderLine(plan: EvidencePlan): string {
   }
 }
 
+/** Consume same-name locations in source order; repeated labels do not require rescans. */
+function occurrenceLocator<T extends { label: string }>(items: readonly T[], position: (item: T) => number, used: Set<number>) {
+  const byName = new Map<string, { items: T[]; next: number }>();
+  for (const item of items) {
+    const group = byName.get(item.label);
+    if (group) group.items.push(item);
+    else byName.set(item.label, { items: [item], next: 0 });
+  }
+  return (label: string): T | undefined => {
+    const group = byName.get(label);
+    while (group && group.next < group.items.length) {
+      const item = group.items[group.next++]!;
+      const at = position(item);
+      if (!used.has(at)) {
+        used.add(at);
+        return item;
+      }
+    }
+    return undefined;
+  };
+}
+
 /** Spec §5.5: one id's preview lines (moves with excerpts, keeps, skips, total). */
 function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan): string[] {
   const { id, retainedSpans } = plan;
-  const { blocks, stops, unorderedHeads } = roundBlocks(ledger, id);
+  const { blocks, stops, unorderedHeads } = plan.partition;
   // Round 39 §4.5: with no round block, only review heads that carry no order, there is nothing "parsed".
   const orderShown = blocks.length === 0 && unorderedHeads.length > 0 ? "unordered review heads" : orderLine(plan);
   const out: string[] = plan.order ? [`#${id} order: ${orderShown}`] : [];
@@ -79,27 +101,24 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
   }
   const usedBlocks = new Set<number>();
   const usedStops = new Set<number>();
+  const isStop = (reason: string) => reason === "stop label" || reason === "structural label";
+  const takeStop = occurrenceLocator(stops, ({ line }) => line, usedStops);
+  const takeUnordered = occurrenceLocator(unorderedHeads, ({ line }) => line, usedStops);
+  const takeBlock = occurrenceLocator(blocks, ({ from }) => from, usedBlocks);
   const location = (from: number, to: number) => to - from > 1 ? `L${from + 1}-L${to}` : `L${from + 1}`;
   const where = (label: string, reason: string, span?: { from: number; to: number }) => {
     if (span) {
-      const stop = reason === "stop label";
+      const stop = isStop(reason);
       if (stop) usedStops.add(span.from + 1);
       else usedBlocks.add(span.from);
       const bytes = Buffer.byteLength(ledger.lines.slice(span.from, span.to).join("\n"));
       return `${stop ? `L${span.from + 1}` : location(span.from, span.to)} (${thousands(bytes)} bytes)`;
     }
-    const single = reason === "stop label" ? stops : reason === REVIEW_HEAD_WITHOUT_ORDER ? unorderedHeads : undefined;
-    if (single) {
-      const found = single.find((candidate) => candidate.label === label && !usedStops.has(candidate.line));
-      if (found) {
-        usedStops.add(found.line);
-        return `L${found.line}`;
-      }
-    }
-    const found = blocks.find((candidate) => candidate.label === label && !usedBlocks.has(candidate.from));
-    if (!found) return "";
-    usedBlocks.add(found.from);
-    return location(found.from, found.to);
+    const single = isStop(reason) ? takeStop : reason === REVIEW_HEAD_WITHOUT_ORDER ? takeUnordered : undefined;
+    const line = single?.(label)?.line;
+    if (line !== undefined) return `L${line}`;
+    const found = takeBlock(label);
+    return found ? location(found.from, found.to) : "";
   };
   for (const [index, { label, reason }] of plan.kept.entries()) out.push(`#${id} keep ${where(label, reason, retainedSpans?.[index])} **${label}** [${reason}]`);
   for (const { label, reason } of plan.skipped) out.push(`#${id} skip ${where(label, reason)} **${label}** [${reason}]`);
@@ -110,7 +129,18 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
   return out;
 }
 
-/** Spec §5.5 `--json` item: runs with each block's full text. */
+/** Existing labels still visible after the move, excluding newly written pointers. */
+function retainedLabels({ partition, runs }: EvidencePlan): string[] {
+  const labels: string[] = [];
+  let next = 0;
+  for (const [line, name] of partition.labels) {
+    while (next < runs.length && runs[next]!.to <= line) next++;
+    if (next === runs.length || line < runs[next]!.from) labels.push(name);
+  }
+  return labels;
+}
+
+/** Spec §5.5 `--json` item: runs with full text and visible side effects. */
 function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan) {
   return {
     id: plan.id,
@@ -121,6 +151,7 @@ function evidenceItem(ledger: ReturnType<typeof parseLedger>, plan: EvidencePlan
     })),
     kept: plan.kept,
     skipped: plan.skipped,
+    ...(plan.runs.length ? { retainedLabels: retainedLabels(plan) } : {}),
     ...(plan.order ? { order: plan.order } : {}),
     ...(plan.rounds ? { rounds: plan.rounds } : {}),
     ...(plan.orderReason ? { orderReason: plan.orderReason } : {}),
@@ -173,6 +204,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
   const notes: string[] = [];
   const bodies = bodyBlocks(ledger);
   const bodyIds = new Set(bodies.map((body) => idText(body.id)));
+  const unmatched = new Set(keep);
   for (const row of ledger.rows.open) {
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     if (!single) {
@@ -187,11 +219,9 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     const id = spanText(row.ids[0]!);
     if (selected && !selected.has(id)) continue;
     if (!bodyIds.has(id)) continue;
-    // Only --keep needs the heads; without it, planEvidenceMove's own scan is enough.
-    const heads = new Set(keep.length > 0 ? roundBlocks(ledger, id).blocks.map((block) => block.label) : []);
-    for (const label of keep.filter((label) => !heads.has(label))) notes.push(`#${id} note: --keep **${label}** is not a round head here; ignored`);
-    const planned = planEvidenceMove(ledger, id, { keepLatest, keep: keep.filter((label) => heads.has(label)) });
+    const planned = planEvidenceMove(ledger, id, { keepLatest, keep }, true);
     if ("error" in planned) return planned;
+    if (unmatched.size > 0) for (const label of planned.partition.labels.values()) unmatched.delete(label);
     if (planned.unordered) {
       notes.push(`#${id} order: ${orderLine(planned)}`);
       notes.push(`#${id} skip: unordered — ${unorderedPair(planned)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
@@ -200,12 +230,19 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     }
     if (planned.roundSplit) {
       const { key, groups } = planned.roundSplit;
-      notes.push(`#${id} skip: ${key} spans ${groups} non-adjacent appends and --keep-latest would move only part of it; ` +
+      const span = groups > 1 ? ` spans ${groups} non-adjacent appends and` : ":";
+      notes.push(`#${id} skip: ${key}${span} --keep-latest would move only part of it; ` +
         `keep them together (a larger N) or move blocks by name: issuemd body ${shellQuote(file)} ${id} --to-archive --block LABEL`);
       plans.push(planned);
       continue;
     }
-    if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ reason }) => reason !== "stop label")) plans.push(planned);
+    if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ label, reason }) =>
+      reason !== "stop label" && reason !== "structural label" || keep.includes(label))) plans.push(planned);
+  }
+  // A reviewed compact intent can replay only its selected IDs; a protection
+  // originally satisfied by a retained-only body need not appear in that set.
+  if (!selected && unmatched.size > 0) {
+    return { error: `issuemd body --to-archive: --keep matches no visible open label: ${[...unmatched].map((label) => `**${label}**`).join(", ")}`, code: 2 };
   }
   for (const [index, freed] of freeingPlans(ledger, plans, pending, archived)) {
     const plan = plans[index]!;

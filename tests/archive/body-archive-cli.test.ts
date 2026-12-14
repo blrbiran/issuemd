@@ -61,9 +61,10 @@ test.skipIf(!archiveWrites)("dry-run reports excerpts and frame headers without 
   expect(result.code).toBe(0);
   const lines = result.stderr.split("\n");
   const first = lines.findIndex((line) => line.startsWith("#2 move "));
-  expect(lines[first]).toMatch(/^#2 move L\d+-L\d+ \(6 lines, [\d,]+ bytes\) \*\*第一轮复核（2026-11-01）\*\* \[round 1, 2026-11-01\]$/);
+  expect(lines[first]).toMatch(/^#2 move L\d+-L\d+ \(4 lines, [\d,]+ bytes\) \*\*第一轮复核（2026-11-01）\*\* \[round 1, 2026-11-01\]$/);
   expect(lines[first + 1]).toBe("     | 仍可复现，见 #3。");
-  expect(lines[first + 2]).toBe("     | … 5 more lines; riding labels: **注**");
+  expect(lines[first + 2]).toBe("     | … 3 more lines");
+  expect(result.stderr).toMatch(/#2 keep L\d+ \*\*注\*\* \[structural label\]/);
   expect(result.stderr).toMatch(/#2 move L\d+-L\d+ \(1 lines, [\d,]+ bytes\) \*\*第二轮复核（2026-11-10）\*\* \[round 2, 2026-11-10\]/);
   expect(result.stderr).toMatch(/#2 keep L\d+(-L\d+)? \*\*第三轮复核（2026-11-20）\*\* \[latest 1\]/);
   expect(result.stderr).toMatch(/#2 keep L\d+(-L\d+)? \*\*结论\*\* \[stop label\]/);
@@ -75,7 +76,7 @@ test.skipIf(!archiveWrites)("dry-run reports excerpts and frame headers without 
   expect(result.stdout).not.toContain("+- 步骤 a");
   expect(result.stdout).toContain("### #2 外移的旧轮次：第一轮复核（2026-11-01）（1 块；issuemd 外置，勿手改）");
   expect(result.stdout).toMatch(/x\.archive\.md/);
-  expect(result.stdout).toMatch(/6 lines, [\d,]+ bytes/);
+  expect(result.stdout).toMatch(/4 lines, [\d,]+ bytes/);
 
   const json = JSON.parse((await moveDry(f.path, "--json")).stdout);
   expect(json.ok).toBe(true);
@@ -88,10 +89,10 @@ test.skipIf(!archiveWrites)("dry-run reports excerpts and frame headers without 
   expect(item.runs).toHaveLength(2);
   expect(item.runs[0].blocks[0].label).toBe("第一轮复核（2026-11-01）");
   expect(item.runs[0].blocks[0].order).toEqual({ date: "2026-11-01", round: 1 });
-  expect(item.runs[0].blocks[0].riding).toEqual(["注"]);
-  expect(item.runs[0].blocks[0].lines).toEqual(ROUNDS2.slice(1, 7));
-  expect(item.runs[0].lines).toBe(6);
-  expect(item.runs[0].bytes).toBe(Buffer.byteLength(ROUNDS2.slice(1, 7).join("\n")));
+  expect(item.runs[0].blocks[0].riding).toEqual([]);
+  expect(item.runs[0].blocks[0].lines).toEqual(ROUNDS2.slice(1, 5));
+  expect(item.runs[0].lines).toBe(4);
+  expect(item.runs[0].bytes).toBe(Buffer.byteLength(ROUNDS2.slice(1, 5).join("\n")));
   expect(item.kept).toContainEqual({ label: "第三轮复核（2026-11-20）", reason: "latest 1" });
   expect(item.skipped).toEqual([]);
   expect(json.archive.file).toBe("x.archive.md");
@@ -216,7 +217,7 @@ test("option rules are usage errors", async () => {
     ["2", "--to-archive", "--block", "第一轮复核（2026-11-01）", "--block", "第二轮复核（2026-11-10）", "--occurrence", "1", "--dry-run"],
     ["2", "--to-archive", "--keep-latest", "0", "--dry-run"],
     ["2", "--to-archive", "--keep-latest", "x", "--dry-run"],
-    ["2", "--to-archive", "--keep-latest", "1", "--keep", "注", "--dry-run"],
+    ["2", "--to-archive", "--keep-latest", "1", "--keep", "不存在的标签", "--dry-run"],
     ["2", "--keep-latest", "1", "--dry-run"],
     ["2", "--from-archive", "--keep-latest", "1", "--dry-run"],
   ];

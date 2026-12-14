@@ -14,6 +14,7 @@ import { archiveReadSet, parseOccurrence, Values } from "../cli-shared.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../close-note-input.js";
 import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
+import { EVIDENCE_SELECTION_VERSION } from "../compaction.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
@@ -303,6 +304,6 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   // `selection` versions the logical-round choice (#332): tokens issued before
   // it must be re-previewed, in every compact token version.
   const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null,
-    ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: 2 } : {}) };
+    ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION } : {}) };
   return { given: plan, intent, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
 }

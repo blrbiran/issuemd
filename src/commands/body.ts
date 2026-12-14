@@ -10,7 +10,7 @@ import {
 import { type RunContext, checkPreviewInputs, replayCommand } from "../cli-preview.js";
 import { archiveReadSet, parseOccurrence, Values } from "../cli-shared.js";
 import { cmdBodyFromManifest } from "./body-manifest.js";
-import type { EvidenceSelect } from "../compaction.js";
+import { EVIDENCE_SELECTION_VERSION, type EvidenceSelect } from "../compaction.js";
 import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
@@ -40,7 +40,7 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   const file = rest[0] ?? "";
   const verb = "issuemd body";
   // A reviewed move binds both the logical round selection and pointer layout.
-  context.operation = operationDigest("body", rest.slice(1), { ...v, pointerLayout: "2", ...(v["keep-latest"] != null ? { selection: "2" } : {}) });
+  context.operation = operationDigest("body", rest.slice(1), { ...v, pointerLayout: "2", selection: String(EVIDENCE_SELECTION_VERSION) });
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move")),
     readSet: () => archiveReadSet(file),

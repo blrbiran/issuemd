@@ -22,7 +22,7 @@ function fixture(): string {
   return path;
 }
 
-test.skipIf(!archiveWrites).each([false, true])("a pre-#332 body token applies neither single nor batch selection (batch %s)", async (all) => {
+test.skipIf(!archiveWrites).each([false, true])("a previous-policy body token cannot apply single or batch selection (batch %s)", async (all) => {
   const path = fixture();
   const before = readFileSync(path);
   const selector = all ? ["--all-open"] : ["2"];
@@ -30,7 +30,7 @@ test.skipIf(!archiveWrites).each([false, true])("a pre-#332 body token applies n
   const preview = await run([...args, "--dry-run", "--json"]);
   expect(preview.code).toBe(0);
   const current = parseIfUnchanged(JSON.parse(preview.stdout).ifUnchanged)!;
-  const operation = operationDigest("body", all ? [] : ["2"], { "to-archive": true, "keep-latest": "1", ...(all ? { "all-open": true } : {}) });
+  const operation = operationDigest("body", all ? [] : ["2"], { "to-archive": true, "keep-latest": "1", pointerLayout: "2", selection: "2", ...(all ? { "all-open": true } : {}) });
   expect(operation).not.toBe(current.operation);
   const old = `${current.ledger}-${current.identity}${current.inputs}${operation}`;
   const applied = await run([...args, "--if-unchanged", old]);
@@ -56,15 +56,17 @@ test.skipIf(!archiveWrites)("the preview's own S-I still applies", async () => {
   expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
 });
 
-test("a compact v3 intent bound without the selection version does not verify", async () => {
-  const { encodeCompactIntent, verifyCompactIntent, decodeCompactIntent } = await import("../../src/compact-intent.js");
-  const binding = { ledger: { real: "/tmp/x.md", parent: "1:2" }, options: { bodies: 1, keep: [], sections: [], criteriaManifest: false } };
-  const item = { kind: "evidence" as const, selector: "1", labels: ["复测（2026-11-04）"], sha256: "a".repeat(64), pointers: [] };
-  const old = encodeCompactIntent("2026-12-08", { snapshot: "b".repeat(16), items: [item] }, binding);
-  const decoded = decodeCompactIntent(old)!;
-  expect(verifyCompactIntent(decoded, binding)).toBe(true);
-  // The current build binds `selection: 2` when --bodies is present.
-  expect(verifyCompactIntent(decoded, { ...binding, options: { ...binding.options, selection: 2 } })).toBe(false);
+test.skipIf(!archiveWrites)("a compact v3 intent from the previous selection policy does not apply", async () => {
+  const { encodeCompactIntent, decodeCompactIntent } = await import("../../src/compact-intent.js");
+  const path = fixture();
+  const before = readFileSync(path);
+  const args = ["compact", path, "--bodies", "keep-latest=1"];
+  const { plan } = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
+  const { date, snapshot, items } = decodeCompactIntent(plan)!;
+  const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 2 };
+  const old = encodeCompactIntent(date, { snapshot, items }, { ledger: ledgerIdentity(path), options });
+  expect((await run([...args, "--if-plan", old])).code).toBe(4);
+  expect(readFileSync(path)).toEqual(before);
 });
 
 
@@ -73,7 +75,7 @@ test.each(["v1:" + "1".repeat(64), "v2:2026-12-08:" + "1".repeat(64)])(
     const path = fixture();
     const before = readFileSync(path);
     const { snapshot } = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
-    const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false };
+    const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 2 };
     const token = compactPlanToken(snapshot, options, undefined, ledgerIdentity(path), "2026-12-08", parsePlanToken(tokenFormat));
     const result = await run(["compact", path, "--bodies", "keep-latest=1", "--if-plan", token]);
     expect(result.code).toBe(4);

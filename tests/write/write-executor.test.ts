@@ -102,8 +102,20 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     .replace(/^(  to only record a review: )(?:printf .* \| issuemd body .* --append --body-file -|issuemd narrow .* --dry-run)$/gm, "$1<REVIEW-PREVIEW>")
     .replace(/^(usage: issuemd prune .*--if-unchanged) S-I(?=\))/gm, "$1 SNAPSHOT")
     .replace(/^(usage: issuemd expunge .*--if-unchanged) S-I\) \[--json\] \(records PATH relative to the resolved ledger\)/gm, "$1 S) [--json] (records ledger-relative PATH)");
+  // The evidence receipt gains a projection of retained source labels. The
+  // focused selection tests pin it; the frozen executor still checks every
+  // preceding field and the actual file effects.
+  const withoutRetained = (items: unknown[]) => items.map((item) => {
+    if (!item || typeof item !== "object" || !("retainedLabels" in item)) return item;
+    const { retainedLabels, ...legacy } = item;
+    expect(Array.isArray(retainedLabels)).toBe(true);
+    return legacy;
+  });
   const view = <T extends Record<string, unknown>>(body: T): T => ({
     ...body,
+    ...(Array.isArray(body.items) ? { items: withoutRetained(body.items) } : {}),
+    ...(body.extra && typeof body.extra === "object" && "items" in body.extra && Array.isArray(body.extra.items)
+      ? { extra: { ...body.extra, items: withoutRetained(body.extra.items) } } : {}),
     ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
     ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
     ...(typeof body.error === "string" ? { error: message(body.error) } : {}),

@@ -46,7 +46,7 @@ const stamps = (text: string) => [...text.matchAll(/<!-- issuemd:seq (\d+) /gu)]
 
 const CRITERIA_BODY = "**现象**：p\n\n**验收判据**\n\n- 甲\n";
 
-test.skipIf(!archiveWrites)("three appends stamp 1, 2, 3 and keep-latest 1 keeps the third whatever its label says", async () => {
+test.skipIf(!archiveWrites)("three appends stamp 1, 2, 3 but structural labels do not become archival rounds", async () => {
   const path = await ledgerFile(CRITERIA_BODY);
   expect((await append(path, "第一次复测通过。\n")).code).toBe(0);
   expect((await append(path, "**它依赖 PATH 里有 node。**\n\n第二次。\n")).code).toBe(0);
@@ -57,8 +57,8 @@ test.skipIf(!archiveWrites)("three appends stamp 1, 2, 3 and keep-latest 1 keeps
   expect(text).toContain(`**x**：第三次${stamp(3)}`);
   const { result, json } = await keepLatest(path);
   expect(json.items[0].order).toBe("stamps");
-  expect(movedLabels(json).sort()).toEqual([`复测记录（${D}）`, "它依赖 PATH 里有 node。"].sort());
-  expect(keptLabels(json)).toContain("x");
+  expect(movedLabels(json)).toEqual([]);
+  expect(keptLabels(json)).toEqual(expect.arrayContaining([`复测记录（${D}）`, "它依赖 PATH 里有 node。", "x"]));
   expect(result.stdout).not.toContain("unordered");
 });
 

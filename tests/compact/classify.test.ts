@@ -131,7 +131,7 @@ const body = [
   "",
   "**第五十五轮复核（2026-11-30，HEAD x）**：r55",
   "",
-  "**注**：riding note",
+  "**同轮**：riding note",
   "",
   "```",
   "**第九十轮复核（2026-12-09）**：fenced example",
@@ -171,7 +171,7 @@ test("roundBlocks: riding labels, managed blocks, stops, and heading ends", asyn
   expect(r55!.from).toBe(at("**第五十五轮"));
   // Half-open, trailing blank lines excluded; the fenced bold line is content.
   expect(r55!.to).toBe(at("- x") + 1);
-  expect(r55!.riding).toEqual(["注", "本轮实测（a）"]);
+  expect(r55!.riding).toEqual(["同轮", "本轮实测（a）"]);
   expect(r55!.order).toEqual({ date: "2026-11-30", round: 55 });
   expect(r55!.managed).toBeUndefined();
   expect(r56!.managed).toContain("move-evidence");
@@ -216,7 +216,7 @@ test("roundBlocks flags issuemd markers and unclosed fences as managed", async (
 
 test("roundBlocks returns nothing for an unknown id", async () => {
   const ledger = await ledgerWith("**现象**：p\n\n**验收判据**\n- 甲\n");
-  expect(roundBlocks(ledger, "99")).toEqual({ blocks: [], stops: [], unorderedHeads: [] });
+  expect(roundBlocks(ledger, "99")).toEqual({ blocks: [], stops: [], unorderedHeads: [], labels: new Map() });
 });
 
 test("roundBlocks returns nothing for an id with more than one body", async () => {
@@ -226,7 +226,7 @@ test("roundBlocks returns nothing for an id with more than one body", async () =
   const lines = [...ledger.lines.slice(0, heading), ...copy, ...ledger.lines.slice(heading)];
   const doubled = parseLedger(`${lines.join("\n")}\n`);
   expect(bodyBlocks(doubled).filter((block) => block.id.start === 1)).toHaveLength(2);
-  expect(roundBlocks(doubled, "1")).toEqual({ blocks: [], stops: [], unorderedHeads: [] });
+  expect(roundBlocks(doubled, "1")).toEqual({ blocks: [], stops: [], unorderedHeads: [], labels: new Map() });
 });
 
 test("roundBlocks flags an unclosed HTML comment as managed", async () => {
