@@ -24,7 +24,7 @@ The evidence that an issue is actually closed — a test count, a commit, a meas
 
 ## Status
 
-A single word from the declared vocabulary (`未决` / `部分解决` / `观察` / `已修` / `延后` / `决定不改` / `不是缺陷` / `范围外` / `撤回` / `并入` / `未分类`) that classifies an issue as open or closed. Status exists **only** in a table cell — never in a heading, never in a body.
+A value from the ledger’s vocabulary that classifies an issue as open or closed. The starter uses `Open`, `Partially Resolved`, and `Watching` for open issues and `Fixed`, `Deferred`, `Won't Fix`, `Not a Bug`, `Out of Scope`, `Withdrawn`, `Merged`, and `Unclassified` for closed issues. Older ledgers can keep their Chinese vocabulary. The status is stored in the issue’s table row.
 
 ## Summary (摘要)
 

@@ -42,50 +42,47 @@
         <div class="ledger">
           <div class="file-bar">
             <code>issues.md</code>
-            <a href="https://github.com/blrbiran/issuemd/blob/6fc83f3676195b3221905ad4532622e1c86e7c96/fixtures/canonical-clean.md">View the sample file</a>
+            <a href="https://github.com/blrbiran/issuemd/blob/main/fixtures/example-issues.md">View the sample file</a>
           </div>
-          <div class="ledger-sheet" lang="zh-Hans">
+          <div class="ledger-sheet">
             <table>
-              <caption>索引</caption>
+              <caption lang="zh-Hans">索引</caption>
               <thead>
                 <tr>
                   <th scope="col">#</th>
-                  <th scope="col">状态</th>
+                  <th scope="col" lang="zh-Hans">状态</th>
                   <th scope="col">P</th>
-                  <th scope="col">摘要</th>
+                  <th scope="col" lang="zh-Hans">摘要</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <th scope="row">2</th>
-                  <td>未决</td>
+                  <td>Open</td>
                   <td>P1</td>
-                  <td>侧栏宽度不可调</td>
+                  <td>Remember the sidebar width</td>
                 </tr>
                 <tr class="example-row">
                   <th scope="row">3</th>
-                  <td>部分解决</td>
+                  <td>Partially Resolved</td>
                   <td>P2</td>
-                  <td>导出 CSV 丢空行</td>
+                  <td>Keep blank rows in CSV exports</td>
                 </tr>
                 <tr>
                   <th scope="row">4</th>
-                  <td>观察</td>
+                  <td>Watching</td>
                   <td>P3</td>
-                  <td>长列表滚动掉帧</td>
+                  <td>Improve long-list scrolling</td>
                 </tr>
               </tbody>
             </table>
             <dl class="criterion">
-              <dt>#3 · 验收判据</dt>
-              <dd>含 3 个连续空行的样本导出后仍为 3 行。</dd>
+              <dt>#3 · <span lang="zh-Hans">验收判据</span></dt>
+              <dd>A CSV export preserves three consecutive blank rows.</dd>
             </dl>
           </div>
         </div>
-        <figcaption>
-          Open issues from the repository’s demo ledger.
-          <span lang="zh-Hans">未决</span> means open, <span lang="zh-Hans">部分解决</span> means partially resolved, and <span lang="zh-Hans">观察</span> means monitoring. Issue #3 asks CSV exports to preserve three consecutive blank lines.
-        </figcaption>
+        <figcaption>Open issues from the repository’s demo ledger.</figcaption>
       </figure>
     </section>
 
@@ -99,15 +96,15 @@
           <div class="steps">
             <section aria-labelledby="build-heading">
               <h3 id="build-heading">Build the source version</h3>
-              <p>Use Git, Bash, and Node.js 20 or later with npm. This example uses the source build <code>0.2.0</code> at the commit below.</p>
+              <p>Use Git, Bash, and Node.js 20 or later with npm. Check the commit recorded by the build with <code>issuemd --version</code>.</p>
               <section class="code-panel" tabindex="0" aria-label="Source build commands">
                 <pre><code>git clone https://github.com/blrbiran/issuemd.git
 cd issuemd
-git checkout --detach 6fc83f3676195b3221905ad4532622e1c86e7c96
 npm ci
 npm run build
 cli="$PWD/dist/bin/issuemd.js"
-issuemd() { node "$cli" "$@"; }</code></pre>
+issuemd() { node "$cli" "$@"; }
+issuemd --version</code></pre>
               </section>
             </section>
             <section aria-labelledby="preview-heading">
@@ -115,7 +112,7 @@ issuemd() { node "$cli" "$@"; }</code></pre>
               <p>In the same Bash session, copy the fixture into a temporary directory. The preview leaves the copy untouched.</p>
               <section class="code-panel" tabindex="0" aria-label="Commands for the demo ledger">
                 <pre><code>demo=$(mktemp -d)
-cp fixtures/canonical-clean.md "$demo/issues.md"
+cp fixtures/example-issues.md "$demo/issues.md"
 cd "$demo"
 issuemd list issues.md --json
 issuemd close issues.md 3 --criteria-from-body --keep-body --dry-run</code></pre>
@@ -136,9 +133,9 @@ issuemd close issues.md 3 --criteria-from-body --keep-body --dry-run</code></pre
         "3"
       ],
       "count": 1,
-      "status": "<span lang="zh-Hans">部分解决</span>",
+      "status": "Partially Resolved",
       "priority": "P2",
-      "summary": "<span lang="zh-Hans">导出 CSV 丢空行</span>"</code></pre>
+      "summary": "Keep blank rows in CSV exports"</code></pre>
             </section>
             <p>The full response contains the three open issues in the table above.</p>
           </figure>
@@ -150,11 +147,11 @@ issuemd close issues.md 3 --criteria-from-body --keep-body --dry-run</code></pre
             <section class="code-panel" tabindex="0" aria-label="Diff and next command from the real close preview">
               <pre><code class="diff"><span>--- a/issues.md</span>
 <span>+++ b/issues.md</span>
-<span class="removed">-| 3 | <span lang="zh-Hans">部分解决</span> | P2 | <span lang="zh-Hans">导出 CSV 丢空行</span> |</span>
-<span class="added">+| 3 | <span lang="zh-Hans">已修</span> | P2 | <span lang="zh-Hans">导出 CSV 丢空行 | 含 3 个连续空行的样本导出后仍为 3 行。</span> |</span>
-<span>next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged 9982ff0f21b60ba4-b900353854ef61a7e3b0c44298fc1c145c9466b43e03ee72</span></code></pre>
+<span class="removed">-| 3 | Partially Resolved | P2 | Keep blank rows in CSV exports |</span>
+<span class="added">+| 3 | Fixed | P2 | Keep blank rows in CSV exports | A CSV export preserves three consecutive blank rows. |</span>
+<span>next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged …</span></code></pre>
             </section>
-            <p>Issue #3 moves to the closed table as <span lang="zh-Hans">已修</span> (fixed). Its acceptance criterion moves with it, and <code>--keep-body</code> keeps its original body in the appendix.</p>
+            <p>Issue #3 moves to the closed table as <code>Fixed</code>. Its acceptance criterion moves with it, and <code>--keep-body</code> keeps its original body in the appendix.</p>
           </figure>
         </div>
         <p class="apply">To apply the change, run the <code>next:</code> command from your own preview in the same directory. Its token is specific to that file and operation. Then run <code>issuemd list issues.md --closed</code> and <code>issuemd check issues.md</code>. The closed list contains issue #3 and its criterion. The check exits <code>0</code> with a kept-body advisory.</p>

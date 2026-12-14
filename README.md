@@ -68,7 +68,7 @@ issuemd list "$ledger" --closed
 issuemd check "$ledger"
 ```
 
-The closed list now shows issue `1` as fixed with `Reject empty input.` as its acceptance criterion. `check` exits `0` and may print an advisory about the body kept in the appendix.
+The closed list now shows issue `1` with status `Fixed` and acceptance criterion `Reject empty input.`. `check` exits `0` and may print an advisory about the body kept in the appendix.
 
 ## Working with a shared ledger
 

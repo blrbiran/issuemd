@@ -1,6 +1,6 @@
 {
   "file": "issues.md",
-  "snapshot": "9982ff0f21b60ba4",
+  "snapshot": "08fc7103c0955a2d",
   "table": "open",
   "rowCount": 3,
   "issueCount": 3,
@@ -11,9 +11,9 @@
         "2"
       ],
       "count": 1,
-      "status": "未决",
+      "status": "Open",
       "priority": "P1",
-      "summary": "侧栏宽度不可调"
+      "summary": "Remember the sidebar width"
     },
     {
       "id": "3",
@@ -21,9 +21,9 @@
         "3"
       ],
       "count": 1,
-      "status": "部分解决",
+      "status": "Partially Resolved",
       "priority": "P2",
-      "summary": "导出 CSV 丢空行"
+      "summary": "Keep blank rows in CSV exports"
     },
     {
       "id": "4",
@@ -31,9 +31,9 @@
         "4"
       ],
       "count": 1,
-      "status": "观察",
+      "status": "Watching",
       "priority": "P3",
-      "summary": "长列表滚动掉帧"
+      "summary": "Improve long-list scrolling"
     }
   ],
   "diagnostics": {
