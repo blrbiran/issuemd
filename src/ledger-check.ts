@@ -6,7 +6,7 @@ import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseI
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, inspectExpungeTarget, inventoryExpungeTo } from "./expunge-to.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
@@ -1567,27 +1567,31 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     : basename(file);
   const closedTableEmpty = destinations.length > 0 && closedPhysicalRows(ledger) === 0;
   const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
-  const suffixTargets = new Map<string, Set<string>>();
+  const recordedTargets = new Map<string, Set<RetirementId>>();
   if (targetDir !== undefined && file !== "-") for (const { path, ids } of destinations) {
-    let target: string | undefined;
-    for (const id of ids) {
-      if (typeof id !== "string") continue;
-      target ??= resolve(targetDir, path);
-      let suffixes = suffixTargets.get(target);
-      if (!suffixes) suffixTargets.set(target, suffixes = new Set());
-      suffixes.add(id);
-    }
+    const target = resolve(targetDir, path);
+    let wanted = recordedTargets.get(target);
+    if (!wanted) recordedTargets.set(target, wanted = new Set());
+    for (const id of ids) wanted.add(id);
   }
   const compareAlias = targetDir !== undefined && targetDir !== dirname(resolve(file));
   const aliasPaths = new Map<string, string | undefined>();
+  const missingByTarget = new Map<string, Set<RetirementId>>();
   const expunged = targetDir === undefined || file === "-" ? [] : destinations.map(({ ids, path, line }) => {
     const target = resolve(targetDir, path);
     let checked = checkedTargets.get(target);
-    if (!checked) checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName, countTargets.has(path), suffixTargets.get(target)));
-    const { exists, problem, rows } = checked;
-    if (!exists || problem) {
+    if (!checked) {
+      checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName, countTargets.has(path), recordedTargets.get(target)));
+      if (checked.missingIds?.length) missingByTarget.set(target, new Set(checked.missingIds));
+    }
+    const { exists, problem, rows, rowScan, owner, expectedOwner } = checked;
+    const missing = missingByTarget.get(target);
+    const missingIds = missing && ids.filter((id) => missing.has(id));
+    const shown = missingIds?.slice(0, 5).map((id) => `#${id}`).join(", ");
+    const readProblem = problem ?? (missingIds?.length ? `is missing recorded export rows (${shown}${missingIds.length > 5 ? ` and ${missingIds.length - 5} more` : ""})` : undefined);
+    if (!exists || readProblem) {
       const range = formatRetirementIds(ids).replaceAll("-", "–");
-      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${problem ?? "is missing"}; restore it (for example from git)` });
+      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${readProblem ?? "is missing"}; restore it (for example from git)` });
     }
     if (compareAlias) {
       if (!aliasPaths.has(path)) aliasPaths.set(path, differentExpungeAliasPath(file, target, path));
@@ -1595,12 +1599,13 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       if (alternate !== undefined) warnings.push({ code: "W287", line,
         message: `expunge destination ${JSON.stringify(path)} resolves to ${JSON.stringify(target)} from the real ledger directory and to ${JSON.stringify(alternate)} from the supplied directory; issuemd uses the real ledger directory` });
     }
-    return { ids, path, exists, ...(rows != null ? { rows } : {}) };
+    return { ids, path, exists, ...(rows != null ? { rows } : {}), ...(missingIds?.length ? { missingIds } : {}),
+      ...(rowScan ? { rowScan } : {}), ...(owner !== undefined ? { owner, expectedOwner } : {}) };
   });
   if (closedTableEmpty) {
-    let verifiedRows = 0;
-    for (const { rows } of checkedTargets.values()) verifiedRows += rows ?? 0;
-    if (verifiedRows > 0) notes.push(`the closed table is empty; verified expunged targets hold ${verifiedRows} rows`);
+    let countedRows = 0;
+    for (const { rows } of checkedTargets.values()) countedRows += rows ?? 0;
+    if (countedRows > 0) notes.push(`the closed table is empty; export tables contain ${countedRows} rows (content not verified)`);
   }
   if (full) {
     // errors-scope: skip

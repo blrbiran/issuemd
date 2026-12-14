@@ -170,7 +170,7 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
     const lost = unlinkedEvidence(after, loaded.path, source).find(({ anchor }) => !old.has(anchor));
     if (lost) return err(`${verb}: the removal would leave #${lost.anchor} without an evidence entry; keep its row or restore a link first; nothing written\n`, 3);
   }
-  const freed = freedIdList(ledger, after, archive).filter((entry) => !expungedSet.has(entry.replace(/^#/, "")));
+  const freed = freedIdList(ledger, after, archive);
   if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
   const conservation = expungeConservationProblem(ledger, after, plan);
   if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);

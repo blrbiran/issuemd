@@ -10,7 +10,7 @@ import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, expungedIds, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -19,7 +19,7 @@ import { rowHolder } from "./row-holder.js";
 import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar, orderedItemStarts } from "./scan.js";
-import { parseId } from "./issue-id.js";
+import { IdSet, parseId, parseIds, type IdSpan } from "./issue-id.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -60,9 +60,31 @@ function freedEntriesOf(before: Ledger, after: Ledger, archive: readonly Archive
   const left = allocation(before, archive);
   const right = allocation(after, archiveAfter);
   const freed = new Map<string, Reservation>();
+  let retired: IdSet | undefined;
+  const retirement = () => {
+    if (retired) return retired;
+    const facts = expungedIds(after);
+    return retired = new IdSet(facts.problems.length ? [] : [...facts.ids].map((id) => parseId(String(id))!));
+  };
   for (const [key, source] of left.reserved) {
+    if (right.reserved.has(key)) continue;
     const id = key.replace(/^(?:cited|note):/, "#");
-    if (!right.reserved.has(key) && !freed.has(id)) freed.set(id, source);
+    const add = (literal: string) => { if (!freed.has(literal)) freed.set(literal, source); };
+    const span = parseIds(id.slice(1))?.[0];
+    if (!span) { add(id); continue; }
+    // A valid retirement record guards the exact id even when its last source
+    // of reservation by reference goes away. Never expand a cited number range.
+    const addSpan = (start: number, end: number) => add(`#${spanText({ start, end, suffix: span.suffix } satisfies IdSpan)}`);
+    let start = span.start;
+    let end = span.end;
+    for (const covered of retirement().overlaps(span)) {
+      if (start < covered.start) {
+        end = covered.start - 1;
+        break; // A single uncovered interval already disproves conservation.
+      }
+      start = covered.end + 1;
+    }
+    if (start <= end) addSpan(start, end);
   }
   const entries: { id: string; source?: Reservation }[] = [...freed].map(([id, source]) => ({ id, source }));
   if (right.max < left.max) entries.push({ id: `the highest id ${left.max}` });

@@ -37,7 +37,7 @@ import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomicall
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
-  mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
+  archiveMasks, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
 import { closesTopLevelFence, openTopLevelFence } from "./scan.js";
@@ -137,7 +137,7 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
   const blocked: string[] = [];
   const attachmentFacts = indexAttachments(ledger, notes, wanted);
   for (const { id, criteria } of ordered) {
-    if (wanted.get(id)!.suffix !== "" && criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) && !attachmentFacts.criteria.has(id)) {
+    if (criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) && !attachmentFacts.criteria.has(id)) {
       blocked.push(`#${id} cannot be expunged: its criteria cell names moved text but it lacks a criteria pointer (W278)`);
       continue;
     }
@@ -159,7 +159,7 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     }
     previous.range = { start: previous.range.start, end: Math.max(previous.range.end, current.range.end) };
   }
-  const proof = verifyRemovedPointers(attachmentFacts, exclusive, wanted, readArchive);
+  const proof = verifyRemovedPointers(attachmentFacts, exclusive, readArchive);
   if (proof) return { error: proof, code: 3 };
   const removed = exclusive.map(({ range }) => range);
   const byOwner = new Map<string, Range[]>();
@@ -329,9 +329,9 @@ function attachmentRanges(ledger: Ledger, facts: ReturnType<typeof indexAttachme
 /** An exact move may remove only its own provably readable pointers. */
 function verifyRemovedPointers(
   facts: ReturnType<typeof indexAttachments>, removed: readonly { id: string; range: Range }[],
-  selected: ReadonlyMap<string, ExactId>, readArchive: () => ArchiveRead,
+  readArchive: () => ArchiveRead,
 ): string | undefined {
-  if (![...selected.values()].some(({ suffix }) => suffix !== "")) return undefined;
+  if (removed.length === 0 || facts.pointers.size === 0) return undefined;
   const claims = new Map<string, number>();
   const leaving: AttachmentPointer[] = [];
   const claimKey = ({ kind, key, sha16, appendix }: AttachmentPointer) =>
@@ -362,6 +362,23 @@ function verifyRemovedPointers(
         (kind === "body" && appendix && facts.kept.has(key)) ||
         (kind === "close-note" && (!labelled || !parseMovedNotePayload(key, match.frame.payload)))) {
       return `archive pointer ${kind} ${key} at L${line} cannot be verified uniquely (W278); repair it before expunging`;
+    }
+    // A backed-up body can contain the only remaining in-place pointers to
+    // evidence. Its own hash proves the pointer bytes, not the target frames.
+    const { payload } = match.frame;
+    if (kind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived "))) continue;
+    const { fenced, comments, rawHtml } = archiveMasks(payload);
+    const nested = new Set<string>();
+    for (const [at, text] of payload.entries()) {
+      if (fenced[at] || comments[at] || rawHtml[at]) continue;
+      const pointer = parseArchivedMarker(text);
+      if (!pointer) continue;
+      const { kind: targetKind, id, sha16: targetSha } = pointer;
+      const target = targetKind === "evidence" && id === key ? lookup?.(targetKind, id, targetSha) : undefined;
+      if (nested.has(targetSha) || !target || !("frame" in target)) {
+        return `archive body #${key} contains an unverifiable ${targetKind} pointer to #${id} (W278); repair it before expunging`;
+      }
+      nested.add(targetSha);
     }
   }
   return undefined;

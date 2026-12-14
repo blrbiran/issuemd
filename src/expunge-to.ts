@@ -3,7 +3,7 @@ import { ArchiveFileLines } from "./archive-file-lines.js";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
 import { exactKey, IdSet, idText, parseExactId, parseId, parseIds, type IdSpan } from "./issue-id.js";
-import { boundedRetirementList, COLUMNS, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
+import { boundedRetirementList, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
 import type { StatusClass } from "./statuses.js";
 import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
@@ -148,7 +148,7 @@ export function historicExportRecords(ledger: Ledger, id: number): { target: str
 
 const EXPORT_HEADING = "# Expunged rows from ";
 
-type ExportInspection = { exists: boolean; problem?: string; rows?: number };
+type ExportInspection = { exists: boolean; problem?: string; rows?: number; missingIds?: RetirementId[]; rowScan?: "bounded" | "unrecognized"; owner?: string; expectedOwner?: string };
 
 /** Canonical singleton or spans that cannot be attributed to one exported id. */
 export function exportedRowIds(cell: string | undefined): string | IdSpan[] | undefined {
@@ -159,39 +159,43 @@ export function exportedRowIds(cell: string | undefined): string | IdSpan[] | un
 }
 
 /** Probe only the generated table, with no claims about bytes beyond the read bound. */
-function generatedTable(lines: string[], countRows: boolean, suffixIds: ReadonlySet<string> | undefined): Pick<ExportInspection, "rows" | "problem"> {
+function generatedTable(lines: string[], countRows: boolean, ids: ReadonlySet<RetirementId> | undefined, bounded: boolean): Pick<ExportInspection, "rows" | "problem" | "missingIds" | "rowScan"> {
   const header = lines[2]?.startsWith("|") ? splitCells(lines[2]) : [];
+  const columns = mappingFor(header, header.length);
   const separator = lines[3]?.startsWith("|") ? splitCells(lines[3]) : [];
-  if (lines[1] !== "" || header.length !== COLUMNS.closed.length || header.some((cell, at) => cell !== COLUMNS.closed[at]) ||
-      separator.length !== header.length || !separator.every((cell) => /^:?-+:?$/.test(cell))) return {};
+  if (lines[1] !== "" || !columns || columns.guess || columns.status === undefined ||
+      separator.length !== header.length || !separator.every((cell) => /^:?-+:?$/.test(cell))) return { rowScan: "unrecognized" };
   const rows = new Set<string>();
-  const found = new Set<string>();
-  const expected = suffixIds && new IdSet([...suffixIds].map((id) => parseId(id)!));
+  const keys = ids && new Map([...ids].map((id) => [String(id), id]));
+  let expected: IdSet | undefined;
   let countable = countRows;
-  for (let at = 4; at < lines.length; at++) {
+  let problem: string | undefined;
+  const findings = () => problem === undefined ? {} : { problem };
+  let at = 4;
+  for (; at < lines.length && lines[at]!.trimStart().startsWith("|"); at++) {
     const line = lines[at]!;
-    if (line === "") {
-      if (suffixIds && found.size !== suffixIds.size) return { problem: "is missing a recorded suffix row" };
-      return countable ? { rows: rows.size } : {};
+    const cells = splitCells(line);
+    const id = exportedRowIds(cells[columns.id]);
+    if (Array.isArray(id) && keys) {
+      expected ??= new IdSet([...keys.keys()].map((id) => parseId(id)!));
+      if (id.some((span) => expected!.has(span))) problem ??= "holds a recorded id in a shared export row";
     }
-    const cells = line.trimStart().startsWith("|") ? splitCells(line) : [];
-    const id = exportedRowIds(cells[0]);
-    if (Array.isArray(id) && expected && id.some((span) => expected.has(span))) return { problem: "holds a recorded suffix id in a shared export row" };
-    if (typeof id === "string" && suffixIds?.has(id)) {
-      if (cells.length !== header.length || found.has(id)) return { problem: "has an invalid or duplicate recorded suffix row" };
-      found.add(id);
-    }
-    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || !line.startsWith("|")) countable = false;
-    else if (countable) rows.add(id);
+    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || !line.startsWith("|")) {
+      if (typeof id === "string" && keys?.has(id)) problem ??= "has an invalid or duplicate recorded export row";
+      countable = false;
+    } else rows.add(id);
   }
-  return {};
+  if (at >= lines.length && bounded) return { ...findings(), rowScan: "bounded" };
+  const count = countable ? { rows: rows.size } : {};
+  const missingIds = keys && [...keys].filter(([key]) => !rows.has(key)).map(([, id]) => id);
+  return { ...count, ...findings(), ...(missingIds?.length ? { missingIds } : {}) };
 }
 
 /** Validate type and owner, with an optional bounded generated-table inventory. */
-export function inspectExpungeTarget(path: string, ledgerName: string, countRows = false, suffixIds?: ReadonlySet<string>): ExportInspection {
+export function inspectExpungeTarget(path: string, ledgerName: string, countRows = false, ids?: ReadonlySet<RetirementId>): ExportInspection {
   try {
     const result = withRegularFileNoFollow(path, (fd): ExportInspection => {
-      const probeTable = countRows || suffixIds !== undefined;
+      const probeTable = countRows || ids !== undefined;
       const buf = Buffer.allocUnsafe(probeTable ? 256 * 1024 : 4096);
       let used = 0;
       while (used < buf.length) {
@@ -204,12 +208,12 @@ export function inspectExpungeTarget(path: string, ledgerName: string, countRows
       if (!first.startsWith(EXPORT_HEADING)) return { exists: true };
       const owner = first.slice(EXPORT_HEADING.length);
       if (owner !== ledgerName) return /[\r\n]/.test(ledgerName) ? { exists: true } :
-        { exists: true, problem: `names ledger '${owner}', not '${ledgerName}'` };
+        { exists: true, owner, expectedOwner: ledgerName, problem: `names ledger '${owner}', not '${ledgerName}'` };
       if (!probeTable) return { exists: true };
       // Drop the possibly incomplete final line, even if it happens to look
       // like a row. At verified EOF an LF also terminates the generated table.
       if (used === buf.length) lines.pop();
-      return { exists: true, ...generatedTable(lines, countRows, suffixIds) };
+      return { exists: true, ...generatedTable(lines, countRows, ids, used === buf.length) };
     });
     return result ?? { exists: false };
   } catch (error) {

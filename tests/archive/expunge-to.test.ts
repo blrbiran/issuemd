@@ -256,7 +256,7 @@ test("a complete bulk export names physical rows and check reports the verified 
   const report = await checkJson(file);
   expect(report.errors).toEqual([]);
   expect(report.expunged[0]).toMatchObject({ rows: 63, exists: true });
-  expect(report.notes).toContain("the closed table is empty; verified expunged targets hold 63 rows");
+  expect(report.notes).toContain("the closed table is empty; export tables contain 63 rows (content not verified)");
 });
 
 test("the checked and searched export recognises a singleton range without changing its row bytes", async () => {
