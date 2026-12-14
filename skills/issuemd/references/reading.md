@@ -5,12 +5,14 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 <a id="list"></a>
 ## Survey
 
+The status filters below use the English starter. For an existing ledger, pass its own status names (for example `未决` or `已修` in a legacy Chinese ledger).
+
 ```bash
 issuemd list FILE               # open issues: id, status, priority, summary
-issuemd list FILE --status 未决
+issuemd list FILE --status Open
 issuemd list FILE --closed      # the closed table; text output includes 判据
 issuemd list FILE --all         # both tables from one parse: `## 索引` + open section, a blank line, `## 已关闭` + closed section
-issuemd list FILE --status 已修  # a closed-category status reads the closed table by itself
+issuemd list FILE --status Fixed # a closed-category status reads the closed table by itself
 issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies, readable archives,
                                   # close notes and moved evidence; column/columns locate all
                                   # non-overlapping matches in the source line

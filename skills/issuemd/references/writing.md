@@ -7,12 +7,14 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 The rule that matters: **never hand-edit a ledger.** A ledger has structure; use the command that changes all affected places at once, then prove it with `check`. That includes body prose: `issuemd body` replaces an open issue's body through the same gate.
 
+The examples use the English starter. On an existing ledger, pass the status names it declares. A legacy Chinese ledger, for example, uses `未决` in place of `Open` and `已修` in place of `Fixed`.
+
 ```bash
-issuemd new    FILE --title "…" --priority P2              # id defaults to max+1; status 未决
+issuemd new    FILE --title "…" --priority P2              # assigns an ID; starter status Open
 issuemd new    FILE --title "…" --body-file body.md        # body.md: text *under* the heading
 issuemd criteria FILE 57 --criteria "New acceptance criterion" # edit an open issue without closing it
 issuemd criteria FILE 57 --criteria-file list.md           # several criteria: a list, one item per line
-issuemd narrow FILE 57 --criteria "Narrowed" --status 部分解决 --note "retest passed"
+issuemd narrow FILE 57 --criteria "Narrowed" --status "Partially Resolved" --note "retest passed"
                                             # narrow criteria + status + dated review note in one write
 issuemd body   FILE 16 --append --body-file retest.md      # append a paragraph atomically
 issuemd body   FILE 16 --append --before 验收判据 --body-file retest.md
@@ -20,16 +22,16 @@ issuemd body   FILE 16 --append --before 验收判据 --body-file retest.md
 issuemd close  FILE 57                                     # the usual close: promote 验收判据; a prose body is backed up to FILE's <stem>.archive.md, then deleted
 issuemd close  FILE 57 --keep-body                         # keep the body in 附录 instead (reopen restores it)
 issuemd close  FILE 57 --drop-body                         # delete the body with no backup, on purpose (git keeps history)
-issuemd close  FILE 57 --status 延后 --criteria "owner: 转设计" --keep-body
+issuemd close  FILE 57 --status Deferred --criteria "Deferred for design review" --keep-body
 issuemd close  FILE 57 --no-criteria --drop-body           # empty criteria cell and delete the body, deliberately
-issuemd close  FILE 57 --status 已修 --note "Review passed" --dry-run     # open issue: closes it; --status required
-issuemd close  FILE 57 --status 已修 --note "Review passed" --if-plan TOKEN # apply that exact plan
+issuemd close  FILE 57 --status Fixed --note "Review passed" --dry-run     # open issue: closes it; --status required
+issuemd close  FILE 57 --status Fixed --note "Review passed" --if-plan TOKEN # apply that exact plan
 issuemd close  FILE 57 --note-file review.md               # closed issue: append a review (multiline, or - for stdin)
 issuemd limits FILE --body-bytes 40960 --body-lines 600     # project-specific W201 thresholds
 issuemd limits FILE --clear                                # restore defaults
-issuemd status FILE 56 部分解决                            # open→open or closed→closed only
-issuemd status FILE 56 57 58 观察                          # several ids: one write, one snapshot; any bad id → nothing written
-issuemd reopen FILE 57 --status 观察                       # default 未决; restores a kept or backed-up body
+issuemd status FILE 56 "Partially Resolved"                 # open→open or closed→closed only
+issuemd status FILE 56 57 58 Watching                      # several ids: one write, one snapshot; any bad id → nothing written
+issuemd reopen FILE 57 --status Watching                   # default Open in the starter; restores a kept or backed-up body
 issuemd reopen FILE 57 --skeleton                          # only when the backed-up frame is missing: reopen with a skeleton
 issuemd rename FILE 16 "new summary"                       # table + body title + archive heading
 issuemd body   FILE 16 --body-file new-body.md             # replace an open issue's body text
@@ -122,14 +124,14 @@ Writes preserve the source file's BOM, line endings and final-newline byte exact
 
 Use the ledger’s status names; the new English template defaults to `Open` and `Fixed`. For a list, prefer `--criteria-from-body`, which reads its original item boundaries. Explicit one-line criteria such as `1. A；2. B` record a proven split; a separator inside quotes, brackets or code is literal. To confirm that an existing closed cell is one item, preview `issuemd sync FILE --criteria-items --accept-flat ID --dry-run` and run its `next:` command. A preserved body with conflicting boundaries takes precedence.
 
-- **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — choose a closed status (for example `--status 已修`) and pass `--criteria TEXT`, or use `--keep-body` / `--no-criteria` to choose deliberately.
+- **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — choose a closed status (for example `--status Fixed`) and pass `--criteria TEXT`, or use `--keep-body` / `--no-criteria` to choose deliberately.
   - On an already closed id, `close FILE ID --criteria TEXT` updates only the table cell; status, summary, and body stay untouched, and stderr reports the old and new values.
   - If that cell was moved to `<stem>.archive.md` (`…（全文已外移）` with a `kind=criteria` pointer), the rewrite exits `2` and writes nothing: it would drop the pointer and orphan the frame. Read the text with `show FILE ID --archived`, `reopen` to get it back into the body, or add `--replace-archived-criteria` to rewrite anyway (`check` then reports the frame as W279). See `compaction.md`.
   - Repeating a close that already matches the row (same status and criteria) is `(no changes)`, so timeout retries are safe. With `--criteria-from-body` (or `--no-criteria`) that holds only when the id has an archive pointer — resuming an interrupted backup close; otherwise it exits `2` `#N is already closed` (someone else closed it).
   - `--criteria-from-body` refuses when the block is missing or empty.
   - A fence *under* the label is part of the criteria (its content is promoted); a `**验收判据**` line *inside* a fence is just text and never starts a block of its own.
   - Lists in one block are joined with `；` in the cell. The flat cell cannot recover literal `；` boundaries; use `criteriaBlocks` or keep the body for source structure.
-  - Multiple non-empty canonical blocks (W206), later non-empty criteria aliases (W264), or a sentence-shaped bold boundary in a criteria list (W268) block automatic close if it would delete the body. Review every source line and pass complete criteria with a chosen closed status (for example `--status 已修 --criteria TEXT`), choose `--no-criteria` intentionally, or use `--keep-body`.
+  - Multiple non-empty canonical blocks (W206), later non-empty criteria aliases (W264), or a sentence-shaped bold boundary in a criteria list (W268) block automatic close if it would delete the body. Review every source line and pass complete criteria with a chosen closed status (for example `--status Fixed --criteria TEXT`), choose `--no-criteria` intentionally, or use `--keep-body`.
   - An empty `--criteria ""` is refused (an unset variable, usually); say `--no-criteria` if you mean it.
   - `close --criteria` accepts table-cell text: `\|` spells a literal pipe, while the separate `criteria --criteria` command writes body text literally. If `close` normalizes an escaped pipe or backslash sequence, stderr shows the stored value.
   - A criteria lifted from the body that a table cell cannot store — a backslash directly before `|`, as in a shell `echo a \| b` inside a fence — is refused (exit `2`) instead of being silently rewritten; choose a closed status and pass `--criteria TEXT`, or use `--no-criteria` (the default backs the body up verbatim to `<stem>.archive.md`; `--keep-body` keeps it in 附录). `criteria`/`narrow` warn at write time when an item has such a `\|`.
@@ -160,15 +162,15 @@ Use the ledger’s status names; the new English template defaults to `Open` and
   - Every id must be an open single-id row: a repeated id, a closed id or a merged/range row exits `2`. `--criteria`, `--criteria-file`, `--criteria-to-archive`, `--criteria-manifest`, `--if-plan` and `--supersedes` take one id and exit `2` with several.
   - `--note`/`--note-file` writes the same note to every id, one frame each (`3.1`, `5.1`, …), and needs `--status` (the refusal names the first open id and replays the whole command).
   - Any id refused: nothing is written (ledger and archive file untouched). Every refused id is listed as `#ID: <its own refusal>`, then `issuemd close: nothing written (k of n refused)`; the exit code is the largest; `--json` carries `ids`.
-  - Receipt: `wrote FILE #3, #5, #7 closed as 已修 (snapshot …)`, with each id's body backup line. `--json` adds `closed: [ids]`, `archive: {file, created, frames: [{key, sha256, lines, bytes, appended}]}` (the single-id shape is unchanged) and `notes: [{id, key}]` with a note.
+  - Receipt: `wrote FILE #3, #5, #7 closed as Fixed (snapshot …)`, with each id's body backup line. `--json` adds `closed: [ids]`, `archive: {file, created, frames: [{key, sha256, lines, bytes, appended}]}` (the single-id shape is unchanged) and `notes: [{id, key}]` with a note.
   - Frames go to the archive file before the ledger is replaced: if the ledger write fails or the process dies in between, the frames stay (harmless); re-run the same batch (a fresh `--dry-run`, then its `--if-unchanged`) and every frame is reused (`appended:false`). An archive file that changed while closing exits `4`: retry the same command, never `--drop-body`.
   - Frames are dated the day of the apply: a preview before midnight applied after it dates them the next day.
 
 To add different notes in one batch, choose `--notes-dir DIR` or `--notes-manifest PATH`.
 
 ```bash
-issuemd close FILE 3 5 7 --status 已修 --notes-dir review-notes --dry-run
-issuemd close FILE 3 5 7 --status 已修 --notes-manifest notes.json --dry-run
+issuemd close FILE 3 5 7 --status Fixed --notes-dir review-notes --dry-run
+issuemd close FILE 3 5 7 --status Fixed --notes-manifest notes.json --dry-run
 ```
 
 - In a notes directory, use one `<id>.md` file per note, such as `3.md`. Every `.md` filename must match a batch ID. Other extensions are ignored.
@@ -190,10 +192,10 @@ Run the preview’s `next:` command, then use the name with `new --status`, `nar
 
 - **`status` refuses to cross the open/closed boundary** — that is a `close`/`reopen`, because crossing changes three places, not one. It also repairs a typo'd status word (`W220`) inside the same table.
 <a id="reopen"></a>
-- **`reopen`** puts the issue back as `未决` (or `--status 观察` / `部分解决`); the old open status is not recorded. Reopen of an already-open issue is a no-op unless explicit `--status` names a different open status.
-  - With no kept-body archive, only `已修` restores the closed-table cell as `**验收判据**`; other closed statuses restore it as `**关闭理由**`.
+- **`reopen`** uses the ledger’s default open status (`Open` for the starter, `未决` for a legacy Chinese ledger). Use `--status Watching` or `--status "Partially Resolved"` to choose another starter status. The old open status is not recorded. Reopen of an already-open issue is a no-op unless explicit `--status` names a different open status.
+  - With no kept-body archive, only `Fixed` (`已修` in a legacy ledger) restores the closed-table cell as `**验收判据**`; other closed statuses restore it as `**关闭理由**`.
   - If the cell is empty, reopen succeeds but stderr says to add acceptance criteria; W261 remains, so `--strict` fails until you add them.
-  - A restored body (kept or backed up) whose closed-table criteria differ: for `已修` the table's items become `**验收判据**` and the old block is kept as `**重开前的验收条件**`; for other statuses the body's `**验收判据**` stays and the table value is recorded as one `**关闭时判据**` line (a later reopen updates that line in place instead of adding a second).
+  - A restored body (kept or backed up) whose closed-table criteria differ: for `Fixed` (`已修` in a legacy ledger) the table's items become `**验收判据**` and the old block is kept as `**重开前的验收条件**`; for other statuses the body's `**验收判据**` stays and the table value is recorded as one `**关闭时判据**` line (a later reopen updates that line in place instead of adding a second).
   - If that `**关闭时判据**` differs from `**验收判据**`, `check` reports W285 (advisory) and a close that takes criteria from the body — default, `--criteria-from-body`, `--keep-body`, several ids — exits `2`: update 验收判据 with `issuemd criteria`, preview dropping the line with `body FILE ID --drop-block 关闭时判据 --dry-run`, or close with reviewed criteria: choose a closed status and pass `--criteria TEXT`.
   - For a closed issue, duplicate `## 附录` sections make `reopen` refuse with exit `2` (W266). Duplicate archives within one section still give exit `3`. `close --keep-body` can create a missing appendix and refuses duplicate sections.
   - `reopen` reclaims an empty, tool-created appendix carrying `<!-- issuemd:appendix:auto -->`, while preserving pre-existing appendices and any user content.
