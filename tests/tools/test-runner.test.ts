@@ -22,12 +22,12 @@ test("npm test names the missing Bun prerequisite before the build", () => {
   expect(result.stderr).toContain("https://bun.sh");
 });
 
-test("a Bun version failure is not reported as an absent runner", () => {
+test.each([1, 7])("a Bun version failure (exit %i) is not reported as an absent runner", (code) => {
   const path = tempDir("issuemd-broken-test-runner-");
-  if (process.platform === "win32") writeFileSync(join(path, "bun.cmd"), "@echo off\r\necho version probe failed 1>&2\r\nexit /b 7\r\n");
-  else writeFileSync(join(path, "bun"), "#!/bin/sh\nprintf 'version probe failed\\n' >&2\nexit 7\n", { mode: 0o755 });
+  if (process.platform === "win32") writeFileSync(join(path, "bun.cmd"), `@echo off\r\necho version probe failed 1>&2\r\nexit /b ${code}\r\n`);
+  else writeFileSync(join(path, "bun"), `#!/bin/sh\nprintf 'version probe failed\\n' >&2\nexit ${code}\n`, { mode: 0o755 });
   const result = probe(path);
-  expect(result.status).toBe(7);
+  expect(result.status).toBe(code);
   expect(result.stderr).toContain("version probe failed");
   expect(result.stderr).not.toContain("Install Bun");
 });

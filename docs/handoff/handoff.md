@@ -39,13 +39,13 @@
 
 ## 一次性输入、开放项复核与判据修复（2026-12-14，最新）
 
-- **接手。** 用 `git status -sb`、`git ls-remote --heads origin main` 和 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 现查基线及 Linux `test`、原生 Windows `windows`。本轮一次性推送授权不跨轮。开发版仍是 `0.2.0`，未打标签或发布 npm。测试者台账和兄弟仓保持只读。
+- **接手。** 用 `git status -sb`、`git ls-remote --heads origin main` 和 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 现查基线及 Linux `test`、原生 Windows `windows`。本轮临时推送授权不跨轮。开发版仍是 `0.2.0`，未打标签或发布 npm。测试者台账和兄弟仓保持只读。
 - **#347。** 直接文件参数能读取进程替换、描述符和 FIFO，但这类一次性路径在有改动的预演中不再生成 `next:` / `nextCommand`。保留预演、完整令牌和同字节替换说明；普通文件与显式 stdin 不变。单条 `close` 若同时给出计划令牌和 S-I，换输入路径用 S-I；不放松 manifest 或计划对路径的绑定，也不在磁盘暂存输入。读不到文件是 I/O 错误，与读到不同字节的 exit 4 区分。
 - **#350。** 开放项可 `narrow FILE ID --note TEXT --dry-run`（或 `--note-file PATH|-`）只记一轮复核。状态、判据和既有正文不变；连续复核各自有日期、标签和序号。受审应用沿用预演日期；单条、批量 `close --note` 的开放项提示都指向该入口。保留原有带判据的 `narrow` 和闭项 `close --note`。
 - **#349。** W264 为可判断的散文候选提示受审 `body --relabel`。只在正文归属、当前判据及续项仍可证明时放行；保留列表、历史及指针保护。批量 `--merge-nearby --json` 有跳过项时返回 `skipped`（ID、行号、原因），保留退出码和原有保全规则。
-- **#348 与英文演示。** `npm test` 在构建前调用 Node 版 Bun 检查，沿用 Bun 和 `.dist-test`，不引入第二 runner。README、首页、实采 JSON/预演和词汇表统一到 `fixtures/example-issues.md` 的英文状态；旧中文台账和结构标题不迁移。
+- **#348 与英文演示。** `npm test` 在构建前调用 Node 版 Bun 检查，沿用 Bun 和 `.dist-test`，不引入第二 runner。首轮原生 Windows 发现 `cmd.exe` 未找到命令也会返回 1；现仅在探查失败时用 `where.exe` 区分未安装与已找到但启动失败，并保留 `.cmd` 包装器。README、首页、实采 JSON/预演和词汇表统一到 `fixtures/example-issues.md` 的英文状态；旧中文台账和结构标题不迁移。
 - **设计和兼容。** [独立审阅处置](../superpowers/specs/2026-12-14-review-loop-and-replayable-inputs-design.md) · [实施计划](../superpowers/plans/2026-12-14-reviewed-inputs-and-notes.md) · [黄金逐例差分](../superpowers/specs/2026-12-14-reviewed-notes-golden-migration.json)。106 个用例、212 个平台差分（含 48 个已退役平台差分），改动为提示、帮助和跳过回执，逐例验证退出码及持久文件字节无变化；无语料或退役登记删减。
-- **验证。** 类型检查通过；强制冻结基线全量 **3,137 过 / 3 跳过 / 0 失败**（262 文件），黄金 **10,957/10,957**，Windows 只读策略定向 **20 过 / 3 跳过 / 0 失败**。另实测缺 Bun 时 `npm test` 在构建前失败、英文演示预演与严格检查通过、混合合并保留逐项跳过回执。原生 Windows 和 Linux CI 以当前 `main` 动态查询，不用模拟结果代替。
+- **验证。** 类型检查通过；强制冻结基线全量 **3,137 过 / 3 跳过 / 0 失败**（262 文件），黄金 **10,957/10,957**，Windows 只读策略定向 **20 过 / 3 跳过 / 0 失败**。另实测缺 Bun 时 `npm test` 在构建前失败、英文演示预演与严格检查通过、混合合并保留逐项跳过回执。Windows Bun 探查修订后本机定向 4/4、typecheck 通过。原生 Windows 和 Linux CI 以当前 `main` 动态查询，不用模拟结果代替。
 - **后续。** 由测试者在其台账上复测 #347–#350 并更新状态。#278 等其带齐原台账和伴随归档；#308 相邻 `r2` 夹具仍通过，等原始回执与输入，不扩大写入协议。#319 单独评估变异与库存收益（上次只读扫描 26 个候选）；#27/#273/#320/#328 本轮不扩。#345/#346 已由测试者标为已修。
 
 ## 英文模板、构建来源与显式关单判据（2026-12-14，历史）
