@@ -30,7 +30,7 @@ export const COMMANDS = {
       "                or: issuemd limits FILE --id ID [--json]",
     options: ["id", "body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"],
   },
-  read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
+  read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "json"] },
   new: { mode: "write", usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { mode: "write", tagId: true, usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
@@ -135,6 +135,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            of its table criteria (the table cell is authoritative by default);\n" +
     "                            show FILE ID --archived: the body with moved evidence expanded in place;\n" +
     "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
+  "orphan-section": "--orphan-section KEY SHA256  read: retrieve one unclaimed section frame by exact key and full SHA-256",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",
@@ -231,12 +232,12 @@ const OPTION_HELP: Record<string, string> = {
   "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
     "                            cannot be ordered are skipped and named",
   "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (stamped heads with the same round and date can group); N ≥ 1\n" +
-    "                            close --notes-to-archive: keep the newest N close notes of the id in 附录; N ≥ 1, required",
+    "                            close --notes-to-archive: keep the newest N close notes in 附录; N required, 0 for closed rows only",
   "notes-to-archive": "--notes-to-archive        close: move the id's older close-note frames into <stem>.archive.md (verbatim; one\n" +
     "                            **外移记录** pointer block per id; show still reads them); needs --keep-latest N and\n" +
     "                            --dry-run or --if-unchanged",
   "close-notes": "--close-notes keep-latest=N\n" +
-    "                            compact: run close --notes-to-archive --keep-latest N for every id (N ≥ 1, required)\n" +
+    "                            compact: move close notes in a batch (N required; 0 selects only current closed rows)\n" +
     "                            as the last part",
   keep: "--keep <LABEL>            body --to-archive --keep-latest, compact --bodies: also keep this round head (repeatable; not counted in N)",
   bodies: "--bodies keep-latest=N    compact: run body --all-open --to-archive --keep-latest N (N ≥ 1) as the last part",

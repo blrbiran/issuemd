@@ -876,7 +876,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]
   issuemd find    FILE PATTERN [--json] [--positions] [--include-expunged]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')
   issuemd counts  FILE [--json | --markdown]
-  issuemd read    FILE <H2 heading> | FILE "TITLE"|"### TITLE" --archived [--occurrence N]
+  issuemd read    FILE <H2 heading> | FILE "TITLE"|"### TITLE" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]
   issuemd --version
 
   [write — atomic, keeps BOM/line endings/mode; --dry-run prints a diff]:

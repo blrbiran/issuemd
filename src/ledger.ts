@@ -1192,8 +1192,10 @@ type OwnerHeading = { line: number; level: number; title: string };
  * `## 附录`, the nearest H3 under it. undefined before the first H2 or below
  * an H1. A section marker belongs to the section that owns its line.
  */
-export function sectionOwners(ledger: ReturnType<typeof parseLedger>): (line: number) => OwnerHeading | undefined {
-  const inventory = archiveInventory(ledger);
+export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly = false): (line: number) => OwnerHeading | undefined {
+  const scope = liveOnly ? markerScope(ledger) : undefined;
+  const inventory = scope?.inventory ?? archiveInventory(ledger);
+  const backupHeadings = scope && new Set(inventory.archives.map(({ section }) => section.line_start));
   const { masks } = inventory;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
   const headings = ledger.sections.filter((section) => section.level <= 3 && !hidden(section.line_start))
@@ -1202,9 +1204,10 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>): (line: nu
   const boundaries: { line: number; owner?: OwnerHeading }[] = [];
   let inAppendix = false;
   for (const { level, line_start: line, title } of headings) {
+    if (scope?.inPayload(line)) continue; // A heading in frozen prose cannot own later markers.
     if (level <= 2) inAppendix = line === appendix?.line_start;
     if (level <= 2 || inAppendix) {
-      boundaries.push(level === 1 ? { line } : { line, owner: { line, level, title } });
+      boundaries.push(level === 1 || backupHeadings?.has(line) ? { line } : { line, owner: { line, level, title } });
     }
   }
   return (line) => {

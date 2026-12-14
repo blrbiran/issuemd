@@ -19,7 +19,7 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 1. Write only through issuemd. An external whole-file save can lose writes or reuse IDs; issuemd cannot detect or undo a full rollback (`references/concurrency.md`).
 2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288 (advisory) (`references/check-codes.md`).
 3. Read with `list`, `show` or `check` and add `--json` for structured output. Preview writes with `--dry-run`, then run the last `next:` line (`nextCommand` in JSON), if present. Keep its complete `--if-unchanged S-I…` or `--if-plan TOKEN`. For exit `4`, use the `reason` in the [recovery table](references/concurrency.md#exit-4-recovery).
-4. Commit the archive file with the ledger: a default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames; if it is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
+4. Commit the archive file with the ledger, plus any `expunge --to` exports. Default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames. If the archive is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
 5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).

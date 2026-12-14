@@ -7,7 +7,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 The rule that matters: **never hand-edit a ledger.** A ledger has structure; use the command that changes all affected places at once, then prove it with `check`. That includes body prose: `issuemd body` replaces an open issue's body through the same gate.
 
-The examples use the English starter. On an existing ledger, pass the status names it declares. A legacy Chinese ledger, for example, uses `未决` in place of `Open` and `已修` in place of `Fixed`.
+The examples use the English starter. On an existing ledger, pass the status names it declares. A legacy Chinese ledger, for example, uses `未决` in place of `Open` and `已修` in place of `Fixed`. Titles passed to `new` or `rename` must be one line; CR or LF causes an exit `2` before any write.
 
 ```bash
 issuemd new    FILE --title "…" --priority P2              # assigns an ID; starter status Open
@@ -249,7 +249,7 @@ The same write adds or updates a preamble `<!-- issuemd:expunged-to: 3,5-7,6b pa
 <a id="w210"></a>
 - Exit 2 covers an open or already retired ID, a shared or range row, and a move that would leave a remaining `并入 #ID` row without its exact target (W210). Include a dependent closed singleton by its full ID. Use `split` on shared rows of up to 1,000 members, or separate larger rows by hand while preserving each ID. A closed suffix singleton can be expunged directly. A missing unretired ID returns exit 1.
 - Exit 3 covers ambiguous row ownership, invalid retirement or skipped markers, unverifiable archive pointers (including evidence inside a backed-up body), a body still under 正文, and attachment bounds or ownership the planner cannot prove. A symlink, hard-linked or other-device target and a move that would free another ID's reservation also return exit 3. Choose a separate plain Markdown target for `--to`.
-- If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. Suffix retirement keeps the source row if publication cannot be confirmed or the verified export changes before replacing the ledger. `check` reports an id that is in the marker but still has a row as W265.
+- If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. Numeric and suffix retirement both keep the source row if target durability cannot be confirmed or if the export fails verification before replacing the ledger. A refused write may leave a published export behind; inspect it and run a new preview. The two files are not updated atomically together. `check` reports an id that is in the marker but still has a row as W265.
 
 <a id="repair-evidence-left-behind-by-an-older-export"></a>
 ## Repair evidence left behind by an older export
@@ -271,6 +271,10 @@ For a numbered or bulleted list under an unambiguous alias such as `**验收标�
 ## Write receipts in JSON
 
 **Write commands accept `--json`.** `new`, `close`, `reopen`, `status`, `rename`, `body`, `criteria`, `narrow`, `priority`, `split`, `prune`, `expunge`, `sync`, `adopt`, `limits`, `section` and `unlock` return one JSON object on stdout instead of text: `{ok, code, command, id?, dryRun, snapshot, receipt?, report?, plan?, diff?, warnings[], stdout?, error?}`.
+
+Two agents can apply separate reviewed tail appends to the same open issue when both are single top-level review blocks with distinct labels and explicit round number/date pairs (for example, `**复核记录（第7轮 2026-12-14）**`). An `r3` token allows independent tails to land first and fixes the reviewed content, not its generated stamp ordinal (`roundSeq` on an applied JSON receipt). The original body prefix and all existing bytes must still match the proof; a conflicting round requires another preview. Issues with detached evidence or archive-backed stamps keep their existing `r2`/exact-review behavior.
+
+A duplicate-label refusal from `body --append --json` adds `conflict.kind: "duplicate-label"`, `label`, and any positions it can prove: `existingLedgerLines` in the source ledger and `incomingInputLines` in the original body input, both 1-based. The command still exits `2` and does not write.
 
 `snapshot` is the content baseline. Do not pass it to `--if-unchanged` for a write whose preview binds what was reviewed: apply with `ifUnchanged` (the S-I token), `nextCommand`, or `plan` (`--if-plan`) when the envelope carries one. The preview `receipt` describes the proposed action, and the applied `receipt` records the completed action. A bare `snapshot` is enough only where the verb allows content-only CAS without external input, such as `status`. Even for `body --append`, use the full token when applying conditionally.
 

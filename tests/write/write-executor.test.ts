@@ -111,22 +111,29 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     expect(Array.isArray(retainedLabels)).toBe(true);
     return legacy;
   });
-  const view = <T extends Record<string, unknown>>(body: T): T => ({
-    ...body,
-    ...(Array.isArray(body.items) ? { items: withoutRetained(body.items) } : {}),
-    ...(body.extra && typeof body.extra === "object" && "items" in body.extra && Array.isArray(body.extra.items)
-      ? { extra: { ...body.extra, items: withoutRetained(body.extra.items) } } : {}),
-    ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
-    ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
-    ...(typeof body.error === "string" ? { error: message(body.error) } : {}),
-    ...(Array.isArray(body.warnings) ? { warnings: body.warnings
-      // An explicit wipe is reported once as W276 (#257).
-      .filter((warning) => !criteriaWipe || warning.code !== "W280" || warning.label !== "验收判据" || warning.change !== "emptied")
-      .map((warning) => warning.code === "W261" ? { ...warning, message: message(warning.message) } : warning) } : {}),
-  });
+  const view = ({ conflict, pointers, ...body }: Record<string, unknown>): Record<string, unknown> => {
+    if (conflict !== undefined) expect(conflict).toMatchObject({ kind: "duplicate-label", label: expect.any(String) });
+    if (pointers !== undefined) expect(Array.isArray(pointers)).toBe(true);
+    const { pointers: nestedPointers, ...extra } = (body.extra ?? {}) as Record<string, unknown>;
+    if (nestedPointers !== undefined) expect(Array.isArray(nestedPointers)).toBe(true);
+    return {
+      ...body,
+      ...(Array.isArray(body.items) ? { items: withoutRetained(body.items) } : {}),
+      ...(Array.isArray(extra.items) ? { extra: { ...extra, items: withoutRetained(extra.items) } } : {}),
+      ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
+      ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
+      ...(typeof body.error === "string" ? { error: message(body.error) } : {}),
+      ...(Array.isArray(body.warnings) ? { warnings: body.warnings
+        // An explicit wipe is reported once as W276 (#257).
+        .filter((warning) => !criteriaWipe || warning.code !== "W280" || warning.label !== "验收判据" || warning.change !== "emptied")
+        .map((warning) => warning.code === "W261" ? { ...warning, message: message(warning.message) } : warning) } : {}),
+    };
+  };
   const stdout = result.stdout.startsWith("{") && result.stdout.endsWith("\n")
     ? message(JSON.stringify(view(JSON.parse(result.stdout)))) + "\n" : message(result.stdout);
-  return { ...result, stdout, stderr: message(result.stderr), ...(result.meta ? { meta: view(result.meta as Record<string, unknown>) } : {}) };
+  const { meta, ...rest } = result;
+  const comparableMeta = meta && view(meta as Record<string, unknown>);
+  return { ...rest, stdout, stderr: message(result.stderr), ...(comparableMeta && Object.keys(comparableMeta).length ? { meta: comparableMeta } : {}) };
 }
 
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */
@@ -1380,8 +1387,9 @@ test.skipIf(noBase)("expunge's pre-open refusals and --json apply match the roun
   });
   await sameFilesAsBase("crlf-bom.md", previewThenApply(expungeOf("5")));
 });
-// The ledger write failing after the rows landed keeps the crash wording: the
-// rows stay in the --to file and a rerun does not append them again.
+// A target write that lands before the ledger write may be durable, but the
+// export is now checked again immediately before the source rename. The user
+// must inspect it and re-preview rather than assume a rerun is harmless.
 const BASE_IO_12 = new URL("../../.superpowers/sdd/round73-base/build/src/io.js", import.meta.url);
 for (const [label, stage, act] of [
   ["throws", "ledger-write", () => { throw Object.assign(new Error("disk on fire"), { code: "EIO" }); }],
@@ -1416,11 +1424,17 @@ for (const [label, stage, act] of [
       const results = await steps(runner)(runner, path);
       return [...results.map((result) => normalizeOp(result, dir, path)), normalizeOp([readFileSync(path, "utf8"), fileText(toOf(path))], dir, path)];
     };
-    const expected = await session(base);
-    if (label === "throws") expect((expected[0] as CliResult).stderr).toContain("(a rerun does not append them again); the ledger was not changed: EIO: disk on fire");
-    if (label === "loses its lock before the target") expect((expected[0] as CliResult).stderr).toContain("lost its lock on '$DIR/x.md' (removed or replaced by another process); nothing written.");
-    if (label === "loses its lock after the target landed") expect((expected[0] as CliResult).stderr).toContain("the ledger was not changed; the rows are in '$DIR/gone.md' (harmless; a rerun finds them and does not append them again). Re-read and retry");
-    expect(await session(run)).toEqual(expected);
+    const baseSession = await session(base);
+    const currentSession = await session(run);
+    if (label === "throws") expect((baseSession[0] as CliResult).stderr).toContain("(a rerun does not append them again); the ledger was not changed: EIO: disk on fire");
+    if (label === "loses its lock before the target") expect((baseSession[0] as CliResult).stderr).toContain("lost its lock on '$DIR/x.md' (removed or replaced by another process); nothing written.");
+    if (label === "meets a changed ledger" || label === "loses its lock after the target landed") {
+      const first = baseSession[0] as CliResult;
+      const legacyHint = "the rows are in '$DIR/gone.md' (harmless; a rerun finds them and does not append them again)";
+      expect(first.stderr).toContain(legacyHint);
+      baseSession[0] = { ...first, stderr: first.stderr.replace(legacyHint, "inspect the export '$DIR/gone.md' and re-run --dry-run") };
+    }
+    expect(currentSession).toEqual(baseSession);
   });
 }
 
@@ -1516,17 +1530,17 @@ const recordPins = process.env.ISSUEMD_RECORD_BASE_PINS;
 /** Why the pins below do not run on real Windows (they were base-build comparisons, never run there). */
 const POSIX_PINS = "the pinned sessions were recorded on POSIX: they use symlinks, hard links, chmod 0o444 and POSIX lock-file paths, which Windows treats differently";
 /** `filesSession` with HEAD, compared with the base build's session recorded as BASE_PINS[name]. */
-async function sameFilesAsPinned(name: string, fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup) {
+async function sameFilesAsPinned(name: string, fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, adapt: (session: unknown[]) => unknown[] = (session) => session) {
   const actual = await filesSession(run, run, fixtureName, steps, setup);
   if (recordPins) {
     const base = await loadBase();
     const recorded = await filesSession(base, base, fixtureName, steps, setup);
-    expect(actual).toEqual(recorded);
+    expect(actual).toEqual(adapt(recorded));
     appendFileSync(recordPins, `${JSON.stringify({ [name]: recorded })}\n`);
     return;
   }
   expect(BASE_PINS[name], `no BASE_PINS entry for "${name}"`).toBeDefined();
-  expect(actual).toEqual((BASE_PINS[name] as unknown[]).map((item) => item && typeof item === "object" && "stdout" in item ? reviewedPresentation(item as CliResult) : item));
+  expect(actual).toEqual(adapt(BASE_PINS[name]!.map((item) => item && typeof item === "object" && "stdout" in item ? reviewedPresentation(item as CliResult) : item)));
 }
 /** `runner` with `hook` installed in its own build (HEAD or base) for each call. */
 const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {
@@ -1570,10 +1584,21 @@ for (const [label, fixtureName, argv, twin, frames] of [
   const name = `${label}: ${twin ? "a hard-linked ledger whose " : "a "}directory fsync fails; the notes come in the base build's order`;
   test.skipIf(skipOnWin32(POSIX_PINS) || frames && !archiveWrites)(name, async () => {
     const seen: CliResult[] = [];
-    await sameFilesAsPinned(name, fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined);
-    expect(seen.map((result) => result.code)).toEqual([0, 0]);
-    if (twin) expect(seen[1]!.stderr).toContain("other hard link(s)");
+    const expungeTarget = label === "before-ledger target (expunge --to)";
+    // #353: preserve the frozen preview and export bytes; unlike the base,
+    // do not retire the source row when the export's durability is unknown.
+    await sameFilesAsPinned(name, fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined,
+      expungeTarget ? ([preview, legacyApply, files]) => {
+        expect((legacyApply as CliResult).code).toBe(0);
+        return [preview, {
+          code: 3, stdout: "",
+          stderr: "note: $DIR/gone.md written; durability not confirmed (directory fsync: EINVAL)\nthe ledger was not changed; inspect the export '$DIR/gone.md' and re-run --dry-run\n",
+        }, [fixture(fixtureName).toString("utf8"), ...(files as unknown[]).slice(1)]];
+      } : undefined);
+    expect(seen.map((result) => result.code)).toEqual(expungeTarget ? [0, 3] : [0, 0]);
+    if (twin && !expungeTarget) expect(seen[1]!.stderr).toContain("other hard link(s)");
     expect(seen[1]!.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
+    if (expungeTarget) expect(seen[1]!.stderr).toContain("the ledger was not changed; inspect the export");
   });
 }
 test.skipIf(skipOnWin32(POSIX_PINS) || !archiveWrites)("a frame-writing close refuses a hard-linked ledger like the base build", async () => {

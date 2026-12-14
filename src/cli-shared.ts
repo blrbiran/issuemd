@@ -121,6 +121,7 @@ export const OPTIONS = {
   label: { type: "string" },
   occurrence: { type: "string" },
   archived: { type: "boolean" },
+  "orphan-section": { type: "boolean" },
   "body-only": { type: "boolean" },
   // shared write options
   "dry-run": { type: "boolean" },

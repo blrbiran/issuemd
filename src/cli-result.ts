@@ -39,6 +39,9 @@ type WriteMeta = {
   batchLine?: string;
   /** The one command that applies a reviewed preview (dogfood #212). */
   nextCommand?: string;
+  /** This input can be read here but cannot be reopened by the next process. */
+  unreplayable?: { sources: { flag: string; path: string }[]; recovery: "replace-with-regular-files" | "re-preview" };
+  conflict?: { kind: "duplicate-label"; label: string; existingLedgerLines?: number[]; incomingInputLines?: number[] };
   /** The 16-hex input digest for a dry run that read input files (#251). */
   inputs?: string;
   /** The full `S-I` (identity + inputs) that applies this preview (round 42, #213). */

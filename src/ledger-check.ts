@@ -868,7 +868,7 @@ export function misplacedSectionMarkers(ledger: Ledger) {
 }
 
 /** Identity of an archive frame listed by check (W279/W288). */
-type OrphanFrame = { kind: string; key: string; sha16: string };
+type OrphanFrame = { kind: string; key: string; sha16: string; sha256?: string; title?: string; frameLine?: number; code?: "W279" };
 
 type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
@@ -971,7 +971,10 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
       }
       if (inBackup.has(payload)) continue;
     }
-    out.orphanFrames.push(info);
+    if (kind === "section") {
+      const title = sectionFrameTitle(frame.heading);
+      out.orphanFrames.push({ ...info, sha256, ...(title === undefined ? {} : { title }), frameLine: frame.line, code: "W279" });
+    } else out.orphanFrames.push(info);
   }
   return out;
 }
@@ -1596,7 +1599,10 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     const readProblem = problem ?? (missingIds?.length ? `is missing recorded export rows (${shown}${missingIds.length > 5 ? ` and ${missingIds.length - 5} more` : ""})` : undefined);
     if (!exists || readProblem) {
       const range = formatRetirementIds(ids).replaceAll("-", "–");
-      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${readProblem ?? "is missing"}; restore it (for example from git)` });
+      const recovery = owner !== undefined && expectedOwner !== undefined
+        ? `use the export for '${expectedOwner}', or check whether this ledger was copied or renamed; do not rewrite a shared export's owner`
+        : "restore it (for example from git)";
+      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${readProblem ?? "is missing"}; ${recovery}` });
     }
     if (compareAlias) {
       if (!aliasPaths.has(path)) aliasPaths.set(path, differentExpungeAliasPath(file, target, path));

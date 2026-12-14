@@ -25,7 +25,9 @@ export const needsFullToken = (verb: string, action = "delete") =>
   `${verb}: this ${action} needs the full S-I token printed by --dry-run; a bare content snapshot does not bind the file, its inputs or the reviewed operation. Re-run --dry-run and apply its next line\n`;
 
 /** Unlike an absent body input (skeleton), an explicit empty input is usually a failed generator. */
-export function normaliseBodyInput(bytes: Buffer, verb: "new" | "body", allowEmpty = false): { lines: string[] } | CliResult {
+type NormalisedBody = { lines: string[]; firstInputLine: number };
+
+export function normaliseBodyInput(bytes: Buffer, verb: "new" | "body", allowEmpty = false): NormalisedBody | CliResult {
   const body = normaliseBody(bytes.toString("utf8"), verb);
   if (!("code" in body) && body.lines.length === 0 && !allowEmpty) {
     const hint = verb === "new" ? "; omit --body-file for a skeleton or pass --allow-empty-body intentionally" : "; supply non-blank Markdown";
@@ -34,7 +36,7 @@ export function normaliseBodyInput(bytes: Buffer, verb: "new" | "body", allowEmp
   return body;
 }
 
-export function normaliseBody(raw: string, verb: string, where = "--body-file"): { lines: string[] } | CliResult {
+export function normaliseBody(raw: string, verb: string, where = "--body-file"): NormalisedBody | CliResult {
   // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
   // up mid-document and breaks label matching on the first line.
   const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
@@ -79,7 +81,7 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   if (inner !== -1) {
     return err(`issuemd ${verb}: ${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue\n`, 2);
   }
-  return { lines };
+  return { lines, firstInputLine: first + 1 };
 }
 
 export function introducedDuplicateNote(warnings: Diagnostic[] | undefined, id: string): string {

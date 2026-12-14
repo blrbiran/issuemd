@@ -11,7 +11,7 @@ import { err, CliResult } from "../cli-result.js";
 import { normaliseBody, normaliseBodyInput } from "../write/text.js";
 import { parsePlanToken } from "../body-manifest.js";
 
-export function readBodyFile(context: RunContext, spec: string, verb: "body" | "narrow", flag: InputFlag = "body-file"): { lines: string[] } | CliResult {
+export function readBodyFile(context: RunContext, spec: string, verb: "body" | "narrow", flag: InputFlag = "body-file") {
   const bytes = readInputBytes(context, flag, spec, verb);
   if (!Buffer.isBuffer(bytes)) return bytes;
   return verb === "body" ? normaliseBodyInput(bytes, verb) : normaliseBody(bytes.toString("utf8"), verb);

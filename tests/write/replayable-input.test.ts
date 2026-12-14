@@ -31,6 +31,10 @@ test.skipIf(process.platform === "win32")("a descriptor backed by a regular file
   expect(result.status).toBe(0);
   const preview = JSON.parse(result.stdout);
   expect(preview.nextCommand).toBeUndefined();
+  expect(preview.unreplayable).toEqual({
+    sources: [{ flag: "--body-file", path: "/dev/fd/3" }],
+    recovery: "replace-with-regular-files",
+  });
   expect(preview.report).toContain("same bytes");
   expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}/);
   const text = exec([...args, "/dev/fd/3", "--dry-run"], note);
@@ -61,7 +65,9 @@ test.skipIf(process.platform === "win32")("a regular-file symlink keeps its ordi
   symlinkSync(note, alias);
   const result = exec(["body", file, "3", "--append", "--body-file", alias, "--dry-run", "--json"]);
   expect(result.status).toBe(0);
-  expect(JSON.parse(result.stdout).nextCommand).toContain(alias);
+  const preview = JSON.parse(result.stdout);
+  expect(preview.nextCommand).toContain(alias);
+  expect(preview.unreplayable).toBeUndefined();
 });
 
 test.skipIf(process.platform === "win32")("single close with a descriptor keeps the same-byte S-I even when the plan binds a criteria path", () => {

@@ -42,7 +42,10 @@ test("a globally recognized option still needs to be declared by the read comman
   expect(JSON.parse(result.stdout)).toEqual({ ok: false, code: 2, command: "counts", error: result.stderr.trimEnd() });
   const read = await run(["read", canonical, "附录", "--json", "--bogus"]);
   expect(read.code).toBe(2);
-  expect(read.stdout).toBe("");
+  expect(JSON.parse(read.stdout)).toEqual({ ok: false, code: 2, command: "read", error: read.stderr.trimEnd() });
+  const normalRead = await run(["read", canonical, "附录", "--json"]);
+  expect(normalRead.code).toBe(2);
+  expect(normalRead.stderr).toContain("--json applies to --orphan-section");
 });
 
 for (const filter of [["--status", "观察"], ["--status=观察"]]) {

@@ -154,7 +154,7 @@ export type ExpungeToTarget = {
   durableDependency?: {
     stage: string;
     replacedReads: readonly string[];
-    matchesPublished: (prepared: PreparedTarget, identity: { dev: number; ino: number }) => boolean;
+    guardPublished: (prepared: PreparedTarget, identity: { dev: number; ino: number }) => (() => boolean) | undefined;
   };
 };
 

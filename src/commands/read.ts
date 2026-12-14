@@ -21,7 +21,7 @@ import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
 import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
-import { archiveNameOf, readArchiveForCheck, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
+import { archiveNameOf, readArchiveForCheck, readUniqueSectionFrame, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
@@ -43,10 +43,10 @@ import { expungedDestination } from "../expunge-to.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
 import { parseId, spanCovers } from "../issue-id.js";
 import {
-  archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
+  archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, inPlaceMarkers, inPlacePointerLabels, parseLedger, sectionOwners,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
 } from "../ledger.js";
-import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
+import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, isAdvisoryWarning, misplacedSectionMarkers } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
@@ -826,6 +826,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
  * only ever needs "give me `## 附录`" or "give me this named section".
  */
 function cmdRead(rest: string[], v: Values): CliResult {
+  if (v["orphan-section"]) return readOrphanSection(rest, v);
+  if (v.json) return err("issuemd read: --json applies to --orphan-section\n", 2);
   const file = rest[0];
   const title = rest[1];
   if (file == null || title == null || rest.length !== 2) {
@@ -847,6 +849,42 @@ function cmdRead(rest: string[], v: Values): CliResult {
     return err(`issuemd read: ${code}'${title}' matches ${matches.length} headings; nothing printed\n${listed}\n`, 2);
   }
   return ok(loaded.sectionText(matches[0]!));
+}
+
+function readOrphanSection(rest: string[], v: Values): CliResult {
+  const verb = "issuemd read --orphan-section";
+  const [file, key, sha256] = rest;
+  if (!file || file === "-" || !key || !validFrameKey("section", key) || !sha256 || !/^[a-f0-9]{64}$/u.test(sha256) ||
+      rest.length !== 3 || v.archived || v.occurrence != null) {
+    return err(`${verb}: pass a ledger path, a section key and the full lowercase SHA-256, without --archived or --occurrence\n`, 2);
+  }
+  const document = loadFile(file);
+  if ("code" in document) return document;
+  const ledger = document.parsed();
+  const labels = inPlacePointerLabels(ledger);
+  const misplaced = new Set(misplacedSectionMarkers(ledger).map(({ line }) => line));
+  const liveOwner = sectionOwners(ledger, true);
+  const { fenced, rawHtml, comments } = discoverArchives(ledger).masks;
+  const claimed = inPlaceMarkers(ledger).find((marker) => {
+    if (marker.kind !== "section" || marker.id !== key || !sha256.startsWith(marker.sha16) || marker.inKeptBody || misplaced.has(marker.line)) return false;
+    const label = labels.get(marker.line);
+    const owner = liveOwner(marker.line);
+    return label !== undefined && owner !== undefined && liveOwner(label)?.line === owner.line &&
+      !fenced[label - 1] && !rawHtml[label - 1] && !comments[label - 1];
+  });
+  if (claimed) return err(`${verb}: ${key} is claimed by a live section pointer at L${claimed.line}; use read --archived\n`, 3);
+  try {
+    const archive = readUniqueSectionFrame(ledgerFilePath(file), key, sha256);
+    if (!("value" in archive)) return err(`${verb}: ${archive.problem ?? "archive file unavailable"}\n`, 3);
+    const { count, frame } = archive.value;
+    if (!frame) return err(`${verb}: ${count === 0 ? "no complete matching frame" : `${count} physical frames share that identity`} in '${archive.name}'\n`, count === 0 ? 1 : 3);
+    const title = sectionFrameTitle(frame.heading);
+    if (v.json) return ok(jsonPayload({ archiveFile: archive.name, kind: frame.kind, key, sha256, frameLine: frame.line,
+      ...(title === undefined ? {} : { title }), payloadLines: frame.payload }));
+    return { code: 0, stdout: frame.payload.join("\n") + "\n", stderr: `${archive.name}:L${frame.line} section ${key} sha256 ${sha256}${title === undefined ? "" : ` (${title})`}\n` };
+  } catch (error) {
+    return err(`${verb}: ${archiveReadThrew(error).problem}\n`, 3);
+  }
 }
 
 /**

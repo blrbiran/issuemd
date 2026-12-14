@@ -303,7 +303,7 @@ export const RETIRED_REACH = [
   // round35-batch1 "body --from-manifest leaves the same bytes as the equivalent single body writes"
   { name: "reach: manifest splice adds a blank line", edits: [{ find: "candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, \"\", ...incoming]);", replace: "candidate = insertBlock(removeLines(candidate, block.line, block.end - block.line + 1), block.line, [heading, \"\", \"\", ...incoming]);" }] },
   // round35-batch1 "#201 the duplicate-label refusal uses file line numbers"
-  { name: "reach: duplicate-label refusal line numbers", edits: [{ find: "const existing = old.get(label)?.map((line) => `L${line + offset}`)", replace: "const existing = old.get(label)?.map((line) => `L${line + offset + 1}`)" }] },
+  { name: "reach: duplicate-label refusal line numbers", edits: [{ find: "const existingLedgerLines = old.get(label)?.map((line) => line + offset);", replace: "const existingLedgerLines = old.get(label)?.map((line) => line + offset + 1);" }] },
   // round36-small "#209 manifest body errors carry one prefix … inner issue headings are refused"
   { name: "reach: inner issue heading input line", edits: [{ find: "contains an issue heading at input L${inner + 1}", replace: "contains an issue heading at input L${inner}" }] },
   // round37-marker-guard "body --from-manifest: refused without \"(archived)\", allowed with it"

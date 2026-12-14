@@ -454,7 +454,14 @@ export function withNextCommand(context: RunContext, result: CliResult): CliResu
     const guidance = token
       ? `To apply on the same ledger, replace these inputs with regular files containing the same bytes and use --if-unchanged ${token}.`
       : "Save the same bytes in regular files and preview again.";
-    return { ...result, stderr: result.stderr + `note: one-shot input (${sources}) cannot be replayed by a later command. ${guidance}\n` };
+    return {
+      ...result,
+      stderr: result.stderr + `note: one-shot input (${sources}) cannot be replayed by a later command. ${guidance}\n`,
+      meta: { ...meta, unreplayable: {
+        sources: oneShot.map(({ flag, spec }) => ({ flag, path: spec })),
+        recovery: token ? "replace-with-regular-files" : "re-preview",
+      } },
+    };
   }
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");

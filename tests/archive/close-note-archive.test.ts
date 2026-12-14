@@ -144,14 +144,14 @@ test.skipIf(!archiveWrites)("a reopened issue keeps beforeReopen on archived not
   expect((await run(["show", f.path, "1"])).stdout).toContain("重开前，已被 1.2 取代");
 });
 
-test("keep-latest is required and N must be at least 1", async () => {
+test("keep-latest is required and N must be a nonnegative integer", async () => {
   const f = await withNotes();
   const before = sha(f.path);
   const missing = await run(["close", f.path, "1", "--notes-to-archive", "--dry-run"]);
   expect(missing.code).toBe(2);
   expect(missing.stderr).toContain("--keep-latest N");
-  const zero = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "0", "--dry-run"]);
-  expect(zero.code).toBe(2);
+  const negative = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "-1", "--dry-run"]);
+  expect(negative.code).toBe(2);
   const word = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "x", "--dry-run"]);
   expect(word.code).toBe(2);
   const ungated = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1"]);
@@ -163,7 +163,7 @@ test("keep-latest is required and N must be at least 1", async () => {
   expect(several.stderr).toContain("compact");
   const stray = await run(["close", f.path, "1", "--keep-latest", "1", "--dry-run"]);
   expect(stray.code).toBe(2);
-  for (const value of ["keep-latest", "keep-latest=0", "keep-latest=x", "latest=1"]) {
+  for (const value of ["keep-latest", "keep-latest=-1", "keep-latest=x", "latest=1"]) {
     const compact = await run(["compact", f.path, "--close-notes", value, "--dry-run"]);
     expect(compact.code).toBe(2);
   }

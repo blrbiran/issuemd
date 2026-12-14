@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { currentSnapshot, openFailure, retryPreview, retryResult } from "./cli-token.js";
+import { currentSnapshot, isLocalReview, openFailure, retryPreview, retryResult } from "./cli-token.js";
 import { ApplyMode, inputsRefusal, type RunContext } from "./cli-preview.js";
 import { archiveFileRefusal, ledgerFilePath, unusableLedger } from "./cli-shared.js";
 
@@ -96,7 +96,7 @@ export function loadWritable(
     if (refusal) return refusal;
     // A local review still checks all non-content segments on the resolved path.
     // Its target bytes are compared after the write gate finalizes the effect.
-    if (expected != null && context.gate?.reviewedEffect?.version !== "r2" && expected !== snapshot) {
+    if (expected != null && !isLocalReview(context.gate) && expected !== snapshot) {
       return retryPreview(
         context,
         `issuemd: E130 '${file}' changed since snapshot ${expected} (now ${snapshot}); ` +
@@ -456,6 +456,8 @@ export type CommitWithArchiveOptions = CommitOptions & {
    * ledger diff's removed lines.
    */
   archiveSummary?: boolean;
+  /** Project evidence marker coordinates from the final candidate for JSON previews. */
+  previewPointerLines?: boolean;
   /** The archive bytes used to select and verify the frames being reused. */
   reuseSnapshot?: PreparedArchive;
 };

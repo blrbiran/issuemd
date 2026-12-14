@@ -27,6 +27,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
     if (result.meta?.id) body.id = result.meta.id;
     if (result.meta?.ids) body.ids = result.meta.ids;
     if (result.meta?.prose) body.prose = result.meta.prose;
+    if (result.meta?.conflict) body.conflict = result.meta.conflict;
     if (result.meta?.existing) {
       const { ids, summary } = result.meta.existing;
       if (ids.length === 1 && parseId(ids[0]!)) body.existingId = ids[0];
@@ -73,6 +74,7 @@ function jsonWriteResult(command: string, result: CliResult): CliResult {
   if (report) body.report = report + "\n";
   if (meta?.plan) body.plan = meta.plan;
   if (meta?.nextCommand) body.nextCommand = meta.nextCommand;
+  if (meta?.unreplayable) body.unreplayable = meta.unreplayable;
   if (meta?.diff) body.diff = meta.diff;
   if (meta?.extra) Object.assign(body, meta.extra);
   body.warnings = meta?.warnings ?? [];

@@ -6,7 +6,7 @@ import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./ar
 import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
-import { idText, parseId, spanCovers } from "./issue-id.js";
+import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
@@ -251,6 +251,13 @@ type RoundPartition = { blocks: RoundBlock[]; stops: StopBlock[]; unorderedHeads
 // intent. Only a recognizable review head can use it to rank an automatic move.
 const RIDING_LABEL = /^(?:(?:本轮|补充|同轮)(?:实测|复核|复测|复跑|证据|记录|结果|输出)?|复核记录附件|复测结果|未复核项|踩中的坑)$/u;
 const BARE_ROUND = new RegExp(`^(?:${SEQUENCE.source})$`, "u");
+const recognizedRoundHead = (base: LabelClass, outer: string) => base === "round" && (REVIEW.test(outer) || BARE_ROUND.test(outer));
+
+/** A single explicit identity from the same review heads used in archive selection. */
+export function explicitReviewRoundKey(label: string): string | undefined {
+  if (!recognizedRoundHead(classifyLabel(label, false), outerText(labelHead(label)))) return;
+  return declaredRound({ label, order: roundOrder(label) });
+}
 
 export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): RoundPartition {
   const matches = bodyBlocksFor(ledger, id);
@@ -298,7 +305,7 @@ export function roundBlocks(ledger: Ledger, id: string, stopSpans = false): Roun
     const outer = outerText(labelHead(label));
     const review = base === "other" ? reviewHeadOrder(label, raw) : undefined;
     const stamp = headStamp(raw);
-    const recognizedRound = base === "round" && (REVIEW.test(outer) || BARE_ROUND.test(outer));
+    const recognizedRound = recognizedRoundHead(base, outer);
     const continuation = base !== "stop" && !isSentenceLikeLabel(label) && RIDING_LABEL.test(outer);
     if (continuation && currentStop?.exactRiding) {
       currentStop.exactRiding.push(label);
@@ -477,7 +484,7 @@ function stampDirection(stamped: readonly RoundBlock[], evidence: Evidence): Dir
 type LogicalRound = { blocks: RoundBlock[]; key?: string; appends: number; first: number; last: number };
 
 /** A round number and its explicitly stated date must agree on every head. */
-function declaredRound(block: RoundBlock): string | undefined {
+function declaredRound(block: Pick<RoundBlock, "label" | "order">): string | undefined {
   const { round, date } = block.order;
   if (round == null || round < 1 || !Number.isSafeInteger(round) || date == null || !isCalendarDate(date)) return undefined;
   const head = labelHead(block.label);
@@ -1340,7 +1347,60 @@ export function planSectionRestore(ledger: Ledger, title: string, occurrence: nu
 
 /** One id's move: the keys that leave 附录 (file order) and the keys that stay. */
 export type CloseNoteMove = { id: string; keys: string[]; kept: string[] };
-type CloseNotePlan = { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[] };
+export type SkippedCloseNote = { id: string; reason: "open" | "unproved-owner" };
+type CloseNotePlan = { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[]; skipped: SkippedCloseNote[] };
+
+/** Resolve current ownership without expanding ranges or accepting a first match on overlap. */
+function zeroCloseNoteOwner(ledger: Ledger) {
+  const groups = new Map<string, IdSpan[]>();
+  const live = { open: [] as IdSpan[], closed: [] as IdSpan[] };
+  const ambiguous: IdSpan[] = [];
+  // Canonical row parsing uses the first H2 of each table kind. A second
+  // table could name a competing owner outside those parsed rows.
+  const tableHeadings = ledger.sections.filter(({ level, title }) => level === 2 && (title === "索引" || title === "已关闭"));
+  // A discarded table (E112) does not contribute entries to unreadable.
+  let unknownRow = ledger.errors.some(({ code }) => code === "E112") ||
+    tableHeadings.length !== 2 || tableHeadings[0]?.title === tableHeadings[1]?.title;
+  for (const table of ["open", "closed"] as const) {
+    for (const row of ledger.rows[table]) {
+      for (const span of row.ids) {
+        const group = groups.get(span.suffix);
+        if (group) group.push(span);
+        else groups.set(span.suffix, [span]);
+        (ledger.statuses.classOf.get(row.status) === table ? live[table] : ambiguous).push(span);
+      }
+    }
+  }
+  for (const row of ledger.unreadable) {
+    if (row.table !== "open" && row.table !== "closed") continue;
+    if (row.ids?.length) for (const span of row.ids) ambiguous.push(span);
+    else unknownRow = true;
+  }
+  for (const group of groups.values()) {
+    group.sort((a, b) => a.start - b.start);
+    let end = 0;
+    for (const span of group) {
+      if (span.start <= end) ambiguous.push({ ...span, end: Math.min(end, span.end) });
+      end = Math.max(end, span.end);
+    }
+  }
+  const unsafe = new IdSet(ambiguous), open = new IdSet(live.open), closed = new IdSet(live.closed);
+  return (id: string): "open" | "closed" | "unproved-owner" => {
+    const exact = parseId(id);
+    if (!exact || unknownRow || unsafe.has(exact)) return "unproved-owner";
+    return closed.has(exact) ? "closed" : open.has(exact) ? "open" : "unproved-owner";
+  };
+}
+
+function byNoteOwner<T extends { id: string }>(entries: readonly T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const entry of entries) {
+    const group = grouped.get(entry.id);
+    if (group) group.push(entry);
+    else grouped.set(entry.id, [entry]);
+  }
+  return grouped;
+}
 
 const noteSequence = (key: string) => Number(key.split(".").at(-1));
 
@@ -1356,9 +1416,23 @@ const noteSequence = (key: string) => Number(key.split(".").at(-1));
  * Damaged history (W273) or a pointer without its label line in scope is
  * code 3: the frames cannot be proved, so nothing moves.
  */
-export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | undefined, keepLatest: number, date: string, verb: string): CloseNotePlan | PlanError {
+export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | undefined, keepLatest: number, date: string, verb: string, ownerLedger = ledger): CloseNotePlan | PlanError {
   const inventory = inventoryCloseNotes(ledger);
-  const inScope = (id: string | undefined) => ids === undefined || id === undefined || ids.includes(id);
+  const notes = byNoteOwner(inventory.notes);
+  const pointers = byNoteOwner(inventory.pointers);
+  const skipped: SkippedCloseNote[] = [];
+  let selected = ids && new Set(ids);
+  if (keepLatest === 0) {
+    const current = zeroCloseNoteOwner(ownerLedger);
+    selected = new Set<string>();
+    for (const id of ids ?? notes.keys()) {
+      const owner = current(id);
+      if (owner === "closed") selected.add(id);
+      else if (ids) return { code: owner === "open" ? 2 : 3, error: `${verb}: #${id}: ${owner === "open" ? "open row keeps 1 close note; use --keep-latest 1" : "cannot prove a unique current closed row"}` };
+      else skipped.push({ id, reason: owner });
+    }
+  }
+  const inScope = (id: string | undefined) => selected === undefined || id === undefined || selected.has(id);
   const damaged = inventory.problems.find((problem) => inScope(problem.id));
   if (damaged) {
     return { error: `${verb}: W273 at L${damaged.line}${damaged.id ? ` (#${damaged.id})` : ""}: close note history is damaged or ambiguous (${damaged.message}); repair it first (see 'issuemd check')`, code: 3 };
@@ -1368,15 +1442,14 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
     return { error: `${verb}: close-note marker ${unlabelled.key} at L${unlabelled.line} has no **外移记录** line above its block; put it back by hand (see 'issuemd check' W278)`, code: 3 };
   }
   const lines = ledger.lines;
-  const order = [...new Set(inventory.notes.map((note) => note.id))];
-  const scope = ids === undefined ? order : order.filter((id) => ids.includes(id));
+  const scope = [...notes.keys()].filter(inScope);
   const replace = new Map<number, string[]>();
   const append = new Map<number, string[]>();
   const remove = Array<boolean>(lines.length).fill(false);
   const frames: FrameInput[] = [];
   const moves: CloseNoteMove[] = [];
   for (const id of scope) {
-    const own = inventory.notes.filter((note) => note.id === id).sort((a, b) => noteSequence(a.key) - noteSequence(b.key));
+    const own = notes.get(id)!.sort((a, b) => noteSequence(a.key) - noteSequence(b.key));
     if (own.length <= keepLatest) continue;
     const kept = own.slice(own.length - keepLatest);
     const moving = own.slice(0, own.length - keepLatest).sort((a, b) => a.start - b.start);
@@ -1385,7 +1458,7 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
       frames.push({ kind: "close-note", key: note.key, date, payload });
       return closeNotePointerLine(note.key, payloadSha(payload).slice(0, 16));
     });
-    const block = inventory.pointers.filter((pointer) => pointer.id === id);
+    const block = pointers.get(id) ?? [];
     let anchor: number | undefined;
     if (block.length > 0) {
       // Extend the id's block: new count on the label, markers after its last one.
@@ -1410,7 +1483,7 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
     const after = append.get(index);
     if (after) candidate.push(...after);
   }
-  return { candidate, frames, moves };
+  return { candidate, frames, moves, skipped };
 }
 
 /**
@@ -1427,9 +1500,11 @@ export function closeNoteMoveProblem(original: string[], candidate: string[], fr
   const old = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
   const known = new Set(old.pointers.map((pointer) => `${pointer.key}\0${pointer.sha16}`));
+  for (const frame of frames) {
+    if (frame.kind === "close-note") known.add(`${frame.key}\0${payloadSha(frame.payload).slice(0, 16)}`);
+  }
   for (const pointer of next.pointers) {
-    if (known.has(`${pointer.key}\0${pointer.sha16}`)) continue;
-    if (!frames.some((frame) => frame.kind === "close-note" && frame.key === pointer.key && payloadSha(frame.payload).startsWith(pointer.sha16))) {
+    if (!known.has(`${pointer.key}\0${pointer.sha16}`)) {
       return `the pointer for ${pointer.key} at L${pointer.line} names no frame this write publishes`;
     }
   }

@@ -27,13 +27,13 @@ export { resolveExpungeDestination };
  * atomic replace guarded by the bytes read, read-back).
  */
 import { randomUUID } from "node:crypto";
-import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type ArchiveRead } from "./archive-file.js";
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
-import { fsyncDir, fsyncFile, readBytesNoFollow, testStage, writeBufferAtomically } from "./io.js";
+import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
@@ -741,11 +741,24 @@ function verifiedTarget(prepared: PreparedTarget, read: ReturnType<typeof readBy
   return !!read && read.stat.nlink === 1 && read.stat.dev === expected.dev && read.stat.ino === expected.ino && read.raw.equals(prepared.next);
 }
 
-/** Check the exact published file again inside the final ledger rename guard. */
-export function publishedExpungeTargetMatches(prepared: PreparedTarget, expected: TargetIdentity): boolean {
+/** Prove the exact target bytes before the source CAS, then cheaply recheck the installed entry. */
+export function guardPublishedExpungeTarget(prepared: PreparedTarget, expected: TargetIdentity): (() => boolean) | undefined {
   try {
-    return targetParentMatches(prepared) && verifiedTarget(prepared, readBytesNoFollow(prepared.path), expected);
-  } catch { return false; }
+    if (!targetParentMatches(prepared)) return;
+    const read = withRegularFileNoFollow(prepared.path, (fd, stat) => {
+      const raw = readFileSync(fd);
+      testStage("expunge-final-target-read");
+      return { raw, stat };
+    });
+    if (!read || !verifiedTarget(prepared, read, expected)) return;
+    return () => {
+      try {
+        if (!targetParentMatches(prepared)) return false;
+        const entry = lstatSync(prepared.path);
+        return entry.isFile() && entry.nlink === 1 && sameSnapshot(read.stat, entry);
+      } catch { return false; }
+    };
+  } catch { return undefined; }
 }
 
 /** Verify the reviewed target, publish or sync it under the lock, and read it back through a new fd. */

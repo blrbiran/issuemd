@@ -8,7 +8,7 @@ import {
 } from "./compaction.js";
 import { freedIdList, movesFreeNothing } from "./drop.js";
 import { idText, spanCovers } from "./issue-id.js";
-import { bodyBlocks, inPlaceMarkers, parseLedger, structuralView } from "./ledger.js";
+import { bodyBlocks, inPlaceMarkers, inPlacePointerLabels, parseLedger, POINTER_LABEL_LINE, structuralView } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
 import { testStage } from "./io.js";
 
@@ -130,6 +130,22 @@ function evidencePreview(ledger: ReturnType<typeof parseLedger>, plan: EvidenceP
 }
 
 /** Existing labels still visible after the move, excluding newly written pointers. */
+/** Newly visible evidence markers in the serialized preview, in document order. */
+export function previewEvidencePointers(before: ReturnType<typeof parseLedger>, after: ReturnType<typeof parseLedger>) {
+  const identity = ({ id, sha16 }: { id: string; sha16: string }) => `${id}\0${sha16}`;
+  const live = (ledger: ReturnType<typeof parseLedger>) => inPlaceMarkers(ledger)
+    .filter(({ inKeptBody, kind }) => kind === "evidence" && !inKeptBody);
+  const known = new Set(live(before).map(identity));
+  const labels = inPlacePointerLabels(after);
+  return live(after).flatMap((marker) => {
+    if (known.has(identity(marker))) return [];
+    const { id, sha16, line } = marker;
+    const label = labels.get(line);
+    const match = label === undefined ? null : POINTER_LABEL_LINE.exec(after.lines[label - 1]!);
+    return match ? [{ id, k: Number(match[1] ?? 1), line, key: id, sha16 }] : [];
+  });
+}
+
 function retainedLabels({ partition, runs }: EvidencePlan): string[] {
   const labels: string[] = [];
   let next = 0;

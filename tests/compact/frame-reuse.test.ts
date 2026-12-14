@@ -138,9 +138,19 @@ test.skipIf(!archiveWrites)("a middle unclaimed evidence frame yields three poin
   expect(item.selectedBytes).toBe(check.report.compaction.bytes);
   expect(item.selectedBytes).toBeGreaterThan(item.runs.reduce((sum: number, run: { bytes: number }) => sum + run.bytes, 0));
   const command = ["compact", f.path, ...bodies];
-  expect((await apply(command)).result.code).toBe(0);
+  const compact = await apply(command);
+  expect(compact.result.code).toBe(0);
   const text = readFileSync(f.path, "utf8");
   expect(text.match(/\*\*外移记录(?: [23])?\*\*/g)).toEqual(["**外移记录**", "**外移记录 2**", "**外移记录 3**"]);
+  const lines = text.split("\n");
+  for (const report of [preview.report, compact.preview.report]) {
+    expect(report.pointers.map(({ k }: { k: number }) => k)).toEqual([1, 2, 3]);
+    for (const { id, k, line, key, sha16 } of report.pointers) {
+      expect({ id, key }).toEqual({ id: "3", key: "3" });
+      expect(lines[line - 1]).toBe(`<!-- issuemd:archived kind=evidence key=3 sha256=${sha16} -->`);
+      expect(lines[line - 2]).toStartWith(`**外移记录${k === 1 ? "" : ` ${k}`}**`);
+    }
+  }
   const archive = readFileSync(f.archive);
   expect(archiveFrames(f.archive).map(frame => frame.payload)).toEqual([reusable.payload, [old[0]!], [old[4]!]]);
   expect((await apply(["body", f.path, "3", "--from-archive"], false)).result.code).toBe(0);

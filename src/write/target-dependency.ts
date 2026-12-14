@@ -10,15 +10,24 @@ export function targetPublicationGuards(context: RunContext, target: ExpungeToTa
   const dependency = target.durableDependency;
   if (!dependency) return undefined;
   let drift: CliResult | undefined;
+  let stillPublished: (() => boolean) | undefined;
+  const targetChanged = () => {
+    drift = retryPreview(context, `issuemd: the published export changed; the ledger was not changed; ${target.kept}\n`, "plan-changed");
+    return false;
+  };
   return {
     beforePublish: () => (drift = readSetRefusal(context, true)) === undefined,
     beforeLedger: (verified?: { dev: number; ino: number }) => () => {
       testStage(dependency.stage);
       drift = readSetRefusal(context, true, dependency.replacedReads);
       if (drift) return false;
-      if (verified && dependency.matchesPublished(target.prepared, verified)) return true;
-      drift = retryPreview(context, `issuemd: the published export changed; the ledger was not changed; ${target.kept}\n`, "plan-changed");
-      return false;
+      testStage("expunge-final-target");
+      stillPublished = verified && dependency.guardPublished(target.prepared, verified);
+      return stillPublished !== undefined || targetChanged();
+    },
+    finalLedger: () => {
+      testStage("expunge-final-target-entry");
+      return stillPublished?.() || targetChanged();
     },
     refused(): LockedRefusal | undefined {
       const result = drift;

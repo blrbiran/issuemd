@@ -5,7 +5,7 @@ import type { CriteriaManifestItem } from "./body-manifest.js";
 import { planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.js";
-import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration } from "./compaction.js";
+import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration, type SkippedCloseNote } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
 import { inPlaceMarkers, parseArchivedMarker, structuralView } from "./ledger.js";
@@ -178,26 +178,37 @@ export function planCompactCandidate(input: {
     }
   }
 
-  // 4. close notes (close --notes-to-archive --keep-latest N, every id)
+  // 4. close notes. Earlier steps may edit criteria and prose, but never the ID/status columns.
+  let skippedCloseNotes: SkippedCloseNote[] = [];
   if (noteKeep !== undefined && (!selectedNotes || selectedNotes.length > 0)) {
     const noteLedger = asLedger(lines);
-    const notes = planCloseNoteArchive(noteLedger, selectedNotes, noteKeep, date, `${verb} --close-notes`);
+    const notes = planCloseNoteArchive(noteLedger, selectedNotes, noteKeep, date, `${verb} --close-notes`, opened.ledger);
     if ("error" in notes) refusals.push({ line: notes.error.replace(/^issuemd compact --close-notes: /, "close notes: "), code: notes.code });
-    else if (notes.frames.length > 0) {
-      const problem = closeNoteMoveProblem(lines, notes.candidate, notes.frames);
-      if (problem) refusals.push({ line: `close notes: conservation check failed: ${problem}`, code: 3 });
-      else {
-        const inventory = inventoryCloseNotes(noteLedger);
-        for (const frame of notes.frames) {
-          const owner = frame.key.split(".")[0]!;
-          logical.push({ kind: "close-note", selector: frame.key, labels: [], sha256: payloadSha(frame.payload),
-            pointers: inventory.pointers.filter(({ id }) => id === owner).map(({ key, sha16 }) => ({ key, sha16 })) });
+    else {
+      skippedCloseNotes = notes.skipped;
+      for (const { id, reason } of skippedCloseNotes) report.push(`#${id}: skipped close notes (${reason === "open" ? "open row keeps its notes" : "cannot prove a unique current closed row"})`);
+      if (notes.frames.length > 0) {
+        const problem = closeNoteMoveProblem(lines, notes.candidate, notes.frames);
+        if (problem) refusals.push({ line: `close notes: conservation check failed: ${problem}`, code: 3 });
+        else {
+          if (noteKeep !== 0) {
+            const pointers = new Map<string, CompactIntentItem["pointers"]>();
+            for (const { id, key, sha16 } of inventoryCloseNotes(noteLedger).pointers) {
+              const owned = pointers.get(id);
+              if (owned) owned.push({ key, sha16 });
+              else pointers.set(id, [{ key, sha16 }]);
+            }
+            for (const frame of notes.frames) {
+              const owner = frame.key.split(".")[0]!;
+              logical.push({ kind: "close-note", selector: frame.key, labels: [], sha256: payloadSha(frame.payload), pointers: pointers.get(owner) ?? [] });
+            }
+          }
+          steps.push({ kind: "close-note", before: lines, frames: notes.frames });
+          for (const frame of notes.frames) frames.push(frame);
+          for (const line of services.closeNoteMoveLines(notes.moves, archiveName, dry)) report.push(line);
+          for (const move of notes.moves) jsonItems.push({ kind: "close-note", ...move });
+          lines = notes.candidate;
         }
-        steps.push({ kind: "close-note", before: lines, frames: notes.frames });
-        for (const frame of notes.frames) frames.push(frame);
-        for (const line of services.closeNoteMoveLines(notes.moves, archiveName, dry)) report.push(line);
-        for (const move of notes.moves) jsonItems.push({ kind: "close-note", ...move });
-        lines = notes.candidate;
       }
     }
   }
@@ -206,5 +217,5 @@ export function planCompactCandidate(input: {
     const batch = planCriteriaBatch(asLedger(target), loaded.doc, items, date, quotedFile, criteriaArchiveReader());
     return batch.refusals.length === 0 ? batch.candidate : undefined;
   });
-  return { logical, lines, frames, report, jsonItems, unchanged, refusals, snapshot, archiveSnapshot, archiveName, prove };
+  return { logical, lines, frames, report, jsonItems, unchanged, refusals, snapshot, archiveSnapshot, archiveName, prove, skippedCloseNotes };
 }

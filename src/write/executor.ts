@@ -14,12 +14,13 @@ import {
 } from "../cli-commit.js";
 import { guardRefusal, lenientGate, plannedReviewRefusal, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
-import { retryPreview } from "../cli-token.js";
+import { isLocalReview, retryPreview } from "../cli-token.js";
 import { reviewLedgerEffect, reviewedEffectChanged } from "./reviewed-ledger.js";
 import { localAppendEffect, type TailAppendScope } from "./local-append-effect.js";
 import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, terminate, type EditSource, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
+import { previewEvidencePointers } from "../evidence-workflow.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
 import { joinDocument, testStage, writeAtomically } from "../io.js";
@@ -82,7 +83,7 @@ export function executeWrite<I extends PlannerInput>(
     for (let at = context.reads.length - 1; at >= 0; at--) if (context.reads[at]!.flag.startsWith(READ_SET_PREFIX)) context.reads.splice(at, 1);
     captureReadSet(context);
     const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
-    const limit = reviewed?.version === "r2" ? 3 : replan?.attempts;
+    const limit = isLocalReview(context.gate) ? 3 : replan?.attempts;
     if (!result.prePublishLedgerRace || limit === undefined || attempt >= limit) return result;
   }
 }
@@ -91,7 +92,7 @@ export function executeWrite<I extends PlannerInput>(
 function writeOnce<I extends PlannerInput>(
   context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, planner: Planner<I>, input: I, how: OpenHow,
 ): { result: CliResult; replan?: WritePlan["replan"] } {
-  const local = context.gate?.reviewedEffect?.version === "r2";
+  const local = isLocalReview(context.gate);
   const snap = openWriteSnapshot(context, file, dryRun, how);
   if ("code" in snap) return { result: local && snap.code === 3 ? reviewedEffectChanged(context) : stalePlanning(context, policy, snap) };
   const plan = planner(snap, input);
@@ -288,17 +289,18 @@ function commitLedgerOnly(
   localAppend: TailAppendScope | undefined,
 ): CliResult {
   const { loaded, errors } = source;
-  const local = context.gate?.reviewedEffect?.version === "r2";
+  const local = isLocalReview(context.gate);
   const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
   const gated = gateCandidate(file, loaded, errors, candidate, options);
   if ("code" in gated) return local ? reviewedEffectChanged(context) : gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
-  const effect = localAppend && !options.writeWarnings?.length ? localAppendEffect(source, gated, localAppend) : undefined;
+  const effect = localAppend && !options.writeWarnings?.length ? localAppendEffect(source, gated, localAppend, context.gate?.reviewedEffect) : undefined;
   const reviewed = reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate, effect);
   if (reviewed != null && typeof reviewed !== "string") return reviewed;
   const { receipt, writeWarnings = [] } = options;
-  const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra: options.extra };
+  const extra = context.gate?.reviewedEffect?.version === "r3" && effect?.rebased ? { ...options.extra, roundSeq: effect.rebased.seq } : options.extra;
+  const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines);
     return previewed(loaded, diff || "(no changes)\n", diff || "(no changes)", (report ?? "") + snapshotNote(context, loaded, options.apply, reviewed), meta);
@@ -361,7 +363,7 @@ function commitWithTarget(
       const targetNote = published.durable ? "" : target.notDurable(published.code ?? "unknown");
       if (guards && !published.durable) return { refusal: () => err(`${targetNote}the ledger was not changed; ${target.kept}\n`, 3) };
       testStage("ledger-write");
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock, guards?.beforeLedger(published.verified));
+      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock, guards?.beforeLedger(published.verified), guards?.finalLedger);
       const after = guards?.refused();
       if (after) return after;
       if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${target.kept}`) };
@@ -476,9 +478,10 @@ function commitWithFrames(
   const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings] };
   const source = joinDocument(loaded.lines, loaded.doc);
   let prepared: ReturnType<typeof prepareArchiveForPublish>;
+  let parsed: ReturnType<typeof parseLedger>;
   try {
     if (options.reuseSnapshot) testStage("archive-reuse-selected");
-    const parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
+    parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
     prepared = prepareArchiveForFrames(loaded.path, parsed, frames, undefined, options.reuseSnapshot);
   } catch (error) {
     return { result: writeFailure(file, error) };
@@ -496,7 +499,8 @@ function commitWithFrames(
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
     const shown = (diff + tail) || "(no changes)\n";
     return {
-      result: previewed(loaded, shown, shown, (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply), meta),
+      result: previewed(loaded, shown, shown, (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply),
+        options.previewPointerLines ? { ...meta, extra: { pointers: previewEvidencePointers(parsed, gated.parsed) } } : meta),
       preview: { name: prepared.name, created: !prepared.current, frames: append.described },
     };
   }

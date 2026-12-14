@@ -16,6 +16,7 @@
 import { manifestRetryReason } from "../../cli-commit.js";
 import { receiptIds } from "../../cli-format.js";
 import { err, type CliResult } from "../../cli-result.js";
+import { readSetDigest } from "../../cli-preview.js";
 import { shellQuote } from "../../cli-text.js";
 import { compactPlanToken, manifestPlanToken, parsePlanToken, type Captured } from "../../body-manifest.js";
 import {
@@ -72,6 +73,14 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     options: { ...options, sections: sections.map(sectionSelector) },
     manifest: captured ? manifestDigest(captured) : undefined,
   };
+  const stale = `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`;
+  const zeroToken = noteKeep === 0
+    ? compactPlanToken(loaded.snapshot, { ...options, closedNoteScope: 1, pointerLayout: 2,
+      ...(context.readSet ? { archive: readSetDigest(context) } : {}) }, binding.manifest, binding.ledger, date)
+    : undefined;
+  // Zero selects the entire current closed set, including IDs which did not
+  // appear in the preview's moves. A v3 selected-owner filter cannot prove it.
+  if (zeroToken && given != null && given !== zeroToken) return snap.retryPreview(stale, "plan-changed");
   if (intent && !verifyCompactIntent(intent, binding)) {
     return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
   }
@@ -80,7 +89,8 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     archive: snap.archive(),
     services: { quoteTitle: shellQuoteTitle, unserialisableCriteria, criteriaMoveLines, criteriaMoveItems, closeNoteMoveLines },
   });
-  const { logical, lines, frames, report, jsonItems, unchanged, snapshot, archiveSnapshot, archiveName, prove } = candidate;
+  const { logical, lines, frames, report, jsonItems, unchanged, snapshot, archiveSnapshot, archiveName, prove, skippedCloseNotes } = candidate;
+  const skipReceipt = skippedCloseNotes.length ? { skippedCloseNotes } : {};
   for (const refusal of candidate.refusals) refusals.push(refusal);
   const already = criteriaAlreadyNote(unchanged);
 
@@ -93,11 +103,10 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
-  const stale = `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`;
   const legacyOptions = logical.some(({ layout }) => layout !== undefined) ? { ...options, pointerLayout: 2 } : options;
-  const legacy = compactPlanToken(loaded.snapshot, legacyOptions, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
+  const legacy = zeroToken ?? compactPlanToken(loaded.snapshot, legacyOptions, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
   if (given != null && !intent && given !== legacy) return snap.retryPreview(stale, "plan-changed");
-  const encoded = dry ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
+  const encoded = dry && !zeroToken ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
   const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;
   const token = intent ? given! : encoded && !oversized ? encoded : legacy;
   if (oversized) report.push("note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token");
@@ -109,7 +118,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     // compact's own no-op: `report` before `plan`, `extra` after `warnings`.
     const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: shown + already, snapshotNote: true }, context, loaded, { kind: "if-plan", token });
     const { warnings, ...head } = none.meta!;
-    const extra = { items: jsonItems, ...(noParts ? { reason: "no-parts", selectedParts: [] } : {}) };
+    const extra = { items: jsonItems, ...skipReceipt, ...(noParts ? { reason: "no-parts", selectedParts: [] } : {}) };
     return { done: { ...none, meta: { ...head, report: shown || undefined, plan: token, warnings, extra } } };
   }
 
@@ -160,10 +169,11 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
       // The same allowance as the three verbs: nothing is dropped.
       archivedMarkers: { allowDrop: false },
       archiveSummary: true,
+      previewPointerLines: json && keepLatest !== undefined && frames.some(({ kind }) => kind === "evidence"),
     },
     // Already compared above (the intent, or the legacy token); the executor's compare cannot differ.
     token: { value: token, stale },
     ...(intent ? { replan: { attempts: 3 } } : {}),
-    archiveReceipt: { plan: token, extra: { items: jsonItems } },
+    archiveReceipt: { plan: token, extra: { items: jsonItems, ...skipReceipt } },
   };
 };

@@ -6,7 +6,10 @@ import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 
 const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 
-export function appendedDuplicate(before: string[], after: string[], idText: string, offset = 0): string {
+type AppendInsertion = { at: number; padded: readonly string[]; inputLine: (additionIndex: number) => number | undefined };
+
+/** All ledger coordinates are 1-based; `at` is the first padded line in the candidate body. */
+export function appendedDuplicate(before: string[], after: string[], idText: string, offset: number, insertion: AppendInsertion) {
   const count = (body: string[]) => {
     const map = new Map<string, number[]>();
     for (const { label, line } of bodyLabels(body, 1, body.length)) {
@@ -22,24 +25,35 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
   for (const [label, lines] of afterLabels) {
     const was = old.get(label)?.length ?? 0;
     if (lines.length > Math.max(1, was)) {
-      const existing = old.get(label)?.map((line) => `L${line + offset}`).join(", ");
+      const existingLedgerLines = old.get(label)?.map((line) => line + offset);
+      const existing = existingLedgerLines?.map((line) => `L${line}`).join(", ");
       const added = lines.slice(was).map((line) => `L${line + offset}`).join(", ");
+      const firstContent = insertion.at + (insertion.padded[0]?.trim() === "" ? 1 : 0);
+      const incomingInputLines = lines.flatMap((line) => {
+        if (line < firstContent || line >= insertion.at + insertion.padded.length) return [];
+        const inputLine = insertion.inputLine(line - firstContent);
+        return inputLine === undefined ? [] : [inputLine];
+      });
       // A label new in both appended copies has no "existing" part (round 37).
       const where = [existing ? `existing at ${existing}` : "", added ? `new at ${added}` : ""].filter(Boolean).join(", ");
       const rename = label === "用户原话" || label === "结论"
         ? `rename it to **${unusedReviewLabel(`${label}（本轮）`, new Set(afterLabels.keys()))}** or use a unique round-qualified name`
         : "rename it (e.g. a new label)";
-      return `issuemd body: append would create duplicate label **${label}** in #${idText}` +
+      const message = `issuemd body: append would create duplicate label **${label}** in #${idText}` +
         `${where ? ` (${where})` : ""}; ` +
         `${rename}, insert before the existing block with --before **LABEL** (only when the appended text uses a different label), ` +
         "or replace the whole body with --body-file\n";
+      return { ...err(message, 2), meta: { conflict: {
+        kind: "duplicate-label" as const, label,
+        ...(existingLedgerLines?.length ? { existingLedgerLines } : {}),
+        ...(incomingInputLines.length ? { incomingInputLines } : {}),
+      } } };
     }
   }
-  return "";
 }
 
 /** Fold or rename the incoming head exactly as for a single append. */
-export function prepareAppend(currentBody: string[], incoming: string[], today: () => string) {
+export function prepareAppend(currentBody: string[], incoming: string[], today: () => string, firstInputLine?: number) {
   let relabeled: { from: string; to: string } | undefined;
   const incomingLabels = [...bodyLabels(incoming, 1, incoming.length)];
   // A block that opens with its own bold heading needs no empty parent
@@ -63,6 +77,8 @@ export function prepareAppend(currentBody: string[], incoming: string[], today: 
     : incomingLabels;
   const opensWithLabel = boldOpen != null && placedLabels[0]?.line === firstContent + 1;
   let addition = incoming;
+  let syntheticLines = 0;
+  let replacedInputLines = 0;
   if (underCriteria && placedLabels[0]?.line !== 1 && !opensWithLabel) {
     const reserved = new Set([...currentLabels, ...incomingLabels].map(({ label }) => label));
     // Dated (round 38 §8 R8): without its stamp the label still reads as
@@ -72,8 +88,11 @@ export function prepareAppend(currentBody: string[], incoming: string[], today: 
     if (boldOpen) {
       const heading = incoming[firstContent]!.trim();
       addition = [`**${reviewLabel}**：${heading}`, ...incoming.slice(firstContent + 1)];
+      syntheticLines = 1;
+      replacedInputLines = firstContent + 1;
     } else {
       addition = [`**${reviewLabel}**：`, "", ...incoming];
+      syntheticLines = 2;
     }
   }
   // A repeated dated review label is renamed to the next free serial
@@ -90,7 +109,9 @@ export function prepareAppend(currentBody: string[], incoming: string[], today: 
       relabeled = { from: firstLabel.label, to: renamed };
     }
   }
-  return { addition, boldOpen, opensWithLabel, relabeled };
+  const inputLine = (index: number) => firstInputLine === undefined || index < syntheticLines ? undefined
+    : firstInputLine + index - syntheticLines + replacedInputLines;
+  return { addition, boldOpen, opensWithLabel, relabeled, inputLine };
 }
 
 /** Plan a tail insertion using one body slice; never copy the whole ledger. */
@@ -105,8 +126,8 @@ export function planTailAppend(
   const currentBody = lines.slice(headingLine - 1, block.end);
   const padded = padBlock(addition, lines[at - 1], lines[at]);
   const body = insertLines(currentBody, local + 1, padded);
-  const duplicate = appendedDuplicate(currentBody, body, idText, headingLine - 1);
-  if (duplicate) return err(duplicate, 2);
+  const duplicate = appendedDuplicate(currentBody, body, idText, headingLine - 1, { at: local + 1, padded, inputLine: prepared.inputLine });
+  if (duplicate) return duplicate;
   const stamped = stampWrittenRound(body, { from: 0, to: body.length }, { from: local, to: local + padded.length }, next, today);
   const before = criteriaOccurrences(currentBody);
   const after = criteriaOccurrences(stamped.lines);

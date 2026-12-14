@@ -1,7 +1,8 @@
 import { archiveFileFor, readArchiveFor } from "../archive-file.js";
 import { applyToken, readSetContent, readSetIdentity, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
-import { retryPreview, reviewedLedgerToken } from "../cli-token.js";
+import { rebasedAppendToken, retryPreview, reviewedLedgerToken } from "../cli-token.js";
+import type { LocalAppendEffect } from "./local-append-effect.js";
 import type { Loaded } from "../edit-plan.js";
 import type { CommitOptions } from "../cli-commit.js";
 import { readBytesNoFollow, sha256Hex, testStage } from "../io.js";
@@ -11,17 +12,24 @@ export const reviewedEffectChanged = (context: RunContext) => retryPreview(conte
   "issuemd: E132 the reviewed write effect does not match; re-run --dry-run\n", "plan-changed");
 
 /** Compare the bytes already finalized by the gate, or make the token for those bytes. */
-export function reviewLedgerEffect(context: RunContext, loaded: Loaded, content: string, dryRun: boolean, unchanged: boolean, date?: string, localEffect?: string): string | CliResult | undefined {
+export function reviewLedgerEffect(context: RunContext, loaded: Loaded, content: string, dryRun: boolean, unchanged: boolean, date?: string, localEffect?: LocalAppendEffect): string | CliResult | undefined {
   const gate = context.gate;
   const submitted = gate?.reviewedEffect;
   if (unchanged) return submitted ? reviewedEffectChanged(context) : undefined;
   if (date == null) return undefined;
   if (!isCalendarDate(date)) return err("issuemd: cannot issue a reviewed write with an invalid date\n", 2);
   if (!dryRun && !submitted) return reviewedEffectChanged(context);
-  const version = submitted?.version ?? (localEffect !== undefined ? "r2" : "r1");
-  if (version === "r2" && localEffect === undefined) return reviewedEffectChanged(context);
-  const prefix = applyToken(context, loaded, version === "r2" ? gate?.ledger : undefined);
-  const token = reviewedLedgerToken(prefix, date, version === "r2" ? localEffect! : content, version);
+  const version = submitted?.version ?? (localEffect?.rebased ? "r3" : localEffect ? "r2" : "r1");
+  const prefix = applyToken(context, loaded, version === "r1" ? undefined : gate?.ledger);
+  if (version === "r3") {
+    const rebased = localEffect?.rebased;
+    if (!rebased) return reviewedEffectChanged(context);
+    const token = rebasedAppendToken(prefix, date, rebased.bytes, rebased.effect);
+    if (submitted?.version === "r3" && !token.endsWith(`-${submitted.hash}-${submitted.prefixBytes}`)) return reviewedEffectChanged(context);
+    return token;
+  }
+  if (version === "r2" && !localEffect) return reviewedEffectChanged(context);
+  const token = reviewedLedgerToken(prefix, date, version === "r2" ? localEffect!.exact : content, version);
   return submitted && !token.endsWith(submitted.hash) ? reviewedEffectChanged(context) : token;
 }
 

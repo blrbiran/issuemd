@@ -17,7 +17,7 @@ import { bodyBlocksFor } from "../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaOccurrences,
-  criteriaAliasRepair, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, historicalCriteriaLabel, insertBlock, insertLines, isProseCriteriaSupplement, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
+  criteriaAliasRepair, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, historicalCriteriaLabel, insertBlock, insertLines, isProseCriteriaSupplement, isSentenceLikeLabel, labelName, padBlock, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";
@@ -46,6 +46,7 @@ import { newestRoundChanges, type RemovedBlock } from "../newest-round.js";
 import { stripSeqStamp } from "../../round-stamps.js";
 import { appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
 import { readSetDigest } from "../../cli-preview.js";
+import { isLocalReview } from "../../cli-token.js";
 import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } from "../reference-definitions.js";
 import type { TailAppendScope } from "../local-append-effect.js";
 
@@ -301,11 +302,12 @@ type ReplaceInput = {
   occurrence: number | undefined;
   /** The body file's lines, normalised, before trimming blank lines. */
   lines: string[];
+  firstInputLine: number;
   dropCriteria: boolean;
   allowArchivedDrop: boolean;
 };
 
-export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, before, occurrence, lines: read, dropCriteria, allowArchivedDrop }) => {
+export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, before, occurrence, lines: read, firstInputLine, dropCriteria, allowArchivedDrop }) => {
   const { file } = snap;
   const { loaded, ledger, warnings } = snap.source;
   const today = () => { const { given, today } = snap.dates(); return given ?? today; };
@@ -339,7 +341,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   if (block) {
     if (append) {
       const currentBody = lines.slice(block.line - 1, block.end);
-      const prepared = prepareAppend(currentBody, incoming, today);
+      const prepared = prepareAppend(currentBody, incoming, today, firstInputLine);
       if ("code" in prepared) return prepared;
       const { addition } = prepared;
       relabeled = prepared.relabeled;
@@ -383,13 +385,16 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         }
         const at = block.line - 1 + chosen.line;
         if (snap.dryRun) appendLocation = `append in #${idText} (heading L${block.line}) before **${wanted}** at L${at}\n`;
-        const candidate = insertBlock(lines, at, addition);
+        const padded = padBlock(addition, lines[at - 2], lines[at - 1]);
+        const candidate = insertLines(lines, at, padded);
         const candidateLedger = parseLedger(candidate.join("\n"));
         const candidateBlock = bodyBlocksFor(candidateLedger, idText)[0];
         if (!candidateBlock) return err("issuemd body: could not locate the body after inserting\n", 3);
         const candidateBody = candidate.slice(candidateBlock.line - 1, candidateBlock.end);
-        const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1);
-        if (duplicate) return err(duplicate, 2);
+        const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1, {
+          at: at - candidateBlock.line + 1, padded, inputLine: prepared.inputLine,
+        });
+        if (duplicate) return duplicate;
         // Judge the body as it will be written, stamps included (round 41
         // E2): the stamp is what marks the inserted text as its own round.
         const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
@@ -417,7 +422,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         roundStamp = edit.stamp;
         if (edit.stamp.stripped > 0) stampCounts = { restored: 0, dropped: 0, stripped: edit.stamp.stripped };
         lines = insertLines(lines, edit.at + 1, edit.added);
-        if ((snap.dryRun || snap.context.gate?.reviewedEffect?.version === "r2") && !edit.stamp.note && !edit.stamp.protectedHead &&
+        if ((snap.dryRun || isLocalReview(snap.context.gate)) && !edit.stamp.note && !edit.stamp.protectedHead &&
             !incoming.some((line) => /[<>]/u.test(line))) {
           localAppend = { id: idText, at: edit.at, lines: edit.added };
         }
@@ -845,6 +850,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
         return problem ? `conservation check failed: ${problem}` : undefined;
       },
       archiveSummary: true,
+      previewPointerLines: json,
     },
     archiveReceipt: { extra, batchLine },
   };

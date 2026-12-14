@@ -227,11 +227,9 @@ function closeNotesToArchive(context: RunContext, rest: string[], v: Values): Cl
 }
 
 function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
-  if (value == null) return err(`${missing} (N ≥ 1): the newest N close notes of each id stay in 附录; there is no default\n`, 2);
+  if (value == null) return err(`${missing} (N ≥ 0; 0 for closed rows only): the newest N close notes of each id stay in 附录; there is no default\n`, 2);
   if (!/^\d{1,6}$/.test(value)) return err(`issuemd: --keep-latest expects a whole number, got '${value}'\n`, 2);
-  const keepLatest = Number(value);
-  if (keepLatest < 1) return err("issuemd: keep-latest 0 would move every close note; N must be at least 1, so the newest note stays in 附录\n", 2);
-  return keepLatest;
+  return Number(value);
 }
 
 export function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
@@ -264,9 +262,13 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   // on every result and replans a v3 apply after a pre-publication race.
   const plan = v["if-plan"];
   const manifest = v["criteria-manifest"];
+  const zero = /^keep-latest=0{1,6}$/u.test(v["close-notes"] ?? "");
+  const mixedZero = zero && (v.bodies != null || !!v.section?.length || manifest != null);
   return executeWrite(context, file, !!v["dry-run"], {
     guard: dryRunOrIfPlan(verb),
     sourceGate: false,
+    ...(zero && plan != null ? { stalePlanning: `${verb}: the reviewed zero-retention plan can no longer be applied; re-run --dry-run\n` } : {}),
+    ...(mixedZero ? { readSet: () => archiveReadSet(file) } : {}),
     ...(manifest != null ? { open: { manifest, verb, kind: "compact" as const } } : {}),
     planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },
   }, planCompact, { thunk: () => compactInput(context, v) });

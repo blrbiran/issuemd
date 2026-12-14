@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { explicitReviewRoundKey } from "../compaction.js";
+import type { ParsedIfUnchanged } from "../cli-token.js";
 import { diagnosticsBeyond } from "../diagnostic-key.js";
 import { bodyBlocksFor } from "../document-index.js";
 import type { EditSource } from "../edit-plan.js";
 import { parseId, spanCovers, type IdSpan } from "../issue-id.js";
-import { archiveMasks, type Diagnostic } from "../ledger.js";
-import { stripSeqStamp, visibleStamp } from "../round-stamps.js";
+import { archivedPointers, archiveMasks, inPlaceMarkers, type Diagnostic } from "../ledger.js";
+import { bodyLabels, labelName } from "../ledger-edit.js";
+import { maxStampSeq, stampLine, stripSeqStamp, visibleStamp } from "../round-stamps.js";
 
 /** The planner proposes the lines after this 1-based source line. Not proof. */
 export type TailAppendScope = { id: string; at: number; lines: readonly string[] };
@@ -44,8 +48,73 @@ function visibleInsertion(ledger: Ledger, at: number, lines: readonly string[]):
   return stamped;
 }
 
+type RebasedEffect = { bytes: number; effect: string; seq: number };
+export type LocalAppendEffect = { exact: string; rebased?: RebasedEffect };
+
+function explicitHead(line: string) {
+  const stamp = visibleStamp(line);
+  if (!stamp) return;
+  const stripped = stripSeqStamp(line);
+  const match = /^\*\*([^*]+)\*\*(?:[:：]|$)/u.exec(stripped);
+  if (!match || stampLine(stripped, stamp) !== line) return;
+  const label = labelName(match[1]!);
+  const round = explicitReviewRoundKey(label);
+  if (round === undefined) return;
+  return { label, round, stamp, stripped };
+}
+
+/** The first rebase contract deliberately excludes any detached stamp source. */
+function rebasableEffect(ledger: Ledger, id: string, heading: number, body: string[], afterSeam: string[], inserted: readonly string[],
+  row: string, format: unknown, eol: string, baselineBytes?: number): RebasedEffect | undefined {
+  const start = inserted.findIndex((line) => line.trim() !== "");
+  if (start !== 1 || inserted[0] !== "" || !inserted.at(-1)?.trim()) return;
+  const pending = explicitHead(inserted[start]!);
+  if (!pending || inserted.slice(start + 1).some((line) => /^\s*\*\*/u.test(line) || visibleStamp(line))) return;
+  if (ledger.sections.some(({ title }) => title === `Evidence from Issue #${id}`) ||
+      archivedPointers(ledger).some((marker) => marker.kind === "body" && marker.id === id) ||
+      inPlaceMarkers(ledger).some((marker) => marker.kind === "evidence" && !marker.inKeptBody && marker.id === id)) return;
+
+  let prefixCount = body.length;
+  if (baselineBytes !== undefined) {
+    let bytes = 0;
+    const end = body.findIndex((line, index) => {
+      bytes += Buffer.byteLength(line) + (index === 0 ? 0 : eol.length);
+      return bytes >= baselineBytes;
+    });
+    if (end < 0 || bytes !== baselineBytes || !body[end]?.trim()) return;
+    prefixCount = end + 1;
+  }
+  const prefix = body.slice(0, prefixCount);
+  const suffix = body.slice(prefixCount);
+  const labels = new Set<string>();
+  const rounds = new Set<string>();
+  for (const { label } of bodyLabels(prefix, 1, prefix.length)) {
+    labels.add(label);
+    const round = explicitReviewRoundKey(label);
+    if (round !== undefined) rounds.add(round);
+  }
+  let seq = maxStampSeq(prefix);
+  if (suffix.length > 0) {
+    if (suffix[0] !== "" || !explicitHead(suffix[1] ?? "") || !visibleInsertion(ledger, heading - 1 + prefixCount, suffix)) return;
+    for (const [index, line] of suffix.entries()) {
+      if (!/^\s*\*\*/u.test(line) && !visibleStamp(line)) continue;
+      const head = explicitHead(line);
+      if (!head || suffix[index - 1] !== "" || head.stamp.seq !== seq + 1 || labels.has(head.label) || rounds.has(head.round)) return;
+      seq = head.stamp.seq;
+      labels.add(head.label);
+      rounds.add(head.round);
+    }
+  }
+  if (labels.has(pending.label) || rounds.has(pending.round) || pending.stamp.seq !== seq + 1) return;
+  const prefixText = prefix.join(eol);
+  const bytes = Buffer.byteLength(prefixText);
+  const sha = createHash("sha256").update(prefixText, "utf8").digest("hex");
+  const fixedInsertion = inserted.map((line, index) => index === start ? pending.stripped : line);
+  return { bytes, seq: pending.stamp.seq, effect: JSON.stringify([id, row, format, sha, afterSeam, fixedInsertion, pending.stamp.date]) };
+}
+
 /** Prove a single insertion against the finished, serialized ledger. */
-export function localAppendEffect(source: EditSource, final: Final, { id, at, lines }: TailAppendScope): string | undefined {
+export function localAppendEffect(source: EditSource, final: Final, { id, at, lines }: TailAppendScope, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
   const { loaded, ledger, warnings } = source;
   const oldText = loaded.serialized?.content;
   if (oldText == null || !lines.length || !visibleInsertion(final.parsed, at, lines)) return undefined;
@@ -80,5 +149,9 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
       !final.content.endsWith(oldText.slice(end))) return undefined;
   const row = loaded.lines[before.row.line - 1]!;
   const body = loaded.lines.slice(before.body.line - 1, before.body.end).join(doc.eol);
-  return JSON.stringify([id, doc.bom, doc.eol, doc.finalNewline, row, body, Buffer.byteLength(oldText.slice(heading, end)), insertion]);
+  const format = [doc.bom, doc.eol, doc.finalNewline];
+  const exact = JSON.stringify([id, ...format, row, body, Buffer.byteLength(oldText.slice(heading, end)), insertion]);
+  const rebased = reviewed && reviewed.version !== "r3" ? undefined : rebasableEffect(ledger, id, before.body.line,
+    loaded.lines.slice(before.body.line - 1, at), loaded.lines.slice(at, before.body.end), lines, row, format, doc.eol, reviewed?.prefixBytes);
+  return { exact, ...(rebased ? { rebased } : {}) };
 }

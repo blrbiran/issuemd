@@ -358,7 +358,8 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
       if (!item) { byteCursor.endPayloadDigest?.(); return { problem: truncated }; }
       payloadEnd = item.end;
       const raw = item.bytes;
-      nonBlank ||= raw.some((byte) => byte !== 0x20 && byte !== 0x09 && byte !== 0x0d);
+      // Keep the cheap ASCII case, but agree with the buffered parser for Unicode whitespace.
+      nonBlank ||= raw.some((byte) => byte > 0x20 && byte < 0x7f) || raw.toString("utf8").trim() !== "";
       breaksFence ||= byteTildeRun(raw) >= fence.length;
       cr ||= raw.includes(0x0d);
       if (observe) {
@@ -409,12 +410,12 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
 type FrameScan<T> = { ledger?: string; frames: T[]; problems: ArchiveProblem[]; tornTail?: number; duplicates: number };
 
 /** Scan both storage views with the same grammar and ordered damage recovery. */
-function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver, headingOffsets?: number[]): FrameScan<T> {
-  return scanFramesWith(cursor, collect, project, observe, false, headingOffsets)!;
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver, headingOffsets?: number[], onPhysicalFrame?: (frame: FrameMeta) => void): FrameScan<T> {
+  return scanFramesWith(cursor, collect, project, observe, false, headingOffsets, onPhysicalFrame)!;
 }
 
 /** `failFast` stops at the first damaged frame so a byte scan can hand the whole file to indexed recovery. */
-function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, headingOffsets?: number[]): FrameScan<T> | undefined {
+function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, headingOffsets?: number[], onPhysicalFrame?: (frame: FrameMeta) => void): FrameScan<T> | undefined {
   let ledger: string | undefined;
   let line = 1;
   const first = cursor.offset;
@@ -453,6 +454,7 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
       continue;
     }
     const { frame, payload } = read;
+    onPhysicalFrame?.(frame);
     if (damage) problems.push(damage);
     damage = undefined;
     if (!(FRAME_KINDS as readonly string[]).includes(frame.kind)) {
@@ -776,6 +778,7 @@ export function withArchiveManifestOffsets<T>(
   ledgerPath: string,
   consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
   observe?: PayloadObserver,
+  onPhysicalFrame?: (frame: FrameMeta) => void,
 ): { read: ManifestRead<T>; offsets: number[] } {
   const missing = (problem: string): { read: { problem: string }; offsets: number[] } => ({ read: { problem }, offsets: [] });
   const location = archiveLocation(ledgerPath);
@@ -789,7 +792,7 @@ export function withArchiveManifestOffsets<T>(
         ...frame,
         // W278 checks where a section moved from; other kinds carry no heading key.
         ...(heading !== undefined && frame.kind === "section" ? { heading } : {}),
-      }), observe, headingOffsets);
+      }), observe, headingOffsets, onPhysicalFrame);
       const manifest: ArchiveManifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
@@ -817,6 +820,22 @@ export function withArchiveManifestOffsets<T>(
   } catch (error) {
     return { read: archiveReadFailure(name, error), offsets: [] };
   }
+}
+
+/** Physical duplicates are ambiguous for exact recovery, even when normal reads deduplicate them. */
+export function readUniqueSectionFrame(ledgerPath: string, key: string, sha256: string) {
+  let count = 0;
+  let match: FrameMeta | undefined;
+  return withArchiveManifestOffsets(ledgerPath, (_manifest, loadPayload) => {
+    if (count !== 1 || !match) return { count };
+    const { payloadStart: _start, payloadEnd: _end, ...identity } = match;
+    return { count, frame: { ...identity, payload: loadPayload(match) } };
+  }, undefined, (frame) => {
+    if (frame.kind === "section" && frame.key === key && frame.sha256 === sha256) {
+      count++;
+      match ??= frame;
+    }
+  }).read;
 }
 
 function entriesName(ledgerPath: string, ino: number | bigint): string | undefined {

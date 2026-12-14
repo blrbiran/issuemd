@@ -26,7 +26,7 @@ export type Document = {
   stat: SnapshotIdentity;
 };
 
-function sameSnapshot(a: ExpectedStat, b: ExpectedStat): boolean {
+export function sameSnapshot(a: ExpectedStat, b: ExpectedStat): boolean {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
     a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 }
@@ -100,6 +100,8 @@ export function writeAtomically(
   stillOwned?: () => boolean,
   /** Verify expensive dependencies before the final source CAS, on every retry. */
   verifyDependencies?: () => boolean,
+  /** Last dependency check, after source CAS and lock ownership but before rename. */
+  finalDependencies?: () => boolean,
 ): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
   // The bytes, not the stat fields, decide: on real Windows the stat fields
   // can match a different file of the same size and mtime (CI run
@@ -129,6 +131,7 @@ export function writeAtomically(
       const now = currentFile(path);
       if (!now?.isFile() || !sameSnapshot(expected, now) || currentSha(path) !== expected.sha256) return { ok: false as const, stale: true as const };
       if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
+      if (finalDependencies && !finalDependencies()) return { ok: false as const, lockLost: true as const };
       return undefined;
     });
     if (refused) return refused;

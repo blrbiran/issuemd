@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
@@ -82,6 +82,121 @@ test.each(["<!-- unterminated comment", "```text\nunterminated fence"])(
     expect(readFileSync(file, "utf8")).toBe(source);
     expect(readFileSync(target, "utf8")).toBe(before);
   });
+
+test("verified numeric retirement keeps its rows if the export disappears before ledger replacement", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "numeric.md");
+  const args = ["expunge", file, "1", "5", "--to", target];
+  const p = await run([...args, "--dry-run", "--json"]);
+  expect(p.code).toBe(0);
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const saved = join(dirname(file), "observed-numeric.md");
+  const older = __setTestHook((stage) => {
+    if (stage === "expunge-target-verified") renameSync(target, saved);
+  });
+  try {
+    const result = await run([...args, "--if-unchanged", JSON.parse(p.stdout).ifUnchanged]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("published export changed");
+    expect(readFileSync(file, "utf8")).toBe(canonical);
+    expect(readFileSync(saved, "utf8")).toContain("| 5 |");
+  } finally {
+    __setTestHook(older);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
+test.each(["new inode with the same bytes", "same inode with new bytes"])("numeric retirement refuses final export drift: %s", async (change) => {
+  const file = fixture();
+  const target = join(dirname(file), "numeric.md");
+  const args = ["expunge", file, "1", "5", "--to", target];
+  const p = await run([...args, "--dry-run", "--json"]);
+  expect(p.code).toBe(0);
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const saved = join(dirname(file), "observed-swap.md");
+  const older = __setTestHook((stage) => {
+    if (stage !== "expunge-final-target-entry") return;
+    const bytes = readFileSync(target);
+    if (change === "new inode with the same bytes") {
+      renameSync(target, saved);
+      writeFileSync(target, bytes);
+    } else {
+      const { atime, mtime } = statSync(target);
+      writeFileSync(saved, bytes);
+      writeFileSync(target, bytes.toString("utf8").replace("rows from issues.md", "rows from issued.md"));
+      // POSIX ctime still records the edit even when the editor restores mtime.
+      if (process.platform !== "win32") utimesSync(target, atime, mtime);
+    }
+  });
+  try {
+    const result = await run([...args, "--if-unchanged", JSON.parse(p.stdout).ifUnchanged]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("published export changed");
+    expect(readFileSync(file, "utf8")).toBe(canonical);
+    const original = readFileSync(saved, "utf8");
+    expect(original).toContain("| 5 |");
+    expect(readFileSync(target, "utf8")).toBe(change === "new inode with the same bytes" ? original : original.replace("rows from issues.md", "rows from issued.md"));
+  } finally {
+    __setTestHook(older);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
+test("numeric retirement does not overwrite an edit made during the final full export check", async () => {
+  const file = fixture();
+  const target = join(dirname(file), "numeric.md");
+  const args = ["expunge", file, "1", "5", "--to", target];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const edited = canonical + "\n\nEditor saved while checking the export.\n";
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const older = __setTestHook((stage) => {
+    if (stage === "expunge-final-target") writeFileSync(file, edited);
+  });
+  try {
+    const result = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    expect(result.code).toBe(4);
+    expect(result.meta?.retry?.reason).toBe("ledger-changed");
+    expect(readFileSync(file, "utf8")).toBe(edited);
+    expect(readFileSync(target, "utf8")).toContain(row5);
+  } finally {
+    __setTestHook(older);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
+
+test.skipIf(skipOnWin32("POSIX rename of a directory containing an open file"))("retirement refuses a target directory moved during the verified export read", async () => {
+  const file = fixture(withSiblings);
+  const directory = join(dirname(file), "destination");
+  const saved = join(dirname(file), "saved");
+  mkdirSync(directory);
+  const target = join(directory, "exact.md");
+  const args = ["expunge", file, "27b", "--to", target];
+  const preview = await run([...args, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  const previous = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  const older = __setTestHook((stage) => {
+    if (stage === "expunge-final-target-read") renameSync(directory, saved);
+  });
+  try {
+    const result = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    expect(result.code).toBe(4);
+    expect(result.meta?.retry?.reason).toBe("plan-changed");
+    expect(readFileSync(file, "utf8")).toBe(withSiblings);
+    expect(readFileSync(join(saved, "exact.md"), "utf8")).toBe(`# Expunged rows from issues.md\n\n${exactExportTable}${row27b}\n`);
+  } finally {
+    __setTestHook(older);
+    if (previous === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previous;
+  }
+});
 
 test("verified suffix retirement keeps its row if the export disappears before ledger replacement", async () => {
   const file = fixture(withSiblings);
@@ -362,8 +477,14 @@ test.each(["directory", "other ledger"])("check reports a bad expunge target: %s
   const checked = await run(["check", file, "--strict", "--json"]);
   expect(checked.code).toBe(0);
   const report = JSON.parse(checked.stdout);
-  expect(report.warnings.find((entry: {code: string}) => entry.code === "W287")?.message).toContain(kind === "directory" ? "regular file" : "somebody-else.md");
+  const warning = report.warnings.find((entry: {code: string}) => entry.code === "W287")?.message;
+  expect(warning).toContain(kind === "directory" ? "regular file" : "somebody-else.md");
   expect(report.expunged[0].exists).toBe(true);
+  if (kind === "other ledger") {
+    expect(warning).not.toContain("restore it (for example from git)");
+    expect(warning).toContain("use the export for 'issues.md'");
+    expect(report.expunged[0]).toMatchObject({ owner: "somebody-else.md", expectedOwner: "issues.md" });
+  }
 });
 
 test("find searches a recorded expunge destination and reports what it read", async () => {

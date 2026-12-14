@@ -9,7 +9,7 @@ import { finalizeCandidate } from "./edit-plan.js";
 import { decodeEvidenceAnchorLine, evidenceRanges, ownerLinks, possibleAnchors } from "./expunge-evidence.js";
 import { resolveExpungeDestination, targetSha256 } from "./expunge-destination.js";
 import { historicExportRecords, verifyExpungeExport, type VerifiedExpungeExport } from "./expunge-to.js";
-import { expungeAttachmentChunk, publishedExpungeTargetMatches, targetTailDiff, type PreparedTarget } from "./expunge.js";
+import { expungeAttachmentChunk, guardPublishedExpungeTarget, targetTailDiff, type PreparedTarget } from "./expunge.js";
 import { readBytesNoFollow } from "./io.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { checkLedger, isAdvisoryWarning, unlinkedEvidence } from "./ledger-check.js";
@@ -257,7 +257,7 @@ export const planRepairExport: Planner<{ id: string; previewOnly: boolean }> = (
       durableDependency: {
         stage: "repair-export-before-ledger-rename",
         replacedReads: [nameFor(path), exportRoute(path).name],
-        matchesPublished: publishedExpungeTargetMatches,
+        guardPublished: guardPublishedExpungeTarget,
       },
     },
   };

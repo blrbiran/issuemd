@@ -63,11 +63,19 @@ export function cmdLimits(context: RunContext, rest: string[], v: Values): CliRe
   });
 }
 
+function titleLineRefusal(verb: "new" | "rename", title: string): CliResult | undefined {
+  return /[\r\n]/u.test(title) ? err(`issuemd ${verb}: title must be one line\n`, 2) : undefined;
+}
+
 export function cmdNew(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (rest.length > 1) return extraArguments("new", rest.slice(1));
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
+  }
+  if (v.title != null) {
+    const multiline = titleLineRefusal("new", v.title);
+    if (multiline) return multiline;
   }
   if (v.title == null || v.title.trim() === "") return err("issuemd new: --title is required\n", 2);
   const title = unescapeCell(v.title.trim().replace(/\s+/g, " "));
@@ -108,6 +116,8 @@ export function cmdRename(context: RunContext, rest: string[], v: Values): CliRe
   if (file == null || idText == null || title == null || rest.length !== 3) {
     return err(`usage: ${COMMANDS.rename.usage}\n`, 2);
   }
+  const multiline = titleLineRefusal("rename", title);
+  if (multiline) return multiline;
   const next = unescapeCell(title.trim().replace(/\s+/g, " "));
   if (next === "") return err("issuemd rename: title must not be empty\n", 2);
   const badTitle = titleProblem(next);

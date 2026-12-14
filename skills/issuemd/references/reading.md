@@ -119,6 +119,16 @@ Use `--body-only` when you need text ready for `--body-file`. For an open issue 
 
 A multi-id row may keep one body under any of its ids (a comma row under any listed id, a range row under any id it covers). `show` still finds it for the other ids, but says so: `body.id` is the issue the text belongs to, `body.inherited: true` marks a borrowed body, `criteriaFrom` names the owner, and text mode prints `note: the body shown belongs to #N`. `check` still reports E102 for an id with no body of its own.
 
+## Read an orphaned section frame
+
+When `check --json` lists a section in `archive.orphanFrames`, use its `key` and full `sha256`:
+
+```bash
+issuemd read FILE --orphan-section KEY SHA256 --json
+```
+
+JSON returns `payloadLines` and the archive location. Without `--json`, stdout is the payload itself, with a final LF. The frame heading supplies `title` as a hint; it does not prove where the section used to sit. This is read-only: no pointer is created or removed. A duplicate frame or a live section pointer with that identity is refused; for the latter use `read FILE "TITLE" --archived`.
+
 <a id="counts"></a>
 ## Counts, filters and versions
 
