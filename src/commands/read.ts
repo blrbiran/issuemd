@@ -274,6 +274,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const ledgerPath = v["include-expunged"] && file !== "-" ? realpathSync(file) : undefined;
   const exportHits = v["include-expunged"] ? findExpungeExports(ledger,
     ledgerPath === undefined ? undefined : { dir: dirname(ledgerPath), name: basename(ledgerPath) }, pattern, !!v.json || !!v.positions) : undefined;
+  let sourceArchiveHits: Set<string> | undefined;
   if (file === "-") {
     matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
     scope = findScope(ledger, { frames: 0, skipped: false }, exportHits?.targets);
@@ -287,6 +288,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     matches = findLedgerText(ledger, pattern, allPositions);
     const archiveFrom = matches.length;
     const seen = new Set<string>();
+    const matchingFrames = exportHits?.frames.size ? new Set<string>() : undefined;
     const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
     const read = withArchiveManifest(ledgerFilePath(file), (manifest) => {
       const name = manifest.name ?? archiveNameHint(file);
@@ -312,6 +314,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
         if (seen.has(identity)) return;
         const columns = findColumns(text, pattern, text, undefined, allPositions);
         if (!columns.length) return;
+        matchingFrames?.add(identity);
         if (frame.kind === "section") {
           late.push({ key: frame.key, sha256: frame.sha256, line: frame.line, index, text, columns });
           return;
@@ -322,6 +325,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       frame(frame) { seen.add(`${frame.kind}\0${frame.key}\0${frame.sha256}`); },
     });
     if ("value" in read) {
+      sourceArchiveHits = matchingFrames;
       scope = findScope(ledger, { frames: read.value.frames, skipped: false }, exportHits?.targets);
     } else {
       const skipped = read.missing !== true && (read.name != null || read.problem != null);
@@ -331,7 +335,16 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   }
   // Recorded exports come last: the ledger, then its archive, then the files
   // the ledger says it retired rows into (dogfood #340).
-  for (const hit of exportHits?.matches ?? []) matches.push(hit);
+  if (exportHits) {
+    const byPath = sourceArchiveHits?.size ? new Map(exportHits.targets.map((target) => [target.path, target])) : undefined;
+    for (const hit of exportHits.matches) {
+      const frame = exportHits.frames.get(hit);
+      if (frame !== undefined && sourceArchiveHits?.has(frame)) {
+        const target = byPath?.get(hit.file!);
+        if (target?.matches != null) target.matches--;
+      } else matches.push(hit);
+    }
+  }
   const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings: v.json ? warnings.map(advisoryWarningJson) : warnings }, scope, matches };
   let stderr = structureNote(errors);
   if (!v.json) {

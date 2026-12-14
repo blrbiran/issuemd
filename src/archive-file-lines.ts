@@ -33,6 +33,8 @@ export function readArchiveBytes(fd: number, start: number, length: number): Buf
   return bytes;
 }
 
+export class ArchiveLineLimit extends Error {}
+
 /** A fixed read window; a line crossing windows retains only its own fragments. */
 export class ArchiveFileLines implements ArchiveCursor {
   offset = 0;
@@ -68,7 +70,8 @@ export class ArchiveFileLines implements ArchiveCursor {
     return digest === undefined ? "" : digest.digest("hex");
   }
 
-  constructor(private readonly source: number | ((start: number, length: number) => Buffer), private readonly size: number) {
+  constructor(private readonly source: number | ((start: number, length: number) => Buffer), private readonly size: number,
+    private readonly maxLineBytes = Infinity) {
     if (size) this.fill();
     this.bom = this.chunk[0] === 0xef && this.chunk[1] === 0xbb && this.chunk[2] === 0xbf;
     if (this.bom) this.offset = 3;
@@ -113,6 +116,7 @@ export class ArchiveFileLines implements ArchiveCursor {
       const lf = this.chunk.indexOf(LF, from);
       const part = this.chunk.subarray(from, lf === -1 ? this.chunk.length : lf);
       this.offset += part.length;
+      if (this.offset - start > this.maxLineBytes) throw new ArchiveLineLimit("archive line exceeds the read budget");
       if (lf !== -1 || this.offset === this.size) {
         const end = this.offset;
         if (lf !== -1) this.offset++;

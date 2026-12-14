@@ -37,7 +37,7 @@ import type { CommitOptions } from "../cli-commit.js";
 import { reviewedStampArchive } from "./reviewed-ledger.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
-import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
+import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, requireIntactExportRoutes, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ArchivePointers = NonNullable<NonNullable<Parameters<typeof prepareArchive>[1]>["pointers"]>;
@@ -183,7 +183,8 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     : how.loadOnly ? { source: loadOnly(context, file, how.ifUnchanged) }
     : { source: openLedger(context, file, how.ifUnchanged) };
   if ("code" in opened) return opened;
-  const { source, captured, criteria, compact } = opened;
+  const { captured, criteria, compact } = opened;
+  const source = requireIntactExportRoutes(opened.source);
   if ("code" in source) return source;
   let identity: string | undefined;
   let identityKey: { real: string; parent: string } | undefined;

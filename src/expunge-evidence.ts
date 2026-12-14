@@ -1,16 +1,14 @@
 import { indexFrameLookup, type ArchiveRead, type Frame } from "./archive-file.js";
 import { reliedPointers } from "./archive-edit-plans.js";
-import { archiveInventory, archivedPointers, evidenceHeadingId, htmlBlockLines, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
-import { bodyVisibility, fencedLines } from "./ledger-edit.js";
-import { inlineCodeRangesInDocument } from "./scan.js";
+import { archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
+import { evidenceFenceEnd, generatedEvidenceDefinition as definition, ownerLinks } from "./expunge-closure.js";
+export { ownerLinks };
 
 type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
 type Owned = { id: string; range: Range };
 type Evidence = Owned & { anchor: string; heading: number };
 
-const definition = /^<a id="(issuemd-evidence-([1-9]\d*[a-z]?)(?:-[1-9]\d*)?)"><\/a>$/;
-const generatedLink = /^ {0,3}\*\*[^*\r\n]+\*\*： \[移动证据\]\(#(issuemd-evidence-[\w-]+)\)$/;
 const refuse = ({ id, heading }: Evidence, reason: string) => `#${id} has moved evidence at L${heading}; ${reason}. Keep the row and review its evidence`;
 
 /** Only the literal envelope written by move-evidence is eligible to move. */
@@ -37,11 +35,8 @@ export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): E
       return refuse(item, "the generated anchor, heading or fence does not match its owner");
     }
     const limit = Math.min(section.line_end, appendix.line_end);
-    let close = at + 3;
-    for (; close < limit && lines[close] !== open; close++) {
-      if (lines[close]!.includes(open)) return refuse(item, "the evidence fence has an ambiguous closing line");
-    }
-    if (close === at + 3 || close >= limit) return refuse(item, "the evidence fence has no provable payload and closing line");
+    const close = evidenceFenceEnd(lines, at + 2, limit);
+    if (typeof close !== "number") return refuse(item, close.problem);
     for (let next = close + 1; next < limit; next++) {
       if (lines[next]!.trim() === "") continue;
       // The anchor introducing the next generated H3 precedes that heading,
@@ -55,22 +50,6 @@ export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): E
     out.push(item);
   }
   return out;
-}
-
-/** A proof starts only at an actual visible link written by move-evidence. */
-export function ownerLinks(lines: string[]): { anchor: string; offset: number }[] {
-  const fenced = fencedLines(lines, true);
-  const visible = bodyVisibility(lines, fenced);
-  const html = htmlBlockLines(visible.text, fenced, visible.hidden, false);
-  const hidden = html.map((isHtml, index) => isHtml || fenced[index]! || visible.hidden[index]!);
-  const code = inlineCodeRangesInDocument(visible.text, hidden);
-  return lines.flatMap((line, offset) => {
-    if (hidden[offset] || visible.text[offset] !== line) return [];
-    const anchor = generatedLink.exec(line)?.[1];
-    const linkAt = line.lastIndexOf("[移动证据]");
-    if (code.get(offset)?.some(([from, to]) => from <= linkAt && linkAt < to)) return [];
-    return anchor ? [{ anchor, offset }] : [];
-  });
 }
 
 export function decodeEvidenceAnchorLine(line: string): string {

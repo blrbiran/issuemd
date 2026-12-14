@@ -29,14 +29,14 @@ export { resolveExpungeDestination };
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type ArchiveRead } from "./archive-file.js";
+import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type ArchiveRead, type FrameIdentity } from "./archive-file.js";
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
-  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, lostRecordLines, lostRecordOwner,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, LOST_RECORD, lostRecordLines, lostRecordOwner,
   archiveMasks, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
@@ -61,6 +61,8 @@ type ExpungePlan = {
   attachments: Attachment[];
   /** 1-based source line ranges the attachments occupied (for the write gates' allow-lists). */
   removed: Range[];
+  /** Ordered exact dependencies for a self-contained export. Numbers and suffixes never share ownership. */
+  frameProofs?: ReadonlyMap<string, FrameIdentity[]>;
 };
 
 /**
@@ -70,7 +72,7 @@ type ExpungePlan = {
  * marker stays as it is. An id with no row that the marker names is "already
  * expunged" (exit 2).
  */
-export function planExpunge(ledger: Ledger, file: string, ids: readonly string[], readArchive: () => ArchiveRead): ExpungePlan | ExpungeRefusal {
+export function planExpunge(ledger: Ledger, file: string, ids: readonly string[], readArchive: () => ArchiveRead, proveExport = false): ExpungePlan | ExpungeRefusal {
   const marker = expungedIds(ledger);
   if (marker.problems.length > 0) {
     const at = marker.problems.map(({ line }) => `L${line}`).join(", ");
@@ -84,6 +86,10 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     if (!parsed) return { error: `'${given}' is not an issue id`, code: 2 };
     wanted.set(exactKey(parsed), parsed);
     if (wanted.size > ID_MARKER_LIMIT) return { error: `expunge selects more than ${ID_MARKER_LIMIT} ids`, code: 2 };
+  }
+  if (proveExport) {
+    const loss = lostRecordLines(ledger).find((record) => wanted.has(lostRecordOwner(record) ?? ""));
+    if (loss) return { code: 3, error: `recorded archive loss at L${loss.line} prevents a complete export; restore the evidence first` };
   }
   const selected = new IdSet([...wanted.values()].map(singletonSpan));
   const holders = new Map<string, { row: LedgerRow; span: IdSpan; table: "open" | "closed" }>();
@@ -159,7 +165,19 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     }
     previous.range = { start: previous.range.start, end: Math.max(previous.range.end, current.range.end) };
   }
-  const proof = verifyRemovedPointers(attachmentFacts, exclusive, readArchive);
+  const frameProofs = proveExport ? new Map<string, FrameIdentity[]>() : undefined;
+  if (frameProofs && exclusive.length) {
+    const masks = archiveMasks(ledger.lines);
+    for (const { id, range } of exclusive) for (let at = range.start - 1; at < range.end; at++) {
+      const raw = ledger.lines[at]!;
+      if (masks.fenced[at] || masks.rawHtml[at] || masks.comments[at]) continue;
+      if (LOST_RECORD.test(raw)) return { code: 3, error: `#${id} attachment records archive loss at L${at + 1}` };
+      if (/^ {0,3}<!-- issuemd:archived(?:\b|$)/u.test(raw) && !attachmentFacts.pointers.has(at + 1)) {
+        return { code: 3, error: `#${id} has a malformed or unowned archive pointer at L${at + 1}` };
+      }
+    }
+  }
+  const proof = verifyRemovedPointers(attachmentFacts, exclusive, readArchive, frameProofs);
   if (proof) return { error: proof, code: 3 };
   const removed = exclusive.map(({ range }) => range);
   const byOwner = new Map<string, Range[]>();
@@ -200,6 +218,7 @@ export function planExpunge(ledger: Ledger, file: string, ids: readonly string[]
     header: [ledger.lines[table.line - 1]!, ledger.lines[table.line]!],
     attachments,
     removed,
+    ...(frameProofs ? { frameProofs } : {}),
   };
 }
 
@@ -329,7 +348,7 @@ function attachmentRanges(ledger: Ledger, facts: ReturnType<typeof indexAttachme
 /** An exact move may remove only its own provably readable pointers. */
 function verifyRemovedPointers(
   facts: ReturnType<typeof indexAttachments>, removed: readonly { id: string; range: Range }[],
-  readArchive: () => ArchiveRead,
+  readArchive: () => ArchiveRead, frameProofs?: Map<string, FrameIdentity[]>,
 ): string | undefined {
   if (removed.length === 0 || facts.pointers.size === 0) return undefined;
   const claims = new Map<string, number>();
@@ -355,6 +374,16 @@ function verifyRemovedPointers(
   const archive = readArchive();
   const lookup = archive.parsed && !archive.problem && archive.parsed.problems.length === 0 && archive.parsed.tornTail == null
     ? indexFrameLookup(archive.parsed) : undefined;
+  const known = new Set<string>();
+  const keep = (owner: string, { kind, key, sha256 }: FrameIdentity) => {
+    if (!frameProofs) return;
+    const identity = `${kind}\0${key}\0${sha256}`;
+    if (known.has(identity)) return;
+    known.add(identity);
+    const prior = frameProofs.get(owner);
+    if (prior) prior.push({ kind, key, sha256 });
+    else frameProofs.set(owner, [{ kind, key, sha256 }]);
+  };
   for (const pointer of leaving) {
     const { kind, key, sha16, line, appendix, labelled } = pointer;
     const match = lookup?.(kind, key, sha16);
@@ -363,22 +392,29 @@ function verifyRemovedPointers(
         (kind === "close-note" && (!labelled || !parseMovedNotePayload(key, match.frame.payload)))) {
       return `archive pointer ${kind} ${key} at L${line} cannot be verified uniquely (W278); repair it before expunging`;
     }
+    keep(exactKey(frameIssueId(kind, key)!), match.frame);
     // A backed-up body can contain the only remaining in-place pointers to
     // evidence. Its own hash proves the pointer bytes, not the target frames.
     const { payload } = match.frame;
-    if (kind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived "))) continue;
+    if (kind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived ") ||
+        (frameProofs && (/^ {0,3}<!-- issuemd:archived(?:\b|$)/u.test(line) || LOST_RECORD.test(line))))) continue;
     const { fenced, comments, rawHtml } = archiveMasks(payload);
     const nested = new Set<string>();
     for (const [at, text] of payload.entries()) {
       if (fenced[at] || comments[at] || rawHtml[at]) continue;
+      if (frameProofs && LOST_RECORD.test(text)) return `archive body #${key} records archive loss; restore the evidence before exporting`;
       const pointer = parseArchivedMarker(text);
-      if (!pointer) continue;
+      if (!pointer) {
+        if (frameProofs && /^ {0,3}<!-- issuemd:archived(?:\b|$)/u.test(text)) return `archive body #${key} has a malformed archive pointer`;
+        continue;
+      }
       const { kind: targetKind, id, sha16: targetSha } = pointer;
       const target = targetKind === "evidence" && id === key ? lookup?.(targetKind, id, targetSha) : undefined;
       if (nested.has(targetSha) || !target || !("frame" in target)) {
         return `archive body #${key} contains an unverifiable ${targetKind} pointer to #${id} (W278); repair it before expunging`;
       }
       nested.add(targetSha);
+      keep(key, target.frame);
     }
   }
   return undefined;

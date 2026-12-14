@@ -407,15 +407,26 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   return { frame: { kind, key, sha256, date, line, end: line + size + 4, heading: heading.text, payloadStart, payloadEnd }, payload };
 }
 
+/** Validate one exact embedded frame with the archive grammar and no payload materialization. */
+export function readEmbeddedArchiveFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number): FrameIdentity | { problem: string } {
+  if (!heading.text.startsWith("### ")) return { problem: "embedded frame heading is missing" };
+  const read = readFrame(cursor, heading, line, false);
+  if ("problem" in read) return read;
+  const { kind, key, sha256 } = read.frame;
+  return (FRAME_KINDS as readonly string[]).includes(kind) ? { kind, key, sha256 } : { problem: "unknown embedded archive frame kind" };
+}
+
+type EnvelopeRange = { start: number; end: number };
+type PhysicalFrameObserver = (frame: FrameMeta, envelope: EnvelopeRange) => void;
 type FrameScan<T> = { ledger?: string; frames: T[]; problems: ArchiveProblem[]; tornTail?: number; duplicates: number };
 
 /** Scan both storage views with the same grammar and ordered damage recovery. */
-function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver, headingOffsets?: number[], onPhysicalFrame?: (frame: FrameMeta) => void): FrameScan<T> {
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe?: PayloadObserver, headingOffsets?: number[], onPhysicalFrame?: PhysicalFrameObserver): FrameScan<T> {
   return scanFramesWith(cursor, collect, project, observe, false, headingOffsets, onPhysicalFrame)!;
 }
 
 /** `failFast` stops at the first damaged frame so a byte scan can hand the whole file to indexed recovery. */
-function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, headingOffsets?: number[], onPhysicalFrame?: (frame: FrameMeta) => void): FrameScan<T> | undefined {
+function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: ScannedFrame, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, headingOffsets?: number[], onPhysicalFrame?: PhysicalFrameObserver): FrameScan<T> | undefined {
   let ledger: string | undefined;
   let line = 1;
   const first = cursor.offset;
@@ -454,7 +465,7 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
       continue;
     }
     const { frame, payload } = read;
-    onPhysicalFrame?.(frame);
+    onPhysicalFrame?.(frame, { start: headingStart, end: cursor.offset });
     if (damage) problems.push(damage);
     damage = undefined;
     if (!(FRAME_KINDS as readonly string[]).includes(frame.kind)) {
@@ -776,9 +787,10 @@ export function withArchiveManifest<T>(
  */
 export function withArchiveManifestOffsets<T>(
   ledgerPath: string,
-  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
+  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[], loadEnvelope: (range: EnvelopeRange) => Buffer) => T,
   observe?: PayloadObserver,
-  onPhysicalFrame?: (frame: FrameMeta) => void,
+  onPhysicalFrame?: PhysicalFrameObserver,
+  maxLineBytes?: number,
 ): { read: ManifestRead<T>; offsets: number[] } {
   const missing = (problem: string): { read: { problem: string }; offsets: number[] } => ({ read: { problem }, offsets: [] });
   const location = archiveLocation(ledgerPath);
@@ -786,7 +798,7 @@ export function withArchiveManifestOffsets<T>(
   const { name, dir, ino } = location;
   try {
     const result = withRegularFileNoFollow(join(dir, name), (fd, stat): { read: ManifestRead<T>; headingOffsets: number[] } => {
-      const cursor = new ArchiveFileLines(fd, stat.size);
+      const cursor = new ArchiveFileLines(fd, stat.size, maxLineBytes);
       const headingOffsets: number[] = [];
       const scan = scanFrames(cursor, false, ({ heading, ...frame }) => ({
         ...frame,
@@ -808,6 +820,9 @@ export function withArchiveManifestOffsets<T>(
           const payload = verifiedPayload(readArchiveBytes(fd, frame.payloadStart, frame.payloadEnd - frame.payloadStart), frame.sha256);
           if (!payload) throw unstableArchiveRead();
           return payload;
+        }, ({ start, end }) => {
+          if (!active) throw new Error("archive envelope read outside its descriptor scope");
+          return readArchiveBytes(fd, start, end - start);
         });
         return { read: { name, value } as ManifestRead<T>, headingOffsets };
       } finally {
@@ -820,6 +835,42 @@ export function withArchiveManifestOffsets<T>(
   } catch (error) {
     return { read: archiveReadFailure(name, error), offsets: [] };
   }
+}
+
+/** Copy selected complete frame envelopes without loading other payloads. */
+export function readSelectedArchiveEnvelopes(ledgerPath: string, selected: readonly FrameIdentity[], maxBytes = 64 * 1024 * 1024):
+    { value: string[][] } | { problem: string } {
+  if (!selected.length) return { value: [] };
+  const identity = ({ kind, key, sha256 }: FrameIdentity) => `${kind}\0${key}\0${sha256}`;
+  const matches = new Map(selected.map((frame) => [identity(frame), { count: 0, range: undefined as EnvelopeRange | undefined }]));
+  const result = withArchiveManifestOffsets(ledgerPath, (manifest, _payload, loadEnvelope) => {
+    if (manifest.encoding !== "ok" || manifest.problems.length || manifest.tornTail !== undefined) return { problem: "archive frame scan is not complete" };
+    const ranges: EnvelopeRange[] = [];
+    let bytes = 0;
+    for (const frame of selected) {
+      const { count, range } = matches.get(identity(frame))!;
+      if (count === 0 || range === undefined) return { problem: `${frame.kind} ${frame.key} is missing from the archive` };
+      if (count > 1) return { problem: `${frame.kind} ${frame.key} matches ${count} physical frames` };
+      bytes += range.end - range.start;
+      if (bytes > maxBytes) return { problem: "selected archive envelopes exceed the byte budget" };
+      ranges.push(range);
+    }
+    const lines = ranges.map((range, at) => {
+      const raw = loadEnvelope(range);
+      const cursor = new ArchiveFileLines((offset, length) => raw.subarray(offset, offset + length), raw.length, 1024 * 1024);
+      const head = cursor.next();
+      const frame = head && readEmbeddedArchiveFrame(cursor, head, 1);
+      if (!frame || "problem" in frame || identity(frame) !== identity(selected[at]!) || cursor.next() || cursor.encodingFacts().encoding !== "ok") {
+        throw unstableArchiveRead();
+      }
+      return raw.toString("utf8").replace(/\n$/u, "").split("\n");
+    });
+    return { value: lines };
+  }, undefined, (frame, range) => {
+    const match = matches.get(identity(frame));
+    if (match) { match.count++; match.range ??= range; }
+  }, 1024 * 1024).read;
+  return "value" in result ? result.value : { problem: result.problem ?? "archive is unavailable" };
 }
 
 /** Physical duplicates are ambiguous for exact recovery, even when normal reads deduplicate them. */

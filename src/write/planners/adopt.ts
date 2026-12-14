@@ -12,6 +12,7 @@ import { inventoryCloseNotes } from "../../close-notes.js";
 import { closeNotesPreserved } from "../../close-note-protection.js";
 import { validateSerializedArchive, parseLedger, type Diagnostic } from "../../ledger.js";
 import { checkParsedLedger } from "../../ledger-check.js";
+import { inventoryExpungeTo } from "../../expunge-to.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
 import { adopt, type Decision } from "../../adopt.js";
 import type { Planner } from "../types.js";
@@ -45,6 +46,12 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
   const target = joinDocument(result.lines, loaded.doc);
   if (/\r(?!\n)/.test(target)) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const convertedLedger = parseLedger(target);
+  const sourceProofs = inventoryExpungeTo(sourceLedger).proofRoutes;
+  const convertedProofs = inventoryExpungeTo(convertedLedger).proofRoutes;
+  if (sourceProofs.size !== convertedProofs.size || [...sourceProofs].some(([id, { owner, path, sha256 }]) => {
+    const same = convertedProofs.get(id);
+    return !same || same.owner !== owner || same.path !== path || same.sha256 !== sha256;
+  })) return err("issuemd adopt: refusing to change or lose a required v2 export route\n", 3);
   if (target !== joinDocument(loaded.lines, loaded.doc) && !closeNotesPreserved(sourceLedger, convertedLedger)) {
     return err("issuemd adopt: refusing to write; close note history would change or its boundaries are ambiguous\n", 3);
   }

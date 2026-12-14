@@ -4,7 +4,8 @@ import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdS
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
-import { inventoryExpungeTo, visitExpungeExport } from "./expunge-to.js";
+import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
+import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -693,37 +694,88 @@ export type FindScope = {
   complete: boolean;
 };
 
-type ExpungeTargetHits = { targets: NonNullable<FindScope["expungeTargets"]>; matches: SearchMatch[] };
+type ExpungeTargetHits = { targets: NonNullable<FindScope["expungeTargets"]>; matches: SearchMatch[]; frames: ReadonlyMap<SearchMatch, string> };
+
+const V2_SEARCH_BYTES = 8 * 1024 * 1024;
+const V2_SEARCH_POSITIONS = 250_000;
+
+/** Charge retained text and positions before a verified export's hits can be emitted. */
+function exportSearchBudget(pattern: string, allPositions: boolean, bytes: number, positions: number) {
+  const match = (text: string): boolean | "budget" => {
+    const first = text.indexOf(pattern);
+    if (first < 0) return false;
+    bytes -= Buffer.byteLength(text) + 128;
+    if (bytes < 0) return "budget";
+    for (let at = first; at !== -1;) {
+      if (--positions < 0) return "budget";
+      at = allPositions && pattern.length ? text.indexOf(pattern, at + pattern.length) : -1;
+    }
+    return true;
+  };
+  return { match, remaining: () => ({ bytes, positions }) };
+}
 
 /** Scan each distinct recorded path once, withholding hits until the read is verified. */
 export function findExpungeExports(ledger: Ledger, location: { dir: string; name: string } | undefined, pattern: string, allPositions: boolean): ExpungeTargetHits {
-  const paths = new Map<string, Set<string>>();
+  const paths = new Map<string, { path: string; ids: Set<string>; aliases: Set<string> }>();
   const unretired = new Set<string>();
   const retired = expungedIds(ledger).ids;
-  for (const { path, ids } of inventoryExpungeTo(ledger).records) {
-    const known = paths.get(path) ?? new Set<string>();
-    for (const id of ids) {
-      if (typeof id === "string" && !retired.has(id)) unretired.add(path);
-      known.add(String(id));
-    }
-    paths.set(path, known);
-  }
+  const inventory = inventoryExpungeTo(ledger);
+  const { proofRoutes } = inventory;
   const targets: ExpungeTargetHits["targets"] = [];
+  const readPath = proofRoutes.size && location ? exportReadPaths(location.dir) : (path: string) => path;
+  const v2 = proofRoutesByPath(proofRoutes.values(), readPath);
+  for (const { path, ids } of legacyExportRecords(inventory)) {
+    const key = readPath(path);
+    const known = paths.get(key) ?? { path, ids: new Set<string>(), aliases: new Set<string>() };
+    if (v2.has(key) && location) known.aliases.add(resolve(location.dir, path));
+    for (const id of ids) {
+      if (typeof id === "string" && !retired.has(id)) unretired.add(key);
+      else known.ids.add(String(id));
+    }
+    paths.set(key, known);
+  }
+  for (const [key, routes] of v2) {
+    const known = paths.get(key) ?? { path: routes[0]!.path, ids: new Set<string>(), aliases: new Set<string>() };
+    if (location) for (const route of routes) known.aliases.add(resolve(location.dir, route.path));
+    paths.set(key, { ...known, path: routes[0]!.path });
+  }
   const matches: SearchMatch[] = [];
-  for (const [path, ids] of paths) {
+  const frames = new Map<SearchMatch, string>();
+  let remaining = { bytes: V2_SEARCH_BYTES, positions: V2_SEARCH_POSITIONS };
+  const add = (path: string, text: string, line: number, id: string): SearchMatch => {
+    const columns = findColumns(text, pattern, text, undefined, allPositions);
+    const hit: SearchMatch = { id, table: "expunged", line, where: "expunge", file: path, text, column: columns[0]!, columns };
+    matches.push(hit);
+    return hit;
+  };
+  for (const [key, { path, ids, aliases }] of paths) {
     if (!location) {
       targets.push({ path, status: "not-searched", reason: "stdin has no ledger directory" });
       continue;
     }
-    if (unretired.has(path)) {
+    if (unretired.has(key)) {
       targets.push({ path, status: "skipped", reason: "a recorded suffix id is not retired" });
       continue;
     }
+    const routes = v2.get(key);
+    if (routes) {
+      const budget = exportSearchBudget(pattern, allPositions, remaining.bytes, remaining.positions);
+      const verified = inspectVerifiedExport(key, { owner: location.name, routes, legacy: ids, aliases: [...aliases], match: budget.match });
+      for (const { id, line, text, frame } of verified.hits) {
+        const hit = add(path, text, line, id);
+        if (frame) frames.set(hit, `${frame.kind}\0${frame.key}\0${frame.sha256}`);
+      }
+      if (verified.hits.length) remaining = budget.remaining();
+      const incomplete = verified.proofs.find(({ state }) => state !== "verified" && state !== "legacy-unverified");
+      if (verified.budget) targets.push({ path, status: "not-searched", reason: verified.budget });
+      else targets.push(incomplete ? { path, status: incomplete.state === "not-checked" ? "not-searched" : incomplete.state === "missing" ? "missing" : "skipped", reason: incomplete.reason, matches: verified.hits.length }
+        : { path, status: "searched", matches: verified.hits.length });
+      continue;
+    }
     const start = matches.length;
-    const result = visitExpungeExport(resolve(location.dir, path), location.name, ids, (text, line, id) => {
-      if (!text.includes(pattern)) return;
-      const columns = findColumns(text, pattern, text, undefined, allPositions);
-      matches.push({ id, table: "expunged", line, where: "expunge", file: path, text, column: columns[0]!, columns });
+    const result = visitExpungeExport(resolve(location.dir, key), location.name, ids, (text, line, id) => {
+      if (text.includes(pattern)) add(path, text, line, id);
     });
     if (result.status === "searched") targets.push({ path, ...result, matches: matches.length - start });
     else {
@@ -731,7 +783,7 @@ export function findExpungeExports(ledger: Ledger, location: { dir: string; name
       targets.push({ path, ...result });
     }
   }
-  return { targets, matches };
+  return { targets, matches, frames };
 }
 
 /**
@@ -765,8 +817,9 @@ export function findScope(
   const tableParsed = (table: "open" | "closed") =>
     ledger.sections.some((section) => section.level === 2 && section.title === (table === "open" ? "索引" : "已关闭"));
   const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
+  const destinations = inventoryExpungeTo(ledger);
   const notSearched = exports === undefined
-    ? new Set(inventoryExpungeTo(ledger).records.map(({ path }) => path)).size
+    ? new Set([...legacyExportRecords(destinations).map(({ path }) => path), ...Array.from(destinations.proofRoutes.values(), ({ path }) => path)]).size
     : exports.filter(({ status }) => status === "not-searched").length;
   return {
     summaries: ledger.rows.open.length,
@@ -780,7 +833,7 @@ export function findScope(
     archiveFileSkipped: archive.skipped,
     ...(exports !== undefined ? { expungeTargets: exports } : {}),
     ...(notSearched ? { expungedTargetsNotSearched: notSearched } : {}),
-    complete: notSearched === 0 && (exports?.every(({ status }) => status === "searched") ?? true) &&
+    complete: notSearched === 0 && (exports === undefined || (destinations.proofErrors.length === 0 && exports.every(({ status }) => status === "searched"))) &&
       ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 &&
       tableParsed("open") && tableParsed("closed") && !archive.skipped,
   };

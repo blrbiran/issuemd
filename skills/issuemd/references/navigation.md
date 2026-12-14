@@ -63,6 +63,7 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `E131` | malformed criteria items record | [check-codes.md#e131](check-codes.md#e131) |
 | `E132` | preview token/file/input mismatch | [concurrency.md#e132](concurrency.md#e132) |
 | `E133` | malformed expunged/skipped marker | [check-codes.md#e133](check-codes.md#e133) |
+| `E134` | invalid required v2 export route or proof | [check-codes.md#e134](check-codes.md#e134) |
 | `W201` | body exceeds size limits | [check-codes.md#w201](check-codes.md#w201) |
 | `W202` | short hash pinned in prose | [check-codes.md#w202](check-codes.md#w202) |
 | `W203` | guide points at a missing heading | [check-codes.md#w203](check-codes.md#w203) |
@@ -110,3 +111,4 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `W288` | unclaimed frame, text still present | [check-codes.md#w288](check-codes.md#w288) |
 | `W289` | evidence anchor never referenced | [check-codes.md#w289](check-codes.md#w289) |
 | `W290` | list omitted from criteria | [check-codes.md#w290](check-codes.md#w290) |
+| `W291` | v2 export verification incomplete | [check-codes.md#w291](check-codes.md#w291) |

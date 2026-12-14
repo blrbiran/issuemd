@@ -135,6 +135,9 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const { file, context } = snap;
   const dry = snap.dryRun;
   const { loaded, ledger } = snap.source;
+  if (inventoryExpungeTo(ledger).proofRoutes.size > 0) {
+    return err("issuemd: legacy expunge cannot update a v2 proof ledger; use a build with v2 export publication\n", 3);
+  }
   const { readOrProblem } = snap.archive();
   let archived: ReturnType<typeof readOrProblem> | undefined;
   const readArchive = () => archived ??= readOrProblem();

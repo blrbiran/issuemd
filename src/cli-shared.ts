@@ -16,6 +16,7 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
 import type { ReadSetEntry } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
+import { inventoryExpungeTo } from "./expunge-to.js";
 import { shellQuote } from "./cli-text.js";
 import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
@@ -95,6 +96,13 @@ export function unusableLedger(ledger: ReturnType<typeof parseLedger>): CliResul
   const missing = ledger.errors.filter(({ code }) => code === "E120");
   if (missing.length === 0) return null;
   return err(missing.map(({ code, message }) => `${code}: ${message}`).join("\n") + "\n", 3);
+}
+
+/** Every writer opens through this check; it requires no export file I/O. */
+export function requireIntactExportRoutes<S extends { ledger: ReturnType<typeof parseLedger> }>(source: S | CliResult): S | CliResult {
+  if ("code" in source) return source;
+  const damaged = inventoryExpungeTo(source.ledger).proofErrors[0];
+  return damaged ? err(`issuemd: E134 at L${damaged.line}: ${damaged.message}; restore the export route record before writing\n`, 3) : source;
 }
 
 export const OPTIONS = {
