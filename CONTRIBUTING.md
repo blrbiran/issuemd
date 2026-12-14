@@ -4,7 +4,7 @@ Start with an existing issue or open one for a bug or a feature idea. For a bug,
 
 ## Develop locally
 
-Use Git, Node.js 20 or later with npm, and Bun. CI uses Node.js 24 and Bun 1.3.14. From the root of a clone, run the checks that apply to your change.
+Install Git, Node.js 20 or later with npm, and [Bun](https://bun.sh/docs/installation). CI uses Node.js 24 and Bun 1.3.14. `npm test` checks for Bun before building. IssueMD uses `bun:test`; Vitest cannot run these tests. From the root of a clone, run the checks that apply to your change.
 
 ```bash
 npm ci

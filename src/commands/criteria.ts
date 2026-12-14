@@ -9,7 +9,8 @@ import { planCriteria, planNarrow } from "../write/planners/criteria.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";
 import { provenCellParts } from "../criteria-items-record.js";
-import { isCriteriaLabel, bodyLabels, trimBlank } from "../ledger-edit.js";
+import { bodyLabels, trimBlank } from "../ledger-edit.js";
+import { reviewNoteInput } from "../write/review-note.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, readCriteriaFile } from "./write-shared.js";
@@ -121,8 +122,13 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
   if (v.note != null && v["note-file"] != null) return err("issuemd narrow: choose --note or --note-file\n", 2);
   const inputRefusal = checkPreviewInputs(context, file, "narrow", v, "criteria-file", "note-file");
   if (inputRefusal) return inputRefusal;
-  const input = criteriaInput(context, v, "narrow");
-  if ("code" in input) return input;
+  const replacing = v.criteria != null || v["criteria-file"] != null;
+  if (!replacing && v.status != null) return err("issuemd narrow: use issuemd status to change status without replacing criteria\n", 2);
+  if (!replacing && v.note == null && v["note-file"] == null) {
+    return err("issuemd narrow: pass --criteria TEXT or --criteria-file PATH|- to replace criteria, or --note TEXT or --note-file PATH|- to record a review\n", 2);
+  }
+  const input = replacing ? criteriaInput(context, v, "narrow") : undefined;
+  if (input && "code" in input) return input;
   let noteLines: string[] = [];
   if (v.note != null) {
     if (/[\r\n]/.test(v.note)) return err("issuemd narrow: --note must be one line; use --note-file for more\n", 2);
@@ -132,29 +138,9 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
     if ("code" in read) return read;
     noteLines = trimBlank(read.lines);
   }
-  // A note is a paragraph; a leading `**复核记录**：` label is allowed (SKILL
-  // recommends it), but an inner label or a heading would split the block
-  // (dogfood #170). Only line 1 may be a label, and it must be a review label.
-  // A heading or comment delimiter is refused anywhere; an inner label only
-  // after line 1. Name the offending line: "may not contain labels" without a
-  // line made authors bisect the file (dogfood #184).
-  for (let index = 0; index < noteLines.length; index++) {
-    const line = noteLines[index]!;
-    const label = index > 0 ? [...bodyLabels([line], 1, 1)][0]?.label : undefined;
-    const kind = label ? `a **${label}** label` : /^ {0,3}#{1,2}(?:\s|$)/.test(line) ? "a heading" : /<!--|-->/.test(line) ? "an HTML comment delimiter" : undefined;
-    if (kind) {
-      const snippet = line.trim().slice(0, 40);
-      return err(`issuemd narrow: --note has ${kind} at input L${index + 1}: '${snippet}'; only its first line may be a **label**\n`, 2);
-    }
-  }
-  // A criteria-shaped label would create a competing criteria block; only a
-  // review-style label may open a note.
-  const firstNoteLabel = noteLines.length > 0 ? [...bodyLabels([noteLines[0]!], 1, 1)][0] : undefined;
-  if (firstNoteLabel && isCriteriaLabel(firstNoteLabel.label)) {
-    return err(`issuemd narrow: --note may not open with the criteria label **${firstNoteLabel.label}**; use a review label such as **复核记录**\n`, 2);
-  }
-  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNarrow, {
-    idText, lines: input.lines, ...(input.note ? { note: input.note } : {}), noteLines,
-    ...(firstNoteLabel ? { authorLabel: firstNoteLabel.label } : {}), ...(v.status != null ? { status: v.status } : {}),
+  const review = reviewNoteInput(noteLines, !replacing);
+  if ("code" in review) return review;
+  return executeWrite(context, file, !!v["dry-run"], replacing ? UNGUARDED : { ...UNGUARDED, reviewedLedger: true }, planNarrow, {
+    idText, ...input, noteLines: review.lines, authorLabel: review.authorLabel, status: v.status,
   });
 }

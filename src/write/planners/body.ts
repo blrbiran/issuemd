@@ -16,8 +16,8 @@ import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceM
 import { bodyBlocksFor } from "../../document-index.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
-  bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
-  criteriaAliasRepair, criteriaTextFromOccurrences, insertBlock, insertLines, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
+  bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaOccurrences,
+  criteriaAliasRepair, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, historicalCriteriaLabel, insertBlock, insertLines, isProseCriteriaSupplement, isSentenceLikeLabel, labelName, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";
@@ -646,7 +646,14 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   if (clash) {
     return err(`issuemd body --relabel: **${next}** is already a label of #${idText} (${at(clash.line)}); pick a name that is not in use\n`, 2);
   }
-  if (isCriteriaLabel(wanted) !== isCriteriaLabel(next)) {
+  const chosen = matches[(occurrence ?? 1) - 1]!;
+  const demotion = isCriteriaLabel(wanted) && !isCriteriaLabel(next);
+  const originalBlocks = demotion ? labelBlocksIn(currentBody) : undefined;
+  const sources = originalBlocks && criteriaOccurrencesFromLabelBlocks(originalBlocks);
+  const supplement = sources?.find(({ line }) => line === chosen.line);
+  const safeDemotion = demotion && supplement && isProseCriteriaSupplement(supplement) &&
+    !isPointerLabel(next) && !historicalCriteriaLabel(next) && !!criteriaTextFromOccurrences(sources!);
+  if (isCriteriaLabel(wanted) !== isCriteriaLabel(next) && !safeDemotion) {
     return err(`issuemd body --relabel: **${wanted}** → **${next}** would ${isCriteriaLabel(wanted) ? "turn criteria into plain text" : "make plain text criteria"}; ` +
       `changing which block is the criteria goes through issuemd body ${shellQuote(file)} ${idText} --body-file PATH (review it there)\n`, 2);
   }
@@ -655,7 +662,6 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
     const locations = repair.candidates.map(({ line, label }) => `L${line} **${label}**`).join(", ");
     return err(`issuemd body --relabel: competing criteria at ${locations}; review the current criteria first; nothing written\n`, 2);
   }
-  const chosen = matches[(occurrence ?? 1) - 1]!;
   const index = block.line - 1 + chosen.line - 1;
   const changed = relabelLine(lines[index]!, wanted, next);
   if (changed === undefined) {
@@ -668,9 +674,23 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   if (JSON.stringify([...bodyLabels(after, 1, after.length)]) !== JSON.stringify(expected)) {
     return err(`issuemd body --relabel: **${next}** would not read back as a label on ${at(chosen.line)}; nothing written\n`, 2);
   }
+  if (safeDemotion && originalBlocks) {
+    // Merely recognizing the new heading is not enough: a different label
+    // grammar can give surrounding prose to a different block.
+    const actual = labelBlocksIn(after);
+    const wantedBlocks = originalBlocks.map(({ label, line, inline, lines }) =>
+      ({ label: line === chosen.line ? next : label, line, inline, payload: lines.slice(1) }));
+    const actualBlocks = actual.map(({ label, line, inline, lines }) => ({ label, line, inline, payload: lines.slice(1) }));
+    const boundaryFacts = (body: string[]) => [criteriaContinuation(body), criteriaBoundaryHints(body), criteriaCandidates(body)];
+    if (JSON.stringify(wantedBlocks) !== JSON.stringify(actualBlocks) ||
+        JSON.stringify(boundaryFacts(currentBody)) !== JSON.stringify(boundaryFacts(after))) {
+      return err(`issuemd body --relabel: the change would alter a criteria or body boundary at ${at(chosen.line)}; nothing written\n`, 2);
+    }
+  }
   return {
     change: { edits: [{ line: index + 1, text: changed }] },
-    gate: { receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**`, previewReceipt: `#${idText} ${at(chosen.line)} relabel **${wanted}** → **${next}**` },
+    ...(safeDemotion ? { requiresFullToken: needsFullToken("issuemd body --relabel", "criteria demotion") } : {}),
+    gate: { ...(safeDemotion ? { preserveTrailingBlanks: true } : {}), receipt: `#${idText} ${at(chosen.line)} relabeled **${wanted}** → **${next}**`, previewReceipt: `#${idText} ${at(chosen.line)} relabel **${wanted}** → **${next}**` },
   };
 };
 

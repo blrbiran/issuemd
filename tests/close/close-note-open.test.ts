@@ -59,8 +59,8 @@ test("open close --note without --status exits 2", async () => {
     expect(result.stderr).toContain("issuemd close: #2 is open; --note on an open issue closes it, so name the closed status explicitly.");
     expect(result.stderr).toContain(`issuemd close ${shellWord(f.path)} 2`);
     expect(result.stderr).toContain("--status 已修");
-    expect(result.stderr).toContain(`issuemd body ${shellWord(f.path)} 2 --append --body-file -`);
-    expect(result.stderr).toMatch(/printf '%s\\n' '\*\*复核记录（\d{4}-\d{2}-\d{2}）\*\*：…'/);
+    const noteArg = args[0] === "--note" ? "--note x" : "--note-file -";
+    expect(result.stderr).toContain(`issuemd narrow ${shellWord(f.path)} 2 ${noteArg} --dry-run`);
     expect(result.stderr).not.toContain("next:");
     expect(sha(f.path)).toBe(before);
     expect(archives(f.dir)).toEqual([]);
@@ -83,6 +83,17 @@ test("--if-plan without --status on an open row is refused the same way", async 
   expect(sha(f.path)).toBe(before);
 });
 
+test.skipIf(skipOnWin32(WIN32.binSh))("a review hint can replay a note starting with a dash", async () => {
+  const f = fresh();
+  for (const targets of [["2"], ["2", "3"]]) {
+    const refused = await run(["close", f.path, ...targets, "--note=-verified", "--dry-run"]);
+    expect(refused.code).toBe(2);
+    const result = await sh(commandAfter(refused.stderr, "  to only record a review: "));
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("-verified");
+  }
+});
+
 test.skipIf(skipOnWin32(WIN32.binSh))("both printed commands run as printed", async () => {
   // A path that needs quoting proves the shellWord quoting.
   const f = fresh("it's a ledger.md");
@@ -94,11 +105,15 @@ test.skipIf(skipOnWin32(WIN32.binSh))("both printed commands run as printed", as
   expect(toClose).toContain("'复核 通过'");
 
   // Only record a review: the issue stays open, the body gains the label.
-  const recorded = await sh(toRecord);
+  const before = sha(f.path);
+  const preview = await sh(toRecord);
+  expect(preview.code).toBe(0);
+  expect(sha(f.path)).toBe(before);
+  const recorded = await sh(commandAfter(preview.stderr, "next: "));
   expect({ code: recorded.code, stderr: recorded.code === 0 ? "" : recorded.stderr }).toEqual({ code: 0, stderr: "" });
   const view = await show(f.path, "2");
   expect(view.table).toBe("open");
-  expect(view.body.text).toMatch(/\*\*复核记录（\d{4}-\d{2}-\d{2}）\*\*：…/);
+  expect(view.body.text).toMatch(/\*\*复核记录（\d{4}-\d{2}-\d{2}）\*\*：复核 通过/);
 
   // To close it: closes with the note.
   const closed = await sh(toClose);

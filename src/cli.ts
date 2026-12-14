@@ -258,7 +258,10 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const gates = "tokens" in parsed ? parsed.tokens.filter((token) => token.kind === "option" && token.name === "if-unchanged") : [];
   const hasReviewed = gate?.reviewedEffect != null || gates.length > 1 && gates.some((token) =>
     token.kind === "option" && token.value != null && parseIfUnchanged(token.value.toLowerCase())?.reviewedEffect != null);
-  if (hasReviewed && (gates.length !== 1 || head !== "body" || values["body-file"] == null ||
+  const reviewOnlyNarrow = head === "narrow" && gate?.reviewedEffect?.version === "r1" &&
+    values.criteria == null && values["criteria-file"] == null && values.status == null &&
+    (values.note != null || values["note-file"] != null);
+  if (hasReviewed && (gates.length !== 1 || (!reviewOnlyNarrow && (head !== "body" || values["body-file"] == null)) ||
       values["if-plan"] != null || values["dry-run"] || values.confirm)) {
     const refusal = retryResult("issuemd: a reviewed body token applies only to its ordinary body write; re-run --dry-run\n", { reason: "plan-changed", snapshot: null });
     return isWrite && values.json ? renderEnvelope(head, refusal, "write") : withRetrySnapshot(refusal);
@@ -281,7 +284,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
   const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat, expungeTargetState(destination.path));
   const context: RunContext = {
-    argv, reads: [], gate, file: positionals[1], destination: canonicalTo,
+    argv, reads: [], gate, dryRun: values["dry-run"] === true, file: positionals[1], destination: canonicalTo,
     operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
     rejectOperation: gate?.operation && (values["if-plan"] != null || (head === "adopt" && !values["dry-run"] && values.report != null))
       ? "use a single preview gate and do not add a report to an apply command" : undefined,

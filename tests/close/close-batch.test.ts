@@ -345,7 +345,7 @@ test("--note without --status names the first id and replays the whole batch", a
   expect(result.code).toBe(2);
   expect(result.stderr).toStartWith("issuemd close: #2 is open; --note on an open issue closes it, so name the closed status explicitly.");
   expect(result.stderr).toContain(`  to close it:            issuemd close ${shellWord(f.path)} 2 3 4 --note '复核 通过' --dry-run --status 已修\n`);
-  expect(result.stderr).toContain(`issuemd body ${shellWord(f.path)} 2 --append --body-file -`);
+  expect(result.stderr).toContain(`issuemd narrow ${shellWord(f.path)} 2 --note '复核 通过' --dry-run`);
   expect(sha(f.path)).toBe(before);
 });
 

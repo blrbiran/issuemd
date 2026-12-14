@@ -72,7 +72,7 @@ The closed list now shows issue `1` with status `Fixed` and acceptance criterion
 
 ## Working with a shared ledger
 
-- Preview changes with `--dry-run` and apply them with the printed `next:` command. JSON previews provide `nextCommand` when there is a change to apply. If a preview is stale, the CLI exits `4`. Read the current ledger and review a fresh preview. [Reviewed writes and concurrency](skills/issuemd/references/concurrency.md)
+- Preview changes with `--dry-run` and apply the printed `next:` command (`nextCommand` in JSON). For one-shot inputs such as process substitution, follow the preview’s instructions to supply the same bytes again. If a preview is stale, the CLI exits `4`. Re-read the ledger and review a fresh preview. [Reviewed writes and concurrency](skills/issuemd/references/concurrency.md)
 - Write commands validate the proposed ledger before replacing it and preserve its UTF-8 byte order mark (BOM), line endings and file mode. Use `check --strict` to fail on blocking warnings as well as errors. [Diagnostics and exit codes](skills/issuemd/references/check-codes.md)
 - By default, `close` backs up an issue’s prose in a neighboring `<stem>.archive.md` so `reopen` can restore it. Track that file alongside the ledger in Git. On Windows, companion archives are read-only. Use `close --keep-body` to retain the body in the ledger’s appendix. [Closing issues](skills/issuemd/references/new-and-close.md) · [Archive and compaction workflows](skills/issuemd/references/compaction.md#the-archive-file)
 
@@ -85,7 +85,7 @@ The closed list now shows issue `1` with status `Fixed` and acceptance criterion
 
 ## Development
 
-With Bun available, run `npm test` for the test suite and `npm run golden` to verify the recorded CLI contracts. `npm test` builds into `.dist-test/`. Use `npm run build` to refresh `dist/`. [Specification](docs/spec.md) · [Architecture decision records](docs/adr/)
+Install [Bun](https://bun.sh/docs/installation) to run the tests. The tests use `bun:test`, not Vitest. Run `npm test` for the full suite, or build with `node scripts/build.mjs --out .dist-test` and run `bun test tests/close` for a focused suite. Run `npm run golden` after a test build to verify the recorded CLI contracts. Use `npm run build` to refresh the CLI in `dist/`. [Specification](docs/spec.md) · [Architecture decision records](docs/adr/)
 
 ## Contributing
 

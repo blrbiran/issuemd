@@ -3,8 +3,9 @@ import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { type Diagnostic, parseLedger } from "../../ledger.js";
-import { editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, insertBlock, replaceCell } from "../../ledger-edit.js";
-import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, needsFullToken, type CriteriaLoss, stampWrittenRound, unusedReviewLabel } from "../text.js";
+import { editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, replaceCell } from "../../ledger-edit.js";
+import { criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, needsFullToken, type CriteriaLoss } from "../text.js";
+import { insertNarrowReviewNote, reviewNoteLanded } from "../review-note.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 import { malformedStatusMessage, statusChoices } from "../../statuses.js";
@@ -84,8 +85,8 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
 
 type NarrowInput = {
   idText: string;
-  /** The criteria items, already validated. */
-  lines: string[];
+  /** The criteria items, already validated; omitted for a review-only write. */
+  lines?: string[];
   /** criteriaInput's note (a flat value split into items). */
   note?: string;
   /** The review note's lines, already validated; empty for none. */
@@ -117,50 +118,39 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   }
 
   const block = bodies[0]!;
-  const edit = editOpenCriteria(loaded.lines.slice(block.line - 1, block.end), input.lines, block.line - 1);
-  if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
-  let lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
-  const loss = criteriaLoss(loaded.lines.slice(block.line - 1, block.end), edit.body);
-  const lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
-  const editedLedger = parseLedger(lines.join("\n"));
-  const editedBlock = bodyBlocksFor(editedLedger, idText)[0];
-  const editedBody = editedBlock ? lines.slice(editedBlock.line - 1, editedBlock.end) : [];
-  const criteriaLine = editedBlock
-    ? [...bodyLabels(editedBody, 1, editedBody.length)].find(({ label }) => label === "验收判据")?.line
-    : undefined;
-  const changes = [criteriaLine ? `criteria replaced at L${editedBlock!.line - 1 + criteriaLine}` : "criteria replaced"];
+  const original = loaded.lines.slice(block.line - 1, block.end);
+  const criteria = input.lines;
+  let lines = loaded.lines;
+  let editedBlock = block;
+  let lossReport: ReturnType<typeof criteriaLossReport> = { writeWarnings: [] };
+  const changes: string[] = [];
+  if (criteria === undefined) {
+    changes.push("criteria unchanged");
+  } else {
+    const edit = editOpenCriteria(original, criteria, block.line - 1);
+    if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
+    lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
+    const loss = criteriaLoss(original, edit.body);
+    lossReport = withBackslashPipeNote(idText, loss.after, criteriaLossReport(idText, block.line, loss));
+    const placed = bodyBlocksFor(parseLedger(lines.join("\n")), idText)[0];
+    if (placed) editedBlock = placed;
+    else if (noteLines.length > 0) return err("issuemd narrow: could not locate the body after the criteria edit\n", 3);
+    const editedBody = placed ? lines.slice(placed.line - 1, placed.end) : [];
+    const criteriaLine = [...bodyLabels(editedBody, 1, editedBody.length)].find(({ label }) => label === "验收判据")?.line;
+    changes.push(criteriaLine ? `criteria replaced at L${editedBlock.line - 1 + criteriaLine}` : "criteria replaced");
+  }
 
   let stampNote = "";
+  let addedLabel: string | undefined;
   if (noteLines.length > 0) {
-    const intermediate = parseLedger(lines.join("\n"));
-    const bodyBlock = bodyBlocksFor(intermediate, idText)[0];
-    if (!bodyBlock) return err("issuemd narrow: could not locate the body after the criteria edit\n", 3);
-    const bodyLines = lines.slice(bodyBlock.line - 1, bodyBlock.end);
-    const labels = [...bodyLabels(bodyLines, 1, bodyLines.length)];
-    const canonical = labels.find(({ label }) => label === "验收判据");
-    if (!canonical) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
-    const used = labels.map((entry) => entry.label);
-    const today = () => snap.dates().today;
-    let label: string;
-    let note: string[];
-    if (authorLabel) {
-      // Keep the author's label; rename only when it collides with an
-      // existing one, and never add a second date (dogfood #170).
-      label = used.includes(authorLabel) ? unusedReviewLabel(`复核记录（${today()}）`, new Set(used)) : authorLabel;
-      note = [`**${label}**：${noteLines[0]!.replace(/^ {0,3}\*\*[^*]+\*\*[ \t]*[:：]?[ \t]*/u, "")}`, ...noteLines.slice(1)];
-    } else {
-      // The label carries the date now; the note text stays as written.
-      label = unusedReviewLabel(`复核记录（${today()}）`, new Set(used));
-      note = [`**${label}**：${noteLines[0]}`, ...noteLines.slice(1)];
-    }
-    const at = bodyBlock.line - 1 + canonical.line;
-    const inserted = insertBlock(lines, at, note);
-    const grown = inserted.length - lines.length;
-    const stamped = stampWrittenRound(inserted, { from: bodyBlock.line - 1, to: bodyBlock.end + grown },
-      { from: at - 1, to: at - 1 + grown }, () => snap.archive().nextStampSeq(ledger, idText), today);
-    if (stamped.note) stampNote = `note: #${idText} round not stamped: ${stamped.note}; its order falls back to the label\n`;
-    lines = stamped.lines;
-    changes.push(`note inserted at L${at} as **${label}**${authorLabel ? " (author label)" : ""}`);
+    const dates = snap.dates();
+    const inserted = insertNarrowReviewNote(lines, editedBlock, noteLines, authorLabel, criteria === undefined,
+      () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText));
+    if ("code" in inserted) return inserted;
+    if (inserted.stampNote) stampNote = `note: #${idText} round not stamped: ${inserted.stampNote}; its order falls back to the label\n`;
+    lines = inserted.lines;
+    addedLabel = inserted.label;
+    changes.push(`note inserted at L${inserted.at} as **${inserted.label}**${authorLabel ? " (author label)" : ""}`);
   }
 
   if (status != null && status !== found.row.status) {
@@ -173,23 +163,31 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
 
   return {
     change: { candidate: lines },
-    requiresFullToken: needsFullToken("issuemd narrow", "replacement"),
+    requiresFullToken: needsFullToken("issuemd narrow", criteria === undefined ? "review note" : "replacement"),
     gate: {
-      receipt: `#${idText} narrowed`,
-      previewReceipt: `narrow #${idText}`,
+      receipt: criteria === undefined ? `#${idText} review recorded` : `#${idText} narrowed`,
+      previewReceipt: criteria === undefined ? `record review for #${idText}` : `narrow #${idText}`,
+      ...(criteria === undefined ? { preserveTrailingBlanks: true } : {}),
       report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
       writeWarnings: lossReport.writeWarnings,
       ...(lossReport.extra ? { extra: lossReport.extra } : {}),
       validateCandidate(candidate) {
         const view = viewIssue(candidate, idText);
         if (!view) return err(`issuemd narrow: the edited ledger no longer has #${idText}\n`, 3);
-        // The read view reports the promoted criteria; compare item by item so a
-        // list block is checked as a list, not as one folded line.
-        const expected = criteriaItemsFromBlock(["**验收判据**", ...input.lines]);
-        const landed = view.criteriaItems ?? (view.criteria == null ? [] : [view.criteria]);
-        const normalize = (items: string[]) => items.map((item) => item.replace(/\s+/g, " ").trim());
-        if (JSON.stringify(normalize(landed)) !== JSON.stringify(normalize(expected))) {
-          return err(`issuemd narrow: the edit did not land as the criteria items given; nothing written\n`, 3);
+        if (criteria === undefined) {
+          const landed = bodyBlocksFor(candidate, idText)[0];
+          const body = landed ? candidate.lines.slice(landed.line - 1, landed.end) : [];
+          if (view.status !== found.row.status || !addedLabel || !reviewNoteLanded(original, body, addedLabel, noteLines)) {
+            return err(`issuemd narrow: the note would change the status, criteria or review boundary for #${idText}; nothing written\n`, 3);
+          }
+        } else {
+          // Compare item by item so a list is not validated as one folded line.
+          const expected = criteriaItemsFromBlock(["**验收判据**", ...criteria]);
+          const landed = view.criteriaItems ?? (view.criteria == null ? [] : [view.criteria]);
+          const normalize = (items: string[]) => items.map((item) => item.replace(/\s+/g, " ").trim());
+          if (JSON.stringify(normalize(landed)) !== JSON.stringify(normalize(expected))) {
+            return err(`issuemd narrow: the edit did not land as the criteria items given; nothing written\n`, 3);
+          }
         }
         const after = checkParsedLedger(candidate, file);
         // Compare counts per code: a second W264 beside a pre-existing one is

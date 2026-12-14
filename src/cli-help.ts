@@ -52,7 +52,8 @@ export const COMMANDS = {
   criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--json]\n" +
     "                or: issuemd criteria FILE ID (--add-item TEXT | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]",
     options: ["criteria", "criteria-file", "add-item", "set-item", "item-text", "remove-item", "dry-run", "if-unchanged", "json"] },
-  narrow: { mode: "write", tagId: true, usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
+  narrow: { mode: "write", tagId: true, usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH|-] [--json]\n" +
+    "                or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) [--dry-run | --if-unchanged S-I] [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
   priority: { mode: "write", tagId: true, usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },

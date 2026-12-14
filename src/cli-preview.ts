@@ -1,5 +1,6 @@
 import { shellQuote } from "./cli-text.js";
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { type Loaded } from "./edit-plan.js";
 import { type ParsedIfUnchanged } from "./cli-token.js";
 import { type CliResult } from "./cli-result.js";
@@ -120,7 +121,7 @@ export function findDashPatternHint(argv: string[], error: Error, known: (arg: s
 /** The options that read an input file, or stdin when the value is `-` (the public API refuses those). */
 export const INPUT_FLAGS = ["body-file", "criteria-file", "note-file"] as const;
 export type InputFlag = typeof INPUT_FLAGS[number];
-type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string };
+type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string; oneShot?: boolean };
 
 /** The pseudo-input flag a read-set witness uses (see CaptureReadSet). */
 export const READ_SET_PREFIX = "read:";
@@ -182,6 +183,7 @@ export type RunContext = {
   readonly argv: string[];
   readonly reads: InputRead[];
   readonly gate?: ParsedIfUnchanged;
+  readonly dryRun?: boolean;
   readonly file?: string;
   operation?: string;
   /** Derive a versioned operation from the exact document opened by the write gate. */
@@ -210,15 +212,61 @@ export function readSetDigest(context: RunContext): string {
   return inputDigest(orderedInputs(context).filter(({ flag }) => flag.startsWith(READ_SET_PREFIX)));
 }
 
+const processInputPath = /^(?:\/dev\/(?:std(?:in|out|err)|fd\/\d+)|\/proc\/(?:self|thread-self|\d+)\/(?:task\/\d+\/)?fd\/\d+)$/u;
+
+function descriptorParent(path: string): string {
+  // Bun realpath can collapse '..' before following a directory symlink.
+  // Resolve only the prefix leading to each '..', then take its actual parent.
+  for (const part of path.matchAll(/(?:^|\/)\.\.(?=\/|$)/gu)) {
+    const before = part.index!;
+    const prefix = before === 0 ? (path.startsWith("/") ? "/" : ".") : path.slice(0, before);
+    const parent = dirname(realpathSync.native(prefix));
+    return descriptorParent(`${parent}${path.slice(before + part[0].length)}`);
+  }
+  return realpathSync.native(path);
+}
+
+/** A named descriptor can report regular-file mode through fstat. */
+function isProcessInput(spec: string): boolean {
+  if (process.platform === "win32") return false;
+  let path = spec;
+  for (let links = 0; links < 40; links++) {
+    if (processInputPath.test(path)) return true;
+    try {
+      // A lexical resolve() first would collapse dot-dot before following a
+      // directory symlink, which can turn a descriptor alias into a false file.
+      const parent = descriptorParent(dirname(path));
+      path = resolve(parent, basename(path));
+      if (processInputPath.test(path)) return true;
+      const target = readlinkSync(path);
+      path = isAbsolute(target) ? target : `${parent}/${target}`;
+    } catch {
+      return false; // Not a link, or its name cannot be inspected. fstat still classifies the opened object.
+    }
+  }
+  return false;
+}
+
 /** Reuse the byte stream captured for the gate, including when the input was stdin. */
 export function readInputBytes(context: RunContext, flag: InputFlag, spec: string, verb: string): Buffer | CliResult {
   const option = `--${flag}`;
   const captured = context.reads.find((entry) => entry.flag === option && entry.spec === spec);
   if (captured) return captured.bytes;
   try {
-    const bytes = readFileSync(spec === "-" ? 0 : spec);
-    context.reads.push({ flag: option, spec, bytes });
-    return bytes;
+    if (!context.dryRun || spec === "-") {
+      const bytes = readFileSync(spec === "-" ? 0 : spec);
+      context.reads.push({ flag: option, spec, bytes });
+      return bytes;
+    }
+    const fd = openSync(spec, "r");
+    try {
+      const oneShot = !fstatSync(fd).isFile() || isProcessInput(spec);
+      const bytes = readFileSync(fd);
+      context.reads.push({ flag: option, spec, bytes, oneShot });
+      return bytes;
+    } finally {
+      closeSync(fd);
+    }
   } catch (error) {
     if (flag === "note-file" && verb === "close") return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
     const prefix = flag === "criteria-file" ? `issuemd ${verb}:` : "issuemd:";
@@ -399,6 +447,15 @@ export function withNextCommand(context: RunContext, result: CliResult): CliResu
   const argv = context.argv;
   const apply: ApplyMode = context.preview ?? (meta.plan ? { kind: "if-plan", token: meta.plan } : { kind: "if-unchanged" });
   if (apply.kind === "preview-only") return result;
+  const oneShot = context.reads.filter((input) => input.oneShot);
+  if (oneShot.length > 0) {
+    const sources = oneShot.map(({ flag, spec }) => `${flag} ${shellWord(spec)}`).join(", ");
+    const token = meta.ifUnchanged;
+    const guidance = token
+      ? `To apply on the same ledger, replace these inputs with regular files containing the same bytes and use --if-unchanged ${token}.`
+      : "Save the same bytes in regular files and preview again.";
+    return { ...result, stderr: result.stderr + `note: one-shot input (${sources}) cannot be replayed by a later command. ${guidance}\n` };
+  }
   const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);

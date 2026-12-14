@@ -16,7 +16,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, criteriaDiagnosticView, labelBlocksIn, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, criteriaDiagnosticView, labelBlocksIn, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, isProseCriteriaSupplement, missingCriteriaHint, proseSupplementAdvice, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { scanFences } from "./scan.js";
 import { testStage } from "./io.js";
@@ -311,7 +311,8 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
           warnings.push({
             code: "W264", line: occurrence.line, id,
             message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**. ` +
-              "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)",
+              (isProseCriteriaSupplement(occurrence) ? proseSupplementAdvice("FILE", id, occurrence.label) :
+                "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)"),
           });
         }
       }

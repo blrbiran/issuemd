@@ -59,6 +59,16 @@ import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
 /** The `--note`/`--note-file` text as the command read it: its lines and their digest. */
 type CloseNoteText = { lines: string[]; digest: string };
 
+function reviewOnlyHint(file: string, id: string, inline: string | undefined): string {
+  const command = `issuemd narrow ${shellWord(file)} ${shellWord(id)}`;
+  const needsPlainText = inline !== undefined && /(?:^\s*(?:\*\*|#{1,6}\s)|<!--|-->)/u.test(inline);
+  const arg = inline === undefined || needsPlainText ? "--note-file -"
+    : inline.startsWith("-") ? shellWord(`--note=${inline}`) : `--note ${shellWord(inline)}`;
+  return `  to only record a review: ${command} ${arg} --dry-run\n` +
+    (needsPlainText ? "    Pipe the review as plain note text, without headings or comments.\n"
+      : inline === undefined ? "    Pipe the original review note to that command.\n" : "");
+}
+
 type CloseInput = {
   idText: string;
   /** The command's flags, read only. */
@@ -136,8 +146,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     return { done: err(
       `issuemd close: #${idText} is open; --note on an open issue closes it, so name the closed status explicitly.\n` +
         `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), `--status ${ledger.statuses.defaults.fixed}`)}\n` +
-        `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${dates.today}）**：…`)} | ` +
-        `issuemd body ${shellWord(file)} ${shellWord(idText)} --append --body-file -\n`,
+        reviewOnlyHint(file, idText, v.note),
       2,
     ) };
   }
@@ -447,8 +456,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
       return err(
         `issuemd close: #${first} is open; ${noteFlag} on an open issue closes it, so name the closed status explicitly.\n` +
           `  to close it:            ${replayCommand(snap.context.argv, new Set(["--if-plan"]), ungated ? `--status ${ledger.statuses.defaults.fixed} --dry-run` : `--status ${ledger.statuses.defaults.fixed}`)}\n` +
-          `  to only record a review: printf '%s\\n' ${shellWord(`**复核记录（${today}）**：…`)} | ` +
-          `issuemd body ${shellWord(file)} ${shellWord(first)} --append --body-file -\n`,
+          reviewOnlyHint(file, first, v.note),
         2,
       );
     }

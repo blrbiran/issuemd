@@ -12,7 +12,7 @@ import { clip, shortenNote } from "../cli-text.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";
-import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
+import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, isProseCriteriaSupplement, proseSupplementAdvice, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
 import { err, type CliResult } from "../cli-result.js";
 import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
@@ -134,6 +134,12 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
   ).filter((occurrence) => occurrence.kind === "supplement" && !occurrence.alreadyCovered);
   if (uncovered.length === 0) return "";
   const locations = uncovered.map(({ label, line }) => `L${line} **${label}**`).join(", ");
+  const prose = uncovered.filter(isProseCriteriaSupplement);
+  if (prose.length > 0) {
+    const first = prose[0]!;
+    return `W264: #${id} has nearby criteria labels at ${locations}; ${pending ? "after applying this preview: " : ""}` +
+      proseSupplementAdvice(file, id, first.label) + "\n";
+  }
   return `W264: #${id} has nearby criteria labels at ${locations}; ` +
     "闭表判据列只从正文 **验收判据** 标签提升; merge it with 'issuemd sync FILE --merge-nearby', " +
     "close with --keep-body, or pass reviewed --criteria TEXT\n";

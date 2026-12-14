@@ -525,7 +525,7 @@ export function relabelAdvice(file: string, id: string, label: string): string {
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
 const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
 
-const historicalCriteriaLabel = (label: string) => label === "关闭时判据" || /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u.test(label);
+export const historicalCriteriaLabel = (label: string) => label === "关闭时判据" || /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u.test(label);
 
 function isCriteriaAlias(label: string): boolean {
   if (historicalCriteriaLabel(label)) return false;
@@ -870,7 +870,7 @@ export function labelBlocksIn(
 }
 
 /** Whether a label block contains at least one visible list item (criteria-shaped content). */
-export function blockHasListItems(block: LabelBlock | undefined): boolean {
+export function blockHasListItems(block: Pick<LabelBlock, "lines"> | undefined): boolean {
   if (!block) return false;
   const fenced = fencedLines(block.lines, true);
   const visibility = bodyVisibility(block.lines, fenced);
@@ -1714,7 +1714,30 @@ export type NearbyMerge = {
  * Prose-shaped supplements that cannot be list items are refused — silently
  * dropping them is the exact class this round is fixing.
  */
-export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: NearbyMerge } | { error: string } {
+const supplementInline = (line: string) => /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(stripSeqStamp(line))?.[1] ?? "";
+
+const hasSupplementMarkup = (lines: readonly string[]) => lines.some((line, index) =>
+  /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(index === 0 ? stripSeqStamp(line) : line) ||
+  (index > 0 && /^(?: {4}|\t)\S/u.test(line)));
+
+function supplementHasList(inline: string, block: Pick<LabelBlock, "lines"> | undefined): boolean {
+  return LIST_ITEM.test(inline) || blockHasListItems(block);
+}
+
+/** A noncanonical, uncovered prose candidate; only its author can classify the intent. */
+export function isProseCriteriaSupplement(occurrence: CriteriaOccurrence): boolean {
+  return occurrence.kind === "supplement" && !occurrence.alreadyCovered && !isCriteriaPointerLabel(occurrence.label) &&
+    !hasSupplementMarkup(occurrence.lines) &&
+    !supplementHasList(occurrence.inline, occurrence) && !LIST_ITEM.test(supplementInline(occurrence.lines[0] ?? ""));
+}
+
+export function proseSupplementAdvice(file: string, id: string, label: string): string {
+  return "This candidate is prose; --merge-nearby cannot merge it. If it is explanatory, choose an unused ordinary label and preview: " +
+    `issuemd body ${criteriaFileArgument(file)} ${id} --relabel ${shellQuote(label)} --to 'Explanation' --dry-run (use --occurrence for a repeated label). ` +
+    "If it is criteria, write the intended list items under **验收判据**. If relabel refuses an ambiguous boundary, review a body copy or close with --keep-body to preserve the source.";
+}
+
+export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: NearbyMerge } | { error: string; line?: number } {
   const fenced = fencedLines(body, true);
   const visibility = bodyVisibility(body, fenced);
   const blocks = labelBlocksIn(body, 1, body.length, fenced, visibility);
@@ -1740,20 +1763,20 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     const below = extra.lines.slice(1).filter((line) => line.trim() !== "");
     const hidden = extra.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(index === 0 ? stripSeqStamp(line) : line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)));
     if (rest !== "" || below.length === 0 || hidden || !below.every((line) => LIST_ITEM.test(line) && !/^\s/.test(line))) {
-      return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** is not a plain list (prose, inline text or markup); review which block holds the criteria` };
+      return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** is not a plain list (prose, inline text or markup); review which block holds the criteria` };
     }
     const items = extra.lines.slice(1).filter((line) => line.trim() !== "");
     const firstItem = extra.lines.findIndex((line, index) => index > 0 && LIST_ITEM.test(line));
     const lastItem = extra.lines.length - 1 - [...extra.lines].reverse().findIndex((line) => LIST_ITEM.test(line));
     if (items.length > 0 && extra.lines.slice(firstItem, lastItem + 1).some((line) => line.trim() === "")) {
-      return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** has list paragraph spacing; review it by hand` };
+      return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** has list paragraph spacing; review it by hand` };
     }
     // A different bullet character or ordered delimiter starts a second
     // Markdown list under the one label; that is the author's call.
     const kind = (line: string) => /^(?:([-*+])|\d{1,9}([.)]))[ \t]/u.exec(line)?.slice(1).find((part) => part != null);
     const canonicalKind = canonical.lines.slice(1).filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line)).map(kind).at(-1);
     if (canonicalKind != null && items.some((line) => kind(line) !== canonicalKind)) {
-      return { error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** list markers differ; merge by hand` };
+      return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** list markers differ; merge by hand` };
     }
   }
   // W264 intentionally ignores empty supplements. A cleanup operation must
@@ -1761,7 +1784,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   for (const block of blocks) {
     if (block.line <= canonical.line || !isCriteriaSupplement(block.label) || block.text !== "") continue;
     if (block.lines.slice(1).some((line) => line.trim() !== "") || /#\d/u.test(block.label)) {
-      return { error: `L${block.line + offset}: **${block.label}** has hidden content or a reference; review it by hand` };
+      return { line: block.line + offset, error: `L${block.line + offset}: **${block.label}** has hidden content or a reference; review it by hand` };
     }
   }
   const occurrences = criteriaOccurrencesFromLabelBlocks(blocks, offset);
@@ -1804,33 +1827,33 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   const tightAdditions = additions.length;
   for (const occurrence of supplements) {
     const labelLine = occurrence.lines[0] ?? "";
-    const afterLabel = /^ {0,3}\*\*[^*]+\*\*(?:[ \t]*[（(][^（）()]*[）)])?[ \t]*[:：]?[ \t]*(.*)$/u.exec(stripSeqStamp(labelLine))?.[1] ?? "";
+    const afterLabel = supplementInline(labelLine);
     const rawBelow = occurrence.lines.slice(1);
     const below = rawBelow.filter((line) => line.trim() !== "");
     const at = occurrence.line - offset;
     const pointerLabel = isCriteriaPointerLabel(occurrence.label);
     const sourceBlock = blocks.find((block) => block.line === at);
-    const listFree = !LIST_ITEM.test(afterLabel) && !blockHasListItems(sourceBlock);
+    const listFree = !supplementHasList(afterLabel, sourceBlock);
     // Visibility and flattened criteria omit comments and fence markers. Never
     // delete an entire source block based only on those projections.
     // A round stamp at the end of the label line is not markup (round 38).
-    if (occurrence.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(index === 0 ? stripSeqStamp(line) : line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)))) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** contains markup or hidden content; review it by hand` };
+    if (hasSupplementMarkup(occurrence.lines)) {
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** contains markup or hidden content; review it by hand` };
     }
     if (!pointerLabel && /[（(].*[）)]/u.test(occurrence.label)) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };
     }
     if (/^ {0,3}\*\*[^*]+\*\*[ \t]*[（(]/u.test(labelLine)) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** contains a label qualifier; review it by hand` };
     }
     if (pointerLabel && /#\d/u.test(occurrence.label)) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** contains a reference; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** contains a reference; review it by hand` };
     }
     const pointerText = [afterLabel, ...below].map((line) => line.trim()).filter(Boolean).join(" ");
     const safePointerText = /^(?:第[一二三四五六七八九十百0-9]+轮(?:复测|重测|复核)[，,][ \t]*)?(?:判据)?(?:不变|未变|照旧|同上|同上所述|与上文一致|仍然成立|依旧成立|就是上面那条|见上文|参见上文|见前文)[。.!！]?$/u;
     const pointer = pointerLabel && listFree && !!sourceBlock && isCriteriaPointerBlock(sourceBlock) && safePointerText.test(pointerText);
     if (pointerLabel && listFree && !pointer) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** is not a safe no-change pointer; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** is not a safe no-change pointer; review it by hand` };
     }
     const empty = below.length === 0 && afterLabel.trim() === "";
     // An empty supplement label followed (after blanks) by a bare list means
@@ -1843,12 +1866,12 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
       while (look <= body.length && (body[look - 1] ?? "").trim() === "") look++;
       const first = look <= body.length ? body[look - 1]! : undefined;
       if (first !== undefined && !LIST_ITEM.test(first) && !parseLabelLine(first) && !/^ {0,3}#{1,6}(?:\s|$)/.test(first)) {
-        return { error: `L${occurrence.line}: **${occurrence.label}** is empty and the text after it is not a list; review it by hand` };
+        return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** is empty and the text after it is not a list; review it by hand` };
       }
     }
     const items = criteriaItemsFromBlock(occurrence.lines);
     if (!listFree && (afterLabel.trim() !== "" || !below.every((line) => LIST_ITEM.test(line)))) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** contains content outside its list; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** contains content outside its list; review it by hand` };
     }
     // Compare against what the merged block will hold (canonical + additions
     // so far): a second supplement repeating an earlier addition must not be
@@ -1862,10 +1885,10 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     const firstItem = rawBelow.findIndex((line) => LIST_ITEM.test(line));
     const lastItem = rawBelow.length - 1 - [...rawBelow].reverse().findIndex((line) => LIST_ITEM.test(line));
     if (duplicate && rawBelow.slice(firstItem, lastItem + 1).some((line) => line.trim() === "")) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** has list paragraph spacing; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** has list paragraph spacing; review it by hand` };
     }
     if (!listFree && !covered && items.length > 0 && items.every((item) => have.has(textOf(item)))) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** differs in source formatting; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** differs in source formatting; review it by hand` };
     }
     // `**判据（不变）**` followed by a list contradicts itself: the label says
     // the criteria did not change, but the items are not all in the canonical
@@ -1877,14 +1900,14 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
       !canonical.lines.slice(1).some((line) => line.trim() !== "") && (parseLabelLine(canonical.lines[0] ?? "")?.rest ?? "").trim() === "";
     if (pointerLabel && !listFree && !covered && !canonicalEmpty) {
       const added = items.filter((item) => !have.has(textOf(item)));
-      return { error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items: ${added.join("；")}; review it by hand` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items: ${added.join("；")}; review it by hand` };
     }
     if (pointer || empty || duplicate || (pointerLabel && covered)) {
       removals.push({ line: at, count: occurrence.lines.length, reason: pointer || empty || pointerLabel ? "pointer" : "duplicate", label: occurrence.label });
       continue;
     }
     if (below.length === 0 || !below.every((line) => LIST_ITEM.test(line))) {
-      return { error: `L${occurrence.line}: **${occurrence.label}** is prose, not a list; rewrite it as list items or close with --keep-body` };
+      return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** is prose, not a list; rewrite it as list items or close with --keep-body` };
     }
     for (const item of criteriaItemsFromBlock(occurrence.lines)) {
       if (!expectedItems.includes(item)) expectedItems.push(item);
@@ -1925,7 +1948,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     const merged = after.find(({ label }) => label === "验收判据");
     const actual = merged ? criteriaItemsFromBlock(merged.lines) : [];
     if (!expectedItems.every((item) => actual.includes(item))) {
-      return { error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
+      return { line: canonicalAt + offset, error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
     }
   }
   return {

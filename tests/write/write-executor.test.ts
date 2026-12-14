@@ -99,12 +99,14 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     .replace("to close it with supplied criteria pass --status S explicitly (e.g. --status 已修); ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace("to close it with supplied criteria, pass a closed status explicitly (for example --status 已修) together with --criteria TEXT; ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/g, "")
+    .replace(/^(  to only record a review: )(?:printf .* \| issuemd body .* --append --body-file -|issuemd narrow .* --dry-run)$/gm, "$1<REVIEW-PREVIEW>")
     .replace(/^(usage: issuemd prune .*--if-unchanged) S-I(?=\))/gm, "$1 SNAPSHOT")
     .replace(/^(usage: issuemd expunge .*--if-unchanged) S-I\) \[--json\] \(records PATH relative to the resolved ledger\)/gm, "$1 S) [--json] (records ledger-relative PATH)");
   const view = <T extends Record<string, unknown>>(body: T): T => ({
     ...body,
     ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
     ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
+    ...(typeof body.error === "string" ? { error: message(body.error) } : {}),
     ...(Array.isArray(body.warnings) ? { warnings: body.warnings
       // An explicit wipe is reported once as W276 (#257).
       .filter((warning) => !criteriaWipe || warning.code !== "W280" || warning.label !== "验收判据" || warning.change !== "emptied")

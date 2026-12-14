@@ -254,7 +254,7 @@ const withNotes = (notes: string) => (result: CliResult): CliResult => notes ? {
 export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
   const { loaded, ledger } = snap.source;
   const edits: { block: ReturnType<typeof bodyBlocks>[number]; edit: NearbyMerge }[] = [];
-  const skipped: string[] = [];
+  const skipped: { id: string; line: number; reason: string }[] = [];
   for (const row of ledger.rows.open) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = spanText(row.ids[0]!);
@@ -265,13 +265,21 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
     // One prose-shaped supplement must not block every other issue in the
     // ledger; name it and keep going, like `--criteria-labels` does.
     if ("error" in merged) {
-      skipped.push(`#${id} ${merged.error}`);
+      skipped.push({ id, line: merged.line ?? block.line, reason: merged.error });
       continue;
     }
     if (merged.edit && (merged.edit.removals.length > 0 || merged.edit.canonical)) edits.push({ block, edit: merged.edit });
   }
-  const skippedNote = skipped.length ? `issuemd sync --merge-nearby: skipped ${skipped.join("; ")}\n` : "";
-  if (edits.length === 0) return { change: { candidate: loaded.lines }, gate: {}, finish: withNotes(skippedNote) };
+  const finish = (result: CliResult) => {
+    if (skipped.length === 0) return result;
+    const text = skipped.map(({ id, reason }) => `#${id} ${reason}`).join("; ");
+    return {
+      ...result,
+      stderr: result.stderr + `issuemd sync --merge-nearby: skipped ${text}\n`,
+      ...(result.code === 0 && result.meta ? { meta: { ...result.meta, extra: { ...result.meta.extra, skipped } } } : {}),
+    };
+  };
+  if (edits.length === 0) return { change: { candidate: loaded.lines }, gate: {}, finish };
 
   let lines = [...loaded.lines];
   const receipts: string[] = [];
@@ -297,7 +305,7 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
   return {
     change: { candidate: lines },
     gate: { receipt: "sync --merge-nearby", report: `${receipts.join("\n")}\n` },
-    finish: withNotes(skippedNote),
+    finish,
   };
 };
 
