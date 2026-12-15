@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir } from "../kit.js";
+import { archiveWrites, canonical, tempDir } from "../kit.js";
 
 // Round 35 D1 (#191, #183): closing an issue whose body holds prose is never
 // a silent deletion. Since round 36 the default backs the body up to the
 // archive file; the D1 refusal (with its prose summary and both exits) is
 // what a close gets when that file cannot take the backup. These tests keep
-// exercising the prose classification through that refusal: each fixture
-// gets a read-only archive file, which refuses with exit 2 like D1 did.
+// exercising the prose classification through that refusal on platforms
+// that publish to the companion. Platforms without that capability have a
+// separate default inline-preservation contract (archive-unsupported.test.ts).
 
 const dir = tempDir("issuemd-round35-close-");
 let seq = 0;
@@ -30,7 +31,7 @@ const withBody = async (body: string) => {
   return path;
 };
 
-test("every body-deleting close refuses when the body has prose, byte for byte", async () => {
+test.skipIf(!archiveWrites)("when a supported companion refuses the backup, every default close leaves the body untouched", async () => {
   for (const args of [
     [],
     ["--criteria-from-body"],
@@ -51,7 +52,7 @@ test("every body-deleting close refuses when the body has prose, byte for byte",
   }
 });
 
-test("the refusal names the mode: promoted criteria versus the whole body", async () => {
+test.skipIf(!archiveWrites)("the refusal names the mode: promoted criteria versus the whole body", async () => {
   const promoted = await run(["close", fixture(), "2", "--criteria-from-body"]);
   expect(promoted.stderr).toContain("besides the criteria it promotes");
   expect(promoted.stderr).toContain("(labels: 现象, 根因, 期望)");
@@ -79,7 +80,7 @@ test("a skeleton-plus-criteria body closes without a flag", async () => {
   expect(result.code).toBe(0);
 });
 
-test("fenced logs and HTML comments count as prose", async () => {
+test.skipIf(!archiveWrites)("fenced logs and HTML comments count as prose", async () => {
   for (const extra of ["```text\nlog line\n```\n", "<!-- 待查：xyz -->\n"]) {
     const path = await withBody(`**现象**：\n\n${extra}\n**验收判据**：1. 甲\n`);
     const result = await run(["close", path, "2"]);
@@ -100,7 +101,7 @@ test("--drop-body is ignored on already closed rows (note, retry, criteria updat
   expect((await run(["close", path, "1", "--criteria", "新判据", "--drop-body"])).code).toBe(0);
 });
 
-test("--json refusal carries the prose summary", async () => {
+test.skipIf(!archiveWrites)("--json refusal carries the prose summary", async () => {
   const envelope = JSON.parse((await run(["close", fixture(), "2", "--json"])).stdout);
   expect(envelope).toMatchObject({ ok: false, code: 2, prose: { lines: expect.any(Number), bytes: expect.any(Number), labels: ["现象", "根因", "期望"] } });
 });
@@ -114,7 +115,7 @@ test("hints that used to suggest --no-criteria say what happens to the body", as
   expect(result.stderr).toContain("backs the body up to the archive file");
 });
 
-test("a long label list is capped in text and complete in JSON", async () => {
+test.skipIf(!archiveWrites)("a long label list is capped in text and complete in JSON", async () => {
   const many = Array.from({ length: 9 }, (_, index) => `**块${index}**：x\n`).join("\n");
   const path = await withBody(`${many}\n**验收判据**：1. 甲\n`);
   const text = await run(["close", path, "2"]);
@@ -123,7 +124,7 @@ test("a long label list is capped in text and complete in JSON", async () => {
   expect(envelope.prose.labels).toHaveLength(9);
 });
 
-test("review: a comment inside or after the criteria block is prose", async () => {
+test.skipIf(!archiveWrites)("review: a comment inside or after the criteria block is prose", async () => {
   const path = await withBody("**验收判据**：重启后保持上次宽度。\n<!--\n调查记录：花了三天定位。\n-->\n");
   const before = readFileSync(path);
   const result = await run(["close", path, "2"]);
@@ -131,7 +132,7 @@ test("review: a comment inside or after the criteria block is prose", async () =
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("review: text after the criteria with no label is not called preamble; --no-criteria wording", async () => {
+test.skipIf(!archiveWrites)("review: text after the criteria with no label is not called preamble; --no-criteria wording", async () => {
   const path = await withBody("**现象**：\n\n**验收判据**：\n\n1. 甲\n\n```text\nlog\n```\n");
   const result = await run(["close", path, "2", "--no-criteria"]);
   expect(result.code).toBe(2);
