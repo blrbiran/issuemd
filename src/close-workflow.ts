@@ -21,6 +21,7 @@ import {
 import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
+import { reopenSkeletonBody, sameReopenPayload } from "./reopen-skeleton.js";
 import { shellQuote, shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
 import type { WriteSnapshot } from "./write/snapshot.js";
@@ -271,12 +272,10 @@ export function planOpenClose(input: {
   // Match the full id: `2` and `2a` are distinct issues with distinct bodies.
   const block = bodyBlocksFor(ledger, idText)[0];
   const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
-  const keepBody = !!v["keep-body"] && block != null;
+  let keepBody = !!v["keep-body"] && block != null;
   const h2Sections = ledger.sections.filter((section) => section.level === 2);
   const bodySection = h2Sections.find((section) => section.title === "正文");
-  const preserveTrailingBlanks = keepBody && bodySection != null && h2Sections.at(-1) === bodySection &&
-    block?.end === bodySection.line_end;
-  if (keepBody) {
+  const keptBodyRefusal = () => {
     const archiveIndex = discoverArchives(ledger);
     const appendices = archiveIndex.appendices;
     const ambiguity = duplicateAppendixRefusal("close", appendices);
@@ -291,6 +290,11 @@ export function planOpenClose(input: {
     }
     const hidden = hiddenArchiveNote(archiveIndex, idText, ledger);
     if (hidden) return err(`issuemd close: ${hidden}\n`, 3);
+    return undefined;
+  };
+  if (keepBody) {
+    const problem = keptBodyRefusal();
+    if (problem) return problem;
   }
   // Criteria are stored once and must not vanish silently (spec §7.2): the
   // body is deleted by close, so whatever it says has to land somewhere.
@@ -408,31 +412,45 @@ export function planOpenClose(input: {
     );
   }
 
-  // Round 36 (spec §6, revising round 35 D1): a body that holds prose is
-  // backed up to the archive file before it is deleted, unless --keep-body or
-  // --drop-body says otherwise. When the archive file cannot take it, the
-  // close is refused with both exits — never a silent fallback to deleting.
+  const bodyItems = block && fromBody != null && criteria === fromBody
+    ? criteriaItemsFromOccurrences(promotedCriteria) : undefined;
+  // The flattened cell is a display, not proof that the input Markdown
+  // survives. Compare against the very renderer reopen would use, only for
+  // the otherwise skippable path; a body with prose already needs storage.
   let backup: OpenClosePlan["backup"];
+  let automaticInline = false;
   if (block && !keepBody && !v["drop-body"]) {
     const promotes = fromBody != null && criteria === fromBody;
-    const prose = proseOf(bodyText.slice(1), promotes);
-    if (prose.lines > 0) {
-      const what = promotes ? "besides the criteria it promotes"
-        : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
-      const refusal = (reason: string, code: number): ArchiveRefusalText => code === 4 ? {
-        // A race is not a reason to delete without a backup: offering
-        // --drop-body here would turn a transient conflict into data loss.
-        stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
-        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
-      } : {
-        stderr: `issuemd close: #${idText} body has ${prose.lines} line(s), ${prose.bytes} bytes ${what} (labels: ${prose.labels.slice(0, 6).join(", ")}${prose.labels.length > 6 ? `, … ${prose.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
-          "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
-        meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose },
-      };
-      if (!snap.archive().writesSupported()) return { code: 2, stdout: "", ...refusal("archive file writes are not supported on this platform", 2) };
-      backup = { payload: bodyText.slice(1), refusal, prose, what };
+    const payload = bodyText.slice(1);
+    const prose = proseOf(payload, promotes);
+    const words = bodyVocabulary(ledger.statuses);
+    const label = status === ledger.statuses.defaults.fixed ? words.criteria : "关闭理由";
+    if (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words)) {
+      if (!snap.archive().writesSupported()) {
+        const problem = keptBodyRefusal();
+        if (problem) return problem;
+        keepBody = automaticInline = true;
+      } else {
+        const exact = prose.lines === 0;
+        const unrepresented = exact ? { ...prose, lines: payload.length, bytes: Buffer.byteLength(payload.join("\n")), labels: [activeCriteriaLabel] } : prose;
+        const what = exact ? "(the closed row cannot reproduce the original Markdown)"
+          : promotes ? "besides the criteria it promotes"
+          : v["no-criteria"] ? "(the whole body: the criteria cell is left empty)" : "(the whole body: the criteria come from the command line, not the body)";
+        const refusal = (reason: string, code: number): ArchiveRefusalText => code === 4 ? {
+          // A race must never turn into a suggestion to delete without a backup.
+          stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
+          meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
+        } : {
+          stderr: `issuemd close: #${idText} body has ${unrepresented.lines} line(s), ${unrepresented.bytes} bytes ${what} (labels: ${unrepresented.labels.slice(0, 6).join(", ")}${unrepresented.labels.length > 6 ? `, … ${unrepresented.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
+            "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
+          meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose: unrepresented },
+        };
+        backup = { payload, refusal, prose: unrepresented, what };
+      }
     }
   }
+  const preserveTrailingBlanks = keepBody && bodySection != null && h2Sections.at(-1) === bodySection &&
+    block?.end === bodySection.line_end;
 
   // Highest line number first so earlier coordinates stay valid.
   let lines = loaded.lines;
@@ -518,12 +536,7 @@ export function planOpenClose(input: {
   let noteCandidate: { content: string } | undefined;
   let itemsFrame: string[] | undefined;
   let plan: string | undefined;
-  // Items the body carried before this close; >1 means the cell alone cannot
-  // prove the boundaries (see the record below).
-  // `--keep-body` writes the record too: W274 reads only the cell and its
-  // record, so a kept body alone left a fresh close flagged (round 38).
-  const bodyItems = block && fromBody != null && criteria === fromBody
-    ? criteriaItemsFromOccurrences(promotedCriteria) : undefined;
+  // A proven record preserves item boundaries independently of the backup.
   const inferred = bodyItems === undefined && cellCriteria != null && status !== ledger.statuses.defaults.merged
     ? criteriaItemsFromCell(criteria).items : [];
   // Preserve authority separately from itemization. A nonempty legacy
@@ -653,7 +666,7 @@ export function planOpenClose(input: {
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const archiveName = backup ? archiveNameOf(loaded.path) ?? "the archive file" : undefined;
   const bodyNotice = block == null ? "" : keepBody
-    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}\n`
+    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}${automaticInline ? " (this platform cannot write the companion archive)" : ""}\n`
     : backup
     ? v["dry-run"]
       ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`

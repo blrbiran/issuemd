@@ -21,6 +21,7 @@ import { badIdText, err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
 import { CRITERIA_MOVED_SUFFIX } from "../criteria-items-record.js";
 import { operationDigest } from "../preview-operation.js";
+import { archiveWritesSupported } from "../archive-file.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
@@ -106,6 +107,11 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   }
   if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(context, rest, v);
   if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
+  // Same argv on platforms with different storage capabilities can mean a
+  // different reviewed close. A full preview token must not switch policies.
+  if (!v["keep-body"] && !v["drop-body"] && !archiveWritesSupported()) {
+    context.operation = operationDigest("close", rest.slice(1), { ...v, bodyStorage: "inline-if-needed" });
+  }
   if (rest.length > 2) return closeBatch(context, rest, v);
   const file = rest[0];
   const idText = rest[1];

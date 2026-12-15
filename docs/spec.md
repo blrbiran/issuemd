@@ -540,8 +540,9 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 | 正文 | 行为 | stderr 回执 |
 |---|---|---|
-| 只有空骨架标签 + 被提升的判据 | 照旧直接删除，不备份 | `removed N body line(s), M bytes …` |
-| 有散文，不带 flag | 先把正文作为一帧追加到 `<stem>.archive.md` 并落盘、回读核对，再删正文；`## 附录` 开头写（或替换）该 id 的指针 | `#ID body backed up to <stem>.archive.md (K lines, B bytes, sha256 <前 8 位>); reopen restores it`；本次新建归档文件时另有 `note: created <stem>.archive.md — commit it together with the ledger` |
+| 正文可由关闭记录重建（只忽略生成式空骨架及块分隔） | 直接关闭，不发布备份 | `removed N body line(s), M bytes …` |
+| 不能重建原文，不带 flag，支持伴档写入 | 先把正文作为一帧追加到 `<stem>.archive.md` 并落盘、回读核对，再从正文区移除；`## 附录` 开头写（或替换）该 id 的指针 | `#ID body backed up to <stem>.archive.md (K lines, B bytes, sha256 <前 8 位>); reopen restores it`；本次新建归档文件时另有 `note: created <stem>.archive.md — commit it together with the ledger` |
+| 不能重建原文，不带 flag，平台明确不支持伴档写入 | 保留原文在主账的既有内联归档块，照常执行默认关单的判据检查；预演及应用绑定存储策略 | `kept … in 附录 … (this platform cannot write the companion archive)` |
 | `--keep-body` | 照旧留在 `## 附录`（kept-body v3，W250） | 不变 |
 | `--drop-body` | 删除，不备份、不写指针 | 不变 |
 | 有散文，但归档文件不可用 | **不退回静默删除**：exit 2（Windows、归档文件只读、文件系统不支持 link）或 exit 3（不属于本台账、尾部不完整、BOM/CRLF、符号链接/硬链接、台账有指针但归档文件缺失、台账依赖的指针在归档文件里找不到帧——例如旧的检出），字节不变 | `… it cannot be backed up: <原因>.` + `Choose: --keep-body (…) or --drop-body (…)` |

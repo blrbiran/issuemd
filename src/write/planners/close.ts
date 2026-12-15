@@ -30,7 +30,7 @@ import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
-import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
+import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { shellQuote, shortenNote } from "../../cli-text.js";
 import {
   planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
@@ -327,11 +327,19 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   // close resumes (spec §4 B2/S9), and the default close carries
   // --criteria-from-body: the body is gone now, so the row's own cell is
   // the answer. --no-criteria is the same state only when the cell is empty.
-  // Only a backed-up close resumes that way: the id has an archive pointer.
-  // Without one, "#N is already closed" (exit 2) stays the signal that
-  // someone else closed it first (SKILL: racing agents).
+  // Retry only with a recoverable backup when the command needs the former
+  // body's criteria. An automatic inline backup is the same data as an
+  // external frame, not a reason to ask the caller to reopen and close again.
   const own = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
-  const resumable = own.length > 0;
+  let resumable = own.length > 0;
+  if (!resumable && !v["keep-body"] && !v["drop-body"] && (v["criteria-from-body"] || v["no-criteria"])) {
+    const inventory = discoverArchives(ledger);
+    const kept = inventory.archives.filter(({ id }) => id === idText);
+    if (kept.length === 1) {
+      const version = locateArchivePayload(ledger, kept[0]!.section, inventory.masks).range?.version;
+      resumable = version === "v3";
+    }
+  }
   const sameState = (v.status == null || v.status === found.row.status) &&
     (requested == null || requested === (found.row.criteria ?? "")) &&
     !v["keep-body"] &&

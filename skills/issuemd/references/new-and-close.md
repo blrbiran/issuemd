@@ -23,7 +23,7 @@ issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, 
 # Run that next: command.
 ```
 
-- A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.
+- `close` skips a body backup only when the closed record can reconstruct the body (apart from generated empty scaffolding). Otherwise it first saves the original, including any Markdown lost by flattening criteria, in `<stem>.archive.md` beside the ledger. On a platform that does not support writing the companion, it keeps the body in the ledger's appendix instead. `reopen` restores it either way. On `note: created <stem>.archive.md`, commit that file with the ledger.
 - Previews summarize archive frames; `--archive-patch` shows the full diff.
 - W290: review the list omitted from criteria before closing; `--keep-body` does not fix the closed row.
 - No criteria in the body: exit `2`. Choose a closed status and pass `--criteria TEXT`, or use `--no-criteria` on purpose. Do not add `--drop-body` by reflex.

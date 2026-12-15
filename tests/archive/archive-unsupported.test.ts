@@ -28,15 +28,30 @@ const NOT_SUPPORTED = "archive file writes are not supported on this platform";
 const ROUNDS = "**验收判据**：重启后保持上次宽度。\n\n**第一轮复核（2026-11-01）**：仍可复现。\n\n**第二轮复核（2026-11-02）**：已修复。\n";
 const withRounds = canonical.replace("**验收判据**：重启后保持上次宽度。\n", ROUNDS);
 
-test("a close that would back the body up refuses, names both ways out, and writes nothing", () => {
+test("default close previews and automatically keeps the actual body inline when archive writes are unsupported", () => {
   const { path, archive } = fresh();
-  for (const args of [["close", path, "2"], ["close", path, "2", "--dry-run"]]) {
-    const result = windows(args);
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain(`it cannot be backed up: ${NOT_SUPPORTED}`);
-    expect(result.stderr).toContain("--keep-body");
-    expect(result.stderr).toContain("--drop-body");
-  }
+  const args = ["close", path, "2", "--criteria-from-body"];
+  const preview = windows([...args, "--dry-run", "--json"]);
+  expect(preview.status).toBe(0);
+  const view = JSON.parse(preview.stdout);
+  expect(view.report).toContain("this platform cannot write the companion archive");
+  expect(readFileSync(path, "utf8")).toBe(canonical);
+  expect(windows([...args, "--if-unchanged", view.ifUnchanged]).status).toBe(0);
+  expect(windows(args).status).toBe(0);
+  expect(existsSync(archive)).toBe(false);
+  expect(windows(["reopen", path, "2"]).status).toBe(0);
+  expect(windows(["show", path, "2", "--body-only"]).stdout).toContain("**现象**：侧栏固定 240px，无法拖拽。");
+});
+
+test.skipIf(!archiveWrites)("a close preview cannot switch its backup policy during apply", () => {
+  const { path, archive } = fresh();
+  const args = ["close", path, "2", "--json"];
+  const inline = JSON.parse(windows([...args, "--dry-run"]).stdout);
+  const external = JSON.parse(cli([...args, "--dry-run"]).stdout);
+  expect(inline.ok).toBe(true);
+  expect(external.ok).toBe(true);
+  expect(cli([...args, "--if-unchanged", inline.ifUnchanged]).status).toBe(4);
+  expect(windows([...args, "--if-unchanged", external.ifUnchanged]).status).toBe(4);
   expect(readFileSync(path, "utf8")).toBe(canonical);
   expect(existsSync(archive)).toBe(false);
 });

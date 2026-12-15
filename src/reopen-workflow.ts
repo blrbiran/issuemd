@@ -13,7 +13,7 @@ import {
   hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger,
 } from "./ledger.js";
 import {
-  bodyInsertAt, bodySkeleton, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
+  bodyInsertAt, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, extractCriteria, fencedLines,
   formatRow, insertBlock, insertLines,
   isCriteriaLabel, labelBlocksIn, reclaimEmptyAutoAppendix,
@@ -22,6 +22,7 @@ import {
 import { spliceLines } from "./splice-lines.js";
 import { criteriaViewText, spanText, type FoundRow } from "./ledger-read.js";
 import { inlineCodeRanges } from "./scan.js";
+import { reopenSkeletonBody } from "./reopen-skeleton.js";
 
 type ReopenCandidateInput = {
   source: EditSource;
@@ -455,26 +456,10 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     bodyLines = [`### Issue ${spanText(found.span)}: ${found.row.summary}`, ...restored!];
   } else {
     const words = bodyVocabulary(ledger.statuses);
-    bodyLines = bodySkeleton(spanText(found.span), found.row.summary, "", words);
-    // The record written at close time is authoritative: it was produced from
-    // the body items, not guessed from the flattened cell (dogfood #169).
-    // Cells with no record (closed before the record shipped, or corrected
-    // through `close --criteria`) fall back to the marker heuristic until the
-    // compatibility path is removed.
-    // Only the record proves boundaries. Without one, the compatibility
-    // heuristic may *report* a split in the read view, but rebuilding a list
-    // from it would write a guess into the body as fact (independent review of
-    // #169); the cell is restored verbatim instead.
-    // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
-    // read the same before and after reopen, or the next close drifts the cell.
-    const items = criteriaSource.record ?? [];
     const label = found.row.status === ledger.statuses.defaults.fixed ? words.criteria : "关闭理由";
-    const criteriaAt = bodyLines.indexOf(`**${words.criteria}**${words.colon}`);
-    if (criteriaAt >= 0 && closedCell.trim() !== "") {
-      spliceLines(bodyLines, criteriaAt, 1, items.length > 1
-        ? [`**${label}**${words.colon}`, ...items.map((item, index) => `${index + 1}. ${item}`)]
-        : [`**${label}**${words.colon}${words.colon === ":" ? " " : ""}${closedCell}`]);
-    }
+    // Only the record proves boundaries. Never write the compatibility
+    // reader's guessed item split as a reconstructed list (#169).
+    bodyLines = reopenSkeletonBody(spanText(found.span), found.row.summary, words, label, closedCell, criteriaSource.record ?? []);
   }
   const restoreAtEof = appendToEnd;
   const beforeBody = lines[bodyAt - 2];
