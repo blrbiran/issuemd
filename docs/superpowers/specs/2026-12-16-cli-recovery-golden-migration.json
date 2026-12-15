@@ -1,0 +1,30 @@
+{
+  "cases": 2,
+  "platformDifferences": 4,
+  "replayPolicies": ["POSIX", "simulated Windows archive-write policy"],
+  "reason": "find already has a pattern; an unknown trailing option must not suggest searching for that flag instead",
+  "casesById": [
+    {
+      "id": "083d0b84a934ce39",
+      "argv": ["find", "$CASE/d0/canonical-clean.md", "登录", "--bogus"],
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": ["stderr"],
+      "persistentFilesChanged": []
+    },
+    {
+      "id": "9ec9cd63b04d551f",
+      "argv": ["find", "$CASE/d0/canonical-clean.md", "登录", "--bogus", "--json"],
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": ["stderr", "stdout.error"],
+      "persistentFilesChanged": []
+    }
+  ],
+  "oldAdvice": "Replaces the supplied 登录 pattern with --bogus.",
+  "newStderr": "issuemd find: Unknown option '--bogus'. Try 'issuemd find --help'.\n",
+  "envelopeFieldsChanged": false,
+  "recordedCasesPreserved": 11326,
+  "defaultReplayCases": 10957,
+  "defaultCorpusInstalled": false
+}

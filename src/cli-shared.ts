@@ -77,12 +77,7 @@ export function archiveNameHint(file: string): string {
   }
 }
 
-/** Whether a token spells one of `OPTIONS` (the `known` test cli.ts passes to cli-preview's dash-pattern hint). */
-export function knownOptionFor(OPTIONS: NonNullable<ParseArgsConfig["options"]>): (arg: string) => boolean {
-  return (arg: string) => arg.startsWith("--")
-    ? Object.hasOwn(OPTIONS, arg.slice(2).split("=")[0]!)
-    : arg.length === 2 && Object.values(OPTIONS).some((option) => "short" in option && option.short === arg[1]);
-}
+export const isFindPattern = (word: string | undefined): word is string => !!word && !/[\r\n]/.test(word);
 
 /** A ledger path that is really an archive file is a refusal, not a parse. */
 export function archiveFileRefusal(file: string, text: string): CliResult | undefined {
@@ -346,6 +341,19 @@ export function editDistance(a: string, b: string): number {
     prev = next;
   }
   return prev[b.length]!;
+}
+
+export function nearestMatch(wanted: string, choices: readonly string[]): string | undefined {
+  let best = 3;
+  let match: string | undefined;
+  for (const choice of choices) {
+    const score = editDistance(wanted, choice);
+    if (score < best) {
+      best = score;
+      match = choice;
+    } else if (score === best) match = undefined;
+  }
+  return match;
 }
 
 /**

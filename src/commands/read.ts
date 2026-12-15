@@ -29,11 +29,11 @@ import { archivedCatalogEvidence, archivedEvidence, archiveBodyResolver, archive
 import { lostRecordsFor } from "../archive-lost.js";
 import { advisoryWarningJson, citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
 import { jsonPayload } from "../cli-envelope.js";
-import { COMMANDS } from "../cli-help.js";
+import { COMMANDS, LIST_BODY_FIELDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
 import {
   archiveForCheck, archiveNameHint, archiveReadThrew, bodyContentEnd, expungedRefusal, isExpunged, ledgerFilePath,
-  loadFile, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
+  isFindPattern, loadFile, nearestMatch, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
 } from "../cli-shared.js";
 import { shellQuote } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
@@ -306,7 +306,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
 
 function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const [file, pattern] = rest;
-  if (!file || !pattern || /[\r\n]/.test(pattern) || rest.length !== 2) {
+  if (!file || !isFindPattern(pattern) || rest.length !== 2) {
     return err(`usage: ${COMMANDS.find.usage}\nProvide a non-empty single-line literal pattern. For a leading dash, put -- before the pattern.\n`, 2);
   }
   const loaded = loadFile(file);
@@ -445,6 +445,28 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     : { code: 0, stdout: renderFindOutput(output, !!v.json, !!v.positions), stderr };
 }
 
+const listedBaseFields = new Set(["id", "ids", "count", "summary", "title", "status", "priority"]);
+const isBodyField = (field: string) => (LIST_BODY_FIELDS as readonly string[]).includes(field);
+
+function listFieldProblem(fields: Set<string>, options: Values): CliResult | undefined {
+  const unknown = [...fields].find((field) => !isBodyField(field));
+  if (unknown && listedBaseFields.has(unknown)) {
+    const details = [...fields].filter(isBodyField);
+    const base = [...fields].filter((field) => listedBaseFields.has(field));
+    const unresolved = fields.size - details.length - base.length;
+    const next = unresolved > 0 ? `review the remaining names; body fields are ${LIST_BODY_FIELDS.join(", ")}`
+      : details.length ? `keep --fields ${details.join(",")}${options["with-body"] && options.json ? "" : " with --json --with-body"}`
+      : "omit --fields";
+    return err(`issuemd list: remove ${base.join(", ")} from --fields. Plain list --json already includes id, summary (not title), status and priority; ${next}.\n`, 2);
+  }
+  if (options.fields != null && !options["with-body"]) return err("issuemd list: --fields applies to --json --with-body\n", 2);
+  if (unknown) {
+    const match = nearestMatch(unknown, LIST_BODY_FIELDS);
+    const choice = match ? `did you mean '${match}'?` : `choose from ${LIST_BODY_FIELDS.join(", ")}`;
+    return err(`issuemd list: unknown --fields entry '${unknown}'; ${choice}\n`, 2);
+  }
+}
+
 function cmdList(rest: string[], v: Values): CliResult {
   const file = rest[0];
   if (file == null || rest.length !== 1) {
@@ -462,11 +484,9 @@ function cmdList(rest: string[], v: Values): CliResult {
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  if (v.fields != null && !v["with-body"]) return err("issuemd list: --fields applies to --json --with-body\n", 2);
   const extraFields = v.fields == null ? new Set<string>() : new Set(v.fields.split(",").map((field) => field.trim()).filter(Boolean));
-  const knownFields = ["labels", "labelBlocks", "criteriaBlocks", "preamble", "bodyText", "all"];
-  const unknownField = [...extraFields].find((field) => !knownFields.includes(field));
-  if (unknownField) return err(`issuemd list: unknown --fields entry '${unknownField}'; choose from ${knownFields.join(", ")}\n`, 2);
+  const fieldProblem = listFieldProblem(extraFields, v);
+  if (fieldProblem) return fieldProblem;
   if (v["with-body"] && !v.json) {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }

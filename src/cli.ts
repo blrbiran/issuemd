@@ -19,8 +19,9 @@
  *   3  ledger validation failed
  */
 import { parseIfUnchanged, retryResult } from "./cli-token.js";
-import { findDashPatternHint, INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
-import { editDistance, knownOptionFor, mergeListFilters, OPTIONS } from "./cli-shared.js";
+import { INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
+import { parseErrorAdvice, unsupportedOptionAdvice } from "./cli-arg-advice.js";
+import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
 import { shellQuote } from "./cli-text.js";
 import { parseId } from "./issue-id.js";
@@ -106,17 +107,7 @@ function withTemplateHint(file: string, result: CliResult): CliResult {
 }
 
 function unknownCommand(word: string, json: boolean): CliResult {
-  let score = 3;
-  let suggestion: string | undefined;
-  for (const command of Object.keys(COMMANDS)) {
-    const distance = editDistance(word, command);
-    if (distance < score) {
-      score = distance;
-      suggestion = command;
-    } else if (distance === score) {
-      suggestion = undefined;
-    }
-  }
+  const suggestion = nearestMatch(word, Object.keys(COMMANDS));
   const hint = suggestion ? `did you mean '${suggestion}'? Try 'issuemd ${suggestion} --help'.` : "Try 'issuemd list FILE' or 'issuemd --help'";
   const result = err(`issuemd: unknown command '${word}'. ${hint}\n`, 2);
   return json
@@ -209,12 +200,12 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     const word = positionals[0] ?? rawArgv[optionEnd + 1];
     // Keep the copyable `find` hint and the `body`/`new` input hint when
     // formatting the same parse failure for JSON callers (#197, #226).
-    const dash = findDashPatternHint(argv, error, knownOptionFor(OPTIONS));
+    const advice = parseErrorAdvice(argv, rawArgv, error);
     const inline = /Unknown option '(--(?:body|body-text|text|content))'/.exec(error.message)?.[1];
     const hint = /ambiguous/.test(error.message)
       ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
       : "";
-    let message = dash ?? `issuemd: ${error.message}\n${hint}Try 'issuemd --help'.\n`;
+    let message = advice ?? `issuemd: ${error.message}\n${hint}Try 'issuemd --help'.\n`;
     if (inline && (word === "body" || word === "new")) {
       message = `issuemd ${word}: there is no ${inline} option; body text comes from a file or stdin with --body-file PATH|-, e.g.\n` +
         `  printf '%s\\n' 'text' | issuemd ${word === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`;
@@ -240,11 +231,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     const allowed: readonly string[] = COMMANDS[command].options;
     const stray = Object.keys(values).filter((name) => !allowed.includes(name));
     if (stray.length > 0) {
-      const refusal = err(
-        `issuemd ${command}: ${stray.map((name) => `--${name}`).join(", ")} ${stray.length > 1 ? "are" : "is"} ` +
-          `not supported by '${command}'\nusage: ${COMMANDS[command].usage}\n`,
-        2,
-      );
+      const refusal = err(unsupportedOptionAdvice(argv, command, stray), 2);
       return values.json && allowed.includes("json") ? renderEnvelope(command, refusal, "read") : refusal;
     }
     const stdin = INPUT_FLAGS.filter((flag) => values[flag] === "-");

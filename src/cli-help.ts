@@ -108,6 +108,8 @@ export function envelopeId(command: string, id: string | undefined): string | un
 
 const statusesOf = (kind: "open" | "closed") => Object.entries(STATUS_CLASSES).filter(([, k]) => k === kind).map(([status]) => status);
 
+export const LIST_BODY_FIELDS = ["labels", "labelBlocks", "criteriaBlocks", "preamble", "bodyText", "all"] as const;
+
 const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
@@ -137,8 +139,8 @@ const OPTION_HELP: Record<string, string> = {
     "--with-body               list --json: add each issue's body.content and criteriaItems from one parse\n" +
     "                            (instead of one `show --json` call per issue)",
   fields:
-    "--fields <list>           list --json --with-body: also include labels, labelBlocks, criteriaBlocks,\n" +
-    "                            preamble and/or bodyText (comma-separated), or 'all' for every show --json view",
+    `--fields <list>           list --json --with-body: also include ${LIST_BODY_FIELDS.slice(0, 3).join(", ")},\n` +
+    `                            ${LIST_BODY_FIELDS[3]} and/or ${LIST_BODY_FIELDS[4]} (comma-separated), or '${LIST_BODY_FIELDS[5]}' for every show --json view`,
   label: "--label <NAME>            show: print only the **NAME** block",
   archived:
     "--archived                show --label: read the archived body of a closed issue instead\n" +
