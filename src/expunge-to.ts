@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { withRegularFileNoFollow } from "./io.js";
 import { encodeExportProofGroup, inventoryExportProofs, isExportProofLine, type ExportProofGroup, type ExportProofInventory } from "./expunge-routes.js";
 import { exactKey, IdSet, idText, parseExactId, parseId, parseIds, type IdSpan } from "./issue-id.js";
-import { boundedRetirementList, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
+import { boundedRetirementList, highWaterRecords, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
 import type { StatusClass } from "./statuses.js";
 import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
@@ -96,6 +96,22 @@ function decodeExpungeTo(line: string): ExpungeRecord | undefined {
 
 const preambleEnd = (ledger: Ledger) => (ledger.sections.find((section) => section.level === 2)?.line_start ?? ledger.lines.length + 1) - 1;
 
+/** Put newly emitted retirement metadata outside prose, code, and raw HTML examples. */
+export function exposeNewRetirement(ledger: Ledger, includesHighWater: boolean): string[] {
+  const marker = idMarkerRecords(ledger, "expunged")[0];
+  const end = preambleEnd(ledger);
+  const { visible, insertable } = preambleVisibility(ledger, end);
+  if (!marker || visible[marker.line - 1]) return ledger.lines;
+  const water = includesHighWater ? highWaterRecords(ledger)[0] : undefined;
+  const start = water?.line === marker.line - 1 ? water.line - 1 : marker.line - 1;
+  let insertion = end;
+  while (insertion > 0 && !insertable[insertion]) insertion--;
+  const lines = ledger.lines.slice();
+  const metadata = lines.splice(start, marker.line - start);
+  lines.splice(insertion >= marker.line ? insertion - metadata.length : insertion, 0, ...metadata);
+  return lines;
+}
+
 type ExpungeToInventory = ExportProofInventory & {
   records: (ExpungeRecord & { line: number })[];
   notes: string[];
@@ -172,14 +188,15 @@ export function historicExportRecords(ledger: Ledger, id: number): { target: str
       !preambleVisibility(ledger, preambleEnd(ledger)).visible[markers[0].line - 1]) {
     return { problem: "no unique visible retirement record" };
   }
-  const { records, notes, proofRequired, proofErrors } = inventoryExpungeTo(ledger);
-  if (proofRequired.size) return { problem: "legacy export repair cannot update a v2 proof ledger; use a build with v2 export publication" };
+  const { records, notes, proofRequired, proofErrors, proofRoutes } = inventoryExpungeTo(ledger);
+  if (proofRequired.has(id)) return { problem: "legacy export repair applies only to an exact retired v1 ID" };
   if (proofErrors.length) return { problem: "no unique valid legacy expunged-to record" };
   const owners = records.filter(({ ids }) => ids.includes(id));
   if (notes.length > 0 || owners.length !== 1) return { problem: "no unique valid expunged-to record" };
   const target = owners[0]!.path;
   const targetIds = new Set(records.filter(({ path }) => path === target).flatMap(({ ids }) => ids.map(String)));
-  return { target, targetIds, paths: [...new Set(records.map(({ path }) => path))] };
+  const paths = new Set([...records.map(({ path }) => path), ...[...proofRoutes.values()].map(({ path }) => path)]);
+  return { target, targetIds, paths: [...paths] };
 }
 
 const EXPORT_HEADING = "# Expunged rows from ";
@@ -279,7 +296,8 @@ export type VerifiedExpungeExport = {
 };
 
 /** The literal LF format old builds generated. Search keeps its tolerant reader. */
-export function verifyExpungeExport(raw: Buffer, ledgerName: string, statuses: ReadonlyMap<string, StatusClass>): VerifiedExpungeExport | { problem: string } {
+export function verifyExpungeExport(raw: Buffer, ledgerName: string, statuses: ReadonlyMap<string, StatusClass>,
+  verified = new Set<string>()): VerifiedExpungeExport | { problem: string } {
   const text = raw.toString("utf8");
   if (text.includes("\r") || text.includes("\0") || !text.endsWith("\n") || !Buffer.from(text).equals(raw)) {
     return { problem: "the export is not complete LF UTF-8" };
@@ -298,7 +316,7 @@ export function verifyExpungeExport(raw: Buffer, ledgerName: string, statuses: R
     const line = lines[at]!;
     const cells = rawCells(line);
     const id = exportedRowIds(cells[columns.id]);
-    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || statuses.get(cells[columns.status] ?? "") !== "closed") {
+    if (cells.length !== header.length || typeof id !== "string" || rows.has(id) || (!verified.has(id) && statuses.get(cells[columns.status] ?? "") !== "closed")) {
       return { problem: `invalid, overlapping or duplicate export row at L${at + 1}` };
     }
     rows.set(id, line);
@@ -313,9 +331,11 @@ export function verifyExpungeExport(raw: Buffer, ledgerName: string, statuses: R
     }
     at += 2;
     const chunks: ExportChunk[] = [];
-    while (at < lines.length && /^`{3,}$/.test(lines[at]!)) {
-      const start = at;
-      const fence = lines[at++]!;
+    while (at < lines.length) {
+      const opening = /^(`{3,})(issuemd-archive-frame-v2)?$/u.exec(lines[at]!);
+      if (!opening || (opening[2] && !verified.has(id))) break;
+      const start = at++;
+      const fence = opening[1]!;
       const payloadAt = at;
       while (at < lines.length && !lines[at]!.includes(fence)) at++;
       if (at === payloadAt || lines[at] !== fence) return { problem: `invalid or incomplete export attachment fence at L${start + 1}` };
@@ -480,17 +500,25 @@ export function expungedDestination(ledger: Ledger, id: string): { path?: string
   return { path, notes, suffix: path === undefined ? " (destination not recorded)" : ` (moved to ${path})` };
 }
 
-export function setExportProofRoutes(lines: readonly string[], inventory: ReturnType<typeof inventoryExpungeTo>, delta: ExportProofGroup): string[] | undefined {
+export function setExportProofRoutes(lines: readonly string[], inventory: ReturnType<typeof inventoryExpungeTo>, delta: ExportProofGroup,
+  replaceSelectedLegacy = false): string[] | undefined {
   if (inventory.proofErrors.length || delta.proofs.length === 0) return undefined;
   const selected = new Set(delta.proofs.map(({ id }) => id));
   if (selected.size !== delta.proofs.length || delta.proofs.some((proof) => !encodeExportProofGroup(delta.owner, delta.path, [proof]))) return undefined;
   const retired = delta.proofs.map(({ id }) => retirementId(parseExactId(id)!));
   const selectedRetirements = new Set(retired);
-  if (inventory.records.some(({ ids }) => ids.some((id) => selectedRetirements.has(id)))) return undefined;
+  const legacy = inventory.records.filter(({ ids }) => ids.some((id) => selectedRetirements.has(id)));
+  if (legacy.length && !replaceSelectedLegacy) return undefined;
   const membership = boundedRetirementList([...inventory.proofRequired, ...retired]);
   if (membership === undefined) return undefined;
   const required = `<!-- issuemd:expunged-proof-required:v2 ${membership} -->`;
   const replacements = new Map<number, string | undefined>();
+  for (const { ids, path, line } of legacy) {
+    const kept = ids.filter((id) => !selectedRetirements.has(id));
+    const record = kept.length ? encodeExpungeTo({ ids: kept, path }) : undefined;
+    if (kept.length && !record) return undefined;
+    replacements.set(line - 1, record);
+  }
   const inserted: string[] = [];
   if (inventory.proofRequiredLine !== undefined) {
     if (retired.some((id) => !inventory.proofRequired.has(id))) replacements.set(inventory.proofRequiredLine - 1, required);
@@ -524,6 +552,18 @@ export function setExportProofRoutes(lines: readonly string[], inventory: Return
     if (line !== undefined) out.push(line);
   }
   return out;
+}
+
+export function verifiedRouteDeltaProblem(before: ExpungeToInventory, candidate: Ledger, delta: ExportProofGroup): string | undefined {
+  const after = inventoryExpungeTo(candidate);
+  const problem = after.proofErrors[0];
+  if (problem) return problem.message;
+  const expected = new Map(before.proofRoutes);
+  for (const proof of delta.proofs) expected.set(proof.id, { ...proof, owner: delta.owner, path: delta.path, line: 0 });
+  if (expected.size !== after.proofRoutes.size || [...expected].some(([id, { sha256, owner, path }]) => {
+    const route = after.proofRoutes.get(id);
+    return route?.sha256 !== sha256 || route.owner !== owner || route.path !== path;
+  })) return "the finalized ledger did not retain every reviewed proof route";
 }
 
 /** Rewrite only record lines identified by the inventory of these exact lines. */

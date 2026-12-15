@@ -876,6 +876,7 @@ export type ArchivePhysicalFacts = {
   prefix(kind: string, key: string, sha16: string): readonly Readonly<PhysicalFrame>[];
   loadPayload(meta: FrameMeta): string[];
   loadEnvelope(meta: FrameMeta): Buffer;
+  selectedEnvelopes(selected: readonly FrameIdentity[], maxBytes?: number): ArchiveEnvelopes;
 };
 
 /** Frame metadata and optional write witness from the same archive descriptor. */
@@ -899,6 +900,9 @@ export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts:
       }
       return raw;
     },
+    selectedEnvelopes(selected, maxBytes) {
+      return selectedArchiveEnvelopes(this, selected, maxBytes);
+    },
   }), undefined, (meta, envelope) => {
     const identity = frameIdentityKey(meta);
     const prior = frames.get(identity);
@@ -912,24 +916,29 @@ export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts:
   }, maxLineBytes, captureWitness).read;
 }
 
-/** Copy selected complete frame envelopes without loading other payloads. */
-export function readSelectedArchiveEnvelopes(ledgerPath: string, selected: readonly FrameIdentity[], maxBytes = 64 * 1024 * 1024):
-    { value: string[][] } | { problem: string } {
+type ArchiveEnvelopes = { value: string[][] } | { problem: string };
+
+/** Copy selected complete frame envelopes from an already checked descriptor. */
+export function selectedArchiveEnvelopes({ manifest, exact, loadEnvelope }: ArchivePhysicalFacts,
+  selected: readonly FrameIdentity[], maxBytes = 64 * 1024 * 1024): ArchiveEnvelopes {
   if (!selected.length) return { value: [] };
-  const result = withArchivePhysicalFacts(ledgerPath, ({ manifest, exact, loadEnvelope }) => {
-    if (manifest.encoding !== "ok" || manifest.problems.length || manifest.tornTail !== undefined) return { problem: "archive frame scan is not complete" };
-    const frames: FrameMeta[] = [];
-    let bytes = 0;
-    for (const { kind, key, sha256 } of selected) {
-      const physical = exact(kind, key, sha256);
-      if (!physical) return { problem: `${kind} ${key} is missing from the archive` };
-      if (physical.count !== 1) return { problem: `${kind} ${key} matches ${physical.count} physical frames` };
-      bytes += physical.envelope.end - physical.envelope.start;
-      if (bytes > maxBytes) return { problem: "selected archive envelopes exceed the byte budget" };
-      frames.push(physical.meta);
-    }
-    return { value: frames.map((frame) => loadEnvelope(frame).toString("utf8").replace(/\n$/u, "").split("\n")) };
-  }, { maxLineBytes: 1024 * 1024 });
+  if (manifest.encoding !== "ok" || manifest.problems.length || manifest.tornTail !== undefined) return { problem: "archive frame scan is not complete" };
+  const frames: FrameMeta[] = [];
+  let bytes = 0;
+  for (const { kind, key, sha256 } of selected) {
+    const physical = exact(kind, key, sha256);
+    if (!physical) return { problem: `${kind} ${key} is missing from the archive` };
+    if (physical.count !== 1) return { problem: `${kind} ${key} matches ${physical.count} physical frames` };
+    bytes += physical.envelope.end - physical.envelope.start;
+    if (bytes > maxBytes) return { problem: "selected archive envelopes exceed the byte budget" };
+    frames.push(physical.meta);
+  }
+  return { value: frames.map((frame) => loadEnvelope(frame).toString("utf8").replace(/\n$/u, "").split("\n")) };
+}
+
+export function readSelectedArchiveEnvelopes(ledgerPath: string, selected: readonly FrameIdentity[], maxBytes?: number): ArchiveEnvelopes {
+  if (!selected.length) return { value: [] };
+  const result = withArchivePhysicalFacts(ledgerPath, (facts) => selectedArchiveEnvelopes(facts, selected, maxBytes), { maxLineBytes: 1024 * 1024 });
   return "value" in result ? result.value : { problem: result.problem ?? "archive is unavailable" };
 }
 

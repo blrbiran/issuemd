@@ -33,11 +33,12 @@ import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type F
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
+import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, LOST_RECORD, lostRecordLines, lostRecordOwner,
-  archiveMasks, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
+  archiveMasks, mappingFor, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
 import { closesTopLevelFence, openTopLevelFence } from "./scan.js";
@@ -47,7 +48,7 @@ type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
 type ExpungeRefusal = { error: string; code: 1 | 2 | 3; expungedTo?: string; notes?: string[] };
 /** One id's removed ledger lines: each chunk is one contiguous run, verbatim. */
-export type Attachment = { id: string; chunks: string[][] };
+export type Attachment = { id: string; chunks: readonly (readonly string[])[]; frames?: readonly (readonly string[])[] };
 type ExpungePlan = {
   /** The candidate ledger: rows and attachments deleted, expunged marker updated (high-water written if absent). */
   lines: string[];
@@ -55,8 +56,9 @@ type ExpungePlan = {
   ids: string[];
   /** The removed rows' raw lines, in ledger order. */
   rows: string[];
+  rowIds: string[];
   /** The closed table's header and separator lines, verbatim. */
-  header: string[];
+  header: [string, string];
   /** Attachments per id, in ledger order; ids without any are left out. */
   attachments: Attachment[];
   /** 1-based source line ranges the attachments occupied (for the write gates' allow-lists). */
@@ -215,6 +217,7 @@ export function planExpunge<F extends FrameIdentity>(ledger: Ledger, file: strin
     lines: candidate,
     ids: [...wanted.values()].map(singletonSpan).sort(compareIds).map(idText),
     rows: ordered.map(({ line }) => ledger.lines[line - 1]!),
+    rowIds: ordered.map(({ id }) => id),
     header: [ledger.lines[table.line - 1]!, ledger.lines[table.line]!],
     attachments,
     removed,
@@ -478,14 +481,16 @@ function fenceFor(chunk: readonly string[]): string {
 }
 
 /** A contiguous run of ledger lines, wrapped to keep every internal fence literal. */
-export function expungeAttachmentChunk(chunk: readonly string[]): string {
+export function expungeAttachmentChunk(chunk: readonly string[], info = ""): string {
   const fence = fenceFor(chunk);
-  return `${fence}\n${chunk.join("\n")}\n${fence}`;
+  return `${fence}${info}\n${chunk.join("\n")}\n${fence}`;
 }
 
 /** One id's section in the target, without the separating blank line before it; ends with `\n`. */
-function attachmentSection({ id, chunks }: Attachment): string {
-  return `## Attachments of #${id}\n\n` + chunks.map(expungeAttachmentChunk).join("\n\n") + "\n";
+function attachmentSection({ id, chunks, frames = [] }: Attachment): string {
+  const blocks = chunks.map((chunk) => expungeAttachmentChunk(chunk));
+  for (const frame of frames) blocks.push(expungeAttachmentChunk(frame, EMBEDDED_FRAME_INFO));
+  return `## Attachments of #${id}\n\n` + blocks.join("\n\n") + "\n";
 }
 
 
@@ -546,7 +551,10 @@ export function prepareExpungeTarget(
   }
   let read: ReturnType<typeof readBytesNoFollow>;
   try {
-    read = readBytesNoFollow(path);
+    const opened = withRegularFileNoFollow(path, (fd, stat) => stat.size > MAX_EXPORT_BYTES
+      ? { tooLarge: true as const } : { raw: readFileSync(fd), stat });
+    if (opened && "tooLarge" in opened) return { refusal: `--to '${target}' exceeds the export verification byte limit; name a new file`, code: 3 };
+    read = opened;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOTREG") return { refusal: `--to '${target}' is not a regular file (a symbolic link or special file); issuemd will not write it`, code: 3 };
@@ -559,6 +567,14 @@ export function prepareExpungeTarget(
   // POSIX (where sep is "/" and this changes nothing), never "..\\x" (round 74).
   const recordedPath = relativePath.split(sep).join("/");
   const mode = ledger.mode & 0o7777;
+  let estimate = 0;
+  const charge = (lines: readonly string[]) => lines.every((line) => {
+    const bytes = Buffer.byteLength(line);
+    estimate += bytes + 1;
+    return bytes <= 1024 * 1024 && estimate <= MAX_EXPORT_BYTES;
+  });
+  const withinBudget = charge(header) && charge(rows) && attachments.every(({ chunks, frames = [] }) => [...chunks, ...frames].every(charge));
+  if (!withinBudget) return { refusal: `--to '${target}' exceeds the export verification budget; select fewer IDs`, code: 3 };
   const rowBlock = rows.join("\n") + "\n";
   const sections = attachments.map(attachmentSection);
   if (!read) {
@@ -597,16 +613,15 @@ export function prepareExpungeTarget(
   }
   const finalNewline = text.endsWith("\n");
   const lines = (finalNewline ? text.slice(0, -1) : text).split("\n");
-  const wanted = new Map(rows.map((row) => [exportedRowIds(splitCells(row)[0]) as string, row]));
-  const exactExport = [...wanted.keys()].some((id) => /[a-z]$/.test(id));
+  const columns = splitCells(header[0] ?? "");
+  const idColumn = mappingFor(columns, columns.length)?.id;
+  if (idColumn === undefined) return { refusal: "the closed table has no verifiable ID column", code: 3 };
+  const wanted = new Map(rows.map((row) => [exportedRowIds(splitCells(row)[idColumn]) as string, row]));
   const generatedOwner = /^# Expunged rows from (.+)$/.exec(lines[0] ?? "")?.[1];
   if (generatedOwner !== undefined && generatedOwner !== basename(ledgerReal)) {
     return { refusal: `--to '${target}' belongs to another ledger ('${generatedOwner}'); name a different file`, code: 3 };
   }
-  if (exactExport && (generatedOwner === undefined || lines[1] !== "")) {
-    return { refusal: `--to '${target}' is not a verifiable generated export; name a new file`, code: 3 };
-  }
-  const headerAt = generatedOwner !== undefined ? 2 : lines.findIndex((line) => line.trimStart().startsWith("|"));
+  const headerAt = generatedOwner === undefined ? lines.findIndex((line) => line.trimStart().startsWith("|")) : 2;
   const found = headerAt < 0 || headerAt + 1 >= lines.length ? undefined : [lines[headerAt]!, lines[headerAt + 1]!];
   if (!found || found[0] !== header[0] || found[1] !== header[1]) {
     return {
@@ -615,6 +630,9 @@ export function prepareExpungeTarget(
       code: 3,
     };
   }
+  if (generatedOwner === undefined || lines[1] !== "") {
+    return { refusal: `--to '${target}' is not a verifiable generated export; name a new file`, code: 3 };
+  }
   let tableEnd = headerAt + 1;
   while (tableEnd + 1 < lines.length && lines[tableEnd + 1]!.trimStart().startsWith("|")) tableEnd++;
   // An interrupted publication can only be resumed from the exact planned row.
@@ -622,7 +640,7 @@ export function prepareExpungeTarget(
   const present = new Set<string>();
   const selection = new IdSet([...wanted.keys()].map((id) => parseId(id)!));
   for (const line of lines.slice(headerAt + 2, tableEnd + 1)) {
-    const identity = exportedRowIds(splitCells(line)[0]);
+    const identity = exportedRowIds(splitCells(line)[idColumn]);
     let conflict: string | undefined;
     if (Array.isArray(identity)) {
       for (const span of identity) {

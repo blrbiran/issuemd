@@ -1,7 +1,7 @@
 import { createHash, type Hash } from "node:crypto";
-import { lstatSync } from "node:fs";
+import { fstatSync, lstatSync } from "node:fs";
 import { ArchiveFileLines, ArchiveLineLimit } from "./archive-file-lines.js";
-import { readEmbeddedArchiveFrame, validFrameKey, type FrameIdentity } from "./archive-file.js";
+import { readEmbeddedArchiveFrame, validFrameKey, type ArchiveWitness, type FrameIdentity } from "./archive-file.js";
 import { CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
 import { exportClosure } from "./expunge-closure.js";
 import type { ExportProofRoute } from "./expunge-routes.js";
@@ -23,7 +23,8 @@ export type ExportChunkProof = { kind: "inline" | "frame"; lines: readonly strin
 export type ExportProofState = "verified" | "legacy-unverified" | "missing" | "damaged" | "not-checked";
 export type ExportProofResult = { id: string; state: ExportProofState; reason?: string };
 export type VerifiedExportHit = { id: string; line: number; text: string; frame?: FrameIdentity };
-type ExportRead = { proofs: ExportProofResult[]; hits: VerifiedExportHit[]; rows?: number; exists: boolean; budget?: string };
+export type VerifiedExportBundle = { id: string; header: readonly [string, string]; row: string; chunks: ExportChunkProof[] };
+type ExportRead = { proofs: ExportProofResult[]; hits: VerifiedExportHit[]; rows?: number; exists: boolean; budget?: string; bundles?: VerifiedExportBundle[]; bundleWork?: number; witness?: ArchiveWitness };
 
 type Claims = {
   owner: string;
@@ -31,6 +32,10 @@ type Claims = {
   aliases?: readonly string[];
   legacy?: ReadonlySet<string>;
   match?: (line: string) => boolean | "budget";
+  bundleIds?: ReadonlySet<string>;
+  bundleBudget?: number;
+  byteBudget?: number;
+  witness?: true;
 };
 const count = (n: number) => { const bytes = Buffer.allocUnsafe(8); bytes.writeBigUInt64BE(BigInt(n)); return bytes; };
 const field = (hash: Hash, value: string | Buffer) => {
@@ -92,6 +97,12 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
   const movedCriteria = new Set<string>();
   const closureProblems = new Map<string, string>();
   const seen = new Set<string>();
+  const bundles = new Map<string, VerifiedExportBundle>();
+  let bundleWork = 0;
+  const chargeBundle = (line: string) => {
+    bundleWork += Buffer.byteLength(line) + 16;
+    if (bundleWork > (claims.bundleBudget ?? MAX_EXPORT_BYTES)) throw new ExportBudget("selected export content exceeds the relocation work budget");
+  };
   const hits: VerifiedExportHit[] = [];
   let line = 0;
   const next = () => {
@@ -130,6 +141,10 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
     if (route) {
       digestWork -= sharedDigestBytes + Buffer.byteLength(route.owner) + Buffer.byteLength(route.path) + Buffer.byteLength(id) + Buffer.byteLength(item.text);
       if (digestWork < 0) throw new ExportBudget("export digest work budget exhausted");
+      if (claims.bundleIds?.has(id)) {
+        chargeBundle(item.text);
+        bundles.set(id, { id, header, row: item.text, chunks: [] });
+      }
       digests.set(id, routeDigest(route.owner, route.path, id, header, item.text));
       if (columns.criteria !== undefined && cells[columns.criteria]?.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) movedCriteria.add(id);
     }
@@ -159,6 +174,8 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
       hasFrame ||= isFrame;
       const proof = digest ? chunkProof(isFrame ? "frame" : "inline") : undefined;
       const layout: string[] = [];
+      const bundle = bundles.get(id);
+      const captured: string[] | undefined = bundle ? [] : undefined;
       let work = 0;
       let envelopeLine = 0;
       let inBodyFrame = false;
@@ -169,6 +186,7 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
         if (item.text === closing) { closed = true; return; }
         if (item.text.includes(closing)) return damaged(`unexpected attachment fence at L${line}`);
         proof?.line(item.text);
+        if (captured) { chargeBundle(item.text); captured.push(item.text); }
         if (isFrame && ++envelopeLine === 2) inBodyFrame = item.text.startsWith("<!-- issuemd:archive:v1 kind=body ");
         if (closure && (!isFrame || (inBodyFrame && envelopeLine > 3))) {
           work += Buffer.byteLength(item.text) + 16;
@@ -200,6 +218,7 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
         closure?.text(layout, false);
       }
       if (proof) digest!.add(proof.finish());
+      if (bundle && captured) bundle.chunks.push({ kind: isFrame ? "frame" : "inline", lines: captured });
       chunks++;
       item = next();
       if (item !== undefined && item.text !== "") return damaged(`missing attachment separator at L${line}`);
@@ -221,7 +240,9 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
   });
   for (const id of claims.legacy ?? []) proofs.push(seen.has(id) ? { id, state: "legacy-unverified" } : { id, state: "damaged", reason: "recorded row is missing" });
   const proven = new Set(proofs.filter(({ state }) => state === "verified" || state === "legacy-unverified").map(({ id }) => id));
-  return { exists: true, proofs, hits: hits.filter(({ id }) => proven.has(id)), rows: seen.size };
+  const verified = new Set(proofs.filter(({ state }) => state === "verified").map(({ id }) => id));
+  return { exists: true, proofs, hits: hits.filter(({ id }) => proven.has(id)), rows: seen.size,
+    ...(claims.bundleIds ? { bundles: [...bundles.values()].filter(({ id }) => verified.has(id)), bundleWork } : {}) };
 }
 
 export function proofRoutesByPath(routes: Iterable<ExportProofRoute>, key: (path: string) => string = (path) => path): Map<string, ExportProofRoute[]> {
@@ -235,9 +256,9 @@ export function proofRoutesByPath(routes: Iterable<ExportProofRoute>, key: (path
   return paths;
 }
 
-function scanExportBytes(source: number | ((start: number, length: number) => Buffer), size: number, claims: Claims): ExportRead {
-  if (size > MAX_EXPORT_BYTES) throw new ExportBudget("export byte budget exhausted");
-  return scanVerifiedExport(new ArchiveFileLines(source, size, MAX_LINE_BYTES), claims);
+function scanExportBytes(source: number | ((start: number, length: number) => Buffer), size: number, claims: Claims, observe?: (chunk: Buffer) => void): ExportRead {
+  if (size > Math.min(MAX_EXPORT_BYTES, claims.byteBudget ?? MAX_EXPORT_BYTES)) throw new ExportBudget("export byte budget exhausted");
+  return scanVerifiedExport(new ArchiveFileLines(source, size, MAX_LINE_BYTES, observe), claims);
 }
 
 function readBoundedExport(claims: Claims, read: () => ExportRead): ExportRead {
@@ -266,9 +287,18 @@ export function inspectVerifiedExport(path: string, claims: Claims): ExportRead 
     try {
       return withRegularFileNoFollow(path, (fd, stat) => {
         opened = true;
-        const read = scanExportBytes(fd, stat.size, claims);
+        const observed = claims.witness ? fstatSync(fd, { bigint: true }) : undefined;
+        const digest = observed && createHash("sha256");
+        const read = scanExportBytes(fd, stat.size, claims, digest ? (bytes) => digest.update(bytes) : undefined);
         const paths = new Set([path, ...(claims.aliases ?? [])]);
-        return [...paths].every((entry) => sameSnapshot(stat, lstatSync(entry))) ? read : changed();
+        if (![...paths].every((entry) => {
+          if (!observed) return sameSnapshot(stat, lstatSync(entry));
+          const current = lstatSync(entry, { bigint: true });
+          return current.isFile() && current.dev === observed.dev && current.ino === observed.ino &&
+            current.size === observed.size && current.ctimeNs === observed.ctimeNs && current.mtimeNs === observed.mtimeNs;
+        })) return changed();
+        if (observed && digest) return { ...read, witness: { path, owner: claims.owner, stat: observed, sha256: digest.digest("hex") } };
+        return read;
       }) ?? missing();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;

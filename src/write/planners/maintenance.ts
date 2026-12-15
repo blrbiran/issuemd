@@ -1,26 +1,17 @@
-/** Plan pruning and retirement; the executor owns publication and recovery. */
+/** Plan pruning; the executor owns publication and recovery. */
 import { createdNote } from "../../cli-commit.js";
 import { err, type CliResult } from "../../cli-result.js";
-import { archiveNameOf, payloadSha, serializeArchiveFrame, type ArchiveWitness, type FrameInput, type FrameMeta } from "../../archive-file.js";
-import { captureArchiveWitness, inputsRefusal } from "../../cli-preview.js";
-import { freedIds, freedIdListWithArchiveFacts } from "../../drop.js";
-import { archiveReservationFactsOf } from "../../ledger-search.js";
-import type { ExpungeArchive } from "../../expunge-evidence.js";
+import { archiveNameOf, payloadSha, serializeArchiveFrame, type FrameInput } from "../../archive-file.js";
+import { freedIds } from "../../drop.js";
 import { terminate } from "../../edit-plan.js";
 import { joinDocument } from "../../io.js";
 import {
-  archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, closedPhysicalRows, ID_MARKER_LIMIT, locateArchivePayload, parseLedger, retirementId, type ArchivePruneTarget, type Diagnostic,
+  archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
 } from "../../ledger.js";
-import { checkParsedLedger, unlinkedEvidence } from "../../ledger-check.js";
+import { checkParsedLedger } from "../../ledger-check.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
-import { expungedRefusal } from "../../cli-shared.js";
-import { receiptIds } from "../../cli-format.js";
-import { differentExpungeAliasPath, inventoryExpungeTo, setExpungeTo } from "../../expunge-to.js";
-import { expungeConservationProblem, planExpunge, guardPublishedExpungeTarget, removedAttachmentLine, targetTailDiff } from "../../expunge.js";
-import { parseExactId } from "../../issue-id.js";
-import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 
 type PruneInput = { idText: string; toArchive: boolean };
 
@@ -128,131 +119,4 @@ function planToArchive(snap: WriteSnapshot, idText: string, target: ArchivePrune
       };
     },
   };
-}
-
-type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
-
-const verb = "issuemd expunge";
-
-export const planExpungeRows: Planner<ExpungeInput> = (snap, input) => {
-  const { ledger, loaded } = snap.source;
-  if (inventoryExpungeTo(ledger).proofRoutes.size > 0) {
-    return err("issuemd: legacy expunge cannot update a v2 proof ledger; use a build with v2 export publication\n", 3);
-  }
-  const [dependency] = snap.context.readSet?.() ?? [];
-  const plan = (archive: ExpungeArchive<FrameMeta>, witness?: ArchiveWitness) => {
-    if (!dependency || (witness && witness.path !== dependency.path)) {
-      return snap.retryPreview(`${verb}: archive location changed while planning; re-run --dry-run\n`, "plan-changed");
-    }
-    captureArchiveWitness(snap.context, dependency.path, witness);
-    const changedInputs = inputsRefusal(snap.context, snap.file, loaded.path);
-    if (changedInputs) return changedInputs;
-    if (archive.problem) return err(`${verb}: the archive cannot be verified (${archive.problem}); nothing written\n`, 3);
-    return expungeRowsWithArchive(snap, input, archive);
-  };
-  const scan = snap.archive().physicalFacts(({ manifest, loadPayload, exact, witness }) => {
-    const problem = manifest.problems[0]?.message ?? (manifest.tornTail !== undefined ? "archive has an incomplete tail" : undefined);
-    return plan({ frames: manifest.frames, load: loadPayload, physicalCount: ({ kind, key, sha256 }) => exact(kind, key, sha256)?.count ?? 0, problem }, witness);
-  }, { witness: true });
-  if ("value" in scan) return scan.value;
-  if (scan.missing) return plan({ frames: [], load: () => [] });
-  if (scan.problem?.includes("E130") || (!snap.dryRun && snap.context.gate?.inputs !== undefined)) {
-    return snap.retryPreview(`${verb}: the reviewed archive is no longer usable (${scan.problem ?? "unavailable"}); re-run --dry-run\n`, "plan-changed");
-  }
-  return err(`${verb}: ${scan.problem ?? "cannot inspect the source archive"}; nothing written\n`, 3);
-};
-
-function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeInput, archive: ExpungeArchive<FrameMeta>): WritePlan | CliResult {
-  const { file, context } = snap;
-  const dry = snap.dryRun;
-  const { loaded, ledger } = snap.source;
-  const plan = planExpunge(ledger, file, ids, archive);
-  if ("error" in plan) {
-    return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
-      expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
-  }
-  const peeked = snap.peek(to, { expungeTarget: { header: plan.header, rows: plan.rows, attachments: plan.attachments } });
-  if ("refusal" in peeked) return err(`${verb}: ${peeked.refusal}; nothing written\n`, peeked.code);
-  if ("code" in peeked) return peeked;
-  const { prepared } = peeked;
-  const planned = expungeOperationDestination(prepared.path, prepared.parent, prepared.current ? [prepared.current.dev, prepared.current.ino, prepared.sha] : "absent");
-  if ((dry || context.gate?.operation != null) && planned !== context.destination) {
-    // The preview binds both the destination path and the state of its entry.
-    return snap.retryPreview(sameExpungePlace(planned, context.destination)
-      ? `${verb}: --to target changed while planning; re-run --dry-run\n`
-      : `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
-  }
-  const destination = { ids: plan.ids.map((id) => retirementId(parseExactId(id)!)), path: prepared.recordedPath };
-  const destinations = inventoryExpungeTo(parseLedger(joinDocument(plan.lines, loaded.doc)));
-  const lines = setExpungeTo(plan.lines, destinations, destination);
-  if (!lines) return err(`${verb}: the expunge destination record would exceed the ${ID_MARKER_LIMIT}-id limit; nothing written\n`, 3);
-  const after = parseLedger(joinDocument(lines, loaded.doc));
-  const expungedSet = new Set(plan.ids);
-  // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
-  const touchesEvidence = (line: string) => line.includes("issuemd-evidence-") || line.includes("<!-- issuemd:archived kind=body ");
-  if (plan.rows.some(touchesEvidence) || plan.attachments.some(({ chunks }) => chunks.some((lines) => lines.some(touchesEvidence)))) {
-    // Both ledgers refer to the same read-only archive. The checker loads only
-    // reachable bodies from this descriptor and discards each after inspection.
-    const source = { frames: archive.frames, problem: archive.problem, load: archive.load };
-    const old = new Set(unlinkedEvidence(ledger, loaded.path, undefined, source).map(({ anchor }) => anchor));
-    const lost = unlinkedEvidence(after, loaded.path, undefined, source).find(({ anchor }) => !old.has(anchor));
-    if (lost) return err(`${verb}: the removal would leave #${lost.anchor} without an evidence entry; keep its row or restore a link first; nothing written\n`, 3);
-  }
-  const reservations = archiveReservationFactsOf(archive.frames, archive.load, ledger.statuses.classOf);
-  const freed = freedIdListWithArchiveFacts(ledger, after, reservations);
-  if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
-  const conservation = expungeConservationProblem(ledger, after, plan);
-  if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);
-  const named = plan.ids.map((id) => `#${id}`);
-  const movedRows = plan.rows.length;
-  const closedRows = closedPhysicalRows(ledger);
-  const bulk = movedRows >= 10 || (movedRows > 1 && movedRows > closedRows / 2)
-    ? { closedRows, remaining: closedPhysicalRows(after), resolvedPath: prepared.path } : undefined;
-  const scale = bulk ? `${movedRows} of ${bulk.closedRows} closed rows` : `${movedRows} row(s)`;
-  const remaining = bulk ? `${bulk.remaining} remain in the ledger; ` : "";
-  const targetReceipt = `${receiptIds(named, json)} → ${to} (${bulk ? `${scale}; ${remaining}` : ""}`;
-  const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
-  const carried = plan.attachments.map(({ id, chunks }) => `  #${id} attachments: ${chunks.reduce((total, chunk) => total + chunk.length, 0)} line(s) in ${chunks.length} block(s) → '## Attachments of #${id}'\n`).join("");
-  const alternate = dry ? differentExpungeAliasPath(file, prepared.path, prepared.recordedPath) : undefined;
-  const report = `${dry ? "preview: " : ""}expunge ${receiptIds(named, json)}: ${scale} → ${to} (${remaining}+${prepared.addedBytes} bytes, ${how})\n` +
-    plan.rows.map((row) => `  ${row}\n`).join("") + carried +
-    `  ${dry ? "records" : "recorded"} the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n` +
-    (alternate === undefined ? "" : `  writes to ${JSON.stringify(prepared.path)}; interpreting the marker from the supplied directory would give ${JSON.stringify(alternate)}\n`);
-  const removedLine = (line: number) => removedAttachmentLine(plan.removed, line);
-  const extra = {
-    expunged: plan.ids,
-    attachments: plan.attachments.map(({ id, chunks }) => ({ id, blocks: chunks.length, lines: chunks.reduce((total, chunk) => total + chunk.length, 0) })),
-    target: { file: to, appendedRows: prepared.appendedRows, appendedAttachments: prepared.appendedAttachments, created: !prepared.current, ...bulk },
-  };
-  return {
-    change: { candidate: lines },
-    gate: {
-      report,
-      receipt: `expunged ${targetReceipt}destination recorded in issuemd:expunged-to)`,
-      previewReceipt: `expunge ${targetReceipt}record destination in issuemd:expunged-to)`,
-      expunged: expungedSet,
-      // Only markers on the removed attachment lines (the expunged ids' pointers, and markers inside their kept bodies) may go.
-      archivedMarkers: { allowDrop: (marker) => removedLine(marker.line) },
-      extra,
-    },
-    target: {
-      prepared,
-      previewDiff: targetTailDiff(prepared),
-      stage: "expunge-locked",
-      durableDependency: { stage: "expunge-exact-before-ledger-rename", replacedReads: [], guardPublished: guardPublishedExpungeTarget },
-      refused: (reason) => `${verb}: ${reason}\n`,
-      kept: `inspect the export '${to}' and re-run --dry-run`,
-      crashed: (detail) => err(`${verb}: the rows were written to '${to}' (a rerun does not append them again); the ledger was not changed: ${detail}\n`, 2),
-      created: `note: created ${to} — commit it together with the ledger\n`,
-      notDurable: (code) => `note: ${to} written; durability not confirmed (directory fsync: ${code})\n`,
-    },
-    // `ids` sits between `warnings` and `extra` in a successful result's meta.
-    finish: (result) => withIds(result, plan.ids),
-  };
-};
-
-function withIds(result: CliResult, ids: string[]): CliResult {
-  if (result.code !== 0 || !result.meta) return result;
-  const { extra, ...rest } = result.meta;
-  return { ...result, meta: { ...rest, ids, extra } };
 }

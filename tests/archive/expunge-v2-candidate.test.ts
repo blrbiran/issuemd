@@ -96,7 +96,7 @@ test("the serialized byte budget is checked before inspecting the candidate", ()
 });
 
 test("the combined claim budget is checked before validating individual IDs", () => {
-  expect(prove(exported, selection, Array(100_000).fill(previous))).toEqual({ problem: "export claim budget exhausted" });
+  expect(prove(exported, selection, Array(100_000).fill(previous))).toEqual({ problem: "export claim budget exhausted (100000-id limit)" });
 });
 
 test("the byte work of the planned proof is bounded even when the serialized candidate is small", () => {

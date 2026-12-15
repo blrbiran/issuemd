@@ -24,15 +24,15 @@ const check = async (file: string) => {
   return { code: result.code, data: JSON.parse(result.stdout) };
 };
 
-test("the legacy writer does not write into a v2 proof ledger before verifying its candidate", async () => {
+test("a verified existing v2 proof ledger accepts another proved export row", async () => {
   const physicalHeader = ["| # | 状态 | P | 摘要 | 判据 |", "|---|---|---|---|---|"] as const;
   const file = fixtureWith(exported.replace(header, physicalHeader.join("\n")));
   const target = file.replace(/x\.md$/u, "cold.md");
   writeFileSync(file, readFileSync(file, "utf8").replace(digest, routeProof("x.md", "cold.md", "8b", physicalHeader, row,
     [{ kind: "inline", lines: details.split("\n") }])));
   const result = await run(["expunge", file, "1", "--to", target, "--dry-run"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toContain("legacy expunge cannot update a v2 proof ledger");
+  expect(result.code, result.stderr).toBe(0);
+  expect(result.stdout).toContain("expunged-to:v2");
 });
 
 test("the independently generated digest verifies in check and admits a cold search hit", async () => {

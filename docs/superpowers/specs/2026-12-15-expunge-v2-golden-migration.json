@@ -1,0 +1,3281 @@
+{
+  "cases": 135,
+  "differences": 270,
+  "casesByPlatform": [
+    {
+      "id": "00b075475522d1db",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "00b075475522d1db",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "03f82c018a0dc5ce",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "03f82c018a0dc5ce",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0b0a87bf25e98b8a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "1289db64723a825e9ffed67b702db93d77a128652f9cff568173c3e1acc28f23",
+          "newSha": "dd3843be561591c2f8d7609f51572a0afe0749869c1cac1e59cb4ef1d7b78419"
+        }
+      ]
+    },
+    {
+      "id": "0b0a87bf25e98b8a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "1289db64723a825e9ffed67b702db93d77a128652f9cff568173c3e1acc28f23",
+          "newSha": "dd3843be561591c2f8d7609f51572a0afe0749869c1cac1e59cb4ef1d7b78419"
+        }
+      ]
+    },
+    {
+      "id": "0c23c6b6b456cfa7",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f1e9b337fb2bf359abc9f89acc1cdc3133a069fcc052183866fbf811971a3fa5",
+          "newSha": "61939a8b42c7e483e800e7cf88077784a953040146d599dacae290f78e6ef806"
+        }
+      ]
+    },
+    {
+      "id": "0c23c6b6b456cfa7",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f1e9b337fb2bf359abc9f89acc1cdc3133a069fcc052183866fbf811971a3fa5",
+          "newSha": "61939a8b42c7e483e800e7cf88077784a953040146d599dacae290f78e6ef806"
+        }
+      ]
+    },
+    {
+      "id": "0c931b19b12fc24c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0c931b19b12fc24c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0cb0eb68a967846a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0cb0eb68a967846a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0cfbb39fb44b3223",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "4fab17b6e30d6c4b04237dd07f623d1301937167bd0060833159ce13238ad77d",
+          "newSha": "833cf88d001f6899226e56ea038e272f3935a56115559efe87a6c5d751fb580f"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "d59e4d073685f8a191e0566a5b240b020f5d822f02503c7d3c25745d23aa9b03",
+          "newSha": "ea4ba01243f5e255e6d9f325ab99bdb4cd2209103d5c474fb5b46acc07926461"
+        }
+      ]
+    },
+    {
+      "id": "0cfbb39fb44b3223",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "4fab17b6e30d6c4b04237dd07f623d1301937167bd0060833159ce13238ad77d",
+          "newSha": "833cf88d001f6899226e56ea038e272f3935a56115559efe87a6c5d751fb580f"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "d59e4d073685f8a191e0566a5b240b020f5d822f02503c7d3c25745d23aa9b03",
+          "newSha": "ea4ba01243f5e255e6d9f325ab99bdb4cd2209103d5c474fb5b46acc07926461"
+        }
+      ]
+    },
+    {
+      "id": "0d0e633ac112dd7f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0d0e633ac112dd7f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "0e42c98701eb093a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "4b0460bc7ac38a034f0108865b5b6985840f2cbe9bdf07fb5abc7aa33baa2bc7",
+          "newSha": "e8371ecb53c1e330b55400a6dba0fe540c9bcdf1500bcacc84ed1a313ea620d8"
+        }
+      ]
+    },
+    {
+      "id": "0e42c98701eb093a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "4b0460bc7ac38a034f0108865b5b6985840f2cbe9bdf07fb5abc7aa33baa2bc7",
+          "newSha": "e8371ecb53c1e330b55400a6dba0fe540c9bcdf1500bcacc84ed1a313ea620d8"
+        }
+      ]
+    },
+    {
+      "id": "10c429c1fede4607",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "10c429c1fede4607",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "125f0b8952b8339c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "125f0b8952b8339c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "132059b1a8915a92",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "132059b1a8915a92",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "184ee91bca1a8d5e",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "184ee91bca1a8d5e",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "18a3f415830c7d5c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "29ccb4675a561188f542a2c5603be5ed84dbbbcec056cddd2a358b69bff8c683",
+          "newSha": "bfedf35a3c881ac2979eddee4c944e67070dcf076cdae08fce28843d2458c173"
+        }
+      ]
+    },
+    {
+      "id": "18a3f415830c7d5c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "29ccb4675a561188f542a2c5603be5ed84dbbbcec056cddd2a358b69bff8c683",
+          "newSha": "bfedf35a3c881ac2979eddee4c944e67070dcf076cdae08fce28843d2458c173"
+        }
+      ]
+    },
+    {
+      "id": "1e419b89c8ac7a64",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "1e419b89c8ac7a64",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "209b0f507a3347a8",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "209b0f507a3347a8",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "21c4b8602b1de628",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 2,
+      "newExit": 2,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "21c4b8602b1de628",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 2,
+      "newExit": 2,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2513393618b67f1f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "2513393618b67f1f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "267e81e1fe004604",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "267e81e1fe004604",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "281174bfc4a95e81",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "281174bfc4a95e81",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "281809763d87ab5e",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "281809763d87ab5e",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "28d3edefa69812b7",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "487f304bfd6b8a7dd9a4f00702c2adb2a6bd1bb57c944b435acfdb8f2206d788",
+          "newSha": "4c79f0ebd25a0f6421b7885c398817ee54863f96dd342da042ee5f6f5ce134e0"
+        }
+      ]
+    },
+    {
+      "id": "28d3edefa69812b7",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "487f304bfd6b8a7dd9a4f00702c2adb2a6bd1bb57c944b435acfdb8f2206d788",
+          "newSha": "4c79f0ebd25a0f6421b7885c398817ee54863f96dd342da042ee5f6f5ce134e0"
+        }
+      ]
+    },
+    {
+      "id": "29aba10216f9976c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 3,
+      "reason": "recorded loss cannot form complete evidence",
+      "files": []
+    },
+    {
+      "id": "29aba10216f9976c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 3,
+      "reason": "recorded loss cannot form complete evidence",
+      "files": []
+    },
+    {
+      "id": "2a32fc20ef9df010",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 2,
+      "newExit": 2,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2a32fc20ef9df010",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 2,
+      "newExit": 2,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2b25d30aeb812f13",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2b25d30aeb812f13",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2e305cd821d506a3",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2e305cd821d506a3",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "2fb0846fd693c546",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "7e5ea4115cd39abbf392dc123fa1cefa4d63fd190db3dfc2a52955f847a7f9b2"
+        }
+      ]
+    },
+    {
+      "id": "2fb0846fd693c546",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "7e5ea4115cd39abbf392dc123fa1cefa4d63fd190db3dfc2a52955f847a7f9b2"
+        }
+      ]
+    },
+    {
+      "id": "30d663db052c565d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "30d663db052c565d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "316065dd0fd28d80",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/ledger 11.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "98b3ddcde95521ba05df122e756fec530551deff21a4d207ba957ce4870e2443",
+          "newSha": "419ee640b894bfc42e14f50e20c642d9270b43e345b3984f88518984b9cb9a9f"
+        }
+      ]
+    },
+    {
+      "id": "316065dd0fd28d80",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/ledger 11.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "98b3ddcde95521ba05df122e756fec530551deff21a4d207ba957ce4870e2443",
+          "newSha": "419ee640b894bfc42e14f50e20c642d9270b43e345b3984f88518984b9cb9a9f"
+        }
+      ]
+    },
+    {
+      "id": "32282bca74205910",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "32282bca74205910",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "35e10e4fdd175a0e",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "35e10e4fdd175a0e",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "39d260e59fc2ff95",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "4ec8a8a36d9a4a1596cb6b9fc3acda2dacedfb7a737817e5c75ddbab3c359ffc",
+          "newSha": "cfedf21dab790bca96688c6ccb1fc0ed447b40b06bca1c8daaaea1c50cb62ed8"
+        }
+      ]
+    },
+    {
+      "id": "39d260e59fc2ff95",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "4ec8a8a36d9a4a1596cb6b9fc3acda2dacedfb7a737817e5c75ddbab3c359ffc",
+          "newSha": "cfedf21dab790bca96688c6ccb1fc0ed447b40b06bca1c8daaaea1c50cb62ed8"
+        }
+      ]
+    },
+    {
+      "id": "3c5bf345f1902b20",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "3c5bf345f1902b20",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "3d11216c3f5ae61b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f15ae004b1f35f679ae2b177e96617f60d639d944556d4177946a93e97015978",
+          "newSha": "1dd0cfc9b28049a04747be2129ff3c3e2296fe1dcc6a8577e0ae9b813b0688f9"
+        }
+      ]
+    },
+    {
+      "id": "3d11216c3f5ae61b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f15ae004b1f35f679ae2b177e96617f60d639d944556d4177946a93e97015978",
+          "newSha": "1dd0cfc9b28049a04747be2129ff3c3e2296fe1dcc6a8577e0ae9b813b0688f9"
+        }
+      ]
+    },
+    {
+      "id": "3ebab862f74b027b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "3ebab862f74b027b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "42ed9328d6ec093d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/ledger 13.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "bb1172f1e950f7cda965a82a8ce77b3e0c32748de41f37b083a3a968db71483d",
+          "newSha": "8b28f76eb15f3c6dd4536f3427c3e45b4ef44844566741fdf2b5905e1f1315bd"
+        }
+      ]
+    },
+    {
+      "id": "42ed9328d6ec093d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/ledger 13.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "bb1172f1e950f7cda965a82a8ce77b3e0c32748de41f37b083a3a968db71483d",
+          "newSha": "8b28f76eb15f3c6dd4536f3427c3e45b4ef44844566741fdf2b5905e1f1315bd"
+        }
+      ]
+    },
+    {
+      "id": "442233832657d9ab",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "442233832657d9ab",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "45648f796b779c3a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "45648f796b779c3a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "456a0314d9316a80",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "456a0314d9316a80",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "49dfaa89eb6ff812",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "1c8672a9ba12716b4ad75cde458bb317e8919856cb4aed92a1333ab59f98dc18",
+          "newSha": "7038e86ed2d82117cabd6f0e9655aab67942c11ed76a3f97858ba467505ade1e"
+        }
+      ]
+    },
+    {
+      "id": "49dfaa89eb6ff812",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "1c8672a9ba12716b4ad75cde458bb317e8919856cb4aed92a1333ab59f98dc18",
+          "newSha": "7038e86ed2d82117cabd6f0e9655aab67942c11ed76a3f97858ba467505ade1e"
+        }
+      ]
+    },
+    {
+      "id": "4c21eaed2adb4739",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "7e5ea4115cd39abbf392dc123fa1cefa4d63fd190db3dfc2a52955f847a7f9b2"
+        }
+      ]
+    },
+    {
+      "id": "4c21eaed2adb4739",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "7e5ea4115cd39abbf392dc123fa1cefa4d63fd190db3dfc2a52955f847a7f9b2"
+        }
+      ]
+    },
+    {
+      "id": "4eb1339d4dd713b7",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f43f2f5a41010c4a53ac864012d903dd61b04249902435d4ef3312a07b36c091",
+          "newSha": "5269086c0058d7461d61765ef66404c65c9f5ba77377a27758022f69686bced8"
+        }
+      ]
+    },
+    {
+      "id": "4eb1339d4dd713b7",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f43f2f5a41010c4a53ac864012d903dd61b04249902435d4ef3312a07b36c091",
+          "newSha": "5269086c0058d7461d61765ef66404c65c9f5ba77377a27758022f69686bced8"
+        }
+      ]
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "platform": "native",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "platform": "win32-policy",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "58e84e43b75b1586",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "58e84e43b75b1586",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "5c01020b43de42a5",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "5c01020b43de42a5",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "6041488133531dcf",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "6041488133531dcf",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "615b2357f73f02ce",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "615b2357f73f02ce",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "617929f2ea71c6a2",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "617929f2ea71c6a2",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "620191e60fec444a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "807917971c06d9b0b1acb5303dc65dd9e75babff3c0cd88d1811ad627eb9aae3",
+          "newSha": "6a494d0d88405bdf76e88941d0f1337a41c9fdf076731c2971f7be3abe408e6e"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5fd8dc19a3d1b936a00271cb9859689519a67725fd1cd32faa04b2f2ed29408d",
+          "newSha": "bb3b6b578e4e94ce57ae63db0a8f164cb5c7a2a5beca5446f90bca1f9244f6a1"
+        }
+      ]
+    },
+    {
+      "id": "620191e60fec444a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "807917971c06d9b0b1acb5303dc65dd9e75babff3c0cd88d1811ad627eb9aae3",
+          "newSha": "6a494d0d88405bdf76e88941d0f1337a41c9fdf076731c2971f7be3abe408e6e"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5fd8dc19a3d1b936a00271cb9859689519a67725fd1cd32faa04b2f2ed29408d",
+          "newSha": "bb3b6b578e4e94ce57ae63db0a8f164cb5c7a2a5beca5446f90bca1f9244f6a1"
+        }
+      ]
+    },
+    {
+      "id": "63af1c2f831c13f4",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "1c8672a9ba12716b4ad75cde458bb317e8919856cb4aed92a1333ab59f98dc18",
+          "newSha": "9f4101cb062758952817ba639fc7c852fce8c8c99154d53026553f2e37375a92"
+        }
+      ]
+    },
+    {
+      "id": "63af1c2f831c13f4",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "1c8672a9ba12716b4ad75cde458bb317e8919856cb4aed92a1333ab59f98dc18",
+          "newSha": "9f4101cb062758952817ba639fc7c852fce8c8c99154d53026553f2e37375a92"
+        }
+      ]
+    },
+    {
+      "id": "64b478b7284dcdd7",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "bc6c9990bf90de8a51785fbd076e349fd5754abb07711d95ed1697f3c9ec97d6",
+          "newSha": "a01614ecf8ffaa90554886a9e9c48e59157a79284cbb850a2b3eff3ad621c1ad"
+        }
+      ]
+    },
+    {
+      "id": "64b478b7284dcdd7",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "bc6c9990bf90de8a51785fbd076e349fd5754abb07711d95ed1697f3c9ec97d6",
+          "newSha": "a01614ecf8ffaa90554886a9e9c48e59157a79284cbb850a2b3eff3ad621c1ad"
+        }
+      ]
+    },
+    {
+      "id": "670dcb2ee2dd655e",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "670dcb2ee2dd655e",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "67fe7bdc8a54ffb2",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "67fe7bdc8a54ffb2",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "6ae7fbed357fbbd7",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "6ae7fbed357fbbd7",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "6b270a63a9d98b8c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "6b270a63a9d98b8c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "6bbc92c3c648a43c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "6bbc92c3c648a43c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "731eae485c247e88",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "dc3ea9ae03357686335d0c600e8c1099bbb55d5a1849d4d0675c18fa57484835",
+          "newSha": "1458cfd3c83aeb70385cc80159f1469a13c472b6c8f1c7132daa6f7fe1fefec8"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "969d394547a410e31c9f123c823d3ae39ad56dc779bdbf7d2b493b72b061f1c6",
+          "newSha": "3d05e8a6a8b0a4c3384910fb3d97c357d7ca5263ede4f339a24cb14092e925af"
+        }
+      ]
+    },
+    {
+      "id": "731eae485c247e88",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "dc3ea9ae03357686335d0c600e8c1099bbb55d5a1849d4d0675c18fa57484835",
+          "newSha": "1458cfd3c83aeb70385cc80159f1469a13c472b6c8f1c7132daa6f7fe1fefec8"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "969d394547a410e31c9f123c823d3ae39ad56dc779bdbf7d2b493b72b061f1c6",
+          "newSha": "3d05e8a6a8b0a4c3384910fb3d97c357d7ca5263ede4f339a24cb14092e925af"
+        }
+      ]
+    },
+    {
+      "id": "75162b67431cd107",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5779e90eb9c1276ad6f4ab7cbb4dca10ff096165b139efbb5507a6ec9eb7878f",
+          "newSha": "fa3ba08f754af3aad37afd269a0c71037ece67a879f844befa4ecf50b5546b11"
+        }
+      ]
+    },
+    {
+      "id": "75162b67431cd107",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5779e90eb9c1276ad6f4ab7cbb4dca10ff096165b139efbb5507a6ec9eb7878f",
+          "newSha": "fa3ba08f754af3aad37afd269a0c71037ece67a879f844befa4ecf50b5546b11"
+        }
+      ]
+    },
+    {
+      "id": "765132199c7986ae",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "765132199c7986ae",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "77cf03f686765665",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "77cf03f686765665",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "81bb8b45a2b6f93d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "396575ed57c0f00e6e517e9ddcddffbb139dd8c145bc6347878f15e0a9752718",
+          "newSha": "2ccc37aed5a4a4b4315458479ea361a79d3d0abe1d945471b6f563026ad85f80"
+        }
+      ]
+    },
+    {
+      "id": "81bb8b45a2b6f93d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "396575ed57c0f00e6e517e9ddcddffbb139dd8c145bc6347878f15e0a9752718",
+          "newSha": "2ccc37aed5a4a4b4315458479ea361a79d3d0abe1d945471b6f563026ad85f80"
+        }
+      ]
+    },
+    {
+      "id": "86eef76a3208f88a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "86eef76a3208f88a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "888f95d68c0a14f0",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5779e90eb9c1276ad6f4ab7cbb4dca10ff096165b139efbb5507a6ec9eb7878f",
+          "newSha": "f7bdff34c288c4683e5fcb39a5b9da0869af9719ce32e01b94d5845747e3fcb5"
+        }
+      ]
+    },
+    {
+      "id": "888f95d68c0a14f0",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5779e90eb9c1276ad6f4ab7cbb4dca10ff096165b139efbb5507a6ec9eb7878f",
+          "newSha": "f7bdff34c288c4683e5fcb39a5b9da0869af9719ce32e01b94d5845747e3fcb5"
+        }
+      ]
+    },
+    {
+      "id": "89d081191516385a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "89d081191516385a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "8a1b824f0dbbdee4",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "fe8ecdf51da972bcdc319752991badd5fb39dba4b50ae8429d2c539b78963ae4",
+          "newSha": "c94ac534991d7518d313fefff03a9a8fca9a56b79a0b911dca5b8adaa594c63b"
+        }
+      ]
+    },
+    {
+      "id": "8a1b824f0dbbdee4",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "fe8ecdf51da972bcdc319752991badd5fb39dba4b50ae8429d2c539b78963ae4",
+          "newSha": "c94ac534991d7518d313fefff03a9a8fca9a56b79a0b911dca5b8adaa594c63b"
+        }
+      ]
+    },
+    {
+      "id": "8c6a466f25abce4c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "new retirement metadata placed outside the HTML block",
+          "oldSha": "963aa8c2823e5deec694ceae16801af725def879d1238346e78153f30cba303c",
+          "newSha": "4de107d61ee8a973267d543c9af12d773fc0ddc237e3e5042d2ac0e5460ff859"
+        }
+      ]
+    },
+    {
+      "id": "8c6a466f25abce4c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "new retirement metadata placed outside the HTML block",
+          "oldSha": "963aa8c2823e5deec694ceae16801af725def879d1238346e78153f30cba303c",
+          "newSha": "4de107d61ee8a973267d543c9af12d773fc0ddc237e3e5042d2ac0e5460ff859"
+        }
+      ]
+    },
+    {
+      "id": "8fa9252daf507c11",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "8fa9252daf507c11",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "936014e19ceaaeb2",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "84d1980da3688d4c3b67cec306c31c4cf122b2154f5d4f023241f4e2ef152904",
+          "newSha": "a53bb71507bd36e5a95dab5fcde41d0688aba9fc20a57e148ebecd625ca215a5"
+        }
+      ]
+    },
+    {
+      "id": "936014e19ceaaeb2",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "84d1980da3688d4c3b67cec306c31c4cf122b2154f5d4f023241f4e2ef152904",
+          "newSha": "a53bb71507bd36e5a95dab5fcde41d0688aba9fc20a57e148ebecd625ca215a5"
+        }
+      ]
+    },
+    {
+      "id": "93cb47b7d94150df",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "93cb47b7d94150df",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "94542c78cdffafe5",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "94542c78cdffafe5",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "95c1209680ffe2ed",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "95c1209680ffe2ed",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "9800d481846184f4",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "88d07f79e7dd8a3b07eb54cd80d9b5bc25bced8f0fc986925d0cd2d3c858d505",
+          "newSha": "11fb01a627396104407e4fc618a9de8df6ef0ac04c379bccb87e017d8e7a1802"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "d163290fa549d06c485acf843707a55ae3d29dd34883da1fdaca518501b2ca20",
+          "newSha": "2e0f4bf4621e023a242909d34e3a0e5fd14924ec7c4e078378607e9119baf3cc"
+        }
+      ]
+    },
+    {
+      "id": "9800d481846184f4",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/expunged.md",
+          "kind": "original nested frame envelopes added",
+          "oldSha": "88d07f79e7dd8a3b07eb54cd80d9b5bc25bced8f0fc986925d0cd2d3c858d505",
+          "newSha": "11fb01a627396104407e4fc618a9de8df6ef0ac04c379bccb87e017d8e7a1802"
+        },
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "d163290fa549d06c485acf843707a55ae3d29dd34883da1fdaca518501b2ca20",
+          "newSha": "2e0f4bf4621e023a242909d34e3a0e5fd14924ec7c4e078378607e9119baf3cc"
+        }
+      ]
+    },
+    {
+      "id": "9c54f307c9036ae5",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "9c54f307c9036ae5",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "9c663927a97ddb98",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "483415620175e42dcc7530acd02e51a526b23049779e233cc82425752d475f87",
+          "newSha": "b7aa737cea4369432a79592c05d7e97fb7ef4ad7a80bebe2b85fffec30d61065"
+        }
+      ]
+    },
+    {
+      "id": "9c663927a97ddb98",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "483415620175e42dcc7530acd02e51a526b23049779e233cc82425752d475f87",
+          "newSha": "b7aa737cea4369432a79592c05d7e97fb7ef4ad7a80bebe2b85fffec30d61065"
+        }
+      ]
+    },
+    {
+      "id": "9fb6aaa0b37c909c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "9fb6aaa0b37c909c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a04e6e6526a62538",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a04e6e6526a62538",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a2db670fcee75fd3",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a2db670fcee75fd3",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a34d9945861d501d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a34d9945861d501d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "a7f918fb8cf0bc78",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "9d287b267cfaf37a3f52bc9e2f14ad4de95c4e931cd0d6fd4b4425265e8c9598",
+          "newSha": "adc09731a22ac271dafb6474cec6a0e7dbd0f35d892e208e6bc181d3a754c801"
+        }
+      ]
+    },
+    {
+      "id": "a7f918fb8cf0bc78",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "9d287b267cfaf37a3f52bc9e2f14ad4de95c4e931cd0d6fd4b4425265e8c9598",
+          "newSha": "adc09731a22ac271dafb6474cec6a0e7dbd0f35d892e208e6bc181d3a754c801"
+        }
+      ]
+    },
+    {
+      "id": "aa443d52eaec77ee",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "29ccb4675a561188f542a2c5603be5ed84dbbbcec056cddd2a358b69bff8c683",
+          "newSha": "bfedf35a3c881ac2979eddee4c944e67070dcf076cdae08fce28843d2458c173"
+        }
+      ]
+    },
+    {
+      "id": "aa443d52eaec77ee",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "29ccb4675a561188f542a2c5603be5ed84dbbbcec056cddd2a358b69bff8c683",
+          "newSha": "bfedf35a3c881ac2979eddee4c944e67070dcf076cdae08fce28843d2458c173"
+        }
+      ]
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "platform": "native",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "platform": "win32-policy",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "aad41e159edcfb55",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "aad41e159edcfb55",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ac637f920c3d521b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "ac637f920c3d521b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "ad6d1eb19b8ffdd9",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 3,
+      "reason": "recorded loss cannot form complete evidence",
+      "files": []
+    },
+    {
+      "id": "ad6d1eb19b8ffdd9",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 3,
+      "reason": "recorded loss cannot form complete evidence",
+      "files": []
+    },
+    {
+      "id": "ad9c2d85dc3e8ff3",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "88b60a4edb0ac9a12978d029cee9b354295e107bb9411030358c19c65b8a4b0f",
+          "newSha": "03d5e92c87cfe8b4abfe67a3824a120b9de67bcdcd99a62688f91f4b78e26b98"
+        }
+      ]
+    },
+    {
+      "id": "ad9c2d85dc3e8ff3",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "88b60a4edb0ac9a12978d029cee9b354295e107bb9411030358c19c65b8a4b0f",
+          "newSha": "03d5e92c87cfe8b4abfe67a3824a120b9de67bcdcd99a62688f91f4b78e26b98"
+        }
+      ]
+    },
+    {
+      "id": "af32bc4dbf2eea3c",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "af32bc4dbf2eea3c",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "b128ce0b9a2ba463",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "435cb214d802c9f055a62ddb82674432143949b321ff16eab331617bbd35926c",
+          "newSha": "ae3cda0d07592e9320c75702003e5bbeffba22fe6cd76f86ac847eabaa2ae59e"
+        }
+      ]
+    },
+    {
+      "id": "b128ce0b9a2ba463",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "435cb214d802c9f055a62ddb82674432143949b321ff16eab331617bbd35926c",
+          "newSha": "ae3cda0d07592e9320c75702003e5bbeffba22fe6cd76f86ac847eabaa2ae59e"
+        }
+      ]
+    },
+    {
+      "id": "b4efd941e60c2911",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "b4efd941e60c2911",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ba534a6d66710325",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5a71ceeffcd41b71d91a44222366aabb128c4a36d02563bd19483bf2c1e4a2c8",
+          "newSha": "7f3432aee91768cd26a3f92f1d5ab6a2156c9ed0ddd3a5caba1db883c570f87e"
+        }
+      ]
+    },
+    {
+      "id": "ba534a6d66710325",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5a71ceeffcd41b71d91a44222366aabb128c4a36d02563bd19483bf2c1e4a2c8",
+          "newSha": "7f3432aee91768cd26a3f92f1d5ab6a2156c9ed0ddd3a5caba1db883c570f87e"
+        }
+      ]
+    },
+    {
+      "id": "bb3bad9123cb758f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "4ec8a8a36d9a4a1596cb6b9fc3acda2dacedfb7a737817e5c75ddbab3c359ffc",
+          "newSha": "cfedf21dab790bca96688c6ccb1fc0ed447b40b06bca1c8daaaea1c50cb62ed8"
+        }
+      ]
+    },
+    {
+      "id": "bb3bad9123cb758f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "4ec8a8a36d9a4a1596cb6b9fc3acda2dacedfb7a737817e5c75ddbab3c359ffc",
+          "newSha": "cfedf21dab790bca96688c6ccb1fc0ed447b40b06bca1c8daaaea1c50cb62ed8"
+        }
+      ]
+    },
+    {
+      "id": "bc1728b5ef0a42a4",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "bc1728b5ef0a42a4",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "c237a3da7936c327",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "c237a3da7936c327",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "c3765b028a4ae693",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "c3765b028a4ae693",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "c5a8ede1d406e438",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f15ae004b1f35f679ae2b177e96617f60d639d944556d4177946a93e97015978",
+          "newSha": "470c4acb0afdb247d8f9dc8826737cc53d55b36c71b3d246a4e5363910b860dc"
+        }
+      ]
+    },
+    {
+      "id": "c5a8ede1d406e438",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f15ae004b1f35f679ae2b177e96617f60d639d944556d4177946a93e97015978",
+          "newSha": "470c4acb0afdb247d8f9dc8826737cc53d55b36c71b3d246a4e5363910b860dc"
+        }
+      ]
+    },
+    {
+      "id": "c7808339f229d782",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "707698fbacca2cf668bb4cf00e89c8938326848029288a11271c7091cfde2b11",
+          "newSha": "bc3ea4b32571653e6539f432441d1b4c9ec5657cce775eeff7181ab0cfd4d07f"
+        }
+      ]
+    },
+    {
+      "id": "c7808339f229d782",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "707698fbacca2cf668bb4cf00e89c8938326848029288a11271c7091cfde2b11",
+          "newSha": "bc3ea4b32571653e6539f432441d1b4c9ec5657cce775eeff7181ab0cfd4d07f"
+        }
+      ]
+    },
+    {
+      "id": "ca06f3eba835f91b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ca06f3eba835f91b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "cb6b7866c8d5fc1f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "cb6b7866c8d5fc1f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "d40ace40755875ff",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "446c6f92c8273e753ad6adcd1697f71037d558b1c4dea483c57a1907755e578a",
+          "newSha": "d63f7f9d0c8dc88ec3a71126340babf821aa13c33eb5535e26c681133cdf6b9d"
+        }
+      ]
+    },
+    {
+      "id": "d40ace40755875ff",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "446c6f92c8273e753ad6adcd1697f71037d558b1c4dea483c57a1907755e578a",
+          "newSha": "d63f7f9d0c8dc88ec3a71126340babf821aa13c33eb5535e26c681133cdf6b9d"
+        }
+      ]
+    },
+    {
+      "id": "d416a647beae5db1",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5779e90eb9c1276ad6f4ab7cbb4dca10ff096165b139efbb5507a6ec9eb7878f",
+          "newSha": "46a1634f4661bda81ad0592bd02087931219267d32c62e2c315ff35a692b160d"
+        }
+      ]
+    },
+    {
+      "id": "d416a647beae5db1",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "5779e90eb9c1276ad6f4ab7cbb4dca10ff096165b139efbb5507a6ec9eb7878f",
+          "newSha": "46a1634f4661bda81ad0592bd02087931219267d32c62e2c315ff35a692b160d"
+        }
+      ]
+    },
+    {
+      "id": "d8c2b4f48aed22dd",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "d8c2b4f48aed22dd",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "d979a86c6e5434ce",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "479c3fe81287676f317feeeb08522874528c36aa22134d771eb3dd06b3063def",
+          "newSha": "232dba457809bd4f335a9b55e4946369a0af78e8b700f33ade0125d843a3ee9b"
+        }
+      ]
+    },
+    {
+      "id": "d979a86c6e5434ce",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "479c3fe81287676f317feeeb08522874528c36aa22134d771eb3dd06b3063def",
+          "newSha": "232dba457809bd4f335a9b55e4946369a0af78e8b700f33ade0125d843a3ee9b"
+        }
+      ]
+    },
+    {
+      "id": "d9d88cb41ccfee4a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "d9d88cb41ccfee4a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "da2e2137b077f08e",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "da2e2137b077f08e",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "db522b221e8d1057",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "db522b221e8d1057",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "dd34e5efa563a2ce",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "dd34e5efa563a2ce",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "de3f175c08e5553f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "de3f175c08e5553f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e0343405b3dbca0a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "c75646647fb33ba3828b3c2529ed657bb894cee145c4380944f122753e347133",
+          "newSha": "cfa355bbeb1705ecf78929a40fe64e783736881eab8258ed91b3323b268fcc36"
+        }
+      ]
+    },
+    {
+      "id": "e0343405b3dbca0a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "c75646647fb33ba3828b3c2529ed657bb894cee145c4380944f122753e347133",
+          "newSha": "cfa355bbeb1705ecf78929a40fe64e783736881eab8258ed91b3323b268fcc36"
+        }
+      ]
+    },
+    {
+      "id": "e0f82e9eac1b8c2d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e0f82e9eac1b8c2d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e14133b2d2982e6d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "e14133b2d2982e6d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "e5e09c78cec93b5f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e5e09c78cec93b5f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e7330369a5552988",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "9ff1e86c4892be8b944a605366f3226ae94a88da5744b1a4f1824d91270598e7",
+          "newSha": "88e71848763de719bf28db8c5b131692c48dde4cb4fb1645f914672198b19942"
+        }
+      ]
+    },
+    {
+      "id": "e7330369a5552988",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "9ff1e86c4892be8b944a605366f3226ae94a88da5744b1a4f1824d91270598e7",
+          "newSha": "88e71848763de719bf28db8c5b131692c48dde4cb4fb1645f914672198b19942"
+        }
+      ]
+    },
+    {
+      "id": "e7b90a8069e04d99",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 2,
+      "newExit": 2,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e7b90a8069e04d99",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 2,
+      "newExit": 2,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e7bf9649f7a4c133",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e7bf9649f7a4c133",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e801c777bc67c1d8",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "e801c777bc67c1d8",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ec17f0ddd40959bb",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "ec17f0ddd40959bb",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f3b8dfe9e2f3f3098b11948c6674b168ab111920af81767c29165974173cd17c",
+          "newSha": "662d33ae1bad2bd2fc374ebc27a1855d9b5c1be6a327716933752be64ef7462a"
+        }
+      ]
+    },
+    {
+      "id": "ec3df9303143a65e",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ec3df9303143a65e",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ec5a332e41c44945",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "a00569d1890fc57c4cbfa568964a10eded90fa2f965f95fbd639c185c36d46eb",
+          "newSha": "41bc3eebdf43104c49922cfe299dbbbfef6cccfffce0821890c949aaa7c47cc7"
+        }
+      ]
+    },
+    {
+      "id": "ec5a332e41c44945",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "a00569d1890fc57c4cbfa568964a10eded90fa2f965f95fbd639c185c36d46eb",
+          "newSha": "41bc3eebdf43104c49922cfe299dbbbfef6cccfffce0821890c949aaa7c47cc7"
+        }
+      ]
+    },
+    {
+      "id": "ed02409a7692035b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ed02409a7692035b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ed030dc43d552a1f",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ed030dc43d552a1f",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "ef2a6dec0a8ac423",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "84d1980da3688d4c3b67cec306c31c4cf122b2154f5d4f023241f4e2ef152904",
+          "newSha": "a53bb71507bd36e5a95dab5fcde41d0688aba9fc20a57e148ebecd625ca215a5"
+        }
+      ]
+    },
+    {
+      "id": "ef2a6dec0a8ac423",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "84d1980da3688d4c3b67cec306c31c4cf122b2154f5d4f023241f4e2ef152904",
+          "newSha": "a53bb71507bd36e5a95dab5fcde41d0688aba9fc20a57e148ebecd625ca215a5"
+        }
+      ]
+    },
+    {
+      "id": "ef8099db6a2c1c19",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "93365af52c88b0b1fe0dc332520ffb05bb949775bfb61b1fa3c7ff8b9420c651",
+          "newSha": "740dd0dff88c6152fa3f12f32966387025c54cb31d90bf66f64524a0f85016a0"
+        }
+      ]
+    },
+    {
+      "id": "ef8099db6a2c1c19",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "93365af52c88b0b1fe0dc332520ffb05bb949775bfb61b1fa3c7ff8b9420c651",
+          "newSha": "740dd0dff88c6152fa3f12f32966387025c54cb31d90bf66f64524a0f85016a0"
+        }
+      ]
+    },
+    {
+      "id": "f076bcfabce1c38b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f076bcfabce1c38b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f1cf6c87a348e810",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f1cf6c87a348e810",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f1e166049c58cb9d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f1e166049c58cb9d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f4c29c88fd2da9c6",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "f4c29c88fd2da9c6",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "d50dc9e869865eb725d145d54d441311e1b14dba7bac816908c0c1c35d587bb1"
+        }
+      ]
+    },
+    {
+      "id": "f56dbd46cb6159d8",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 3,
+      "reason": "nonportable target or stale reviewed operation",
+      "files": []
+    },
+    {
+      "id": "f56dbd46cb6159d8",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 3,
+      "reason": "nonportable target or stale reviewed operation",
+      "files": []
+    },
+    {
+      "id": "f5ee075a376b5b29",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f15ae004b1f35f679ae2b177e96617f60d639d944556d4177946a93e97015978",
+          "newSha": "1dd0cfc9b28049a04747be2129ff3c3e2296fe1dcc6a8577e0ae9b813b0688f9"
+        }
+      ]
+    },
+    {
+      "id": "f5ee075a376b5b29",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "f15ae004b1f35f679ae2b177e96617f60d639d944556d4177946a93e97015978",
+          "newSha": "1dd0cfc9b28049a04747be2129ff3c3e2296fe1dcc6a8577e0ae9b813b0688f9"
+        }
+      ]
+    },
+    {
+      "id": "f5efbee8c7349aa5",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "f5efbee8c7349aa5",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fa44d00e96a9d8e8",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fa44d00e96a9d8e8",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fab8b508bd28914e",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 4,
+      "reason": "nonportable target or stale reviewed operation",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "no-write refusal",
+          "oldSha": "d19effb741b169a0426338f3f8da7d862d8b60b9c1ab5cd97920b910c9a29ce4",
+          "newSha": "9982ff0f21b60ba4439b0e08fcba7ce0a0cc82e5bbe72989ae3c3f1a51c30e00"
+        },
+        {
+          "file": "d0/中文 a1b2c3d <!--%\"-->\n\t.md",
+          "kind": "no-write refusal",
+          "oldSha": "04ae0714b28e588ebed9524aaea49ebf52bfb8428cf3c1050af020f0ed84cdc0",
+          "newSha": null
+        }
+      ]
+    },
+    {
+      "id": "fab8b508bd28914e",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 4,
+      "reason": "nonportable target or stale reviewed operation",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "no-write refusal",
+          "oldSha": "d19effb741b169a0426338f3f8da7d862d8b60b9c1ab5cd97920b910c9a29ce4",
+          "newSha": "9982ff0f21b60ba4439b0e08fcba7ce0a0cc82e5bbe72989ae3c3f1a51c30e00"
+        },
+        {
+          "file": "d0/中文 a1b2c3d <!--%\"-->\n\t.md",
+          "kind": "no-write refusal",
+          "oldSha": "04ae0714b28e588ebed9524aaea49ebf52bfb8428cf3c1050af020f0ed84cdc0",
+          "newSha": null
+        }
+      ]
+    },
+    {
+      "id": "fb5798c9a5149e01",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fb5798c9a5149e01",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fc51583aabfa33a9",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fc51583aabfa33a9",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": []
+    },
+    {
+      "id": "fdaf6e83ba791c3d",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "560c2396d418bea019f13d1d285afc5c072b1e7bcfa6d65dcdabe988dfc3378f",
+          "newSha": "f758b91b22d73ac8a419f05c7a26ae98f4c63dd5f8aca71ae1d25d45e47e6029"
+        }
+      ]
+    },
+    {
+      "id": "fdaf6e83ba791c3d",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/issues.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "560c2396d418bea019f13d1d285afc5c072b1e7bcfa6d65dcdabe988dfc3378f",
+          "newSha": "f758b91b22d73ac8a419f05c7a26ae98f4c63dd5f8aca71ae1d25d45e47e6029"
+        }
+      ]
+    },
+    {
+      "id": "fe8f98b3d5f09a1b",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/ledger 12.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "c83e167b5cc667c0c1a8c7ef6c590d507cd5c41d215c16ce967cc3a3afbe5002",
+          "newSha": "559fbb2c3aa2c3fc205d099a677e89a0dd9a4015e03350a0183b6d3cb12e3f9b"
+        }
+      ]
+    },
+    {
+      "id": "fe8f98b3d5f09a1b",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/ledger 12.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "c83e167b5cc667c0c1a8c7ef6c590d507cd5c41d215c16ce967cc3a3afbe5002",
+          "newSha": "559fbb2c3aa2c3fc205d099a677e89a0dd9a4015e03350a0183b6d3cb12e3f9b"
+        }
+      ]
+    },
+    {
+      "id": "ffeaf3a42079a39a",
+      "platform": "native",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "7e5ea4115cd39abbf392dc123fa1cefa4d63fd190db3dfc2a52955f847a7f9b2"
+        }
+      ]
+    },
+    {
+      "id": "ffeaf3a42079a39a",
+      "platform": "win32-policy",
+      "command": "expunge",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "v2 preview, receipts, or help",
+      "files": [
+        {
+          "file": "d0/x.md",
+          "kind": "v2 proof metadata only",
+          "oldSha": "dc26bc28ce17ac78f0a83717e9da8f812b8375a02738d96baf2d187cd7cd54d8",
+          "newSha": "7e5ea4115cd39abbf392dc123fa1cefa4d63fd190db3dfc2a52955f847a7f9b2"
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

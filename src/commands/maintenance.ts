@@ -5,16 +5,16 @@
 import { retryPreview } from "../cli-token.js";
 import { executeWrite, previewRequired } from "../write/executor.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
-import { planExpungeRows, planPrune } from "../write/planners/maintenance.js";
-import { bindExactRetirementOperation, type RunContext } from "../cli-preview.js";
+import { planPrune } from "../write/planners/maintenance.js";
+import { planExpungeRows } from "../write/planners/expunge.js";
+import { planExpungeRelocation } from "../write/planners/expunge-relocate.js";
+import type { RunContext } from "../cli-preview.js";
+import { operationDigest } from "../preview-operation.js";
 import { archiveReadSet, type Values } from "../cli-shared.js";
 import { existsSync } from "node:fs";
 import { testStage } from "../io.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { jsonPayload } from "../cli-envelope.js";
-import { parseExactId } from "../issue-id.js";
-import { expungedIds } from "../ledger.js";
-import { inventoryExpungeTo } from "../expunge-to.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, ok, CliResult, RetryMeta } from "../cli-result.js";
 import { youngDeadHolderWaitMs, describeSentinel, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "../lock.js";
@@ -112,15 +112,13 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   if (file == null || ids.length === 0) return err(`usage: ${COMMANDS.expunge.usage}\n`, 2);
   const to = v.to;
   if (to == null || to === "") return err(`${verb}: needs --to PATH, the plain Markdown file the rows move to\n`, 2);
-  const selectsSuffix = ids.some((id) => parseExactId(id)?.suffix);
-  bindExactRetirementOperation(context, (ledger) => selectsSuffix || expungedIds(ledger).suffixedBases.size > 0 ||
-    inventoryExpungeTo(ledger).records.some(({ ids }) => ids.some((id) => typeof id === "string")));
+  if (context.operation) context.operation = operationDigest("expunge-v2", [context.operation], {});
   // Round 73: planned by write/planners/maintenance.ts; the --to target is
   // published by the executor before the ledger (`WritePlan.target`).
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(verb), needsFullToken(verb)),
-    readSet: () => archiveReadSet(file, true),
+    ...(!v.relocate ? { readSet: () => archiveReadSet(file, true) } : {}),
     plannedArchiveRead: true,
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
-  }, planExpungeRows, { ids, to, json: !!v.json });
+  }, v.relocate ? planExpungeRelocation : planExpungeRows, { ids, to, json: !!v.json });
 }

@@ -14,8 +14,6 @@ import { canonical, tempDir } from "../kit.js";
 
 const dir = tempDir("issuemd-round74-lexing-");
 let n = 0;
-const codes = async (path: string) =>
-  (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string }[]).map(({ code }) => code);
 
 test("bug 4: body diagnostics end a <pre/> or <script/> block at the blank line, not at EOF", () => {
   for (const tag of ["<pre/>", "<script/>"]) {
@@ -37,11 +35,12 @@ test("bug 2: a <div>x</div> line directly above an expunged-to record makes the 
   const preview = JSON.parse((await run([...args, "--dry-run"])).stdout);
   expect((await run([...args, "--if-unchanged", preview.ifUnchanged ?? preview.snapshot])).code).toBe(0);
   renameSync(join(sub, "closed.md"), join(sub, "renamed.md"));
-  expect(await codes(file)).toContain("W287");
-  const record = '<!-- issuemd:expunged-to: 1 path="closed.md" -->';
-  writeFileSync(file, readFileSync(file, "utf8").replace(record, `<div>x</div>\n${record}`));
+  const reportBefore = JSON.parse((await run(["check", file, "--json"])).stdout);
+  expect(reportBefore.errors).toContainEqual(expect.objectContaining({ code: "E134", id: "1", message: expect.stringContaining("missing") }));
+  const record = /^<!-- issuemd:expunged-to:v2 .* -->$/mu;
+  writeFileSync(file, readFileSync(file, "utf8").replace(record, (line) => `<div>x</div>\n${line}`));
   const report = JSON.parse((await run(["check", file, "--json"])).stdout);
-  expect(report.warnings.map(({ code }: { code: string }) => code)).not.toContain("W287");
+  expect(report.errors).toContainEqual(expect.objectContaining({ code: "E134", id: "1", message: expect.stringContaining("required") }));
   expect(report.expunged ?? []).toEqual([]);
 });
 

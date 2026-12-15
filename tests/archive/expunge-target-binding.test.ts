@@ -142,5 +142,6 @@ test("a pre-suffix numeric token cannot rewrite a newly recognized mixed destina
   const legacy = token.slice(0, -16) + operationDigest("expunge", ["5"], { to });
   await refusedAfter(file, target, legacy);
   expect((await run([...expungeArgs(file, target, "5"), "--if-unchanged", token])).code).toBe(0);
-  expect(readFileSync(file, "utf8")).toContain('<!-- issuemd:expunged-to: 1,5,5b path="closed.md" -->');
+  expect(readFileSync(file, "utf8")).toContain('<!-- issuemd:expunged-to: 1,5b path="closed.md" -->');
+  expect(readFileSync(file, "utf8")).toMatch(/<!-- issuemd:expunged-to:v2 owner="issues\.md" path="closed\.md" count=1 proofs="5:[a-f0-9]{64}" -->/u);
 });

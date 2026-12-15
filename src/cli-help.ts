@@ -57,7 +57,7 @@ export const COMMANDS = {
   priority: { mode: "write", tagId: true, usage: "issuemd priority FILE ID [ID…] P0|P1|P2|P3|\"\" [--json]", options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: "issuemd split   FILE ID [--json]", options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
-  expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "dry-run", "if-unchanged", "json"] },
+  expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "relocate", "dry-run", "if-unchanged", "json"] },
   sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]", options: ["statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "accept-flat", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
@@ -217,14 +217,15 @@ const OPTION_HELP: Record<string, string> = {
     "                            section: move a custom H2 (with its H3/H4) or a 附录 \"### TITLE\" into <stem>.archive.md;\n" +
     "                            the heading stays, followed by one **外移记录** pointer block; a later run moves only\n" +
     "                            what follows the last pointer block (**外移记录 k**)",
+  relocate: "--relocate                expunge: move recorded v2 IDs to a distinct target, including after a copy or rename",
   to: "--to <PATH>               expunge: the plain Markdown file the closed rows move to (created with\n" +
     "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
     "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
-    "                            criteria items record and kept body follow under '## Attachments of #ID' (verbatim, fenced);\n" +
-    "                            archive-file frames stay. Closed singleton IDs may have a suffix, e.g. 27b.\n" +
-    "                            The ledger records the exact ids in its expunged marker and the\n" +
-    "                            destination in an issuemd:expunged-to preamble record. Relative --to starts at the\n" +
-    "                            current working directory; the record is relative to the resolved ledger's directory.\n" +
+    "                            criteria items record, kept body and referenced archive frames follow under\n" +
+    "                            '## Attachments of #ID' (verbatim, fenced), so the export can be read on its own.\n" +
+    "                            Closed singleton IDs may have a suffix, e.g. 27b. Source archive frames stay.\n" +
+    "                            The ledger records the exact retired IDs and per-ID v2 export proofs. Relative --to\n" +
+    "                            starts at the working directory; the record is relative to the resolved ledger.\n" +
     "                            body --relabel: the new name of the label line (no '**', one line)",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
     "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +

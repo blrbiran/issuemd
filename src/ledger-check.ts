@@ -1577,7 +1577,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
   }
   const inventory = inventoryExpungeTo(ledger);
-  const { notes, proofErrors, proofRoutes } = inventory;
+  const { proofErrors, proofRoutes } = inventory;
+  const notes = [...inventory.notes];
   const destinations = legacyExportRecords(inventory);
   for (const problem of proofErrors) errors.push({ code: "E134", ...problem });
   const targetDir = options.expungeTargetDir;
@@ -1585,7 +1586,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const ledgerName = targetDir !== undefined && file !== "-" && (destinations.length || proofRoutes.size)
     ? (() => { try { return basename(realpathSync(file)); } catch { return basename(file); } })()
     : basename(file);
-  const closedTableEmpty = destinations.length > 0 && closedPhysicalRows(ledger) === 0;
+  const emptyClosedRows = closedPhysicalRows(ledger) === 0;
+  const closedTableEmpty = destinations.length > 0 && emptyClosedRows;
   const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
   const readPath = targetDir !== undefined && proofRoutes.size ? exportReadPaths(targetDir) : (path: string) => resolve(targetDir ?? ".", path);
   const recordedTargets = new Map<string, Set<RetirementId>>();
@@ -1627,6 +1629,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       if (state === "missing" || state === "damaged") errors.push({ code: "E134", id, line, message: `#${id}: ${reason} in '${route.path}'; restore the matching export` });
       else if (state === "not-checked") warnings.push({ code: "W291", id, line, message: `#${id}: '${route.path}' was not checked: ${reason}` });
     }
+    const alternate = targetDir !== dirname(resolve(file)) ? differentExpungeAliasPath(file, target, path) : undefined;
+    if (alternate !== undefined) notes.push(`v2 export ${JSON.stringify(path)} resolves to ${JSON.stringify(target)} from the real ledger directory and to ${JSON.stringify(alternate)} from the supplied directory; issuemd uses the real ledger directory`);
     proofExports.push({ path, ids: [...routes.map(({ id }) => id), ...legacy].map((id) => retirementId(parseExactId(id)!)), exists: checked.exists,
       proofs: checked.proofs, ...(checked.budget ? { budget: checked.budget } : {}), ...(checked.rows !== undefined ? { rows: checked.rows } : {}) });
   }
@@ -1661,6 +1665,10 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     return { ids, path, exists, ...(rows != null ? { rows } : {}), ...(missingIds?.length ? { missingIds } : {}),
       ...(rowScan ? { rowScan } : {}), ...(owner !== undefined ? { owner, expectedOwner } : {}) };
   });
+  if (emptyClosedRows) {
+    const verified = proofExports.reduce((total, { proofs }) => total + proofs.filter(({ state }) => state === "verified").length, 0);
+    if (verified > 0) notes.push(`the closed table is empty; ${verified} retired IDs have verified export content`);
+  }
   if (closedTableEmpty) {
     let countedRows = 0;
     for (const { rows } of checkedTargets.values()) countedRows += rows ?? 0;

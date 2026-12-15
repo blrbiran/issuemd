@@ -218,12 +218,14 @@ test.skipIf(!archiveWrites)("a default-closed id (body pointer) expunges; the po
   const archive = sha(f.archive);
   const { applied } = await expunge(f.path, f.target, ["4"], "--json");
   expect(applied.code).toBe(0);
-  expect(JSON.parse(applied.stdout)).toMatchObject({ attachments: [{ id: "4", blocks: 1, lines: 1 }], target: { appendedRows: 1, appendedAttachments: 1, created: true } });
+  expect(JSON.parse(applied.stdout)).toMatchObject({ attachments: [{ id: "4", blocks: 2, lines: 12 }], target: { appendedRows: 1, appendedAttachments: 1, created: true, format: "v2" } });
   const after = read(f.path);
   expect(after).not.toContain(pointer);
   expect(after).toContain(other);
   expect(sha(f.archive)).toBe(archive);
-  expect(sectionOf(read(f.target), "4")).toBe(`## Attachments of #4\n\n\`\`\`\n${pointer}\n\`\`\`\n`);
+  const envelope = read(f.archive).match(/^### #4 关闭正文[^\n]*\n[\s\S]*?^<!-- issuemd:archive:end -->$/mu)?.[0];
+  expect(envelope).toBeDefined();
+  expect(sectionOf(read(f.target), "4")).toBe(`## Attachments of #4\n\n\`\`\`\n${pointer}\n\`\`\`\n\n\`\`\`issuemd-archive-frame-v2\n${envelope}\n\`\`\`\n`);
   const report = await checkJson(f.path);
   expect(report.errors).toEqual([]);
   expect(idWarnings(report, "4", "W278", "W279")).toEqual([]);
@@ -378,6 +380,6 @@ test("whitespace-only lines next to an attachment stay in the ledger; an unwrita
 test("help lists expunge", async () => {
   const help = await run(["expunge", "--help"]);
   expect(help.code).toBe(0);
-  expect(help.stdout).toContain("issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)");
+  expect(help.stdout).toContain("issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)");
   expect(help.stdout).toContain("--to <PATH>");
 });

@@ -13,6 +13,8 @@ import { planCell } from "../../src/write/planners/issue.js";
 import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "../../src/write/types.js";
 import { payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { setArchivedPointer } from "../../src/ledger-edit.js";
+import { inventoryExpungeTo } from "../../src/expunge-to.js";
+import { parseLedger } from "../../src/ledger.js";
 import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../kit.js";
 import { normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
 import { BASE_PINS } from "../oracles/executor-base-pins-r74.js";
@@ -1337,10 +1339,30 @@ async function filesSession(runner: Run, setupRunner: Run, fixtureName: string, 
   }
   return out;
 }
-async function sameFilesAsBase(fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1) {
+/** Compare publication effects across format versions. New proof bytes have their own end-to-end checks. */
+function exportEffect(session: unknown[]) {
+  const files = session.at(-1) as unknown[];
+  const ledger = files[0] as string;
+  const inventory = inventoryExpungeTo(parseLedger(ledger));
+  const routes = [...inventory.records.flatMap(({ ids, path }) => ids.map((id) => `${id}:${path}`)),
+    ...[...inventory.proofRoutes.values()].map(({ id, path }) => `${id}:${path}`)].sort();
+  expect(inventory.proofErrors).toEqual([]);
+  return {
+    ledger: ledger.replace(/^<!-- issuemd:expunged-(?:to:|proof-required:v2 ).* -->\r?\n/gmu, ""),
+    routes,
+    files: files.slice(1),
+    outcomes: session.slice(0, -1).map((value) => {
+      const result = value as CliResult;
+      if (result.code === 0) return { code: 0, preview: result.meta?.dryRun === true, canApply: result.meta?.nextCommand !== undefined };
+      return { code: result.code, reason: result.meta?.retry?.reason, stderr: result.stderr.replace(/^(snapshot: )[^\s]+/gmu, "$1<S>").replace("[ID…] [--relocate] --to", "[ID…] --to") };
+    }),
+  };
+}
+
+async function sameFilesAsBase(fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1, compare = (values: unknown[]): unknown => values) {
   const base = await loadBase();
   const expected = await filesSession(base, base, fixtureName, steps, setup, copies);
-  expect(await filesSession(run, base, fixtureName, steps, setup, copies)).toEqual(expected);
+  expect(compare(await filesSession(run, base, fixtureName, steps, setup, copies))).toEqual(compare(expected));
 }
 /** Preview (plain and --json), then apply with the preview's token (plain, then --json on a second preview's token). */
 const previewThenApply = (argv: (path: string) => string[]) => async (runner: Run, path: string) => {
@@ -1373,7 +1395,7 @@ const EXPUNGE_CASES: [string, (path: string) => string[], Setup?][] = [
 ];
 for (const [label, argv, setup] of EXPUNGE_CASES) {
   test.skipIf(noBase || setup != null && !archiveWrites)(`${label} matches the round-73 base build`, async () => {
-    await sameFilesAsBase("canonical-clean.md", previewThenApply(argv), setup);
+    await sameFilesAsBase("canonical-clean.md", previewThenApply(argv), setup, 1, exportEffect);
   });
 }
 test.skipIf(noBase)("expunge's pre-open refusals and --json apply match the round-73 base build", async () => {
@@ -1384,8 +1406,8 @@ test.skipIf(noBase)("expunge's pre-open refusals and --json apply match the roun
       await runner(expungeOf("1")(path)), await runner([...expungeOf("1")(path), "--json"]),
       await runner([...expungeOf("1")(path), "--if-unchanged", token, "--json"]),
     ];
-  });
-  await sameFilesAsBase("crlf-bom.md", previewThenApply(expungeOf("5")));
+  }, undefined, 1, exportEffect);
+  await sameFilesAsBase("crlf-bom.md", previewThenApply(expungeOf("5")), undefined, 1, exportEffect);
 });
 // A target write that lands before the ledger write may be durable, but the
 // export is now checked again immediately before the source rename. The user
@@ -1434,7 +1456,7 @@ for (const [label, stage, act] of [
       expect(first.stderr).toContain(legacyHint);
       baseSession[0] = { ...first, stderr: first.stderr.replace(legacyHint, "inspect the export '$DIR/gone.md' and re-run --dry-run") };
     }
-    expect(currentSession).toEqual(baseSession);
+    expect(exportEffect(currentSession)).toEqual(exportEffect(baseSession));
   });
 }
 
@@ -1506,13 +1528,13 @@ test("snap.peek hands a planner the prepared --to target only; the executor publ
   const { dir, path } = fresh("canonical-clean.md");
   const context: RunContext = { argv: [], reads: [], file: path };
   let published = 0;
-  const prepared = { shown: "t.md", path: join(dir, "t.md") };
+  const prepared = { shown: "t.md", path: join(dir, "t.md"), recordedPath: "t.md" };
   const snap = openWriteSnapshot(context, path, true, {
     peek: { expungeTarget: { prepare: (() => prepared) as never, publish: (() => (published++, { refusal: "x", code: 2 })) as never } },
   });
   if ("code" in snap) throw new Error(snap.stderr);
   const peeked = snap.peek("t.md", { expungeTarget: { header: [], rows: [], attachments: [] } });
-  expect(peeked).toEqual({ prepared } as never);
+  expect(peeked).toEqual({ prepared, owner: "x.md", existing: [], legacy: new Set() } as never);
   expect(published).toBe(0);
 });
 
@@ -1531,16 +1553,17 @@ const recordPins = process.env.ISSUEMD_RECORD_BASE_PINS;
 const POSIX_PINS = "the pinned sessions were recorded on POSIX: they use symlinks, hard links, chmod 0o444 and POSIX lock-file paths, which Windows treats differently";
 /** `filesSession` with HEAD, compared with the base build's session recorded as BASE_PINS[name]. */
 async function sameFilesAsPinned(name: string, fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, adapt: (session: unknown[]) => unknown[] = (session) => session) {
-  const actual = await filesSession(run, run, fixtureName, steps, setup);
+  const same = name.startsWith("expunge --to on a read-only") || name.startsWith("before-ledger target (expunge --to)") ? exportEffect : (values: unknown[]) => values;
+  const actual = same(await filesSession(run, run, fixtureName, steps, setup));
   if (recordPins) {
     const base = await loadBase();
     const recorded = await filesSession(base, base, fixtureName, steps, setup);
-    expect(actual).toEqual(adapt(recorded));
+    expect(actual).toEqual(same(adapt(recorded)));
     appendFileSync(recordPins, `${JSON.stringify({ [name]: recorded })}\n`);
     return;
   }
   expect(BASE_PINS[name], `no BASE_PINS entry for "${name}"`).toBeDefined();
-  expect(actual).toEqual(adapt(BASE_PINS[name]!.map((item) => item && typeof item === "object" && "stdout" in item ? reviewedPresentation(item as CliResult) : item)));
+  expect(actual).toEqual(same(adapt(BASE_PINS[name]!.map((item) => item && typeof item === "object" && "stdout" in item ? reviewedPresentation(item as CliResult) : item))));
 }
 /** `runner` with `hook` installed in its own build (HEAD or base) for each call. */
 const hookedRun = async (runner: Run, hook: TestHook): Promise<Run> => {
@@ -1585,20 +1608,28 @@ for (const [label, fixtureName, argv, twin, frames] of [
   test.skipIf(skipOnWin32(POSIX_PINS) || frames && !archiveWrites)(name, async () => {
     const seen: CliResult[] = [];
     const expungeTarget = label === "before-ledger target (expunge --to)";
-    // #353: preserve the frozen preview and export bytes; unlike the base,
-    // do not retire the source row when the export's durability is unknown.
-    await sameFilesAsPinned(name, fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined,
-      expungeTarget ? ([preview, legacyApply, files]) => {
-        expect((legacyApply as CliResult).code).toBe(0);
-        return [preview, {
-          code: 3, stdout: "",
-          stderr: "note: $DIR/gone.md written; durability not confirmed (directory fsync: EINVAL)\nthe ledger was not changed; inspect the export '$DIR/gone.md' and re-run --dry-run\n",
-        }, [fixture(fixtureName).toString("utf8"), ...(files as unknown[]).slice(1)]];
-      } : undefined);
-    expect(seen.map((result) => result.code)).toEqual(expungeTarget ? [0, 3] : [0, 0]);
-    if (twin && !expungeTarget) expect(seen[1]!.stderr).toContain("other hard link(s)");
+    if (expungeTarget) {
+      const { path } = fresh(fixtureName);
+      await twinned(run, path);
+      const before = readFileSync(path);
+      const preview = await run([...argv(path), "--dry-run"]);
+      expect(preview.code).toBe(3);
+      expect(preview.stderr).toContain("a hard-linked ledger cannot own an archive file");
+      expect(readFileSync(path)).toEqual(before);
+      expect(fileText(toOf(path))).toBeNull();
+      // Preserve the durability test on a ledger that can prove its own archive identity.
+      const clean = fresh(fixtureName);
+      const [dry, applied] = await applyHooked(argv, einval)(run, clean.path);
+      expect([dry?.code, applied?.code]).toEqual([0, 3]);
+      expect(applied?.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
+      expect(fileText(clean.path)).toBe(fixture(fixtureName).toString("utf8"));
+      expect(fileText(toOf(clean.path))).toContain("| 1 |");
+      return;
+    }
+    await sameFilesAsPinned(name, fixtureName, baseResults(seen, applyHooked(argv, einval)), twin ? twinned : undefined);
+    expect(seen.map((result) => result.code)).toEqual([0, 0]);
+    if (twin) expect(seen[1]!.stderr).toContain("other hard link(s)");
     expect(seen[1]!.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
-    if (expungeTarget) expect(seen[1]!.stderr).toContain("the ledger was not changed; inspect the export");
   });
 }
 test.skipIf(skipOnWin32(POSIX_PINS) || !archiveWrites)("a frame-writing close refuses a hard-linked ledger like the base build", async () => {
@@ -1643,7 +1674,8 @@ const removedTargetSession = async (runner: Run) => {
 };
 test.skipIf(!archiveWrites)("expunge --to whose target was removed after the preview: HEAD refuses the apply (intentional)", async () => {
   const head = await removedTargetSession(run);
-  expect({ code: head.result.code, stdout: head.result.stdout, stderr: head.result.stderr }).toEqual({ code: 4, stdout: "", stderr: "issuemd: E132 operation or target changed since the preview; re-run --dry-run\nsnapshot: f3b8dfe9e2f3f309 (current; re-run the preview)\n" });
+  expect({ code: head.result.code, stdout: head.result.stdout }).toEqual({ code: 4, stdout: "" });
+  expect(head.result.stderr).toMatch(/^issuemd: E132 operation or target changed since the preview; re-run --dry-run\nsnapshot: [a-f0-9]{16} \(current; re-run the preview\)\n$/u);
   expect(head.result.meta?.retry?.reason).toBe("plan-changed");
   expect({ ledger: head.after, target: head.target }).toEqual({ ledger: head.before, target: null });
 });

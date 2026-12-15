@@ -130,6 +130,7 @@ export const OPTIONS = {
   occurrence: { type: "string" },
   archived: { type: "boolean" },
   "orphan-section": { type: "boolean" },
+  relocate: { type: "boolean" },
   "body-only": { type: "boolean" },
   // shared write options
   "dry-run": { type: "boolean" },

@@ -8,7 +8,8 @@ import { freedIdList } from "./drop.js";
 import { finalizeCandidate } from "./edit-plan.js";
 import { decodeEvidenceAnchorLine, evidenceRanges, ownerLinks, possibleAnchors } from "./expunge-evidence.js";
 import { resolveExpungeDestination, targetSha256 } from "./expunge-destination.js";
-import { historicExportRecords, verifyExpungeExport, type VerifiedExpungeExport } from "./expunge-to.js";
+import { exportReadPaths, historicExportRecords, inventoryExpungeTo, verifyExpungeExport, type VerifiedExpungeExport } from "./expunge-to.js";
+import { inspectSerializedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { expungeAttachmentChunk, guardPublishedExpungeTarget, targetTailDiff, type PreparedTarget } from "./expunge.js";
 import { readBytesNoFollow } from "./io.js";
 import { parseId, spanCovers } from "./issue-id.js";
@@ -126,6 +127,18 @@ export const planRepairExport: Planner<{ id: string; previewOnly: boolean }> = (
 
   const ledgerPath = snap.openedIdentityKey().real;
   const ledgerName = basename(ledgerPath);
+  const keyFor = exportReadPaths(dirname(ledgerPath));
+  const v2Routes = proofRoutesByPath(inventoryExpungeTo(ledger).proofRoutes.values(), keyFor);
+  const verify = (raw: Buffer, path: string) => {
+    const routes = v2Routes.get(keyFor(path)) ?? [];
+    if (routes.length) {
+      const confirmed = inspectSerializedExport(raw, { owner: ledgerName, routes });
+      if (confirmed.budget) return { problem: confirmed.budget };
+      const damaged = confirmed.proofs.find(({ state }) => state !== "verified");
+      if (damaged) return { problem: `#${damaged.id}: ${damaged.reason ?? "cannot verify the v2 export"}` };
+    }
+    return verifyExpungeExport(raw, ledgerName, ledger.statuses.classOf, new Set(routes.map(({ id }) => id)));
+  };
   const paths = records.paths.map((path) => resolve(dirname(ledgerPath), path));
   if (new Set(paths).size !== paths.length) return refuse("more than one expunged-to path names the same export");
   const path = resolve(dirname(ledgerPath), records.target);
@@ -148,7 +161,7 @@ export const planRepairExport: Planner<{ id: string; previewOnly: boolean }> = (
     return refuse(`recorded export ${JSON.stringify(records.target)} is missing, unreadable, shared or on another device`);
   }
   if (!readMatches(nameFor(path), targetFile)) return drift();
-  const target = verifyExpungeExport(targetFile.raw, ledgerName, ledger.statuses.classOf);
+  const target = verify(targetFile.raw, path);
   if ("problem" in target) return refuse(target.problem);
   // `find` rejects the whole destination if any of its registered rows is absent.
   if ([...records.targetIds].some((registered) => !target.rows.has(registered))) return refuse("recorded rows are missing from the export");
@@ -196,7 +209,7 @@ export const planRepairExport: Planner<{ id: string; previewOnly: boolean }> = (
     const otherFile = fileContents(otherPath);
     if (!otherFile) return refuse(`cannot verify other recorded export ${JSON.stringify(otherPath)}`);
     if (!readMatches(nameFor(otherPath), otherFile)) return drift();
-    const other = verifyExpungeExport(otherFile.raw, ledgerName, ledger.statuses.classOf);
+    const other = verify(otherFile.raw, otherPath);
     if ("problem" in other) return refuse(`${JSON.stringify(otherPath)}: ${other.problem}`);
     if (other.rows.has(id) || references(other.lines, anchors, () => false)) {
       return refuse(`an overlapping row or attachment reference in ${JSON.stringify(otherPath)} prevents repair`);
@@ -206,7 +219,7 @@ export const planRepairExport: Planner<{ id: string; previewOnly: boolean }> = (
   const next = reused ? targetFile.raw : Buffer.from([
     ...target.lines.slice(0, own.end), "", chunks.join("\n\n"), ...target.lines.slice(own.end), "",
   ].join("\n"));
-  const nextTarget = reused ? target : verifyExpungeExport(next, ledgerName, ledger.statuses.classOf);
+  const nextTarget = reused ? target : verify(next, path);
   if ("problem" in nextTarget) return refuse(`candidate export: ${nextTarget.problem}`);
   const removed = new Set(evidence.flatMap(({ range }) => Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start - 1 + i)));
   const lines = ledger.lines.filter((_, i) => !removed.has(i));

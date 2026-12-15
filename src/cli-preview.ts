@@ -121,7 +121,7 @@ export function findDashPatternHint(argv: string[], error: Error, known: (arg: s
 /** The options that read an input file, or stdin when the value is `-` (the public API refuses those). */
 export const INPUT_FLAGS = ["body-file", "criteria-file", "note-file"] as const;
 export type InputFlag = typeof INPUT_FLAGS[number];
-type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string; oneShot?: boolean; entry?: string };
+type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string; oneShot?: boolean; observed?: true };
 
 /** The pseudo-input flag a read-set witness uses (see CaptureReadSet). */
 export const READ_SET_PREFIX = "read:";
@@ -145,10 +145,16 @@ const readStamp = (stat: BigIntStats) => JSON.stringify([String(stat.dev), Strin
 
 /** Bind an archive read already performed by the planner, without opening it a second time. */
 export function captureArchiveWitness(context: RunContext, path: string, witness?: { stat: BigIntStats; sha256: string }): void {
-  context.reads.push({ flag: `${READ_SET_PREFIX}archive`, spec: path,
+  captureVerifiedRead(context, "archive", path, witness);
+  if (witness && context.operation) context.operation = operationDigest("observed-archive", [context.operation, path, `${witness.stat.dev}:${witness.stat.ino}`], {});
+}
+
+/** Use the actual file the domain verifier read, rather than hashing a later open. */
+export function captureVerifiedRead(context: RunContext, name: string, path: string, witness?: { stat: BigIntStats; sha256: string }): void {
+  context.reads.push({ flag: `${READ_SET_PREFIX}${name}`, spec: path,
     bytes: Buffer.from(witness ? `sha256:${witness.sha256}` : "absent"),
     stamp: witness ? readStamp(witness.stat) : "absent",
-    ...(witness ? { entry: `${witness.stat.dev}:${witness.stat.ino}` } : {}) });
+    ...(witness ? { observed: true } : {}) });
 }
 
 /** The identity of the file a read-set entry names: absent and unreadable are identities too. */
@@ -191,7 +197,7 @@ export function readSetRefusal(context: RunContext, verifyContents = false, repl
   const changed = present.find(({ name, path, state }) => {
     const read = expected.get(`${READ_SET_PREFIX}${name}`);
     return read?.spec !== path || read.stamp !== (state ?? readSetIdentity(path)) ||
-      (verifyContents && (read.entry !== undefined ? !verifiedReadEntry(path, read) : read.bytes.toString("utf8") !== (state ?? readSetContent(path))));
+      (verifyContents && (read.observed ? !verifiedReadEntry(path, read) : read.bytes.toString("utf8") !== (state ?? readSetContent(path))));
   });
   return changed || expected.size !== present.length
     ? retryPreview(context, `issuemd: an operation dependency changed (${changed?.name ?? "read set"}); re-run --dry-run and review again\n`, "plan-changed", { snapshot: null })
@@ -303,14 +309,9 @@ function orderedInputs(context: RunContext): InputRead[] {
   return [...context.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
-function reviewedInputDigest(parts: InputRead[]): string {
-  return inputDigest(parts.map((part) => part.entry === undefined ? part
-    : { flag: part.flag, bytes: Buffer.from(JSON.stringify([part.spec, part.entry, part.bytes.toString("utf8")])) }));
-}
-
 /** The input digest for this run, or undefined when it read no inputs. */
 function currentInputs(context: RunContext): string | undefined {
-  return context.reads.length === 0 ? undefined : reviewedInputDigest(orderedInputs(context));
+  return context.reads.length === 0 ? undefined : inputDigest(orderedInputs(context));
 }
 
 /** S-I binds the file, its inputs, and the operation in separate segments. */
@@ -377,7 +378,7 @@ function inputDigestRefusal(context: RunContext): CliResult | undefined {
 
 /** Check the non-content parts of a preview token before comparing the snapshot. */
 export function inputsRefusal(context: RunContext, file: string, path: string, deferDigest = false): CliResult | undefined {
-  return previewIdentityRefusal(context, file, path) ?? operationRefusal(context) ?? (deferDigest ? undefined : inputDigestRefusal(context));
+  return previewIdentityRefusal(context, file, path) ?? (deferDigest ? undefined : operationRefusal(context) ?? inputDigestRefusal(context));
 }
 
 /** A content-only snapshot cannot authorise an apply that consumes external inputs. */

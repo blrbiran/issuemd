@@ -11,10 +11,13 @@ export function proveExpungeOutput(
   header: readonly [string, string],
   selection: readonly Selection[],
   existing: readonly ExportProofRoute[],
+  legacy: ReadonlySet<string> = new Set(),
 ): { proofs: ExportProof[] } | { problem: string } {
   if (selection.length === 0) return { problem: "no selected export IDs" };
   if (raw.length > MAX_EXPORT_BYTES) return { problem: "export byte budget exhausted" };
-  if (selection.length + existing.length > MAX_EXPORT_CLAIMS) return { problem: "export claim budget exhausted" };
+  const selectionIds = new Set(selection.map(({ id }) => id));
+  const retainedLegacy = new Set([...legacy].filter((id) => !selectionIds.has(id)));
+  if (selection.length + existing.length + retainedLegacy.size > MAX_EXPORT_CLAIMS) return { problem: `export claim budget exhausted (${MAX_EXPORT_CLAIMS}-id limit)` };
 
   const activeIds = new Set<string>();
   for (const { id, owner: recordedOwner } of existing) {

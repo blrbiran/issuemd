@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { ARCHIVE_HEADER, payloadSha, readArchiveFor, serializeArchiveFrame } from "../../src/archive-file.js";
+import { expungeAttachmentChunk, planExpunge } from "../../src/expunge.js";
+import { inventoryExpungeTo, setExpungeTo } from "../../src/expunge-to.js";
+import { parseLedger } from "../../src/ledger.js";
 import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, pinnedDate, tempDir } from "../kit.js";
 
@@ -36,12 +39,17 @@ type Fixture = Awaited<ReturnType<typeof setup>>;
 async function historicExport(cell = "1-1") {
   const f = await setup(false);
   const before = read(f.ledger).replace(/^\| 1 \|/m, `| ${cell} |`);
-  writeFileSync(f.ledger, before.replace(evidence, ""));
-  const p = await preview(f);
-  expect(p.code).toBe(0);
-  expect((await apply(f, JSON.parse(p.stdout).ifUnchanged)).code).toBe(0);
+  const withoutDefinition = parseLedger(before.replace(evidence, ""));
+  const frames = readArchiveFor(f.ledger).parsed!.frames;
+  const legacy = planExpunge(withoutDefinition, f.ledger, ["1"], { frames, load: (frame) => frame.payload });
+  if ("error" in legacy) throw new Error(legacy.error);
+  const retired = parseLedger(legacy.lines.join("\n"));
+  const lines = setExpungeTo(legacy.lines, inventoryExpungeTo(retired), { ids: [1], path: "closed.md" })!;
+  const source = lines.join("\n").trimEnd() + `\n\n${evidence}\n`;
+  const attachments = legacy.attachments.map(({ id, chunks }) =>
+    `\n## Attachments of #${id}\n\n${chunks.map((chunk) => expungeAttachmentChunk(chunk)).join("\n\n")}\n`).join("");
+  writeFileSync(f.target, `# Expunged rows from Ledger.md\n\n${legacy.header.join("\n")}\n${legacy.rows.join("\n")}\n${attachments}`);
   expect(read(f.target)).not.toContain(anchor);
-  const source = read(f.ledger).trimEnd() + `\n\n${evidence}\n`;
   writeFileSync(f.ledger, source);
   expect((await run(["check", f.ledger, "--strict"])).stdout).toContain("W289");
   return { ...f, repair: ["sync", f.ledger, "--repair-export", "1"], source, exported: read(f.target), archived: read(f.archive) };

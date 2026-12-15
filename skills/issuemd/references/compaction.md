@@ -204,7 +204,7 @@ An id that was closed and reviewed many times collects `### 关闭复核记录 #
 
 ## Expunging closed rows
 
-When the closed table itself is what grew, `issuemd expunge FILE ID [ID…] --to PATH --dry-run` moves closed single-id rows, together with their pointers, close notes, criteria items record and kept body, into a plain Markdown file, and records the ids in the expunged marker so they are never reused. The archive file is not touched. See [writing.md](writing.md#expunge).
+When the closed table itself is what grew, `issuemd expunge FILE ID [ID…] --to PATH --dry-run` moves closed single-id rows and their verified evidence into a self-contained Markdown export. The main ledger permanently reserves the exact IDs and records their v2 content proofs. The companion archive keeps its original frames. See [writing.md](writing.md#expunge).
 
 <a id="archive"></a>
 ## The archive file

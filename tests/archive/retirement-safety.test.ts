@@ -81,6 +81,9 @@ test.each(["#", "编号"])("check names a missing numeric row with closed-table 
   const { id } = await ok(["new", f.ledger, "--title", "Second exported issue"]);
   await ok(["close", f.ledger, id, "--status", "已修", "--criteria", "清单归档。", "--drop-body"]);
   await apply(["expunge", f.ledger, "2", id, "--to", f.target]);
+  const retired = readFileSync(f.ledger, "utf8").replace(/^<!-- issuemd:expunged-proof-required:v2 .* -->\n/mu, "")
+    .replace(/^<!-- issuemd:expunged-to:v2 .* -->$/mu, `<!-- issuemd:expunged-to: 2,${id} path="retired.md" -->`);
+  writeFileSync(f.ledger, retired);
   const before = readFileSync(f.target, "utf8");
   const changed = before.replace(/^\| 2 \|.*\n/m, "").replace("\n| # |", `\n| ${alias} |`);
   expect(changed).not.toBe(before);
