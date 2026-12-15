@@ -1305,8 +1305,8 @@ function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
     warnings.push({
       code: "W284", line: run.start,
       message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
-        `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
-        "or, if it introduces the appendix, move it directly under ## 附录",
+        `preview safe repairs with issuemd sync FILE --appendix-strays --dry-run; ` +
+        "ambiguous ranges stay untouched",
     });
   }
   // Round 42 A4 (#271): two or more blank lines inside 附录, outside every

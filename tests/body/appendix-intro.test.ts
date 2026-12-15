@@ -94,7 +94,7 @@ test.skipIf(!archiveWrites)("close --keep-body, then prune --to-archive: the poi
   ]));
 });
 
-test("intro text already displaced below a managed block stays W284, with the intro hint", async () => {
+test("intro text already displaced below a managed block stays W284 with a reviewed repair hint", async () => {
   const path = fresh(canonical);
   expect((await run(["close", path, "1", "--note", "复核：12/12"])).code).toBe(0);
   // What an older issuemd left behind: the frame went above the intro.
@@ -102,6 +102,5 @@ test("intro text already displaced below a managed block stays W284, with the in
   const found = await w284(path);
   expect(found).toHaveLength(1);
   expect(found[0]!.message).toEndWith(
-    `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
-    "or, if it introduces the appendix, move it directly under ## 附录");
+    "preview safe repairs with issuemd sync FILE --appendix-strays --dry-run; ambiguous ranges stay untouched");
 });

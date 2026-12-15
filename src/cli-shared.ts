@@ -207,6 +207,7 @@ export const OPTIONS = {
   "archive-lost": { type: "boolean" },
   "repair-export": { type: "string", multiple: true },
   "blank-lines": { type: "boolean" },
+  "appendix-strays": { type: "boolean" },
   "require-complete": { type: "boolean" },
   prefer: { type: "string" },
   "move-progress": { type: "boolean" },

@@ -21,6 +21,8 @@ type StrayRun = {
   totalBytes: number;
   /** The managed block the run follows, for the message (`the close note #519.1`). */
   after: string;
+  /** Half-open physical gap, including hidden records outside the visible range. */
+  gap: { from: number; to: number; next: "peer" | "nested-heading" | "managed" | "appendix-end" };
 };
 
 /**
@@ -72,7 +74,7 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
     if (lost[index + 1]?.line !== record.line + 1) ends.push({ end: record.line, after: `the lost ${record.kind} record #${record.key}` });
   }
 
-  const headings = new Set(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start }) => line_start));
+  const headings = new Map(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start, level }) => [line_start, level]));
   const runs: StrayRun[] = [];
   for (const { end, after } of ends.sort((a, b) => a.end - b.end)) {
     const appendix = appendices.find(({ line_start, line_end }) => end > line_start && end <= line_end);
@@ -80,18 +82,24 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
     let start = 0;
     let last = 0;
     let count = 0;
-    for (let line = end + 1; line <= appendix.line_end; line++) {
-      if (headings.has(line) || owned.has(line)) break;
-      const text = lines[line - 1] ?? "";
-      if (hidden(line) || text.trim() === "") continue;
-      if (start === 0) start = line;
-      last = line;
+    let boundary = end + 1;
+    for (; boundary <= appendix.line_end; boundary++) {
+      if (headings.has(boundary) || owned.has(boundary)) break;
+      const text = lines[boundary - 1] ?? "";
+      if (hidden(boundary) || text.trim() === "") continue;
+      if (start === 0) start = boundary;
+      last = boundary;
       count++;
     }
     if (count === 0) continue;
     let totalBytes = 0;
     for (let line = start; line <= last; line++) totalBytes += Buffer.byteLength(lines[line - 1] ?? "") + 1;
-    runs.push({ start, end: last, totalLines: last - start + 1, textLines: count, totalBytes, after });
+    const heading = headings.get(boundary);
+    const next = boundary > appendix.line_end ? "appendix-end" : heading !== undefined
+      ? heading > 3 ? "nested-heading" : "peer"
+      : "managed";
+    runs.push({ start, end: last, totalLines: last - start + 1, textLines: count, totalBytes, after,
+      gap: { from: end + 1, to: boundary, next } });
   }
   return runs;
 }

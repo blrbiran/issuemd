@@ -17,6 +17,7 @@ import { planRepairExport, repairExportVerb, repairPreviewOnly } from "../expung
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { planSyncStatusAdd } from "../write/planners/status-add.js";
 import { planSyncSkipped } from "../write/planners/skipped.js";
+import { planSyncAppendixStrays } from "../write/planners/appendix-strays.js";
 import { validStatusName } from "../statuses.js";
 import type { Planner, PlannerInput } from "../write/types.js";
 
@@ -42,6 +43,15 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
+  }
+  if (v["appendix-strays"]) {
+    const verb = "issuemd sync --appendix-strays";
+    if (Object.keys(v).some((option) => !["appendix-strays", "dry-run", "if-unchanged", "json"].includes(option))) {
+      return err(`${verb}: run this repair on its own\n`, 2);
+    }
+    const dry = !!v["dry-run"];
+    if (dry && context.gate) return err(`${verb}: choose --dry-run or --if-unchanged\n`, 2);
+    return executeWrite(context, file, dry, previewRequired(needsPreview(verb), needsFullToken(verb, "repair")), planSyncAppendixStrays, {});
   }
   if (v.skipped) {
     const verb = "issuemd sync --skipped";

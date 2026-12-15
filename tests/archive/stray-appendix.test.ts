@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { serializeCloseNote } from "../../src/close-notes.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 
 // Round 40 C Task 6 (spec §6, §11 S4; dogfood #247): text in 附录 that follows
@@ -23,6 +24,61 @@ const checkJson = async (path: string, ...extra: string[]) => {
 };
 const w284 = (json: { warnings: { code: string; message: string; line: number }[] }) => json.warnings.filter(({ code }) => code === "W284");
 const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
+
+const repairArgs = (file: string) => ["sync", file, "--appendix-strays", "--json"];
+
+test("reviewed W284 repair wraps the actual original records without editing them", async () => {
+  const f = await withNote(["", "<!-- an author comment -->", "~~~", "code  with spaces", "~~~", "", "保留取证甲", "保留取证乙"]);
+  const args = repairArgs(f.path);
+  const original = read(f.path);
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { appendixStrays, ifUnchanged, nextCommand } = JSON.parse(preview.stdout);
+  expect(appendixStrays).toMatchObject({ wrapped: [{ title: "未归类附录 1" }], skipped: [] });
+  expect(nextCommand).toContain("--appendix-strays");
+  expect(read(f.path)).toBe(original);
+  expect((await run(args)).code).toBe(2);
+  expect((await run([...args, "--if-unchanged", ifUnchanged])).code).toBe(0);
+  const after = read(f.path);
+  expect(after.replace("### 未归类附录 1\n\n", "")).toBe(original);
+  expect((await checkJson(f.path, "--strict")).code).toBe(0);
+  expect((await run(["section", f.path, "### 未归类附录 1", "--drop", "--dry-run"])).code).toBe(0);
+  const repeat = JSON.parse((await run([...args, "--dry-run"])).stdout);
+  expect(repeat.nextCommand).toBeUndefined();
+});
+
+test("a W284 repair never takes ownership of a following H4", async () => {
+  const f = await withNote(["", "保留取证", "", "#### 已有小节", "已有内容"]);
+  const original = read(f.path);
+  const preview = await run([...repairArgs(f.path), "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const data = JSON.parse(preview.stdout);
+  expect(data.appendixStrays).toMatchObject({ wrapped: [], skipped: [{ reason: "nested-heading" }] });
+  expect(data.nextCommand).toBeUndefined();
+  expect(read(f.path)).toBe(original);
+  expect((await checkJson(f.path, "--strict")).code).toBe(3);
+});
+
+test("safe wraps before the next managed heading leave a later unsafe range reported", async () => {
+  const next = serializeCloseNote("1", "2026-12-15", 2, ["不得改变本帧。"]);
+  const f = await withNote(["", "只包裹这一段。", "", ...next, "", "此段保持游离。", "#### 已有小节", "已有内容"]);
+  const args = repairArgs(f.path);
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { appendixStrays, ifUnchanged } = JSON.parse(preview.stdout);
+  expect(appendixStrays).toMatchObject({ wrapped: [{ title: "未归类附录 1" }], skipped: [{ reason: "nested-heading" }] });
+  expect((await run([...args, "--if-unchanged", ifUnchanged.slice(0, 16)])).code).toBe(4);
+  expect((await run(["rename", f.path, "2", "并发更正标题"])).code).toBe(0);
+  const changed = read(f.path);
+  expect((await run([...args, "--if-unchanged", ifUnchanged])).code).toBe(4);
+  expect(read(f.path)).toBe(changed);
+  const fresh = JSON.parse((await run([...args, "--dry-run"])).stdout);
+  expect((await run([...args, "--if-unchanged", fresh.ifUnchanged])).code).toBe(0);
+  expect(read(f.path).replace("### 未归类附录 1\n\n", "")).toBe(changed);
+  const { json } = await checkJson(f.path, "--strict");
+  expect(w284(json)).toHaveLength(1);
+  expect(w284(json)[0]!.line).toBe(appendixStrays.skipped[0].start + 2);
+});
 
 /** A ledger with close note #1.1 as the last thing in 附录, then `after` straight after its end marker. */
 async function withNote(after: string[]) {
@@ -48,8 +104,7 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
     `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s) (3 with text), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
-    `add a ### heading above them, then issuemd section FILE "### TITLE" --drop or --to-archive; ` +
-    "or, if it introduces the appendix, move it directly under ## 附录");
+    "preview safe repairs with issuemd sync FILE --appendix-strays --dry-run; ambiguous ranges stay untouched");
   expect(code).toBe(0);
   const strict = await run(["check", f.path, "--strict"]);
   expect(strict.code).toBe(3);
@@ -76,10 +131,8 @@ test("a ### heading above the run clears W284, and the section exit the message 
   expect(w284(json)).toEqual([]);
   expect(code).toBe(0);
   expect(json.size.strayAppendixBytes).toBe(0);
-  // The exit the message offers, with the title filled in, must work as written.
-  const offered = /issuemd section FILE "(### TITLE)" --drop/.exec((await checkJson((await withNote(stray(3))).path)).json.warnings.find((w: { code: string }) => w.code === "W284").message);
-  expect(offered).not.toBeNull();
-  const selector = offered![1]!.replace("TITLE", "杂项");
+  // An already named subsection still uses the ordinary section lifecycle.
+  const selector = "### 杂项";
   const dry = await run(["section", f.path, selector, "--drop", "--dry-run"]);
   expect(dry.code).toBe(0);
   const before = read(f.path);
