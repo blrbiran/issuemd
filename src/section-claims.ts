@@ -15,6 +15,8 @@ type Boundary = {
   title: string;
   level: number;
   ordinal: number;
+  /** Exclusive next-heading/EOF bound before strict footer clipping. */
+  physicalEnd: number;
   span: LineSpan;
   appendix?: Boundary;
   managed?: "retired" | "appendix";
@@ -78,8 +80,9 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
     const ordinal = (ordinals.get(raw) ?? 0) + 1;
     ordinals.set(raw, ordinal);
     const span = sectionSpan(section);
+    const physicalEnd = span.end;
     if (level === 3 && footer !== undefined && line < footer) span.end = Math.min(span.end, footer);
-    const boundary: Boundary = { line, raw, level, title, ordinal, span, ...(appendix && { appendix }) };
+    const boundary: Boundary = { line, raw, level, title, ordinal, physicalEnd, span, ...(appendix && { appendix }) };
     if (managedSlots.has(line)) boundary.managed = "retired";
     else if (appendix && level === 3 && MANAGED_APPENDIX_H3.test(title)) boundary.managed = "appendix";
     boundaries.push(boundary);

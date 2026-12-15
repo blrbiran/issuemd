@@ -3,7 +3,7 @@ import { run } from "../../src/cli.js";
 import { serializeCloseNote } from "../../src/close-notes.js";
 import { sectionPointers } from "../../src/compaction.js";
 import { locateSection } from "../../src/drop.js";
-import { APPENDIX_AUTO, archiveInventory, inPlaceMarkers, locateArchivePayload, parseLedger, structuralView } from "../../src/ledger.js";
+import { APPENDIX_AUTO, archiveEnvelopeDiagnostics, archiveInventory, inPlaceMarkers, locateArchivePayload, parseLedger, structuralView } from "../../src/ledger.js";
 import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
 import { sectionClaimInventory as inventory } from "../../src/section-claims.js";
 import { canonical, tempDir, writerInDirs } from "../kit.js";
@@ -43,6 +43,31 @@ test("countedPayloadMasksProvisionalH2AndManagedH3", () => {
     expect(facts.pointers).toMatchObject([{ key, line: lineOf(view, marker("d")), status: "frozen" }]);
     expect(locateSection(view, "### Before")).toMatchObject({ to: lineOf(view, backup) });
     expect(locateSection(view, "### After")).toMatchObject({ from: lineOf(view, "### After"), to: view.lines.length + 1 });
+  }
+});
+
+test("a v3 payload can end in its own unterminated retirement example", () => {
+  const payload = ["## 附录", "### Pasted", slot.slice(0, -4)];
+  const ledger = parseLedger(appendix(...serializeKeptBodyV3("1", "登录页闪烁", payload), "### After", "ordinary"));
+  for (const view of [ledger, candidateOf(ledger)]) {
+    expect(archiveInventory(view).appendices).toHaveLength(1);
+    expect(inventory(view).slots).toEqual([]);
+    expect(kept(view)).toMatchObject({ payload, framingEnd: lineOf(view, end), finalNewline: false });
+    expect(archiveEnvelopeDiagnostics(view).map(({ code }) => code)).not.toContain("W269");
+    expect(locateSection(view, "### After")).toMatchObject({ from: lineOf(view, "### After") });
+  }
+});
+
+test("invalid v3 count cannot use an unframed end example to release a later slot", () => {
+  const framed = serializeKeptBodyV3("1", "登录页闪烁", ["An inline example follows", end, "More payload", slot]);
+  for (const count of ["0", "unknown"]) {
+    const broken = framed.map((text) => text.replace("kept-body:lines:4", `kept-body:lines:${count}`));
+    const ledger = parseLedger(appendix(...broken.slice(0, -1), "### Next", "ordinary"));
+    for (const view of [ledger, candidateOf(ledger)]) {
+      const line = lineOf(view, slot);
+      expect(inventory(view).slots).toMatchObject([{ line, problem: { line, reason: expect.stringMatching(/kept-body/) } }]);
+      expect(inventory(view).slots[0]?.identity).toBeUndefined();
+    }
   }
 });
 
@@ -163,6 +188,17 @@ test("a marker after a kept-body terminator has no frozen payload or ordinary ow
   expect(inventory(ledger).pointers.map(({ status, owner }) => [status, owner])).toEqual([
     ["frozen", undefined], ["legacy", undefined],
   ]);
+});
+
+test("ordinary drop retains the managed refusal for a footer immediately after a closing fence", async () => {
+  const source = appendix("### Ordinary", "~~~", "example", "~~~", APPENDIX_AUTO);
+  const ledger = parseLedger(source);
+  expect(inventory(ledger).ordinaryHeadings.find(({ title }) => title === "Ordinary")?.span.end).toBe(lineOf(ledger, APPENDIX_AUTO));
+  expect(locateSection(ledger, "### Ordinary")).toMatchObject({ to: ledger.lines.length + 1 });
+  const file = fixture(source);
+  const result = await run(["section", file, "### Ordinary", "--drop", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain(`L${lineOf(ledger, APPENDIX_AUTO)} is an issuemd marker; it is managed data`);
 });
 
 test("ordinary section, archived read and compact selectors skip managed boundaries", async () => {

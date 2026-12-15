@@ -11,7 +11,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, APPENDIX_AUTO, archiveInventory, archiveMasks, CORE_SECTIONS, expungedIds, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, expungedIds, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -515,12 +515,11 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact FILE --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
-  const { line: from, span } = matches[0]!;
-  let to = span.end;
-  // An H3 that ends 附录 runs into the tool's trailing `<!-- issuemd:… -->`
-  // marker (APPENDIX_AUTO); stop before it instead of refusing a range that
-  // only touches it (round 36 review).
-  if (level === 3 && ledger.lines[to - 1] !== APPENDIX_AUTO) {
+  const { line: from, physicalEnd } = matches[0]!;
+  let to = physicalEnd;
+  // Keep the ordinary section locator's historical footer rule independent of
+  // the strict retirement span. A footer after a masked line stays in range.
+  if (level === 3) {
     let last = to - 1;
     while (last > from && ledger.lines[last - 1]!.trim() === "") last--;
     if (last > from && /^<!-- issuemd:/.test(ledger.lines[last - 1]!.trim()) && !/^<!-- issuemd:archived /.test(ledger.lines[last - 1]!.trim()) &&

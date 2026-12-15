@@ -901,7 +901,7 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
   return out;
 }
 
-type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlySet<number> };
+type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlyMap<number, number> };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 type BoundaryCodeScan = {
@@ -945,7 +945,7 @@ function visibleCodeOnLine(text: string, index: number, code: BoundaryCodeScan):
 function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryCodeScan): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
-  const commentOpeners = new Set<number>();
+  const commentOpeners = new Map<number, number>();
   let state: { kind: "comment" } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
   // A raw HTML block whose line also left a comment open: it stays raw to the
   // next blank line while the comment runs on to its `-->`.
@@ -1001,7 +1001,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         // follows, whichever opener it is on the line (rendered view, not
         // the CommonMark AST: `<!-- a --> b <!--` is a type-2 block there).
         comments[index] = true;
-        commentOpeners.add(index);
+        commentOpeners.set(index, open);
         state = { kind: "comment" };
         // A later opener on a line that starts a raw HTML block (`<div><!--
         // a --> <!-- b`): the line and the block stay raw HTML as well.
@@ -1078,6 +1078,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
   const cutLines: number[] = [];
   const endMarkers: number[] = [];
   const slotLines = new Set<number>();
+  const openSlotComments = new Set<number>();
   for (const [index, text] of lines.entries()) {
     const line = index + 1;
     if (masks.fenced[index] || masks.rawHtml[index] || (masks.comments[index] && !masks.commentOpeners.has(index))) continue;
@@ -1086,7 +1087,10 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
     const opener = sectionRetirementOpener.exec(text);
     const at = opener ? opener[0].length - opener[1]!.length : -1;
     const prospective = at >= 0 && !isEscapedMarkdownChar(text, at) && !code.some(([start, end]) => start <= at && at < end);
-    if (prospective) slotLines.add(line);
+    if (prospective) {
+      slotLines.add(line);
+      if (masks.commentOpeners.get(index) === at) openSlotComments.add(line);
+    }
     if (masks.comments[index] && !prospective) continue;
     if (text.trim() === KEPT_BODY_END) endMarkers.push(line);
     const heading = matchHeading(prospective ? text.trimStart() : text, line);
@@ -1124,18 +1128,22 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
       level, title, line_start: line, line_end: limit, parent: null,
     }, masks);
     const { range, refusal } = extent;
-    // A comment can legally run through a v3 terminator, but a hidden tail
-    // cannot settle ownership across a provisional heading (close-note rules).
+    // Keep the close-note rule for a hidden tail crossing a provisional heading.
+    // An unterminated retirement example on the last counted payload line is
+    // itself inside the proven frame; its own comment cannot dispute the extent.
     const disputedTail = range?.version === "v3" && range.framingEnd >= nextCut &&
+      !openSlotComments.has(range.end) &&
       (masks.comments[range.framingEnd - 2] || masks.comments[range.framingEnd - 1]);
     if (range && range.version !== "legacy" && !disputedTail) {
       envelopes.set(line, range);
       if (range.version === "v3") frozenThrough = range.framingEnd;
     } else if (refusal?.recognized || disputedTail) {
       const nextTop = topLines[lowerBound(topLines, line + 1, Number)] ?? lines.length + 1;
-      const nextEnd = endMarkers[lowerBound(endMarkers, line + 1, Number)];
+      const nextEnd = v2 ? endMarkers[lowerBound(endMarkers, line + 1, Number)] : undefined;
       const declared = !v2 && /^<!-- issuemd:kept-body:lines:(0|[1-9]\d*) -->$/.exec(lines[line + 2] ?? "")?.[1];
-      const possibleEnd = Math.min(nextEnd ?? nextTop - 1, nextTop - 1);
+      // A stray end marker cannot bound a v3 envelope whose counted frame failed.
+      // If only the verified frame's visibility is disputed, its physical end is known.
+      const possibleEnd = range?.framingEnd ?? Math.min(nextEnd ?? nextTop - 1, nextTop - 1);
       const declaredEnd = declared ? line + 5 + Number(declared) : possibleEnd;
       const disputedEnd = Math.min(lines.length, Math.max(declaredEnd, possibleEnd));
       const previous = uncertain.at(-1);
