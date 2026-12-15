@@ -23,6 +23,8 @@ import { formatDiagnostics } from "./cli-format.js";
 import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
+import { liveSectionRefusal, retirementSlotRefusal, type RetirementTransition } from "./section-retirement-guard.js";
+import type { RetirementArchiveDependency } from "./write/retirement-dependency.js";
 import { createLockFile, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
 import type { ArchivePreview, ArchiveReceiptFacts } from "./write/types.js";
 
@@ -149,6 +151,10 @@ export type CommitOptions = {
   beforeWrite?: () => CliResult | undefined;
   /** Recheck only the dependencies of the finalized bytes at the atomic replace. */
   beforeReplace?: { verify(): CliResult | undefined; recheck(): CliResult | undefined };
+  retirement?: RetirementTransition;
+  retirementArchive?: RetirementArchiveDependency;
+  sectionTransfer?: ReadonlySet<number>;
+  neutralSectionClaims?: true;
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -293,7 +299,7 @@ function gateCandidateIn(
   loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes }: CommitOptions,
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, retirement, sectionTransfer, neutralSectionClaims }: CommitOptions,
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -301,6 +307,8 @@ function gateCandidateIn(
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = candidateParse?.content === content ? candidateParse.parsed : parseLedger(content);
   const source = loaded.normalized?.content === loaded.doc.text ? loaded.normalized.parsed : parseLedger(loaded.doc.text);
+  const retired = retirementSlotRefusal(source, parsed, retirement);
+  if (retired) return retired;
   // The marker guard (spec §15.6): a write that loses an evidence or section
   // marker leaves its frames unreachable while check stays green. Every verb
   // passes here; only an explicit allowance lets one through.
@@ -311,6 +319,8 @@ function gateCandidateIn(
     const warning = archivedMarkers?.warn ? orphanWarning(lost, archivedMarkers.warn) : "";
     if (warning) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${warning}` : warning;
   }
+  const live = neutralSectionClaims ? undefined : liveSectionRefusal(source, parsed, sectionTransfer, retirement);
+  if (live) return live;
   const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
   // An appended criteria-items frame is proved first, on its own: remove that
   // exact frame from the candidate and require every other record to be
@@ -703,12 +713,9 @@ export function lockedWrite(
     const refused = beforeWrite?.();
     if (refused) return { refused };
     let drift: CliResult | undefined;
-    const mayReplace = beforeReplace ? () => {
-      drift = beforeReplace.recheck();
-      return !drift && ownsLock();
-    } : ownsLock;
+    const final = beforeReplace ? () => !(drift = beforeReplace.recheck()) : undefined;
     const verify = beforeReplace ? () => !(drift = beforeReplace.verify()) : undefined;
-    const result = writeAtomically(path, content, expected, mayReplace, verify);
+    const result = writeAtomically(path, content, expected, ownsLock, verify, final);
     return drift ? { refused: drift } : { result, note: result.ok ? durabilityNote(syncDirectoryAfterWrite(path)) : "" };
   });
   if ("locked" in locked) return locked;

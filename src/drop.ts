@@ -449,6 +449,12 @@ export function uniqueSectionHeading(ledger: Ledger, section: SectionRange): boo
   return visibleSectionHeadings(ledger).byTitle.get(section.title)?.filter(({ level }) => level === section.level).length === 1;
 }
 
+export function sectionSelector(title: string) {
+  const text = title.trim();
+  const prefix = /^(#{2,3})[ \t]+/.exec(text);
+  return { explicit: prefix !== null, level: prefix ? prefix[1]!.length as 2 | 3 : 2 as const, title: text.slice(prefix?.[0].length ?? 0).trim() };
+}
+
 /**
  * Find the section `section FILE "TITLE"` names and its raw range, with the
  * refusals every whole-section verb shares (round 35 B §2, round 37 §6.1).
@@ -461,9 +467,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   const { byTitle, managed, titles } = visibleSectionHeadings(ledger);
   const masks = archiveInventory(ledger).masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
-  const prefix = /^(#{2,3})[ \t]+/.exec(title.trim());
-  const level = prefix ? prefix[1]!.length as 2 | 3 : 2;
-  const wanted = title.trim().slice(prefix?.[0].length ?? 0).trim();
+  const { explicit, level, title: wanted } = sectionSelector(title);
   const sameTitle = byTitle.get(wanted) ?? [];
   const subsections = sameTitle.filter((heading) => heading.level === 3);
   const matches = sameTitle.filter((heading) => heading.level === level);
@@ -481,7 +485,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   // picking the H2 silently would drop or move the wrong text (dogfood #214
   // criterion 2). The caller spells the level; --occurrence then counts
   // within it.
-  const twins = prefix ? [] : subsections;
+  const twins = explicit ? [] : subsections;
   if (matches.length > 0 && twins.length > 0) {
     const listed = [...matches, ...twins].sort((left, right) => left.line - right.line)
       .map((heading) => `L${heading.line} (${"#".repeat(heading.level)} ${wanted})`).join(", ");

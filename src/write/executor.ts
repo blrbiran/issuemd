@@ -27,10 +27,11 @@ import { joinDocument, testStage, writeAtomically } from "../io.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import {
   archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, prepareArchiveForPublish, publishFrames,
-  type FrameInput, type PreparedArchive, type PreparedPublication, type PublishedArchive, type PublishedFrame, type SiblingScan,
+  type FrameInput, type PreparedPublication, type PublishedArchive, type PublishedFrame,
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { targetPublicationGuards } from "./target-dependency.js";
+import { guardedRetirementOptions, replaceAfterRetirementFrames, ungatedRetirementOptions } from "./retirement-dependency.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
@@ -132,13 +133,9 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   if (policy.reviewedLedger && (ungated(plan) || plan.frames || plan.target || plan.files || plan.ungatedPreview || policy.planToken || policy.sourceGate === false)) {
     misconfigured("a reviewed ledger effect requires a gated ledger-only plan");
   }
-  // adopt (spec §13 B3/I10): no commit gate, no token, no frames; its
-  // report files are written after the ledger and on a preview.
   if (ungated(plan)) {
     if (policy.planToken) misconfigured("an ungated plan takes no plan token");
-    // Before reading `errors`: a loadOnly source checks the ledger only when they are read.
-    const { loaded } = snap.source;
-    return finish(commitUngated(context, file, loaded, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, plan.files ?? []));
+    return finish(commitUngated(context, file, snap.source, materializeEdits({ source: snap.source, ...plan.change }), dryRun, plan.gate, plan.files ?? []));
   }
   const { loaded, errors } = snap.source;
   // #308: a destructive plan applied from a bare snapshot cannot prove that
@@ -176,11 +173,11 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     if (token == null) misconfigured("an ungated preview needs a plan token");
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
-  const gate = plan.receiptFacts ? { ...plan.gate, ...renderCellReceipt(plan.receiptFacts) } : plan.gate;
+  const gate = plan.receiptFacts ? { ...plan.gate, ...renderCellReceipt(plan.receiptFacts), ...(plan.receiptFacts.verb === "priority" ? { neutralSectionClaims: true as const } : {}) } : plan.gate;
   const report = gatesApply != null && dryRun ? { report: `${gate.report ?? ""}plan: ${gatesApply}\n` } : {};
-  const options = { ...gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}) };
-  // A token that gates the apply rides on every successful result, before
-  // `finish` adds its `extra`.
+  const options = guardedRetirementOptions(context, snap.source, { ...gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}),
+    ...(policy.reviewedLedger ? { beforeReplace: snap.reviewedReadGuard() } : {}) }, plan.frames);
+  if ("code" in options) return finish(options);
   const planned = (result: CliResult): CliResult => gatesApply != null && result.code === 0 && result.meta
     ? { ...result, meta: { ...result.meta, plan: gatesApply } }
     : result;
@@ -201,10 +198,8 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, plan.target, publish, options))));
   }
   const dates = policy.reviewedLedger && (dryRun || context.gate) ? snap.dates() : undefined;
-  const ledgerOptions = { ...options, ...(policy.reviewedLedger ? { beforeReplace: snap.reviewedReadGuard() } : {}) };
-  return shown(finish(planned(commitLedgerOnly(context, file, snap.source, candidate, dryRun, ledgerOptions, dates?.given ?? dates?.today, plan.localAppend))));
+  return shown(finish(planned(commitLedgerOnly(context, file, snap.source, candidate, dryRun, options, dates?.given ?? dates?.today, plan.localAppend))));
 }
-
 /** The preview of a plan that never reached the gate: the plain diff, its report, the plan token and the snapshot. */
 function ungatedPreview(file: string, loaded: Loaded, candidate: readonly string[], token: string, { report, warnings }: NonNullable<WritePlan["ungatedPreview"]>): CliResult {
   const diff = ledgerDiff(file, loaded, candidate);
@@ -341,7 +336,7 @@ function commitWithTarget(
   const readOnly = readOnlyRefusal(file, loaded);
   if (readOnly) return readOnly;
   const sourceSha = loaded.doc.stat.sha256;
-  let landed = false;
+  let landed = false, verified = false, ledgerReplaced = false;
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
   try {
     locked = withLedgerLock(context, loaded.path, (ownsLock) => {
@@ -352,13 +347,13 @@ function commitWithTarget(
       const drift = readSetRefusal(context, true);
       if (drift) return { refusal: () => drift };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const guards = targetPublicationGuards(context, target);
-      const published = publish(target.prepared, ownsLock, guards?.beforePublish);
+      const guards = targetPublicationGuards(context, target, options.beforeReplace);
+      const published = publish(target.prepared, ownsLock, guards?.beforePublish, () => { landed = true; });
       const before = guards?.refused();
       if (before) return before;
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: target.refused(published.refusal) }) };
-      landed = true;
+      verified = true;
       const targetNote = published.durable ? "" : target.notDurable(published.code ?? "unknown");
       if (guards && !published.durable) return { refusal: () => err(`${targetNote}the ledger was not changed; ${target.kept}\n`, 3) };
       testStage("ledger-write");
@@ -367,13 +362,15 @@ function commitWithTarget(
       if (after) return after;
       if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${target.kept}`) };
       if (!written.ok) return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${target.kept}. Re-read and retry\n`, "ledger-changed") };
+      ledgerReplaced = true;
       return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
     });
   } catch (error) {
-    if (landed) {
-      const { code, message } = error as NodeJS.ErrnoException;
-      return target.crashed(`${code ? `${code}: ` : ""}${message}`);
-    }
+    const { code, message } = error as NodeJS.ErrnoException;
+    const detail = `${code ? `${code}: ` : ""}${message}`;
+    if (ledgerReplaced) return err(`issuemd: the ledger was already replaced after export verification; ${detail}\n`, 2);
+    if (landed) return target.crashed(detail);
+    if (verified) return err(`issuemd: the ledger was not changed; the existing export was reused; ${detail}\n`, 2);
     return writeFailure(file, error);
   }
   const unlocked = lockedValue(locked);
@@ -392,10 +389,12 @@ function commitWithTarget(
  * and read-only checks) and its files after it, so a failed write never
  * leaves a report describing a write that did not happen.
  */
-function commitUngated(context: RunContext, file: string, loaded: Loaded, candidate: string[], dryRun: boolean, gate: NoGate, files: FileTarget[]): CliResult {
+function commitUngated(context: RunContext, file: string, source: EditSource, candidate: string[], dryRun: boolean, gate: NoGate, files: FileTarget[]): CliResult {
   const refused = gate.refuse(candidate);
   if (refused) return refused;
-  const { report, receipt } = gate;
+  const options = ungatedRetirementOptions(context, source, candidate);
+  if ("code" in options) return options;
+  const { loaded } = source, { report, receipt } = gate;
   const writeFiles = (phases: readonly FileTarget["phase"][]): CliResult | undefined => {
     for (const target of files) {
       if (!phases.includes(target.phase)) continue;
@@ -419,7 +418,7 @@ function commitUngated(context: RunContext, file: string, loaded: Loaded, candid
   if (!unchanged) {
     const changedInputs = inputsRefusal(context, file, loaded.path);
     if (changedInputs) return changedInputs;
-    const written = writeLedger(context, file, loaded, content);
+    const written = writeLedger(context, file, loaded, content, options);
     if (typeof written !== "string") return written;
     releaseWarning = written;
   }
@@ -438,8 +437,10 @@ function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines"
   });
 }
 
-function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], siblings?: SiblingScan, selected?: PreparedArchive) {
-  return prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings, selected, frames });
+function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], options: CommitWithArchiveOptions) {
+  const checkedSection = options.retirement?.mode === "retire" && options.retirementArchive
+    ? { ...options.retirement.identity, witness: options.retirementArchive.witness } : undefined;
+  return prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), selected: options.reuseSnapshot, frames, checkedSection });
 }
 
 /**
@@ -481,7 +482,7 @@ function commitWithFrames(
   try {
     if (options.reuseSnapshot) testStage("archive-reuse-selected");
     parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
-    prepared = prepareArchiveForFrames(loaded.path, parsed, frames, undefined, options.reuseSnapshot);
+    prepared = prepareArchiveForFrames(loaded.path, parsed, frames, options);
   } catch (error) {
     return { result: writeFailure(file, error) };
   }
@@ -513,9 +514,7 @@ function commitWithFrames(
   // The ledger's own marker is authoritative, wherever it sits in the file.
   const indexWrite = archiveIndexEnabled(loaded.lines);
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
-  // Set once the frames are on disk: a ledger write that throws after that
-  // point must not claim "nothing written" (review #7).
-  let landed: PublishedArchive | undefined;
+  let landed: PublishedArchive | undefined, archiveReplaced = false, ledgerReplaced = false;
   try {
     locked = withLedgerLock(context, loaded.path, (ownsLock) => {
       testStage("ledger-locked");
@@ -525,7 +524,7 @@ function commitWithFrames(
       if (changed) return options.allowPrePublishReplan ? { refusal: () => ({ ...changed.refusal(), prePublishLedgerRace: true as const }) } : changed;
       // A file the plan declared it reads (the archive, a manifest) must still
       // be the one planning saw, before anything is published (#326).
-      const drift = readSetRefusal(context, true);
+      const drift = readSetRefusal(context, true) ?? options.beforeReplace?.verify();
       if (drift) return { refusal: () => drift };
       // Equal bytes: `loaded.lines` is exactly the ledger under the lock.
       const refusal = options.beforePublish?.(loaded.lines, newLines);
@@ -535,7 +534,7 @@ function commitWithFrames(
       // Recheck non-archive dependencies at publication, after staging.
       const checkInputs = context.reads.some(({ flag }) => flag.startsWith(READ_SET_PREFIX) && flag !== `${READ_SET_PREFIX}archive`)
         ? () => (lateDrift = readSetRefusal(context, true)) === undefined : undefined;
-      const published = publishFrames(prepared, frames, ownsLock, indexWrite, checkInputs);
+      const published = publishFrames(prepared, frames, ownsLock, indexWrite, checkInputs, options.retirementArchive ? { onReplace: () => { archiveReplaced = true; } } : undefined);
       if (lateDrift) return { refusal: () => lateDrift! };
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
@@ -543,21 +542,23 @@ function commitWithFrames(
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       testStage("ledger-write");
       if (!published.appended && checkInputs && !checkInputs()) return { refusal: () => lateDrift! };
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock);
+      const written = replaceAfterRetirementFrames(context, loaded, content, ownsLock, published, options.retirementArchive);
+      if ("retirementRefusal" in written) return { refusal: () => written.retirementRefusal };
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
         if ("lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };
         return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; ${frameState}. Re-read and retry\n`, "ledger-changed") };
       }
+      ledgerReplaced = true;
       faultPoint("ledger-renamed");
       return { archive: published, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
     });
   } catch (error) {
-    if (landed) {
+    if (landed || archiveReplaced) {
       const { code, message } = error as NodeJS.ErrnoException;
-      return {
-        result: err(`issuemd: backup frame written to ${landed.name} (a retry reuses an identical frame); the ledger was not changed: ${code ? `${code}: ` : ""}${message}\n`, 2),
-      };
+      const status = ledgerReplaced ? "the ledger was already replaced" : "the ledger was not changed";
+      const archiveStatus = landed?.appended ? `backup frame written to ${landed.name} (a retry reuses an identical frame)` : landed ? `existing archive ${landed.name} was reused` : `archive revision was written to ${prepared.name}`;
+      return { result: err(`issuemd: ${archiveStatus}; ${status}: ${code ? `${code}: ` : ""}${message}\n`, 2) };
     }
     return { result: writeFailure(file, error) };
   }

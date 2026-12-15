@@ -68,6 +68,17 @@ test("a closed retirement example does not hide the actual opener on the v3 tail
   }
 });
 
+test("an inline code example cannot mask a later exposed retirement opener", () => {
+  const comment = slot.slice(slot.indexOf("<!--"));
+  const raw = `### Literal \`${comment}\` ${comment}`;
+  const ledger = parseLedger(appendix(raw, "### Later", "Ordinary prose"));
+  for (const view of [ledger, candidateOf(ledger)]) {
+    const [record] = inventory(view).slots;
+    expect(record?.line).toBe(lineOf(view, raw));
+    expect(record?.problem?.reason).toContain("malformed");
+  }
+});
+
 test("invalid v3 count cannot use an unframed end example to release a later slot", () => {
   const framed = serializeKeptBodyV3("1", "登录页闪烁", ["An inline example follows", end, "More payload", slot]);
   for (const count of ["0", "unknown"]) {

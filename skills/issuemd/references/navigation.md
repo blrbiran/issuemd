@@ -16,7 +16,7 @@ Every entry in `COMMANDS` has one row. The example is the shortest real invocati
 | `counts` | [reading.md#counts](reading.md#counts) | per-status counts (computed, never stored) |
 | `find` | [reading.md#find](reading.md#find) | search scope, `--positions`, archive frames |
 | `limits` | [writing.md#limits](writing.md#limits) | per-ledger W201 thresholds |
-| `read` | [compaction.md#read](compaction.md#read) | a section verbatim, `--archived` |
+| `read` | [compaction.md#read](compaction.md#read) | a section verbatim, archive content, exact retired-section read |
 | `new` | [new-and-close.md#new](new-and-close.md#new) | file an issue; the body starts under the heading |
 | `close` | [new-and-close.md#close](new-and-close.md#close) | promote criteria, back up the body |
 | `reopen` | [writing.md#reopen](writing.md#reopen) | restore a kept or backed-up body |
@@ -28,9 +28,9 @@ Every entry in `COMMANDS` has one row. The example is the shortest real invocati
 | `priority` | [writing.md#priority](writing.md#priority) | `P0`–`P3` or `""` |
 | `split` | [writing.md#split](writing.md#split) | one row per id; bodies are not invented |
 | `prune` | [compaction.md#prune](compaction.md#prune) | remove one kept body, or move it to the archive |
-| `expunge` | [writing.md#expunge](writing.md#expunge) | closed rows out to a plain Markdown file |
+| `expunge` | [writing.md#expunge](writing.md#expunge) | verified self-contained export and reviewed route relocation |
 | `sync` | [check-codes.md#sync](check-codes.md#sync) | mechanical drift repairs, `--confirm` |
-| `section` | [compaction.md#section](compaction.md#section) | drop or move one H2/H3 section |
+| `section` | [compaction.md#section](compaction.md#section) | drop or move one H2/H3 section, retire or restore an appendix H3 layout |
 | `compact` | [compaction.md#compact](compaction.md#compact) | one reviewed plan for every move |
 | `archive` | [compaction.md#archive](compaction.md#archive) | adopt the source archive for a copied or renamed ledger |
 | `adopt` | [format-and-adopt.md#adopt](format-and-adopt.md#adopt) | convert an old ledger with a report |

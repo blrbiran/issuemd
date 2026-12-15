@@ -294,7 +294,12 @@ export function writeBufferAtomically(
   destinationStable?: () => boolean,
   beforeRename?: () => boolean,
   preparedIdentity?: (stat: Stats) => void,
+  didRename?: () => void,
 ): { ok: true; durable: boolean; code?: string } | { ok: false; stale: true } | { ok: false; lockLost: true } {
-  return writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
+  const observeStage = didRename ? (stage: string) => {
+    if (stage === renamedStage) didRename();
+    testStage(stage);
+  } : testStage;
+  return writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage: observeStage },
     path, [data], expectedSha, mode, renamedStage, stillOwned, expectedIdentity, destinationStable, beforeRename, preparedIdentity);
 }

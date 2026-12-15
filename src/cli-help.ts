@@ -30,7 +30,8 @@ export const COMMANDS = {
       "                or: issuemd limits FILE --id ID [--json]",
     options: ["id", "body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"],
   },
-  read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "json"] },
+  read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]\n" +
+    "                or: issuemd read FILE --retired-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "retired-section", "json"] },
   new: { mode: "write", usage: "issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--json]", options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   close: { mode: "write", tagId: true, usage: "issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--if-plan TOKEN] [--json]\n" +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
@@ -60,7 +61,10 @@ export const COMMANDS = {
   expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "relocate", "dry-run", "if-unchanged", "json"] },
   sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]", options: ["statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "accept-flat", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
-  section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]", options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
+  section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]\n" +
+    "                or: issuemd section FILE \"### TITLE\" --retire [--occurrence N] (--dry-run | --if-plan TOKEN) [--json]\n" +
+    "                or: issuemd section FILE KEY SHA256 --restore-retired (--dry-run | --if-plan TOKEN) [--json]",
+    options: ["drop", "to-archive", "from-archive", "occurrence", "retire", "restore-retired", "dry-run", "if-plan", "if-unchanged", "json"] },
   compact: {
     mode: "write",
     usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
@@ -136,6 +140,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            show FILE ID --archived: the body with moved evidence expanded in place;\n" +
     "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
   "orphan-section": "--orphan-section KEY SHA256  read: retrieve one unclaimed section frame by exact key and full SHA-256",
+  retire: "--retire                  section: replace a pointer-only appendix H3 with one reversible managed line",
+  "restore-retired": "--restore-retired         section: restore the original H3 layout by exact proof key and full SHA-256",
+  "retired-section": "--retired-section KEY SHA256  read: retrieve the verified content of an active retired section",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",

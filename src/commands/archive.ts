@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, readdirSync, statSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  ARCHIVE_HEADER, archiveAdoptionTarget, archiveWritesSupported, indexFrameLookup, parseArchive,
+  ARCHIVE_HEADER, archiveAdoptionTarget, archiveWritesSupported, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, parseArchive,
   publishAdoptedArchive, validFrameKey, type ArchiveRefusal, type Frame, type ParsedArchive,
 } from "../archive-file.js";
 import { reliedPointers } from "../archive-edit-plans.js";
@@ -16,6 +16,10 @@ import { parseMovedNotePayload } from "../close-notes.js";
 import { readBytesNoFollow, sha256Hex, withRegularFileNoFollow } from "../io.js";
 import { archiveMasks, hasPointerLabel, parseArchivedMarker, parseLedger } from "../ledger.js";
 import { digestFile } from "../sidecar-write.js";
+import { retirementArchiveState } from "../section-retirement-claims.js";
+import { sectionClaimInventory } from "../section-claims.js";
+import { hasRetirementSyntax } from "../section-retirement-guard.js";
+import { isRetirementControl } from "../section-retirement-proof.js";
 
 function sourcePath(source: string): string {
   return join(realpathSync(dirname(source)), basename(source));
@@ -50,6 +54,7 @@ function resolvePointers(archive: ParsedArchive, pointers: ReturnType<typeof rel
     const { kind, id, sha16 } = pending[index]!;
     const match = lookup(kind, id, sha16);
     if (!("frame" in match)) return { problem: `${kind} ${id} sha256 ${sha16} has ${"missing" in match ? "no matching frame" : "ambiguous matching frames"}` };
+    if (isRetirementControl(match.frame, match.frame.payload)) return { problem: `${kind} ${id} names a retirement layout proof, not an ordinary payload` };
     if (verified.has(match.frame)) continue;
     verified.add(match.frame);
     const { kind: frameKind, key, payload } = match.frame;
@@ -95,7 +100,8 @@ export function cmdArchive(context: RunContext, args: string[], values: Values):
     const ledger = parseLedger(loaded.doc.text);
     if (ledger.errors.length) return refused(`the destination ledger has ${ledger.errors[0]!.code}: ${ledger.errors[0]!.message}`);
     const pointers = reliedPointers(ledger);
-    if (!pointers.length) return refused("the destination ledger has no archive pointers to verify");
+    const hasSlots = hasRetirementSyntax(ledger) && sectionClaimInventory(ledger).slots.length > 0;
+    if (!pointers.length && !hasSlots) return refused("the destination ledger has no archive pointers to verify");
     const path = sourcePath(source);
     const sourceDir = statSync(dirname(path));
     const read = readBytesNoFollow(path);
@@ -120,6 +126,14 @@ export function cmdArchive(context: RunContext, args: string[], values: Values):
     // inter-frame spacing, all unreferenced frames and the exact EOF.
     const endOfHeader = read.raw.indexOf(10, read.raw.indexOf(10) + 1);
     const data = Buffer.concat([Buffer.from(ARCHIVE_HEADER(target.ledgerName).join("\n")), read.raw.subarray(endOfHeader)]);
+    if (hasSlots) {
+      const rebased = parseArchive(data);
+      const frames = new Map(rebased.frames.map((frame) => [frameIdentityKey(frame), frame]));
+      const verified = retirementArchiveState(ledger, rebased.frames, { ...materializedFrameIdentities(rebased),
+        loadPayload: (frame) => frames.get(frameIdentityKey(frame))?.payload });
+      const problem = verified.problems[0]?.problem ?? verified.active.find(({ restoreProblem }) => restoreProblem)?.restoreProblem;
+      if (problem || rebased.ledger !== target.ledgerName) return refused(problem ?? "rebased retirement archive has a mismatched owner");
+    }
     const sourceSha = sha256Hex(read.raw);
     const plan = manifestPlanToken({
       mode: "archive-adopt", destination: target, publication: sha256Hex(data),

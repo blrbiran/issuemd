@@ -1040,6 +1040,18 @@ const retirementComment = String.raw`<!--[ \t]*issuemd:section-retired(?=[: \t]|
 const sectionRetirementOpener = new RegExp(String.raw`^[ \t]*###[ \t]+.*?(${retirementComment})`, "u");
 const retirementCommentAtStart = new RegExp(`^${retirementComment}`, "u");
 const retirementShape = (text: string) => sectionRetirementOpener.test(text);
+function hasVisibleRetirementOpener(text: string, code: readonly [number, number][]): boolean {
+  let comment = false;
+  let range = 0;
+  for (const token of text.matchAll(/<!--|-->/gu)) {
+    const at = token.index!;
+    while (code[range] && code[range]![1] <= at) range++;
+    if (code[range] && code[range]![0] <= at || isEscapedMarkdownChar(text, at)) continue;
+    if (token[0] === "<!--" && !comment && retirementCommentAtStart.test(text.slice(at))) return true;
+    comment = token[0] === "<!--";
+  }
+  return false;
+}
 const hiddenByBlocks = (masks: ArchiveMasks, index: number) =>
   masks.fenced[index] || masks.rawHtml[index] || masks.comments[index];
 
@@ -1055,10 +1067,8 @@ type PhysicalSectionLayout = {
 const physicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
 
 function ledgerSections(src: string, lines: string[], finalNewline: boolean, visible: Set<number>): Section[] {
-  // Keep the lightweight, fence-only table/body parser for legacy snapshots.
-  // Structural candidates and full parses share the same physical ranges once
-  // there is a prospective managed boundary or a counted kept-body envelope.
-  if (lines.some((text) => text.includes("issuemd:section-retired") || text.trim() === KEPT_BODY_VERSION_V3)) {
+  // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
+  if (lines.some(retirementShape)) {
     scan(src, (line) => visible.add(line));
     return physicalSectionLayout({ lines, finalNewline }).sections;
   }
@@ -1086,13 +1096,12 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
     if (masks.fenced[index] || masks.rawHtml[index] || (masks.comments[index] && !masks.commentOpeners.has(index))) continue;
     const code = inlineCode.get(index) ?? [];
     if (code[0]?.[0] === 0) continue;
-    const opener = sectionRetirementOpener.exec(text);
-    const at = opener ? opener[0].length - opener[1]!.length : -1;
-    // The first reserved example may already be closed; use the lexer’s actual
+    const opener = retirementShape(text);
+    // The first reserved example may already be closed; use the lexer's actual
     // unclosed opener to attribute the comment that reaches the frame tail.
     const open = masks.commentOpeners.get(index);
-    const openSlotComment = opener !== null && open !== undefined && retirementCommentAtStart.test(text.slice(open));
-    const prospective = openSlotComment || (at >= 0 && !isEscapedMarkdownChar(text, at) && !code.some(([start, end]) => start <= at && at < end));
+    const openSlotComment = opener && open !== undefined && retirementCommentAtStart.test(text.slice(open));
+    const prospective = openSlotComment || (opener && hasVisibleRetirementOpener(text, code));
     if (prospective) {
       slotLines.add(line);
       if (openSlotComment) openSlotComments.add(line);
@@ -1372,9 +1381,9 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly =
   const scope = liveOnly ? archiveMarkerScope(ledger) : undefined;
   const inventory = scope?.inventory ?? archiveInventory(ledger);
   const backupHeadings = scope && new Set(inventory.archives.map(({ section }) => section.line_start));
-  const { sections, managedSlots } = physicalSectionLayout(ledger);
+  const physical = liveOnly || ledger.lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
   const { masks } = inventory;
-  const headings = liveOnly || managedSlots.size ? sections : ledger.sections.filter((section) => !hiddenByBlocks(masks, section.line_start - 1));
+  const headings = physical?.sections ?? ledger.sections.filter((section) => !hiddenByBlocks(masks, section.line_start - 1));
   const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
   const boundaries: { line: number; owner?: OwnerHeading }[] = [];
   let inAppendix = false;
@@ -1382,7 +1391,7 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly =
     if (level > 3 || scope?.inPayload(line)) continue;
     if (level <= 2) inAppendix = line === appendix?.line_start;
     if (level <= 2 || inAppendix) {
-      boundaries.push(level === 1 || managedSlots.has(line) || backupHeadings?.has(line) ? { line } : { line, owner: { line, level, title } });
+      boundaries.push(level === 1 || physical?.managedSlots.has(line) || backupHeadings?.has(line) ? { line } : { line, owner: { line, level, title } });
     }
   }
   return (line) => {
@@ -1415,7 +1424,10 @@ export function archiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
 
 function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
   const { lines } = ledger;
-  const { sections, envelopes, masks } = physicalSectionLayout(ledger);
+  const strict = lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
+  const masks = strict?.masks ?? archiveMasks(lines);
+  const sections = strict?.sections ?? buildSections(ledger.sections.filter((section) => !hiddenByBlocks(masks, section.line_start - 1))
+    .map(({ level, title, line_start: line }) => ({ level, title, line })), lines.length);
   const appendices: Section[] = [];
   const archives: ArchiveSection[] = [];
   const payloads: KeptPayload[] = [];
@@ -1431,7 +1443,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
     // cannot establish ownership across a provisional heading.
     const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
     const limit = counted ? { ...section, line_end: appendix.line_end } : section;
-    const range = envelopes.get(section.line_start) ?? locateArchivePayload(ledger, limit, masks).range;
+    const range = strict?.envelopes.get(section.line_start) ?? locateArchivePayload(ledger, limit, masks).range;
     if (!range) continue;
     const start = Math.max(range.start, (payloads.at(-1)?.end ?? 0) + 1);
     if (start <= range.end) payloads.push({ id, start, end: range.end, version: range.version, disputed: range.framingEnd > section.line_end });

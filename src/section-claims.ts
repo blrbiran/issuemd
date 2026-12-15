@@ -1,3 +1,4 @@
+import { noteProjection } from "./ledger-facts.js";
 import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import {
   APPENDIX_AUTO, CORE_SECTIONS, archiveMarkerScope, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
@@ -75,6 +76,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
   const { lines } = ledger;
   const cached = positionsCache.get(lines);
   if (cached) return cached;
+  noteProjection("sectionPositions");
   const { sections, managedSlots } = physicalSectionLayout(ledger);
   const { hidden, inPayload } = archiveMarkerScope(ledger);
   const ordinals = new Map<string, number>();
@@ -126,6 +128,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
 export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
   const cached = claimsCache.get(ledger.lines);
   if (cached) return cached;
+  noteProjection("sectionClaims");
   const positions = sectionPositions(ledger);
   const layout = physicalSectionLayout(ledger);
   const { lines } = ledger;
@@ -161,11 +164,9 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
   });
 
   const pointers: Pointer[] = [];
-  let hasSectionMarker = false;
   let headingIndex = 0;
   for (const [index, text] of lines.entries()) {
     if (!text.startsWith("<!-- issuemd:archived kind=section ")) continue;
-    hasSectionMarker = true;
     const marker = parseArchivedMarker(text);
     if (!marker) continue;
     const line = index + 1;
@@ -190,25 +191,29 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
     pointers.push(reason ? { key, sha16, line, owner, status: "legacy", reason }
       : { key, sha16, line, owner, labelLine, status: "whole" });
   }
-  let legacy: ReturnType<typeof legacyPointerProjection> | undefined;
-  const legacyPointers = () => legacy ??= legacyPointerProjection(ledger, hasSectionMarker);
   const inventory = {
     ...positions, pointers, slots,
-    get legacyByLine() { return legacyPointers().byLine; },
-    get legacyByOwner() { return legacyPointers().byOwner; },
+    get legacyByLine() { return legacySectionInventory(ledger).byLine; },
+    get legacyByOwner() { return legacySectionInventory(ledger).byOwner; },
   };
   claimsCache.set(lines, inventory);
   return inventory;
 }
 
-function legacyPointerProjection(ledger: Ledger, hasSectionMarker: boolean) {
+const legacyCache = new WeakMap<readonly string[], { byLine: Map<number, LegacyPointer>; byOwner: Map<number, LegacyPointer[]> }>();
+/** Compatibility diagnostics need no strict physical-position pass. */
+export function legacySectionInventory(ledger: Ledger) {
+  const cached = legacyCache.get(ledger.lines);
+  if (cached) return cached;
   const byLine = new Map<number, LegacyPointer>();
   const byOwner = new Map<number, LegacyPointer[]>();
-  if (!hasSectionMarker) return { byLine, byOwner };
+  const projection = { byLine, byOwner };
+  legacyCache.set(ledger.lines, projection);
+  const pointers = inPlaceMarkers(ledger).filter((marker) => marker.kind === "section" && !marker.inKeptBody);
+  if (!pointers.length) return projection;
   const ownerAt = sectionOwners(ledger);
   const labels = inPlacePointerLabels(ledger);
-  for (const marker of inPlaceMarkers(ledger)) {
-    if (marker.kind !== "section" || marker.inKeptBody) continue;
+  for (const marker of pointers) {
     const { line, id: key, sha16 } = marker;
     const owner = ownerAt(line);
     const misplaced = !owner || (owner.level === 2 && (CORE_SECTIONS.has(owner.title) || isTableSection(owner.title)));
@@ -219,12 +224,12 @@ function legacyPointerProjection(ledger: Ledger, hasSectionMarker: boolean) {
     if (group) group.push(entry);
     else byOwner.set(owner.line, [entry]);
   }
-  return { byLine, byOwner };
+  return projection;
 }
 
 /** Historical reveal/restore and diagnostics can still use incomplete blocks. */
 export function legacySectionPointers(ledger: Ledger, ownerLine: number): readonly LegacyPointer[] {
-  return sectionClaimInventory(ledger).legacyByOwner.get(ownerLine) ?? [];
+  return legacySectionInventory(ledger).byOwner.get(ownerLine) ?? [];
 }
 
 type LiveClaim = { identity: SectionFrameRef; pointer: Pointer };

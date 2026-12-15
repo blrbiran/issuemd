@@ -1,5 +1,6 @@
 import { DEFAULT_STATUSES, type StatusClass } from "./statuses.js";
 import { sectionFrameTitle } from "./archive-file.js";
+import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -453,14 +454,16 @@ function framePseudo(kind: string, payload: readonly string[], vocabulary: Statu
   return pseudo;
 }
 
-type ArchiveIdentity = { kind: string; key: string };
+type ArchiveIdentity = { kind: string; key: string; sha256?: string };
 type ArchivedCitation = { ids: IdSpan[]; archived: ArchiveIdentity };
 
 function hasArchivedProse(kind: string): boolean {
   return kind === "evidence" || kind === "section" || kind === "criteria";
 }
 
-function collectArchivedProse(found: ProseReference[], { kind, key }: ArchiveIdentity, payload: readonly string[], statuses: StatusLookup) {
+function collectArchivedProse(found: ProseReference[], frame: ArchiveIdentity, payload: readonly string[], statuses: StatusLookup) {
+  if (isRetirementControl(frame, payload)) return;
+  const { kind, key } = frame;
   const { ledger, first } = framePseudo(kind, payload, statuses);
   for (const reference of proseReferences(ledger, [{ start: first, end: first + payload.length - 1, where: "archive" }])) {
     found.push({ ...reference, line: 0, archived: { kind, key } });
@@ -668,7 +671,7 @@ function appendArchiveHits<F extends SearchFrame>(
   const resolveOwner = ownerResolver(ledger);
   for (const frame of archive.frames) {
     const payload = load(frame);
-    if (!payload) continue;
+    if (!payload || isRetirementControl(frame, payload)) continue;
     let owner: Pick<SearchMatch, "id" | "section" | "table"> | undefined;
     payload.forEach((text, index) => {
       if (!text.includes(pattern)) return;

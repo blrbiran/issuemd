@@ -1,0 +1,61 @@
+{
+  "cases": 3,
+  "differences": 6,
+  "casesByPlatform": [
+    {
+      "id": "54f73fcaed25ce01",
+      "platform": "native",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "retirement command usage and help",
+      "files": []
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "platform": "win32-policy",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "retirement command usage and help",
+      "files": []
+    },
+    {
+      "id": "9b1b2004a28d4e3c",
+      "platform": "native",
+      "command": "section",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "retirement command usage and help",
+      "files": []
+    },
+    {
+      "id": "9b1b2004a28d4e3c",
+      "platform": "win32-policy",
+      "command": "section",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "retirement command usage and help",
+      "files": []
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "platform": "native",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "retirement command usage and help",
+      "files": []
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "platform": "win32-policy",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "reason": "retirement command usage and help",
+      "files": []
+    }
+  ],
+  "errors": []
+}

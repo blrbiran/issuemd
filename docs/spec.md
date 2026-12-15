@@ -879,6 +879,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd find    FILE PATTERN [--json] [--positions] [--include-expunged]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')
   issuemd counts  FILE [--json | --markdown]
   issuemd read    FILE <H2 heading> | FILE "TITLE"|"### TITLE" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]
+                or: issuemd read FILE --retired-section KEY SHA256 [--json]
   issuemd --version
 
   [write — atomic, keeps BOM/line endings/mode; --dry-run prints a diff]:
@@ -911,6 +912,8 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]
                 or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]
   issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
+                or: issuemd section FILE "### TITLE" --retire [--occurrence N] (--dry-run | --if-plan TOKEN) [--json]
+                or: issuemd section FILE KEY SHA256 --restore-retired (--dry-run | --if-plan TOKEN) [--json]
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]
   issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]
   issuemd adopt   FILE [--dry-run] [--report PATH] [--json]

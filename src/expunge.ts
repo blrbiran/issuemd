@@ -758,7 +758,7 @@ const targetChanged = (prepared: PreparedTarget) => ({
 });
 
 /** Create the target without ever overwriting a file that appeared meanwhile: tmp → fsync → link → unlink. */
-function createTarget(prepared: PreparedTarget, stillOwned: () => boolean, dependenciesCurrent?: () => boolean): PublishedTarget | { refusal: string; code: 2 | 4 } | { lockLost: true } {
+function createTarget(prepared: PreparedTarget, stillOwned: () => boolean, dependenciesCurrent?: () => boolean, onReplace?: () => void): PublishedTarget | { refusal: string; code: 2 | 4 } | { lockLost: true } {
   const temp = join(dirname(prepared.path), `.issuemd-${randomUUID()}.tmp`);
   const fd = openSync(temp, "wx", 0o600);
   let verified: TargetIdentity | undefined;
@@ -777,6 +777,7 @@ function createTarget(prepared: PreparedTarget, stillOwned: () => boolean, depen
     if (!targetParentMatches(prepared)) return targetChanged(prepared);
     try {
       linkSync(temp, prepared.path);
+      onReplace?.();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EEXIST") return { refusal: `--to '${prepared.shown}' appeared while this write was running; nothing written. Retry`, code: 4 };
@@ -820,6 +821,7 @@ export function publishExpungeTarget(
   prepared: PreparedTarget, stillOwned: () => boolean,
   /** Verified retirements and repairs bind the published inode and gate replacement on these reads. */
   dependenciesCurrent?: () => boolean,
+  onReplace?: () => void,
 ): PublishedTarget | { refusal: string; code: 2 | 3 | 4 } | { lockLost: true } {
   const changed = targetChanged(prepared);
   if (!targetParentMatches(prepared)) return changed;
@@ -842,13 +844,13 @@ export function publishExpungeTarget(
   let published: PublishedTarget;
   let installed: TargetIdentity | undefined = prepared.current;
   if (!prepared.current) {
-    const created = createTarget(prepared, stillOwned, dependenciesCurrent);
+    const created = createTarget(prepared, stillOwned, dependenciesCurrent, onReplace);
     if (!("created" in created)) return created;
     published = created;
     installed = created.verified;
   } else if (!prepared.next.equals(prepared.current.raw)) {
     const written = writeBufferAtomically(prepared.path, prepared.next, prepared.sha, prepared.mode, "expunge-target-renamed", stillOwned, prepared.current,
-      () => targetParentMatches(prepared), dependenciesCurrent, dependenciesCurrent && ((identity) => { installed = identity; }));
+      () => targetParentMatches(prepared), dependenciesCurrent, dependenciesCurrent && ((identity) => { installed = identity; }), onReplace);
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     published = { created: false, durable: written.durable, ...(written.code ? { code: written.code } : {}) };

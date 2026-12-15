@@ -1038,6 +1038,7 @@ export type PreparedPublication = PreparedProjection<PublicationArchive>;
 export type PublishedFrame = { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean };
 export type PublishedArchive = {
   name: string;
+  verified?: ArchiveWitness;
   appended: boolean;
   created: boolean;
   /** false when the directory fsync could not confirm durability (`code` says why). */
@@ -1169,7 +1170,10 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
 }
 
 /** Retain only identities when the rest of the write needs no historical payloads. */
-export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1] & { frames?: readonly FrameInput[] }): PreparedPublication | ArchiveRefusal {
+export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1] & {
+  frames?: readonly FrameInput[];
+  checkedSection?: { key: string; sha256: string; witness: ArchiveWitness };
+}): PreparedPublication | ArchiveRefusal {
   const prepared = prepareArchiveWith(ledgerPath, (raw) => scanCleanArchive(raw, frameIdentityOf) ?? scanBufferedArchive(raw, frameIdentityOf), options, true);
   if ("refusal" in prepared || options?.selected || !prepared.current) return prepared;
   // Selection proves the entire short-hash lookup. With no selected snapshot,
@@ -1178,7 +1182,13 @@ export function prepareArchiveForPublish(ledgerPath: string, options?: Parameter
   if (sections?.length) {
     const existing = prepared.current.parsed.frames.filter(({ kind }) => kind === "section");
     const prefixes = new Set(existing.map(({ key, sha256 }) => `${key}\0${sha256.slice(0, 16)}`));
-    if (prefixes.size && sections.some(({ key, payload }) => prefixes.has(`${key}\0${payloadSha(payload).slice(0, 16)}`))) {
+    const checked = options?.checkedSection;
+    const approved = checked && checked.witness.path === join(realpathSync(dirname(prepared.path)), basename(prepared.path)) && checked.witness.sha256 === prepared.sha &&
+      checked.witness.stat.dev === BigInt(prepared.current.dev) && checked.witness.stat.ino === BigInt(prepared.current.ino);
+    if (prefixes.size && sections.some(({ key, payload }) => {
+      const sha256 = payloadSha(payload);
+      return prefixes.has(`${key}\0${sha256.slice(0, 16)}`) && !(approved && checked.key === key && checked.sha256 === sha256);
+    })) {
       return { refusal: `'${prepared.name}' has a matching section frame not verified during selection; re-run --dry-run`, code: 4 };
     }
   }
@@ -1594,14 +1604,16 @@ export function publishFrames(
    */
   indexWrite?: boolean,
   inputsCurrent?: () => boolean,
+  captureWitness?: { onReplace(): void },
 ): PublishedArchive | ArchiveRefusal | { lockLost: true };
-export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean, inputsCurrent?: () => boolean): PublishedArchive | ArchiveRefusal | { lockLost: true };
+export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean, inputsCurrent?: () => boolean, captureWitness?: { onReplace(): void }): PublishedArchive | ArchiveRefusal | { lockLost: true };
 export function publishFrames(
   prepared: PreparedPublication,
   frames: readonly FrameInput[],
   stillOwned?: () => boolean,
   indexWrite: boolean = envAllowsArchiveIndex(),
   inputsCurrent?: () => boolean,
+  captureWitness?: { onReplace(): void },
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
   const changed = { refusal: `'${prepared.name}' changed after it was read; nothing written. Re-read and retry`, code: 4 as const };
   let now: ReturnType<typeof digestFile> | undefined;
@@ -1625,13 +1637,21 @@ export function publishFrames(
   const suffix = Buffer.from(append.text);
   const hasAppend = suffix.length !== 0;
   let sync: { durable: boolean; code?: string };
+  let staged = now?.stat;
   if (!prepared.current) {
     const created = createArchive(prepared, suffix, stillOwned, inputsCurrent ? () => inputsCurrent() ? undefined : changed : undefined);
     if ("refusal" in created || "lockLost" in created) return created;
     sync = created;
+    captureWitness?.onReplace();
+    staged = created.identity;
   } else if (hasAppend) {
-    const written = writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage },
-      prepared.path, [prefix, suffix], prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current, undefined, inputsCurrent);
+    const observeStage = captureWitness ? (stage: string) => {
+      if (stage === "archive-renamed") captureWitness.onReplace();
+      testStage(stage);
+    } : testStage;
+    const written = writeBufferSegmentsAtomically({ read: withRegularFileNoFollow, sidecarReadChanged, fsyncFile, fsyncDir, testStage: observeStage },
+      prepared.path, [prefix, suffix], prepared.sha, prepared.ledgerMode, "archive-renamed", stillOwned, prepared.current, undefined, inputsCurrent,
+      captureWitness ? (stat) => { staged = stat; } : undefined);
     if (!written.ok && "lockLost" in written) return written;
     if (!written.ok) return changed;
     sync = written;
@@ -1654,15 +1674,21 @@ export function publishFrames(
   // Read back through a new fd (B3): old bytes are a prefix, the header is
   // ours, and every frame parses to exactly one copy with its sha.
   const verifyFailed = (why: string): ArchiveRefusal => ({ refusal: `'${prepared.name}' did not read back as written (${why}); the ledger was not changed`, code: 3 });
-  let back: { equal: boolean; stat: Stats } | undefined;
+  let back: { equal: boolean; stat: Stats; observed?: BigIntStats } | undefined;
   try {
-    back = withRegularFileNoFollow(prepared.path, (fd, stat) => ({ equal: matchesFile(fd, stat.size, prefix, suffix), stat }));
+    back = withRegularFileNoFollow(prepared.path, (fd, stat) => {
+      const observed = captureWitness ? fstatSync(fd, { bigint: true }) : undefined;
+      return { equal: matchesFile(fd, stat.size, prefix, suffix), stat, observed };
+    });
   } catch (error) {
     return !hasAppend && sidecarReadChanged(error) ? changed : readError(prepared.name, error);
   }
   if (!back) return hasAppend ? verifyFailed("file missing") : changed;
   if (!hasAppend && !sameIdentity(prepared, back.stat)) return changed;
   if (!back.equal) return verifyFailed("bytes differ");
+  if (captureWitness && (!staged || !back.observed || staged.dev !== back.stat.dev || staged.ino !== back.stat.ino)) return verifyFailed("installed archive identity differs");
+  const verified = back.observed ? { path: prepared.path, owner: prepared.ledgerName, stat: back.observed,
+    sha256: createHash("sha256").update(prefix).update(suffix).digest("hex") } : undefined;
   const scanned = scanPublishedBytes(prefix, suffix, (prepared.current?.parsed.problems.length ?? 0) > 0);
   const { offsets, ...parsed } = scanned;
   if (archiveOwnerProblem(parsed, prepared.ledgerName, prepared.name)) return verifyFailed("header");
@@ -1682,6 +1708,7 @@ export function publishFrames(
   }
   return {
     name: prepared.name,
+    ...(verified ? { verified } : {}),
     appended: described.some((frame) => frame.appended),
     created: !prepared.current,
     durable: sync.durable,

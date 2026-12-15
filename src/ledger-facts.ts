@@ -39,6 +39,8 @@ export const PROJECTIONS = {
   inPlace: "ledger.ts",
   bodyBlockList: "ledger.ts",
   fencedLines: "scan.ts",
+  sectionPositions: "section-claims.ts",
+  sectionClaims: "section-claims.ts",
 } as const satisfies Record<string, string>;
 
 type Projection = keyof typeof PROJECTIONS;

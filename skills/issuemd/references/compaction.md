@@ -189,6 +189,13 @@ An id that was closed and reviewed many times collects `### 关闭复核记录 #
 - `compact --section 附录`, `section 附录 --to-archive` and a `"### 关闭复核记录 …"` title refuse a note frame and name these two verbs.
 - Upgrade all readers and writers to a build with close-note pointer support before using `keep-latest=0`. Builds from before round 40 read only inline close notes; without any inline notes, they cannot infer the next note key safely.
 
+<a id="retiring-pointer-only-appendix-subsections"></a>
+### Retiring pointer-only appendix subsections
+
+`issuemd section FILE "### TITLE" --retire [--occurrence N] --dry-run` previews replacing a pointer-only appendix H3 with one managed line in its original position. The same companion archive stores its layout proof and keeps the original content frames. Use the emitted `--if-plan` command and commit both files together. `check --json` shows the exact active proof, title and line. `read FILE "### TITLE" --archived` can read a unique retired title without a write; use `read FILE --retired-section KEY SHA256` to pick one exact proof.
+
+`issuemd section FILE KEY SHA256 --restore-retired --dry-run` previews putting the original heading, labels, pointers and whitespace back. Apply the printed plan token. This changes only the ledger; `section --from-archive` can subsequently put the prose inline. Windows can read and restore with the companion open for reading, while retirement needs the archive-write platform support. A missing, damaged or ambiguous dependency blocks unsafe restoration. After an interrupted retirement, preview again and the same proved layout can be reused.
+
 <a id="compacting-in-one-commit"></a>
 ## Compacting in one commit
 

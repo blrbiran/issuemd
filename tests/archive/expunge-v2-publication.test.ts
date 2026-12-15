@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
+import { __setTestHook } from "../../src/io.js";
 import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
 import { canonical, pinnedDate, tempDir, writerInDirs } from "../kit.js";
 
@@ -64,4 +65,22 @@ test("a numbered row with missing referenced evidence publishes neither file", a
   expect(refused.code, refused.stdout || refused.stderr).toBe(3);
   expect(existsSync(f.target)).toBe(false);
   expect(readFileSync(f.file)).toEqual(before);
+});
+
+test("target creation followed by a sync error does not claim zero writes", async () => {
+  const f = exportFixture(canonical);
+  const command = args(f, "1");
+  const preview = await run([...command, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const old = __setTestHook((stage) => {
+    if (stage === "fsync-dir" && existsSync(f.target)) throw Object.assign(new Error("injected directory sync error"), { code: "EACCES" });
+  });
+  try {
+    const result = await run([...command, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("the ledger was not changed");
+    expect(result.stderr).not.toContain("nothing written");
+    expect(readFileSync(f.file, "utf8")).toBe(canonical);
+    expect(readFileSync(f.target, "utf8")).toContain("| 1 |");
+  } finally { __setTestHook(old); }
 });

@@ -825,6 +825,7 @@ function planFromArchive(snap: WriteSnapshot, title: string, occurrence: number 
       receipt: `section "${located.title}" restored from ${archive.name}`,
       previewReceipt: `restore section "${located.title}" from ${archive.name}`,
       // The restored pointers go; their frames stay and now match ledger text.
+      sectionTransfer: own,
       archivedMarkers: { allowDrop: (marker) => marker.kind === "section" && own.has(marker.line) },
     },
     finish: (result) => result.meta ? { ...result, meta: { ...result.meta, extra: { section: { title: located.title, restored: restored.restored } } } } : result,

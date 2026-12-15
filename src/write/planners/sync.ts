@@ -637,7 +637,8 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
     `note: irreversible — if ${name} is found later, put it back with git instead of reusing it; its frames would be orphans (W279)\n`;
   return {
     change: { candidate: plan.lines },
-    gate: { receipt, previewReceipt: `sync --archive-lost: record ${plan.lost.length} pointer(s) into ${name} as lost`, report, extra, archivedMarkers: { allowDrop: plan.allowDrop }, lostNotes: plan.lostNotes },
+    gate: { receipt, previewReceipt: `sync --archive-lost: record ${plan.lost.length} pointer(s) into ${name} as lost`, report, extra,
+      archivedMarkers: { allowDrop: plan.allowDrop }, lostNotes: plan.lostNotes, sectionTransfer: new Set(plan.lost.filter(({ kind }) => kind === "section").map(({ line }) => line)) },
   };
 };
 

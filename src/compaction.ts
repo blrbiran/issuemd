@@ -3,6 +3,7 @@ import { isEnglishBodyLabel } from "./body-vocabulary.js";
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
+import { isRetirementControl } from "./section-retirement-proof.js";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
@@ -1347,6 +1348,7 @@ export function sectionTransferProblem(ledger: Ledger, swaps: readonly PointerSw
     const exact = frameIdentityKey(frame);
     const count = identities.exact("section", key, sha256)?.count;
     const who = `section ${key} sha256=${sha256.slice(0, 16)} (L${marker + 1})`;
+    if (isRetirementControl(frame, frame.payload)) return { error: `${who} is a retirement layout proof, not ordinary section content`, code: 3 };
     if (count !== 1) return { error: `${who} ${count === undefined ? "has no verified physical frame count" : `matches ${count} physical frames`}; see 'issuemd check' W278`, code: 3 };
     if (selected.has(exact) || claimants.get(exact)?.some(({ line }) => line !== marker + 1)) {
       return { error: `${who} has a competing live section pointer; see 'issuemd check' W278`, code: 3 };
