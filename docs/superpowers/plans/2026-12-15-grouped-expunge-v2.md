@@ -49,7 +49,18 @@
 - [ ] Reuse current generated row grammar and give the cursor a line limit before concatenating an oversized line. Implement one incremental v2 scan and selected row/ordered chunk proof; validate frame payload with existing serialization/scan functions. Wire v2 check/find and leave v1 routes explicitly distinguishable.
 - [ ] Re-run focused tests, typecheck, archive legacy and Windows-simulation coverage. Commit the verification slice only if read semantics and compatibility gates pass.
 
-### Task 3: Prove selected archive closure without materializing unrelated payloads
+### Task 3a: Share one descriptor-scoped physical frame inventory
+
+**Files:** `src/archive-file.ts`, `src/archive-file-lines.ts`, `tests/archive/archive-physical-facts.test.ts`.
+
+**Interfaces:** `withArchivePhysicalFacts<T>(ledgerPath, consume, options?)` builds on `withArchiveManifestOffsets`. The callback receives the verified manifest, `exact(kind, key, sha256)` with physical match count, `prefix(kind, key, sha16)` with missing/ambiguous/unique metadata, `loadPayload(meta)` and `loadEnvelope(meta)` scoped to that descriptor. The optional write witness carries real archive path, owner, filesystem identity and raw SHA-256. The read retains the existing missing/foreign/problem outcome and the old manifest's de-duplicated projection. Return metadata and path witnesses freely; descriptor access ends with the callback.
+
+- [ ] Pin `physicalIdentityRetainsMultiplicity`, `rawWitnessIncludesWhitespaceOutsideFrames`, `descriptorReplacementRefusesWitness`, and `selectedEnvelopeMatchesOriginalBytes`. Use two actual copies for physical multiplicity and one irregular but supported envelope for byte comparison. Assert that the full digest of a complete observed stream is independent of per-frame digests and that the original manifest compatibility list still de-duplicates.
+- [ ] Run `TZ=UTC bun test tests/archive/archive-physical-facts.test.ts` and verify the new interface or behavior is absent.
+- [ ] Reuse the physical observer and index frame metadata before the scan de-duplicates. Use raw chunks observed in increasing file order for the optional digest. Recheck the descriptor and the file entry for the writer, including a same-byte rename, and use existing payload/envelope verification on selected reads. Preserve simple manifest and orphan readers' behavior until they adopt the new inventory.
+- [ ] Rerun the new tests, `tests/archive/archive-reader.test.ts`, `tests/archive/expunge-v2-closure.test.ts` and `npm run typecheck`. Show the diff and review before committing the shared capability.
+
+### Task 3b: Prove selected archive closure without materializing unrelated payloads
 
 **Files:** `src/expunge.ts`, `src/expunge-evidence.ts`, `src/archive-file.ts`, `src/write/snapshot.ts`, and `tests/archive/expunge-v2-closure.test.ts`.
 
@@ -57,7 +68,8 @@
 
 - [ ] Fixture archived criteria, close-note and kept/archived body with nested evidence; prove missing/ambiguous pointers, same-identity physical duplicates, visible malformed markers, explicit loss records and foreign owner refuse. Include marker-looking fenced example that must not become a dependency and one large unrelated payload.
 - [ ] Run `TZ=UTC bun test tests/archive/expunge-v2-closure.test.ts` RED; verify failures reflect absent closure or false acceptance.
-- [ ] Make existing pointer/anchor ownership proof return deterministic owned frames. Preserve source frame bytes; shortcut payload loading to relevant IDs while feeding all required ref/anchor/reservation folds. Keep bound existing write read set.
+- [ ] Make existing pointer and anchor ownership proof return deterministic owned frames. Feed all required reference, anchor and reservation folds using Task 3a; reuse `archiveReservationFactsOf` and the existing allocation comparison with a facts projection. Keep at most the current unselected frame payload. Exercise a real archived body with owned evidence, multi-frame unrelated references, and an unrelated wide valid frame. Assert one planning archive scan, separately counting publication revalidation.
+- [ ] Wire the Task 3a witness into the write snapshot and executor read set. For this operation validate the source and independent inputs first, complete the archive portion of the reviewed gate before committing, and revalidate the same archive at the existing publication boundaries. Assert same-byte entry replacement, non-frame whitespace changes and mid-scan drift each leave the source unchanged. Preserve existing dependency capture for other operations.
 - [ ] Run closure and retirement safety suites and typecheck; commit only the independently verified proof engine.
 
 ### Task 4: Publish the self-contained v2 export
