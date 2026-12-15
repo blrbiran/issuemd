@@ -8,7 +8,8 @@ import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE, sectionOwners } from "./ledger.js";
+import { archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
+import { legacySectionPointers } from "./section-claims.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
@@ -1199,16 +1200,12 @@ type SectionMove = {
 
 /** The section's own pointer blocks (§4.2): section markers the section owns by position, in order. */
 export function sectionPointers(ledger: Ledger, section: SectionRange): SectionPointer[] {
-  const owner = sectionOwners(ledger);
-  const labels = inPlacePointerLabels(ledger);
   const out: SectionPointer[] = [];
-  for (const marker of inPlaceMarkers(ledger)) {
-    if (marker.kind !== "section" || marker.inKeptBody || marker.line <= section.from || marker.line >= section.to) continue;
-    if (owner(marker.line)?.line !== section.from) continue;
-    const at = marker.line - 1;
-    const labelled = labels.get(marker.line);
-    const label = POINTER_LABEL.exec(ledger.lines[(labelled ?? at) - 1] ?? "");
-    out.push({ key: marker.id, label: (labelled ?? at) - 1, marker: at, sha16: marker.sha16, ...(labelled !== undefined && label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
+  for (const { key, sha16, line, labelLine } of legacySectionPointers(ledger, section.from)) {
+    if (line <= section.from || line >= section.to) continue;
+    const at = line - 1;
+    const label = POINTER_LABEL.exec(ledger.lines[(labelLine ?? at) - 1] ?? "");
+    out.push({ key, label: (labelLine ?? at) - 1, marker: at, sha16, ...(labelLine !== undefined && label ? { k: label[1] ? Number(label[1]) : 1 } : {}) });
   }
   return out;
 }

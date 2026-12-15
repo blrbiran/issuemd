@@ -19,6 +19,7 @@
 import { bodyBlocks, type BodyBlock, type LedgerRow, type parseLedger } from "./ledger.js";
 import { idText, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { noteProjection } from "./ledger-facts.js";
+import { lowerBound } from "./sections.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -87,14 +88,8 @@ export function rowCovering(rows: readonly LedgerRow[], id: string): LedgerRow |
   const group = index.ranges.get(parsed.suffix);
   let range: { row: LedgerRow; order: number } | undefined;
   if (group && group.length > 0) {
-    let low = 0;
-    let high = group.length;
-    while (low < high) {
-      const mid = low + Math.floor((high - low) / 2);
-      if (group[mid]!.span.start <= parsed.start) low = mid + 1;
-      else high = mid;
-    }
-    const candidate = group[low - 1];
+    const at = lowerBound(group, parsed.start + 1, ({ span }) => span.start);
+    const candidate = group[at - 1];
     if (candidate && candidate.span.end >= parsed.start) {
       range = { row: rows[candidate.order]!, order: candidate.order };
     }

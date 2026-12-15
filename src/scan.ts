@@ -459,7 +459,9 @@ type CodeSpanEnd = { line: number; end: number };
  * scanner can choose only visible openers, so backticks already inside a
  * comment or an HTML block never claim later lines as code.
  */
-export function inlineCodeSpanEnds(lines: string[], fenced: boolean[], includeHeadings = false): Map<number, Map<number, CodeSpanEnd>> {
+export function inlineCodeSpanEnds(
+  lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean,
+): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: { line: number; start: number; length: number }[] = [];
   let itemStarts: Uint8Array | undefined;
@@ -482,7 +484,7 @@ export function inlineCodeSpanEnds(lines: string[], fenced: boolean[], includeHe
     // With nothing pending, a line without a backtick can only flush an empty
     // paragraph: a no-op, so skip its three block tests (round 68).
     if (paragraph.length === 0 && !text.includes("`")) continue;
-    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text);
+    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text) && !provisionalHeading?.(text);
     const thematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text) ||
       (paragraph.length > 0 && ORDERED_ITEM.test(text) &&

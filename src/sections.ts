@@ -10,6 +10,22 @@
 
 import { scan, type Heading } from "./scan.js";
 
+/** Physical lines are 1-based with an exclusive end. */
+export type LineSpan = { start: number; end: number };
+export const sectionSpan = (section: Section): LineSpan => ({ start: section.line_start, end: section.line_end + 1 });
+
+/** Index of the first entry whose sorted coordinate reaches `target`. */
+export function lowerBound<T>(entries: readonly T[], target: number, coordinate: (entry: T) => number): number {
+  let low = 0;
+  let high = entries.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (coordinate(entries[mid]!) < target) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 /** Physical text lines, preserving a bare CR and omitting the EOF sentinel. */
 export function ledgerLines(src: string): string[] {
   const lines = src.replace(/^﻿/u, "").split(/\r?\n/);

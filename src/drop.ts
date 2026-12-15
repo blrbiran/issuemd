@@ -8,9 +8,10 @@
  */
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { bodyBlocksFor } from "./document-index.js";
+import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, expungedIds, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, APPENDIX_AUTO, archiveInventory, archiveMasks, CORE_SECTIONS, expungedIds, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -390,11 +391,7 @@ function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFram
 }
 
 const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
-/** H3 frames issuemd writes; they have their own verbs (prune, a later archive move). */
-/**
- * The refusal for a 附录 H3 issuemd manages, naming the verb that does move
- * it: close notes go with --notes-to-archive / --close-notes (round 40 §4).
- */
+/** The refusal for a 附录 H3 issuemd manages, naming the verb that moves it. */
 function managedFrameError(wanted: string, verb: string): string {
   const note = /^关闭复核记录(?:[ \t]*#([1-9]\d*[a-z]?))?/u.exec(wanted);
   if (note) {
@@ -406,29 +403,50 @@ function managedFrameError(wanted: string, verb: string): string {
   return `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave criteria records and moved evidence in place`;
 }
 
-const MANAGED_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
-
 /** A located section: heading at 1-based `from`, content up to `to` (exclusive). */
 export type SectionRange = { from: number; to: number; level: 2 | 3; title: string };
 
-function visibleSectionHeadings(ledger: Ledger) {
-  const inventory = archiveInventory(ledger);
-  const masks = inventory.masks;
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
-  const headings: { line: number; level: number; title: string }[] = [];
-  ledger.lines.forEach((text, index) => {
-    const match = H1_H3.exec(text);
-    if (match && !hidden(index + 1)) headings.push({ line: index + 1, level: match[1]!.length, title: match[2]!.trim() });
-  });
-  const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
-  const subsections = headings.filter((heading) => heading.level === 3 && appendix && heading.line > appendix.line_start && heading.line <= appendix.line_end);
-  return { inventory, headings, appendix, subsections };
+type PhysicalHeading = ReturnType<typeof sectionPositions>["boundaries"][number];
+type HeadingIndex = {
+  byTitle: Map<string, PhysicalHeading[]>;
+  managed: Map<string, PhysicalHeading>;
+  titles: { h2: string[]; h3: string[] };
+};
+const headingIndexes = new WeakMap<readonly string[], HeadingIndex>();
+
+function visibleSectionHeadings(ledger: Ledger): HeadingIndex {
+  const existing = headingIndexes.get(ledger.lines);
+  if (existing) return existing;
+  const { boundaries, appendices, ordinaryHeadings } = sectionPositions(ledger);
+  // Keep the locator's historical handling of closing hashes. Strict callers
+  // can compare its title with the ATX title in the physical inventory.
+  const legacyTitle = (heading: PhysicalHeading) => H1_H3.exec(heading.raw)?.[2]?.trim() ?? heading.title;
+  const byTitle = new Map<string, PhysicalHeading[]>();
+  const managed = new Map<string, PhysicalHeading>();
+  const titles = { h2: [] as string[], h3: [] as string[] };
+  for (const heading of ordinaryHeadings) {
+    const title = legacyTitle(heading);
+    const group = byTitle.get(title) ?? [];
+    group.push(heading);
+    byTitle.set(title, group);
+    if (heading.level === 2) titles.h2.push(title);
+    else titles.h3.push(`### ${title}`);
+  }
+  if (appendices.length === 1) {
+    for (const heading of boundaries) {
+      if (!heading.managed || !heading.appendix) continue;
+      const title = legacyTitle(heading);
+      if (!managed.has(title)) managed.set(title, heading);
+    }
+  }
+  const index = { byTitle, managed, titles };
+  headingIndexes.set(ledger.lines, index);
+  return index;
 }
 
 /** Attribute an initial archived section independently of its moveability. */
 export function uniqueSectionHeading(ledger: Ledger, section: SectionRange): boolean {
-  const { headings, subsections } = visibleSectionHeadings(ledger);
-  return (section.level === 2 ? headings : subsections).filter(({ level, title }) => level === section.level && title === section.title).length === 1;
+  return visibleSectionHeadings(ledger).byTitle.get(section.title)?.filter(({ level }) => level === section.level).length === 1;
 }
 
 /**
@@ -440,27 +458,30 @@ export function uniqueSectionHeading(ledger: Ledger, section: SectionRange): boo
  * next visible H1–H3 or the end of 附录. `verb` words the not-found hints.
  */
 export function locateSection(ledger: Ledger, title: string, occurrence?: number, verb = "drop"): SectionRange | DropRefusal {
-  const { inventory, headings, appendix, subsections } = visibleSectionHeadings(ledger);
-  const masks = inventory.masks;
+  const { byTitle, managed, titles } = visibleSectionHeadings(ledger);
+  const masks = archiveInventory(ledger).masks;
   const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
   const prefix = /^(#{2,3})[ \t]+/.exec(title.trim());
   const level = prefix ? prefix[1]!.length as 2 | 3 : 2;
   const wanted = title.trim().slice(prefix?.[0].length ?? 0).trim();
-  const matches = level === 2
-    ? headings.filter((heading) => heading.level === 2 && heading.title === wanted)
-    : subsections.filter((heading) => heading.title === wanted);
+  const sameTitle = byTitle.get(wanted) ?? [];
+  const subsections = sameTitle.filter((heading) => heading.level === 3);
+  const matches = sameTitle.filter((heading) => heading.level === level);
   const mark = "#".repeat(level);
   // A managed frame is refused before any duplicate or level hint: those
   // would send the caller to --occurrence or "### TITLE", which refuse it
   // too (round 40 §4: the two refusals used to point at each other).
-  if (MANAGED_H3.test(wanted) && subsections.some((heading) => heading.title === wanted) && (level === 3 || matches.length === 0)) {
-    return { code: 2, error: managedFrameError(wanted, verb) };
+  const protectedHeading = managed.get(wanted);
+  if (matches.length === 0 && protectedHeading) {
+    return protectedHeading.managed === "retired"
+      ? { code: 2, error: `L${protectedHeading.line} is a managed section retirement marker` }
+      : { code: 2, error: managedFrameError(wanted, verb) };
   }
   // A bare title that names both a custom H2 and an 附录 H3 is ambiguous:
   // picking the H2 silently would drop or move the wrong text (dogfood #214
   // criterion 2). The caller spells the level; --occurrence then counts
   // within it.
-  const twins = prefix ? [] : subsections.filter((heading) => heading.title === wanted);
+  const twins = prefix ? [] : subsections;
   if (matches.length > 0 && twins.length > 0) {
     const listed = [...matches, ...twins].sort((left, right) => left.line - right.line)
       .map((heading) => `L${heading.line} (${"#".repeat(heading.level)} ${wanted})`).join(", ");
@@ -471,13 +492,12 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     };
   }
   if (matches.length === 0) {
-    const h3 = subsections.filter((heading) => heading.title === wanted);
-    if (level === 2 && h3.length > 0) {
-      return { code: 1, error: `no visible section '## ${wanted}'; 附录 has '### ${wanted}' (L${h3.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to ${verb} it` };
+    if (level === 2 && subsections.length > 0) {
+      return { code: 1, error: `no visible section '## ${wanted}'; 附录 has '### ${wanted}' (L${subsections.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to ${verb} it` };
     }
     return level === 2
-      ? { code: 1, error: `no visible section '## ${wanted}'`, candidates: headings.filter((heading) => heading.level === 2).map((heading) => heading.title) }
-      : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be named this way)`, candidates: subsections.map((heading) => `### ${heading.title}`) };
+      ? { code: 1, error: `no visible section '## ${wanted}'`, candidates: titles.h2.slice() }
+      : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be named this way)`, candidates: titles.h3.slice() };
   }
   // No verb renames a heading, so a duplicate is picked by --occurrence N,
   // the same 1-based selector labels use (round 37, dogfood #214).
@@ -494,14 +514,13 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
     return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact FILE --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
-  if (level === 3 && MANAGED_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
-  const from = matches[0]!.line;
-  const nextHeading = headings.find((heading) => heading.line > from && heading.level <= level)?.line;
-  let to = level === 3 ? Math.min(nextHeading ?? Infinity, appendix!.line_end + 1) : nextHeading ?? ledger.lines.length + 1;
+  if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
+  const { line: from, span } = matches[0]!;
+  let to = span.end;
   // An H3 that ends 附录 runs into the tool's trailing `<!-- issuemd:… -->`
   // marker (APPENDIX_AUTO); stop before it instead of refusing a range that
   // only touches it (round 36 review).
-  if (level === 3) {
+  if (level === 3 && ledger.lines[to - 1] !== APPENDIX_AUTO) {
     let last = to - 1;
     while (last > from && ledger.lines[last - 1]!.trim() === "") last--;
     if (last > from && /^<!-- issuemd:/.test(ledger.lines[last - 1]!.trim()) && !/^<!-- issuemd:archived /.test(ledger.lines[last - 1]!.trim()) &&
