@@ -1,7 +1,7 @@
 import { readArchiveFor, type ArchiveRead } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { maxStampSeq } from "./round-stamps.js";
-import { archiveInventory as discoverArchives, archivedPointers, inPlaceMarkers, parseLedger } from "./ledger.js";
+import { archiveInventory as discoverArchives, archivedPointers, inPlaceMarkers, lostRecordLines, lostRecordOwner, parseLedger } from "./ledger.js";
 
 /**
  * The next round-stamp number for `id` (round 38 §8 R3, §9 Q6): one more than
@@ -20,7 +20,7 @@ export function nextStampSeq(ledger: ReturnType<typeof parseLedger>, id: string,
 }
 
 /** Index once per write; archive payloads are read only if a pointed issue needs a stamp. */
-export function stampSequenceLookup(ledger: ReturnType<typeof parseLedger>, readArchive: () => ArchiveRead) {
+export function stampSequenceLookup(ledger: ReturnType<typeof parseLedger>, readArchive: () => ArchiveRead, proveFor?: string) {
   const { lines } = ledger;
   const evidence = new Map<string, typeof ledger.sections>();
   const appendices = discoverArchives(ledger).appendices;
@@ -32,18 +32,30 @@ export function stampSequenceLookup(ledger: ReturnType<typeof parseLedger>, read
     owned.push(section);
     evidence.set(id, owned);
   }
-  const pointers = new Set([...archivedPointers(ledger).filter(({ kind }) => kind === "body").map(({ id }) => id),
-    ...inPlaceMarkers(ledger).filter(({ kind, inKeptBody }) => kind === "evidence" && !inKeptBody).map(({ id }) => id)]);
+  const references = [...archivedPointers(ledger).filter(({ kind }) => kind === "body"),
+    ...inPlaceMarkers(ledger).filter(({ kind, inKeptBody }) => kind === "evidence" && !inKeptBody)];
+  const pointers = new Set(references.map(({ id }) => id));
   let archived: Map<string, string[][]> | { skip: string } | undefined;
   const archivedSequences = () => {
     const archive = readArchive();
     const maxima = new Map<string, string[][]>();
-    if (archive.missing) return maxima;
     const name = archive.name ? `'${archive.name}'` : "the archive file";
+    if (archive.missing) return proveFor === undefined ? maxima : { skip: `${name} is missing` };
     if (archive.problem || !archive.parsed) return { skip: `${name}: ${archive.problem ?? "unreadable"}` };
     if (archive.parsed.problems.length > 0 || archive.parsed.tornTail != null) {
       const first = archive.parsed.problems[0];
       return { skip: `${name} does not parse${first ? ` (L${first.line}: ${first.message})` : archive.parsed.tornTail != null ? ` (incomplete tail at L${archive.parsed.tornTail})` : ""}` };
+    }
+    if (proveFor !== undefined) {
+      if (archive.parsed.duplicates !== 0) return { skip: `${name} contains physically duplicated frames` };
+      const matches = new Map<string, number>();
+      for (const { key, kind, sha256 } of archive.parsed.frames) {
+        if (key !== proveFor) continue;
+        const identity = `${kind}:${sha256.slice(0, 16)}`;
+        matches.set(identity, (matches.get(identity) ?? 0) + 1);
+      }
+      const absent = references.find(({ id, kind, sha16 }) => id === proveFor && matches.get(`${kind}:${sha16}`) !== 1);
+      if (absent) return { skip: `${name} has no unique ${absent.kind} frame for #${proveFor}` };
     }
     for (const { key, kind, payload } of archive.parsed.frames) {
       if (!pointers.has(key) || (kind !== "body" && kind !== "evidence")) continue;
@@ -63,6 +75,18 @@ export function stampSequenceLookup(ledger: ReturnType<typeof parseLedger>, read
       const fence = own[open]!.trim();
       const close = own.findIndex((line, at) => at > open && line.trim() === fence);
       max = Math.max(max, maxStampSeq(own.slice(open + 1, close < 0 ? own.length : close)));
+    }
+    if (proveFor === id) {
+      if (lostRecordLines(ledger).some((loss) => (loss.kind === "body" || loss.kind === "evidence") && lostRecordOwner(loss) === id)) {
+        return { skip: `#${id} records archive loss; restore that history before copying a stamp` };
+      }
+      const owned = new Set<string>();
+      for (const { kind, sha16, id: owner } of references) {
+        if (owner !== id) continue;
+        const key = `${kind}:${sha16}`;
+        if (owned.has(key)) return { skip: `#${id} has duplicate archive claims` };
+        owned.add(key);
+      }
     }
     if (!pointers.has(id)) return { seq: max + 1 };
     archived ??= archivedSequences();

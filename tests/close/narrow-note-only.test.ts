@@ -35,8 +35,8 @@ test("qualified review headings are not payload and a subheading cannot split th
   writeFileSync(input, "**复核记录**（2026-12-13）：实际文本。\n\n第二段。\n");
   const preview = await run(["narrow", file, "3", "--note-file", input, "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stdout).toContain("**复核记录（2026-12-14）**：实际文本。");
-  expect(preview.stdout).not.toContain("2026-12-13");
+  expect(preview.stdout).toContain("**复核记录（2026-12-13）**：实际文本。 <!-- issuemd:seq 1 2026-12-14 -->");
+  expect(preview.stdout).not.toContain("**复核记录**（2026-12-13）");
 });
 
 test("a reviewed note uses the date the reviewer saw when applied the next day", async () => {

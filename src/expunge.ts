@@ -29,6 +29,7 @@ export { resolveExpungeDestination };
 import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { resolveBodyEvidence } from "./archived-body-claims.js";
 import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -398,27 +399,12 @@ function verifyRemovedPointers<F extends FrameIdentity>(
     // A backed-up body can contain the only remaining in-place pointers to
     // evidence. Its own hash proves the pointer bytes, not the target frames.
     if (kind !== "body") continue;
-    const payload = archive.load(match.frame);
-    if (!payload.some((line) => line.startsWith("<!-- issuemd:archived ") ||
-        (frameProofs && (/^ {0,3}<!-- issuemd:archived(?:\b|$)/u.test(line) || LOST_RECORD.test(line))))) continue;
-    const { fenced, comments, rawHtml } = archiveMasks(payload);
-    const nested = new Set<string>();
-    for (const [at, text] of payload.entries()) {
-      if (fenced[at] || comments[at] || rawHtml[at]) continue;
-      if (frameProofs && LOST_RECORD.test(text)) return `archive body #${key} records archive loss; restore the evidence before exporting`;
-      const pointer = parseArchivedMarker(text);
-      if (!pointer) {
-        if (frameProofs && /^ {0,3}<!-- issuemd:archived(?:\b|$)/u.test(text)) return `archive body #${key} has a malformed archive pointer`;
-        continue;
-      }
-      const { kind: targetKind, id, sha16: targetSha } = pointer;
-      const target = targetKind === "evidence" && id === key ? lookup?.(targetKind, id, targetSha) : undefined;
-      if (nested.has(targetSha) || !target || !("frame" in target) || !unique(target.frame)) {
-        return `archive body #${key} contains an unverifiable ${targetKind} pointer to #${id} (W278); repair it before expunging`;
-      }
-      nested.add(targetSha);
-      keep(key, target.frame);
-    }
+    const resolved = resolveBodyEvidence(key, archive.load(match.frame), (owner, sha) => {
+      const target = lookup?.("evidence", owner, sha);
+      return target && "frame" in target && unique(target.frame) ? target.frame : undefined;
+    }, frameProofs !== undefined);
+    if ("problem" in resolved) return resolved.problem;
+    for (const frame of resolved.frames) keep(key, frame);
   }
   return undefined;
 }

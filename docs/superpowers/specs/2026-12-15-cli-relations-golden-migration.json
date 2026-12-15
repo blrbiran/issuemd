@@ -1,0 +1,4162 @@
+{
+  "cases": 173,
+  "differences": 346,
+  "casesByPlatform": [
+    {
+      "id": "01a2277ce45003d4",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "01e770af7e6e183e",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "026f78ccfb4b933a",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "05f15825f2f9d4f4",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "055c8ac03261c8f5",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "078318345e30e631",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "08b1fa8b59fd2ed0",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "07dde621d021c5d4",
+      "platform": "native",
+      "command": "narrow",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "093d81f684477213",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "081cb60baf047b6a",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0b6dfd050fa38365",
+      "platform": "native",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0cf75320b7069b92",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0d78ae1a0f4e49c6",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0df928ec5132af0d",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0fc33e3ee4ac6ebc",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0e07bed7187a7672",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0df6334ee311766b",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0fe4b6da6fba395d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "124961cf97d0fc4b",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "10f45bbdfb3c9b3a",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1528eff72b00f655",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1a5c86c7c1a4fde7",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1cbf0a82e9790702",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1a1a3c8a5b4f1de6",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1e804c2c0d009a18",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1f1051316e0d2c9a",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "200fa4e5f9ae1ee0",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "25d507a8ef7b5696",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "24762b1bde61da83",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2632a246c67df910",
+      "platform": "native",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "23caa4d0ff747444",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "28111623768ee362",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "29259ae08c5ca29f",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2ba22d22437eef40",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "270d9c095a6245a3",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2808fe95ae1ed2df",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2c89f0ec8f5805eb",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2a6007f2b7cd59fd",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "31b34361cd746e39",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2f38349423820a31",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2f9f08a614cc7e14",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "338a59dd245fbd9b",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "3275876c0f21b199",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "386f4895bb9d74df",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "3fa386968e119865",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stdout",
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "3c874601b4a20220",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "43bba6d302a9f0c3",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "45f1f5f2e96e5f8d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "452ebbc7b7cb6c13",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "449c1273d62f539b",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "4803a1a8bda89928",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "467c75bf4af992d1",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "46c2cf7f5b94d3ab",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "47084ec6ab811ffc",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "46d8f9f5bedb21ae",
+      "platform": "native",
+      "command": "sync",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "48f4eac2c3a086f7",
+      "platform": "native",
+      "command": "counts",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "4d57c73a8f38a643",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "4fe2898531cae2bb",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "50a102b0d4d77f0d",
+      "platform": "native",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "51bf27cc8e272e1d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "53b7ad99ac38029f",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "51908de63e4eed3e",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "52969aa118479c1b",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "57ad253fc3800881",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "57b7b2a8ede4bb5e",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "59ee6b1737ee0aeb",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "54cb251767b611a6",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5ac3862b19fc8bf2",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "58dbf6c0d9841e7c",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5a66704d0ce23b96",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5a99b566f9fd0d8d",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5a73328f3028bca4",
+      "platform": "native",
+      "command": "close",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "5dcff621785e0f4a",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "platform": "native",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "5ff4f6d0aaf75772",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "56a219f06534752c",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "601c3d12b72e8531",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "6390346eebe79e98",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "64fbb423169c29e8",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "670fbdcd6c24ebf0",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "6a70e97b81a31531",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "70c751eb1d0e1f93",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "76f28f5555ad7c69",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "6b0e22b6219a7697",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7fead78be891ce65",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7daba9b4c8872b82",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7703cfff39467da8",
+      "platform": "native",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "76b73c7be3d0185a",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8024a9130bced3b4",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7fbda232d885977f",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8c033fa9b284a868",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7d214db4625ec90d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "824e750dbe9be293",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "80cb973fbe96a656",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "898a073cc6d3dc33",
+      "platform": "native",
+      "command": "narrow",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "8d4944170a7fd2af",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8e73c3f74bb3568c",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8cbc9d07eeee7c24",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "907457ba673830e0",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8fd43e82c731926d",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "9a8ba8bfb95ae207",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "91e1bf4cafbff008",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "93fbe08c3270ac2d",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8c6e3e0bc5e4ed69",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8d9b08994e708762",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "95ab6366593e9844",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "926421469d3b41eb",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "97cf869ebb799849",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "9deba95c052a256e",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "9d671adf2cdc2fc8",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a49d40e93d4568c1",
+      "platform": "native",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a05020053b5a8656",
+      "platform": "native",
+      "command": "close",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stdout",
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a44a0f5f00395ece",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "acc482a3fee96cde",
+      "platform": "native",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ad13f33b371a44e7",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ae7f647ee7ecfd56",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a3dc869ea4dc5580",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a72dc59c7586a12e",
+      "platform": "native",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aa807ec1d5acadc8",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "platform": "native",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "a519753c01801c2b",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aacaa0a1b376865c",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b50d97e57f6a23b3",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a96221d17027f33d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aa8c5a45516bd6ad",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b17b4fcd2a78eb77",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ae96fdf86f66ba93",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b0409cebc31b7f6b",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b9ae76847226e017",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aedc8e650f588ae7",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b4455835f9810c49",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b1ce841be1d63978",
+      "platform": "native",
+      "command": "sync",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "b5a2af1c289fc963",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b7a3e52c909062a8",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "bca51433c7e7b0b5",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c02a5ebc62256e49",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "bd7a190c3f9bd7db",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "bd0dde6a40376280",
+      "platform": "native",
+      "command": "criteria",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "c3ba26c5dba5ff5f",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c12d745e1aaf21ed",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ce3a93c83d1623ff",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c4a340d8c352467a",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c9fcaaef150f8779",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c9a51b4d329406d3",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ca028eb2ea866fd2",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d554e95a2b4834e9",
+      "platform": "native",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c7dea0746cab87cf",
+      "platform": "native",
+      "command": "close",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d07764fbd1c34fb2",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d4dc25e84c072b72",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d1ad1db8ab524ec3",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d259c0048b416488",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d89d383112987965",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "db18e7b414bb6c7e",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d77a9c59498ea994",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e7e665ccc45ca0e1",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "dfba0488602046ac",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ebd5d5de00e5c02e",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f23c749458bb999a",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e6e773ab3b13b7a1",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e5eeb61f8d416f1f",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f4134120cb6d367f",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e991415e0676c607",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f2e0c79c733c9038",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ec33ad5628070cc0",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "edef6f1464db910d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f357b178da004e44",
+      "platform": "native",
+      "command": "close",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "f9ecccb71b2b79e0",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "fa25869e9d6c2c9b",
+      "platform": "native",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "fb368f9864804fda",
+      "platform": "native",
+      "command": "limits",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f7e9db6545ce585d",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f855da31916802c4",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f8caf0e39a72d56f",
+      "platform": "native",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "01a2277ce45003d4",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0e07bed7187a7672",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "fff4e82b683b2613",
+      "platform": "native",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "055c8ac03261c8f5",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "01e770af7e6e183e",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "026f78ccfb4b933a",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "078318345e30e631",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "05f15825f2f9d4f4",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0df6334ee311766b",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "07dde621d021c5d4",
+      "platform": "win32-policy",
+      "command": "narrow",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "0fe4b6da6fba395d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "081cb60baf047b6a",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "08b1fa8b59fd2ed0",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0b6dfd050fa38365",
+      "platform": "win32-policy",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "093d81f684477213",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0d78ae1a0f4e49c6",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1528eff72b00f655",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0df928ec5132af0d",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1f1051316e0d2c9a",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0cf75320b7069b92",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "0fc33e3ee4ac6ebc",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "10f45bbdfb3c9b3a",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "124961cf97d0fc4b",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1cbf0a82e9790702",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1a5c86c7c1a4fde7",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1a1a3c8a5b4f1de6",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "1e804c2c0d009a18",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "200fa4e5f9ae1ee0",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "25d507a8ef7b5696",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "28111623768ee362",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2f38349423820a31",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "23caa4d0ff747444",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "24762b1bde61da83",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2ba22d22437eef40",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2632a246c67df910",
+      "platform": "win32-policy",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "270d9c095a6245a3",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "29259ae08c5ca29f",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "31b34361cd746e39",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "338a59dd245fbd9b",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "3fa386968e119865",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stdout",
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2808fe95ae1ed2df",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2c89f0ec8f5805eb",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2a6007f2b7cd59fd",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "3275876c0f21b199",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "2f9f08a614cc7e14",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "386f4895bb9d74df",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "452ebbc7b7cb6c13",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "3c874601b4a20220",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "4fe2898531cae2bb",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "43bba6d302a9f0c3",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "45f1f5f2e96e5f8d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "57ad253fc3800881",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "46d8f9f5bedb21ae",
+      "platform": "win32-policy",
+      "command": "sync",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "449c1273d62f539b",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "4803a1a8bda89928",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5ac3862b19fc8bf2",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "467c75bf4af992d1",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "48f4eac2c3a086f7",
+      "platform": "win32-policy",
+      "command": "counts",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "46c2cf7f5b94d3ab",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "47084ec6ab811ffc",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "4d57c73a8f38a643",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "50a102b0d4d77f0d",
+      "platform": "win32-policy",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5a99b566f9fd0d8d",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "51bf27cc8e272e1d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "59ee6b1737ee0aeb",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "51908de63e4eed3e",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "52969aa118479c1b",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "53b7ad99ac38029f",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "57b7b2a8ede4bb5e",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "54cb251767b611a6",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "54f73fcaed25ce01",
+      "platform": "win32-policy",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "58dbf6c0d9841e7c",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5a66704d0ce23b96",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5a73328f3028bca4",
+      "platform": "win32-policy",
+      "command": "close",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "56a219f06534752c",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5dcff621785e0f4a",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "70c751eb1d0e1f93",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "5ff4f6d0aaf75772",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "601c3d12b72e8531",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "670fbdcd6c24ebf0",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "6390346eebe79e98",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "64fbb423169c29e8",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "76f28f5555ad7c69",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "6a70e97b81a31531",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7fead78be891ce65",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "6b0e22b6219a7697",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7703cfff39467da8",
+      "platform": "win32-policy",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7d214db4625ec90d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7daba9b4c8872b82",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8d4944170a7fd2af",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "76b73c7be3d0185a",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8c033fa9b284a868",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8024a9130bced3b4",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "7fbda232d885977f",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "93fbe08c3270ac2d",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "97cf869ebb799849",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "80cb973fbe96a656",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "824e750dbe9be293",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8d9b08994e708762",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "898a073cc6d3dc33",
+      "platform": "win32-policy",
+      "command": "narrow",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "9a8ba8bfb95ae207",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "8e73c3f74bb3568c",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8cbc9d07eeee7c24",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "907457ba673830e0",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "91e1bf4cafbff008",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a44a0f5f00395ece",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8c6e3e0bc5e4ed69",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "8fd43e82c731926d",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "95ab6366593e9844",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "9deba95c052a256e",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "926421469d3b41eb",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a49d40e93d4568c1",
+      "platform": "win32-policy",
+      "command": "show",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a05020053b5a8656",
+      "platform": "win32-policy",
+      "command": "close",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stdout",
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "9d671adf2cdc2fc8",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "acc482a3fee96cde",
+      "platform": "win32-policy",
+      "command": "body",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ad13f33b371a44e7",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ae7f647ee7ecfd56",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a3dc869ea4dc5580",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aa8c5a45516bd6ad",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b50d97e57f6a23b3",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a519753c01801c2b",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a96221d17027f33d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aa807ec1d5acadc8",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aaa3f24084c47caa",
+      "platform": "win32-policy",
+      "command": "--help",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "aacaa0a1b376865c",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "a72dc59c7586a12e",
+      "platform": "win32-policy",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "aedc8e650f588ae7",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b9ae76847226e017",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b7a3e52c909062a8",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b17b4fcd2a78eb77",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b5a2af1c289fc963",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b4455835f9810c49",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ae96fdf86f66ba93",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "bd0dde6a40376280",
+      "platform": "win32-policy",
+      "command": "criteria",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "b0409cebc31b7f6b",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "b1ce841be1d63978",
+      "platform": "win32-policy",
+      "command": "sync",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "c02a5ebc62256e49",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "bd7a190c3f9bd7db",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "bca51433c7e7b0b5",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c7dea0746cab87cf",
+      "platform": "win32-policy",
+      "command": "close",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c12d745e1aaf21ed",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ce3a93c83d1623ff",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c3ba26c5dba5ff5f",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d554e95a2b4834e9",
+      "platform": "win32-policy",
+      "command": "new",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "meta"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c9fcaaef150f8779",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c4a340d8c352467a",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ca028eb2ea866fd2",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "c9a51b4d329406d3",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d07764fbd1c34fb2",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d4dc25e84c072b72",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d1ad1db8ab524ec3",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d89d383112987965",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d259c0048b416488",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "db18e7b414bb6c7e",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e7e665ccc45ca0e1",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "d77a9c59498ea994",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f23c749458bb999a",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ebd5d5de00e5c02e",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "dfba0488602046ac",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e6e773ab3b13b7a1",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e5eeb61f8d416f1f",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f4134120cb6d367f",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "e991415e0676c607",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f2e0c79c733c9038",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "ec33ad5628070cc0",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f9ecccb71b2b79e0",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "fa25869e9d6c2c9b",
+      "platform": "win32-policy",
+      "command": "list",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f357b178da004e44",
+      "platform": "win32-policy",
+      "command": "close",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "top-level or command help only",
+      "files": []
+    },
+    {
+      "id": "f855da31916802c4",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f8caf0e39a72d56f",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "edef6f1464db910d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 3,
+      "newExit": 3,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "fb368f9864804fda",
+      "platform": "win32-policy",
+      "command": "limits",
+      "oldExit": 2,
+      "newExit": 2,
+      "changed": [
+        "stderr"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "f7e9db6545ce585d",
+      "platform": "win32-policy",
+      "command": "check",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    },
+    {
+      "id": "fff4e82b683b2613",
+      "platform": "win32-policy",
+      "command": "find",
+      "oldExit": 0,
+      "newExit": 0,
+      "changed": [
+        "stdout"
+      ],
+      "reason": "exact W282 guidance or mode usage update",
+      "files": []
+    }
+  ]
+}

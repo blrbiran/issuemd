@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
+import { payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
@@ -33,6 +34,100 @@ const report = async (path: string, ...extra: string[]) => {
   const json = JSON.parse(result.stdout);
   return { code: result.code, w282: json.warnings.filter((w: { code: string }) => w.code === "W282") as { message: string; missingIds: number[] }[], json };
 };
+
+test("reviewed known gaps stay fileable; selecting one does not retire the other", async () => {
+  const source = withPreamble("<!-- issuemd:high-water: 22 -->\n<!-- issuemd:expunged: 21 -->");
+  const path = fresh(source);
+  const args = ["sync", path, "--skipped", "--ids", "5", "--json"];
+  expect((await run(args)).code).toBe(2);
+  const planned = await run([...args, "--dry-run"]);
+  expect(planned.code).toBe(0);
+  const { ifUnchanged, knownGaps, report: reportText } = JSON.parse(planned.stdout);
+  expect(knownGaps).toEqual({ ids: [5], before: "", after: "5" });
+  expect(reportText).toContain("never registered");
+  expect(reportText).toContain("restore");
+  expect(read(path)).toBe(source);
+  expect((await run([...args, "--if-unchanged", ifUnchanged])).code).toBe(0);
+  expect((await report(path)).w282[0]!.missingIds).toEqual([6, 22]);
+  expect(read(path)).toContain("<!-- issuemd:expunged: 21 -->");
+  expect(read(path)).toContain("<!-- issuemd:high-water: 22 -->");
+  const reused = await run(["new", path, "--id", "5", "--title", "新登记", "--json"]);
+  expect(reused.code).toBe(0);
+  expect(reused.stderr).not.toContain("W211");
+  expect(read(path)).not.toContain("issuemd:skipped: 5");
+});
+
+test("known gap repair disregards unselected gaps but refuses reserved ids and changed archive bytes", async () => {
+  const path = fresh(gapped);
+  const args = ["sync", path, "--skipped", "--ids", "5", "--json"];
+  const planned = await run([...args, "--dry-run"]);
+  expect(planned.code).toBe(0);
+  const archived = path.replace(/\.md$/, ".archive.md");
+  const note = serializeArchiveFrame({ kind: "close-note", key: "5.1", date: "2026-12-08", payload: ["旧复核记录"] });
+  writeFileSync(archived, ["# x.md 归档", "<!-- issuemd:archive-file:v1 ledger=x.md -->", "", ...note, ""].join("\n"));
+  expect((await run([...args, "--if-unchanged", JSON.parse(planned.stdout).ifUnchanged])).code).toBe(4);
+  const refused = await run([...args, "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("reserved");
+  expect(read(path)).toBe(gapped);
+  expect((await run(["sync", path, "--skipped", "--ids", "5b", "--dry-run"])).code).toBe(2);
+});
+
+test("known gap repair or reclaim cannot proceed with a missing live companion", async () => {
+  const source = withPreamble("<!-- issuemd:skipped: 6 -->", gapped.replace("## 附录", "## 附录\n\n<!-- issuemd:archived kind=body key=1 sha256=1234567890abcdef -->"));
+  const path = fresh(source);
+  const rejected = await run(["sync", path, "--skipped", "--ids", "5", "--dry-run"]);
+  expect(rejected.code).toBe(3);
+  expect(rejected.stderr).toContain("archive");
+  const reclaim = await run(["new", path, "--id", "6", "--title", "新登记"]);
+  expect(reclaim.code).toBe(3);
+  writeFileSync(path.replace(/\.md$/, ".archive.md"), "# x.md 归档\n<!-- issuemd:archive-file:v1 ledger=x.md -->\n");
+  // A parseable header does not prove the referenced history is present.
+  expect((await run(["new", path, "--id", "6", "--title", "新登记", "--dry-run"])).code).toBe(3);
+  expect(read(path)).toBe(source);
+});
+
+test("known gaps refuse incomplete nested history, while explicitly external references do not reserve numbers", async () => {
+  const evidence = ["见 Orca 台账 #5。"];
+  const frame = serializeArchiveFrame({ kind: "evidence", key: "1", payload: evidence, label: "复核记录", blocks: 1, date: "2026-12-08" });
+  const body = ["### Issue 1: 登录页闪烁", "", "**外移记录**：1 块", `<!-- issuemd:archived kind=evidence key=1 sha256=${payloadSha(evidence).slice(0, 16)} -->`];
+  const bodyFrame = serializeArchiveFrame({ kind: "body", key: "1", payload: body, date: "2026-12-08" });
+  const text = gapped.replace("## 附录", `## 附录\n\n<!-- issuemd:archived kind=body key=1 sha256=${payloadSha(body).slice(0, 16)} -->`);
+  const path = fresh(text);
+  const archive = path.replace(/\.md$/, ".archive.md");
+  const header = ["# x.md 归档", "<!-- issuemd:archive-file:v1 ledger=x.md -->", ""];
+  const command = ["sync", path, "--skipped", "--ids", "5", "--dry-run"];
+  writeFileSync(archive, [...header, ...bodyFrame, ""].join("\n"));
+  expect((await run(command)).code).toBe(3);
+  writeFileSync(archive, [...header, ...bodyFrame, "", ...frame, ""].join("\n"));
+  const external = await run(command);
+  expect(external.code).toBe(0);
+  expect(read(path)).toBe(text);
+});
+
+test("a recovered archive owner blocks reclaim and a late appearance invalidates the skip token", async () => {
+  const history = ["# x.md 归档", "<!-- issuemd:archive-file:v1 ledger=x.md -->", "",
+    ...serializeArchiveFrame({ kind: "body", key: "5", payload: ["曾登记的正文"], date: "2026-12-08" }), ""].join("\n");
+  const reclaimed = fresh(withPreamble("<!-- issuemd:skipped: 5 -->"));
+  writeFileSync(reclaimed.replace(/\.md$/, ".archive.md"), history);
+  expect((await run(["new", reclaimed, "--id", "5", "--title", "新登记", "--dry-run"])).code).toBe(2);
+  const path = fresh(gapped);
+  const args = ["sync", path, "--skipped", "--ids", "5", "--json"];
+  const pre = JSON.parse((await run([...args, "--dry-run"])).stdout);
+  const archive = path.replace(/\.md$/, ".archive.md");
+  let changed = false;
+  const original = __setTestHook((stage) => {
+    if (stage === "ledger-only-before-replace" && !changed) {
+      changed = true;
+      writeFileSync(archive, history);
+    }
+  });
+  try {
+    expect((await run([...args, "--if-unchanged", pre.ifUnchanged])).code).toBe(4);
+    expect(changed).toBe(true);
+    expect(read(path)).toBe(gapped);
+  } finally { __setTestHook(original); }
+});
 
 test("check JSON uses identical diagnostics for both field names", async () => {
   const { json } = await report(fresh(gapped));

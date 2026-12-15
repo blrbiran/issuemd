@@ -38,7 +38,9 @@ export function normalizePreviewReceipt(receipt: string, diff: unknown, noChange
 export function legacyDiagnosticText(text: string): string {
   return text
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/gu, "")
-    .replaceAll("or choose a closed status and pass reviewed criteria with --criteria", "or close with --status S and reviewed --criteria TEXT");
+    .replaceAll("or choose a closed status and pass reviewed criteria with --criteria", "or close with --status S and reviewed --criteria TEXT")
+    .replaceAll("(not expunged); leave uncertain gaps advisory or restore deleted rows. For confirmed unused IDs, run 'issuemd sync FILE --skipped --ids LIST --dry-run'; --expunged retires the ids for good",
+      "(not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good");
 }
 
 /** Mask only the added fields, after checking their shape, in a legacy read differential. */

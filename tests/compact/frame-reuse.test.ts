@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { reuseAfter } from "../../src/archive-edit-plans.js";
-import { reuseSnapshot } from "../../src/write/snapshot.js";
+import { reuseSnapshot } from "../../src/write/archive-reads.js";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type Frame, type FrameInput } from "../../src/archive-file.js";
 import { planEvidenceMove, reuseEvidenceRuns } from "../../src/compaction.js";
 import { parseLedger } from "../../src/ledger.js";

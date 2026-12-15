@@ -18,6 +18,7 @@ import { findRow, spanText } from "../../ledger-read.js";
 import { createParseIndex } from "../../parse-index.js";
 import { perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
 import type { CellReceiptFacts, Planner } from "../types.js";
+import { checkGapArchive } from "../../archive-gap-proof.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { shellQuote } from "../../cli-text.js";
@@ -213,7 +214,16 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
-  const { archive: reservingArchive, warning: archiveWarning } = snap.archive().reservations(ledger);
+  const skippedMarked = skippedMarker(ledger).ids;
+  const explicit = wantedId === undefined || !/^[1-9]\d*$/.test(wantedId) ? undefined : Number(wantedId);
+  const reclaim = explicit !== undefined && skippedMarked.has(explicit) ? snap.archive().readForReclaim() : undefined;
+  if (reclaim && explicit !== undefined) {
+    const proof = checkGapArchive(ledger, file, reclaim.archive);
+    if ("problem" in proof) return err(`issuemd new: cannot reclaim skipped id ${explicit}: ${proof.problem}\n`, 3);
+    if (proof.reserves(explicit, false)) return err(`issuemd new: skipped id ${explicit} is reserved by archived history\n`, 2);
+  }
+  const { archive: reservingArchive, warning: archiveWarning } = reclaim
+    ? { archive: reclaim.archive.parsed, warning: "" } : snap.archive().reservations(ledger);
   // Round 40 §11 S2: moved close-note frames keep their id reserved.
   for (const { kind, key } of reservingArchive?.frames ?? []) if (kind === "close-note") noteReservations.add(key.split(".")[0]!);
   const proseReservations = new Map(reservedProseReferences(ledger, reservingArchive).reverse().map((reference) => [reference.id, reference]));
@@ -230,7 +240,6 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   };
   // Round 40 §11 S3: ids an earlier `new` stepped over stay taken even if the
   // prose that cited them is gone.
-  const skippedMarked = skippedMarker(ledger).ids;
   if (wantedId == null) while (Number.isSafeInteger(next)) {
     if (skippedMarked.has(next)) { next++; continue; }
     const cited = unreadableHolding(ledger, String(next), ledger.cited) ?? framedHolding(String(next));
@@ -263,7 +272,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     idText = wantedId;
     // `2` and `2a` are distinct issues, so a suffixed id is always genuinely
     // new; only a bare number at or below the current max can be a reuse.
-    claimsSkipped = /^\d+$/.test(idText) && skippedMarked.has(Number.parseInt(idText, 10));
+    claimsSkipped = reclaim !== undefined;
     reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max && !claimsSkipped;
     if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
     if (isExpunged(ledger, idText)) {
@@ -369,6 +378,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     change: { candidate: lines },
     gate: {
       receipt: `#${idText} new`,
+      ...(reclaim?.guard ? { beforeReplace: reclaim.guard } : {}),
       observeCheck(report, candidate) {
         if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = { ledger: candidate, errors: report.errors };
       },

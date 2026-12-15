@@ -29,6 +29,7 @@ Every entry in `COMMANDS` has one row. The example is the shortest real invocati
 | `split` | [writing.md#split](writing.md#split) | one row per id; bodies are not invented |
 | `prune` | [compaction.md#prune](compaction.md#prune) | remove one kept body, or move it to the archive |
 | `expunge` | [writing.md#expunge](writing.md#expunge) | verified self-contained export and reviewed route relocation |
+| `relate` | [reading.md#explicit-dependencies](reading.md#explicit-dependencies) | add/remove an explicit exact-ID dependency |
 | `sync` | [check-codes.md#sync](check-codes.md#sync) | mechanical drift repairs, `--confirm` |
 | `section` | [compaction.md#section](compaction.md#section) | drop or move one H2/H3 section, retire or restore an appendix H3 layout |
 | `compact` | [compaction.md#compact](compaction.md#compact) | one reviewed plan for every move |
@@ -64,6 +65,7 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `E132` | preview token/file/input mismatch | [concurrency.md#e132](concurrency.md#e132) |
 | `E133` | malformed expunged/skipped marker | [check-codes.md#e133](check-codes.md#e133) |
 | `E134` | invalid required v2 export route or proof | [check-codes.md#e134](check-codes.md#e134) |
+| `E135` | invalid explicit dependency or cycle | [check-codes.md#e135](check-codes.md#e135) |
 | `W201` | body exceeds size limits | [check-codes.md#w201](check-codes.md#w201) |
 | `W202` | short hash pinned in prose | [check-codes.md#w202](check-codes.md#w202) |
 | `W203` | guide points at a missing heading | [check-codes.md#w203](check-codes.md#w203) |

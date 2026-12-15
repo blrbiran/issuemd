@@ -14,16 +14,16 @@
  * verb's own modules.
  */
 import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
-import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../cli-preview.js";
+import { applyToken, readInputBytes, readSetRefusal, type InputFlag, type RunContext } from "../cli-preview.js";
 import { err, type CliResult, type RetryDetail, type RetryReason } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, readArchivedFrame, withArchivePhysicalFacts, type ArchivePhysicalFacts, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { archiveWritesSupported, prepareArchive, readArchivedFrame, withArchivePhysicalFacts, type ArchivePhysicalFacts, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
-import { foldClaims } from "../archive-check-facts.js";
+import { readCapturedArchive, reuseSnapshot } from "./archive-reads.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
   captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
@@ -52,9 +52,13 @@ export interface ArchiveView {
   reservations(ledger?: Ledger): { archive?: ParsedArchive; warning: string };
   /** The ledger's archive as read for a restore, or the problem reading it (`body --from-archive`). */
   readOrProblem(): ArchiveRead;
+  /** Parse the actual bytes already bound by an archive read-set entry. */
+  readCaptured(): ArchiveRead | CliResult;
+  capturedGuard(): NonNullable<CommitOptions["beforeReplace"]>;
+  readForReclaim(): { archive: ArchiveRead; guard: CommitOptions["beforeReplace"] };
   physicalFacts<T>(consume: (facts: ArchivePhysicalFacts) => T, options?: Parameters<typeof withArchivePhysicalFacts<T>>[2]): ReturnType<typeof withArchivePhysicalFacts<T>>;
   /** The next review-round stamp number for an issue, counting its archived rounds (`narrow`). */
-  nextStampSeq(ledger: Ledger, id: string): { seq: number } | { skip: string };
+  nextStampSeq(ledger: Ledger, id: string, prove?: boolean): { seq: number } | { skip: string };
   stampSequences(ledger: Ledger): ReturnType<typeof stampSequenceLookup>;
   /** W201 advice: whether `body --to-archive --keep-latest 1` would take this body. */
   bodyAdvice(id: string, candidate: Ledger, loadSource: () => ArchiveAdviceSource | undefined): string | undefined;
@@ -194,9 +198,16 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
+    readCaptured: () => readCapturedArchive(context, source.loaded.path),
+    capturedGuard: () => ({ verify: () => readSetRefusal(context, true), recheck: () => readSetRefusal(context) }),
+    readForReclaim: () => {
+      const reader = reviewedStampArchive(context, source.loaded.path, true);
+      const read = reader.read();
+      return { archive: read, guard: reader.guard() };
+    },
     physicalFacts: (consume, options) => withArchivePhysicalFacts(source.loaded.path, consume, options),
-    nextStampSeq: (ledger, id) => how.reviewedLedger
-      ? stampSequenceLookup(ledger, (stampArchive ??= reviewedStampArchive(context, source.loaded.path)).read)(id)
+    nextStampSeq: (ledger, id, prove) => how.reviewedLedger
+      ? stampSequenceLookup(ledger, (stampArchive ??= reviewedStampArchive(context, source.loaded.path)).read, prove ? id : undefined)(id)
       : nextStampSeq(ledger, id, file),
     stampSequences: (ledger) => stampSequenceLookup(ledger, () => readArchiveOrProblem(source.loaded.path)),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
@@ -282,25 +293,6 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     archiveNameHint: () => archiveNameHint(file),
     retryPreview: (message, reason, detail) => retryPreview(context, message, reason, detail),
   };
-}
-
-/** The archive as read early, for choosing frames to reuse (moved from archive-edit-plans.ts so that module is pure). */
-export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = false): ReuseSnapshot | undefined {
-  try {
-    // The final prepare still validates all relied-on pointers. Only use this
-    // early snapshot for choosing possible reuse and proving the split.
-    const selection = prepareArchiveForSelection(path);
-    if ("refusal" in selection) return;
-    const { prepared, claimLines } = selection;
-    const frames = prepared.current?.parsed.frames ?? [];
-    if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
-    function* payloadLines() {
-      for (const frame of frames) yield* frame.payload;
-    }
-    const claimed = foldClaims(ledger, claimLines ?? payloadLines(), frames.some(({ kind }) => kind === "close-note"), "reuse");
-    return { prepared, frames, claimed };
-  } catch { /* the final prepare reports the original archive failure */ }
-  return undefined;
 }
 
 /**

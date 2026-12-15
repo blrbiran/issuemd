@@ -127,7 +127,10 @@ export function writeAtomically(
     // Check right before replacing it to keep that window as small as possible.
     // (On Windows the check runs again before every retry of the rename.)
     const refused = replaceFile(temp, path, () => {
-      if (verifyDependencies && !verifyDependencies()) return { ok: false as const, lockLost: true as const };
+      if (verifyDependencies) {
+        testStage("ledger-only-before-replace");
+        if (!verifyDependencies()) return { ok: false as const, lockLost: true as const };
+      }
       const now = currentFile(path);
       if (!now?.isFile() || !sameSnapshot(expected, now) || currentSha(path) !== expected.sha256) return { ok: false as const, stale: true as const };
       if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };

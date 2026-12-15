@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
+import { operationDigest } from "../../src/preview-operation.js";
 import { canonical, tempDir, writer } from "../kit.js";
 
 const fixture = writer(tempDir("issuemd-criteria-item-"));
@@ -21,6 +22,37 @@ async function edit(file: string, flags: string[], wanted: { index: number; befo
   expect(applied.code).toBe(0);
   expect(JSON.parse(applied.stdout).criteriaItemChange).toEqual(wanted);
 }
+
+test("adding or setting a pasted list item keeps only the target list marker", async () => {
+  const file = make(list);
+  await edit(file, ["--add-item", "99) 粘贴新增"], { index: 5, after: "粘贴新增" });
+  await edit(file, ["--set-item", "2", "--item-text=- 粘贴替换"], { index: 2, before: "重复", after: "粘贴替换" });
+  expect(await items(file)).toEqual(["甲 ； 分号", "粘贴替换", "重复", "尾项", "粘贴新增"]);
+  expect(readFileSync(file, "utf8")).toBe(canonical.replace(original, list.replace("2. 重复", "2. 粘贴替换") + "\n5. 粘贴新增"));
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
+});
+
+test("a prefixed item does not apply with the old operation digest", async () => {
+  const file = make(list);
+  const arg = "- 同一参数，新语义";
+  const argv = ["criteria", file, "2", `--add-item=${arg}`, "--json"];
+  const result = await run([...argv, "--dry-run"]);
+  expect(result.code).toBe(0);
+  const pre = JSON.parse(result.stdout);
+  const legacy = pre.ifUnchanged.slice(0, -16) + operationDigest("criteria", ["2"], { "add-item": [arg] });
+  expect((await run([...argv, "--if-unchanged", legacy])).code).toBe(4);
+  expect(readFileSync(file, "utf8")).toBe(canonical.replace(original, list));
+  expect((await run([...argv, "--if-unchanged", pre.ifUnchanged])).code).toBe(0);
+});
+
+test("an empty or nested Markdown item is ambiguous; escaped literals are not", async () => {
+  const file = make(original);
+  for (const arg of ["- ", "1. - 内容", "- - -", "---", "***", "___", "- ---"]) {
+    expect((await run(["criteria", file, "2", "--add-item=" + arg, "--dry-run"])).code).toBe(2);
+  }
+  await edit(file, ["--add-item", "1\\. 保留文字编号"], { index: 2, after: "1\\. 保留文字编号" });
+  expect(readFileSync(file, "utf8")).toContain("1. 1\\. 保留文字编号");
+});
 
 test("criteria item edits bind JSON order and preserve unselected bytes through a numbering gap", async () => {
   const file = make(list);

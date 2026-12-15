@@ -24,6 +24,7 @@ import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { liveSectionRefusal, retirementSlotRefusal, type RetirementTransition } from "./section-retirement-guard.js";
+import { relationTransitionRefusal } from "./issue-relations.js";
 import type { RetirementArchiveDependency } from "./write/retirement-dependency.js";
 import { createLockFile, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
 import type { ArchivePreview, ArchiveReceiptFacts } from "./write/types.js";
@@ -155,6 +156,7 @@ export type CommitOptions = {
   retirementArchive?: RetirementArchiveDependency;
   sectionTransfer?: ReadonlySet<number>;
   neutralSectionClaims?: true;
+  relationBlock?: readonly string[]; // Exact preamble bytes an authorized relate operation may install.
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
     /** Existing errors a verb is allowed to resolve intentionally. */
@@ -299,7 +301,7 @@ function gateCandidateIn(
   loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, retirement, sectionTransfer, neutralSectionClaims }: CommitOptions,
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, retirement, sectionTransfer, neutralSectionClaims, relationBlock }: CommitOptions,
 ): GatedCandidate | CliResult {
   const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -307,8 +309,8 @@ function gateCandidateIn(
   if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
   const parsed = candidateParse?.content === content ? candidateParse.parsed : parseLedger(content);
   const source = loaded.normalized?.content === loaded.doc.text ? loaded.normalized.parsed : parseLedger(loaded.doc.text);
-  const retired = retirementSlotRefusal(source, parsed, retirement);
-  if (retired) return retired;
+  const protectedSlots = retirementSlotRefusal(source, parsed, retirement) ?? relationTransitionRefusal(source, parsed, relationBlock);
+  if (protectedSlots) return protectedSlots;
   // The marker guard (spec §15.6): a write that loses an evidence or section
   // marker leaves its frames unreachable while check stays green. Every verb
   // passes here; only an explicit allowance lets one through.

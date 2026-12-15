@@ -17,6 +17,7 @@
 if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { relationView } from "../issue-relations.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
@@ -376,6 +377,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.list.usage}\n`, 2);
   }
+  if (v.relations && (!v.json || v["ids-only"])) return err("issuemd list: --relations requires --json and cannot be combined with --ids-only\n", 2);
   if (v["ids-only"]) {
     if (!v.json) return err("issuemd list: --ids-only requires --json\n", 2);
     if (v["with-body"] || v.fields != null || v.expand) {
@@ -502,7 +504,11 @@ function cmdList(rest: string[], v: Values): CliResult {
         `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`;
     }
   }
+  const dependencies = v.relations ? relationView(ledger) : undefined;
+  const brokenGraph = dependencies?.problems.find(({ cause }) => cause === "format" || cause === "cycle");
+  if (brokenGraph) return err(`issuemd list: E135 at L${brokenGraph.line}: ${brokenGraph.message}; see 'issuemd check FILE'\n`, 3);
   if (v.json) {
+    const selected = dependencies ? new Set(rows) : undefined;
     const unreadableRows = ledger.unreadable
       .filter((row) => table === "all" || row.table === table || row.table === "stray")
       .map(({ line, reason, ids }) => ({ line, reason, ...(ids ? { ids: ids.map(spanText) } : {}) }));
@@ -515,13 +521,20 @@ function cmdList(rest: string[], v: Values): CliResult {
         rowCount: rows.length,
         issueCount: issues.reduce((sum, issue) => sum + issue.count, 0),
         issues,
+        ...(dependencies ? {
+          relations: dependencies.edges.map(({ from, to }) => ({ from, to, kind: "depends-on",
+            fromState: dependencies.nodes.get(from)!.state, toState: dependencies.nodes.get(to)!.state })),
+          relationNodes: [...dependencies.nodes.values()].map(({ id, state, row }) => ({ id, state,
+            ...(row ? { status: row.status, priority: row.priority, summary: row.summary, row: rowIds(row) } : {}),
+            selected: !!row && selected!.has(row) })),
+        } : {}),
         ...(unreadableRows.length ? { unreadableRows } : {}),
         ...citedRowsField(ledger),
         ...diagnosticsField(report.errors, report.warnings),
       },
       "pretty",
     );
-    return { code: rows.length === 0 ? 1 : 0, stdout: body, stderr: stderr + cutNote };
+    return { code: rows.length === 0 && !dependencies ? 1 : 0, stdout: body, stderr: stderr + cutNote };
   }
   if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
   const text = (list: ListedIssue[]) => list.map(formatListedIssue).join("\n") + "\n";

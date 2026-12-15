@@ -15,7 +15,7 @@ import { legacySectionPointers, resolveLiveSections, sectionClaimInventory } fro
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
-import { scanFences } from "./scan.js";
+import { isThematicBreak, scanFences } from "./scan.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds
 // (spec §5.1 as revised by §15.3/§15.4/§15.9). This is the only place the
@@ -217,7 +217,6 @@ function reviewHeadOrder(label: string, line: string): RoundOrder | undefined {
 const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
 /** §15.10: a line of only whitespace is blank. */
 const isBlank = (line: string) => line.trim() === "";
-const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 /**
  * Blank lines and thematic breaks (`---`, `* * *`) at a block's tail stay in
  * the ledger. A break counts only below a blank line (or another break): with
@@ -226,9 +225,9 @@ const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3
 function isTailSeparator(lines: readonly string[], at: number): boolean {
   const line = lines[at]!;
   if (isBlank(line)) return true;
-  if (!THEMATIC_BREAK.test(line)) return false;
+  if (!isThematicBreak(line)) return false;
   const above = lines[at - 1];
-  return above !== undefined && (isBlank(above) || THEMATIC_BREAK.test(above));
+  return above !== undefined && (isBlank(above) || isThematicBreak(above));
 }
 
 function managedReason(lines: string[]): string | undefined {
@@ -770,7 +769,7 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs
   const groups: RoundBlock[][] = [];
   for (const block of [...moving].sort((a, b) => a.from - b.from)) {
     const last = groups.at(-1)?.at(-1);
-    const joins = last !== undefined && ledger.lines.slice(last.to, block.from).every((line) => isBlank(line) || THEMATIC_BREAK.test(line));
+    const joins = last !== undefined && ledger.lines.slice(last.to, block.from).every((line) => isBlank(line) || isThematicBreak(line));
     if (joins) groups.at(-1)!.push(block);
     else groups.push([block]);
   }

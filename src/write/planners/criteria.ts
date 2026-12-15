@@ -7,7 +7,7 @@ import { type Diagnostic, parseLedger } from "../../ledger.js";
 import { editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, replaceCell } from "../../ledger-edit.js";
 import { criteriaLoss, needsFullToken, type CriteriaLoss } from "../text.js";
 import { criteriaLossReport, criteriaReview } from "../criteria-effect.js";
-import { insertNarrowReviewNote, reviewNoteLanded } from "../review-note.js";
+import { insertNarrowReviewNote, reviewNoteLanded, type ReviewNoteDraft } from "../review-note.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
 import { malformedStatusMessage, statusChoices } from "../../statuses.js";
@@ -84,15 +84,14 @@ type NarrowInput = {
   lines?: string[];
   /** criteriaInput's note (a flat value split into items). */
   note?: string;
-  /** The review note's lines, already validated; empty for none. */
-  noteLines: string[];
-  /** The note's leading label, when its first line opens with one. */
-  authorLabel?: string;
+  /** Validated review text and optional authored heading, empty when omitted. */
+  review: ReviewNoteDraft;
   status?: string;
 };
 
 export const planNarrow: Planner<NarrowInput> = (snap, input) => {
-  const { idText, noteLines, authorLabel, status } = input;
+  const { idText, review, status } = input;
+  const { lines: noteLines, authorLabel, copiedStamp } = review;
   const { file } = snap;
   const { loaded, ledger, warnings: baselineWarnings } = snap.source;
   const found = perIdRow("narrow", ledger, idText);
@@ -140,8 +139,8 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   let addedLabel: string | undefined;
   if (noteLines.length > 0) {
     const dates = snap.dates();
-    const inserted = insertNarrowReviewNote(lines, editedBlock, noteLines, authorLabel, criteria === undefined,
-      () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText));
+    const inserted = insertNarrowReviewNote(lines, editedBlock, review, criteria === undefined,
+      () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText, copiedStamp));
     if ("code" in inserted) return inserted;
     if (inserted.stampNote) stampNote = `note: #${idText} round not stamped: ${inserted.stampNote}; its order falls back to the label\n`;
     lines = inserted.lines;

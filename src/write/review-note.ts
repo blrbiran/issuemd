@@ -1,51 +1,70 @@
 import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
+import { classifyLabel } from "../compaction.js";
 import { bodyLabels, criteriaOccurrencesFromLabelBlocks, insertBlock, isCriteriaLabel, labelBlocksIn, trimBlank } from "../ledger-edit.js";
+import { stripSeqStamp, visibleStamp } from "../round-stamp-syntax.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 
+export type ReviewNoteDraft = { lines: string[]; authorLabel?: string; copiedStamp?: true };
+const explicitReview = /^(?:复核|复测|复跑)(?:记录)?(?:(?:（[^）]+）)|(?:\([^()]+\)))?(?: [1-9]\d*)?$/u;
+const isReview = (label: string) => {
+  const kind = classifyLabel(label, false);
+  return kind !== "stop" && kind !== "continue" && (explicitReview.test(label) ||
+    kind === "round" && /^(?:第[\d零〇一二两三四五六七八九十百 ]+轮|\d{4}-\d{2}-\d{2})[ ：:·-]*(?:复核|复测|复跑)/u.test(label));
+};
+const reviewExample = "use plain text or a review heading such as **复核记录（2026-12-15 CLI 配对）**";
+
 /** Validate the paragraph without guessing at authored label boundaries. */
-export function reviewNoteInput(lines: string[], reviewOnly: boolean) {
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
+export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNoteDraft | ReturnType<typeof err> {
+  const firstRaw = lines[0];
+  const strip = firstRaw === undefined ? undefined : visibleStamp(firstRaw) && stripSeqStamp(firstRaw);
+  const stripLabel = strip ? labelBlocksIn([strip])[0]?.label : undefined;
+  const copiedStamp = !!stripLabel && isReview(stripLabel);
+  const draft = copiedStamp ? [strip as string, ...lines.slice(1)] : lines;
+  for (let index = 0; index < draft.length; index++) {
+    const line = draft[index]!;
     const label = index > 0 ? [...bodyLabels([line], 1, 1)][0]?.label : undefined;
-    const heading = /^ {0,3}#{1,2}(?:\s|$)/.test(line) || (reviewOnly && /^ {0,3}#{3,6}(?:\s|$)/.test(line));
+    const heading = /^ {0,3}#{1,2}(?:\s|$)/.test(line) || ((reviewOnly || copiedStamp) && /^ {0,3}#{3,6}(?:\s|$)/.test(line));
     const kind = label ? `a **${label}** label` : heading ? "a heading" : /<!--|-->/.test(line) ? "an HTML comment delimiter" : undefined;
     if (kind) {
       const snippet = line.trim().slice(0, 40);
       return err(`issuemd narrow: --note has ${kind} at input L${index + 1}: '${snippet}'; only its first line may be a **label**\n`, 2);
     }
   }
-  const first = lines.length > 0 ? labelBlocksIn([lines[0]!])[0] : undefined;
+  const first = draft.length > 0 ? labelBlocksIn([draft[0]!])[0] : undefined;
   if (first && isCriteriaLabel(first.label)) {
     return err(`issuemd narrow: --note may not open with the criteria label **${first.label}**; use a review label such as **复核记录**\n`, 2);
   }
-  if (!reviewOnly) return { lines, ...(first ? { authorLabel: first.label } : {}) };
-  if (first && !/^(?:复核|复测|复跑)(?:记录)?(?:（\d{4}-\d{2}-\d{2}）(?: \d+)?)?$/u.test(first.label)) {
-    return err("issuemd narrow: for a review without changing criteria, pass the note as plain text or use a review heading\n", 2);
+  if (reviewOnly && first && !isReview(first.label)) {
+    return err(`issuemd narrow: for a review without changing criteria, ${reviewExample}\n`, 2);
   }
-  const payload = first ? [first.inline, ...lines.slice(1)] : lines;
-  if (!payload.some((line) => line.trim())) return err("issuemd narrow: a review without changing criteria needs a nonblank note\n", 2);
-  return { lines: payload };
+  const payload = first ? [reviewOnly || copiedStamp ? first.inline : draft[0]!.replace(/^ {0,3}\*\*[^*]+\*\*[ \t]*[:：]?[ \t]*/u, ""), ...draft.slice(1)] : draft;
+  if ((reviewOnly || copiedStamp) && !payload.some((line) => line.trim())) return err("issuemd narrow: a review without changing criteria needs a nonblank note\n", 2);
+  return { lines: payload, ...(first ? { authorLabel: first.label } : {}), ...(copiedStamp ? { copiedStamp: true } : {}) };
 }
 
 export function insertNarrowReviewNote(
-  lines: string[], block: { line: number; end: number }, note: string[], authorLabel: string | undefined,
+  lines: string[], block: { line: number; end: number }, draft: ReviewNoteDraft,
   reviewOnly: boolean, today: () => string, next: Parameters<typeof stampWrittenRound>[3],
 ) {
+  const { lines: note, authorLabel, copiedStamp } = draft;
   const body = lines.slice(block.line - 1, block.end);
   const labels = [...bodyLabels(body, 1, body.length)];
   const canonical = labels.find(({ label }) => isCanonicalCriteriaLabel(label));
   if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
   const used = new Set(labels.map(({ label }) => label));
-  const label = authorLabel && !used.has(authorLabel) ? authorLabel : unusedReviewLabel(`复核记录（${today()}）`, used);
-  // The historical criteria-replacement mode keeps the author's own label.
-  const text = authorLabel ? note[0]!.replace(/^ {0,3}\*\*[^*]+\*\*[ \t]*[:：]?[ \t]*/u, "") : note[0];
+  const label = authorLabel && !used.has(authorLabel) ? authorLabel
+    : authorLabel && (reviewOnly || copiedStamp) ? unusedReviewLabel(authorLabel.replace(/ [1-9]\d*$/u, ""), used)
+      : unusedReviewLabel(`复核记录（${today()}）`, used);
   const at = canonical ? block.line - 1 + canonical.line : bodyContentEnd(lines, block.line, block.end) + 1;
-  const inserted = insertBlock(lines, at, [`**${label}**：${text}`, ...note.slice(1)]);
+  const inserted = insertBlock(lines, at, [`**${label}**：${note[0] ?? ""}`, ...note.slice(1)]);
   const grown = inserted.length - lines.length;
   const stamped = stampWrittenRound(inserted, { from: block.line - 1, to: block.end + grown },
     { from: at - 1, to: at - 1 + grown }, next, today);
+  if (copiedStamp && !stamped.lines.slice(at - 1, at - 1 + grown).some(visibleStamp)) {
+    return err(`issuemd narrow: cannot assign a fresh review stamp: ${stamped.note ?? "no provable review head"}; nothing written\n`, 3);
+  }
   return { lines: stamped.lines, label, at, stampNote: stamped.note };
 }
 

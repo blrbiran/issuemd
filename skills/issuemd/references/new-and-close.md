@@ -1,6 +1,6 @@
 # New + close: the short path
 
-Part of the issuemd skill; [SKILL.md](../SKILL.md) rules apply; more: [writing.md](writing.md).
+Part of the [issuemd skill](../SKILL.md); see [writing](writing.md). Preview: diff on stdout, `next:` on stderr’s last line; scripts read `--json.nextCommand`.
 
 <a id="new"></a>
 **New.** Write the text *under* the heading (never `### Issue N:`), one label per block, criteria last:
@@ -20,7 +20,7 @@ Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--
 
 ```bash
 issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, next: …
-# Apply the preview by running its printed next: command.
+# Run that next: command.
 ```
 
 - A prose body is backed up to `<stem>.archive.md` beside the ledger first; `reopen` restores it. On `note: created <stem>.archive.md`, commit that file with the ledger.

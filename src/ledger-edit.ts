@@ -21,6 +21,7 @@ import { spliceLines } from "./splice-lines.js";
 import { shellQuote } from "./cli-text.js";
 import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
+import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
 export { endsInFence, fencedAfter, fencedLines } from "./scan.js";
 
 // ---- cells -------------------------------------------------------------
@@ -1561,7 +1562,7 @@ export type CriteriaItemMutation = { kind: "add"; text: string } |
   { kind: "set"; index: number; text: string } | { kind: "remove"; index: number };
 export type CriteriaItemChange = { index: number; before?: string; after?: string };
 
-const RAW_CRITERIA_ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+)(\S(?:.*?\S)?)([ \t]*)$/;
+const RAW_CRITERIA_ITEM = new RegExp(String.raw`^( {0,3})(${CRITERIA_ITEM_MARKER})([ \t]+)(\S(?:.*?\S)?)([ \t]*)$`);
 const projectedItems = (blocks: LabelBlock[]) =>
   criteriaItemsFromOccurrences(currentCriteriaOccurrences(criteriaOccurrencesFromLabelBlocks(blocks))) ?? [];
 const itemText = (text: string) => text.replace(/\s+/g, " ").trim();

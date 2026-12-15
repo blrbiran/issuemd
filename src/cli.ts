@@ -19,7 +19,7 @@
  *   3  ledger validation failed
  */
 import { parseIfUnchanged, retryResult } from "./cli-token.js";
-import { findDashPatternHint, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
+import { findDashPatternHint, INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
 import { editDistance, knownOptionFor, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
 import { shellQuote } from "./cli-text.js";
@@ -247,6 +247,11 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       );
       return values.json && allowed.includes("json") ? renderEnvelope(command, refusal, "read") : refusal;
     }
+    const stdin = INPUT_FLAGS.filter((flag) => values[flag] === "-");
+    if (stdin.length > 1) {
+      const refusal = err(`issuemd ${command}: ${stdin.map((flag) => `--${flag}`).join(" and ")} both read stdin; use '-' for only one input and a regular file for the other\n`, 2);
+      return values.json && allowed.includes("json") ? renderEnvelope(command, refusal, "write", envelopeId(command, positionals[2])) : refusal;
+    }
   }
   const mode = commandMode(head, values.id != null);
   const isWrite = mode === "write";
@@ -258,10 +263,9 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const gates = "tokens" in parsed ? parsed.tokens.filter((token) => token.kind === "option" && token.name === "if-unchanged") : [];
   const hasReviewed = gate?.reviewedEffect != null || gates.length > 1 && gates.some((token) =>
     token.kind === "option" && token.value != null && parseIfUnchanged(token.value.toLowerCase())?.reviewedEffect != null);
-  const reviewOnlyNarrow = head === "narrow" && gate?.reviewedEffect?.version === "r1" &&
-    values.criteria == null && values["criteria-file"] == null && values.status == null &&
+  const narrowReview = head === "narrow" && gate?.reviewedEffect?.version === "r1" &&
     (values.note != null || values["note-file"] != null);
-  if (hasReviewed && (gates.length !== 1 || (!reviewOnlyNarrow && (head !== "body" || values["body-file"] == null)) ||
+  if (hasReviewed && (gates.length !== 1 || (!narrowReview && (head !== "body" || values["body-file"] == null)) ||
       values["if-plan"] != null || values["dry-run"] || values.confirm)) {
     const refusal = retryResult("issuemd: a reviewed body token applies only to its ordinary body write; re-run --dry-run\n", { reason: "plan-changed", snapshot: null });
     return isWrite && values.json ? renderEnvelope(head, refusal, "write") : withRetrySnapshot(refusal);
@@ -335,6 +339,8 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       return (await closeVerbs()).cmdSection(context, positionals.slice(1), values);
     case "sync":
       return (await import("./commands/sync.js")).cmdSync(context, positionals.slice(1), values);
+    case "relate":
+      return (await import("./commands/relations.js")).cmdRelate(context, positionals.slice(1), values);
     case "compact":
       return (await closeVerbs()).cmdCompact(context, positionals.slice(1), values);
     case "archive":

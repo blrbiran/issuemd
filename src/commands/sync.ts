@@ -16,6 +16,7 @@ import { archiveWritesSupported } from "../archive-file.js";
 import { planRepairExport, repairExportVerb, repairPreviewOnly } from "../expunge-repair.js";
 import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { planSyncStatusAdd } from "../write/planners/status-add.js";
+import { planSyncSkipped } from "../write/planners/skipped.js";
 import { validStatusName } from "../statuses.js";
 import type { Planner, PlannerInput } from "../write/types.js";
 
@@ -41,6 +42,19 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   const file = rest[0];
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
+  }
+  if (v.skipped) {
+    const verb = "issuemd sync --skipped";
+    if (Object.keys(v).some((option) => !["skipped", "ids", "dry-run", "if-unchanged", "json"].includes(option))) {
+      return err(`${verb}: record known unused IDs on its own\n`, 2);
+    }
+    const selected = v.ids && parseIdRanges(v.ids.join(","));
+    if (!selected) return err(`${verb}: --ids needs an explicit bounded comma list or ranges, e.g. 1-10,15\n`, 2);
+    if (v["dry-run"] && context.gate) return err(`${verb}: choose --dry-run or --if-unchanged\n`, 2);
+    context.operation = operationDigest("sync", [], { ...v, ids: [formatIdRanges(selected)] });
+    return executeWrite(context, file, !!v["dry-run"], {
+      ...previewRequired(needsPreview(verb), needsFullToken(verb, "known unused IDs")), readSet: () => archiveReadSet(file),
+    }, planSyncSkipped, { selected });
   }
   if (v["repair-export"] !== undefined) {
     const [id] = v["repair-export"];

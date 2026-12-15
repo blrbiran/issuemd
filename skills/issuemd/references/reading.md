@@ -119,6 +119,17 @@ Use `--body-only` when you need text ready for `--body-file`. For an open issue 
 
 A multi-id row may keep one body under any of its ids (a comma row under any listed id, a range row under any id it covers). `show` still finds it for the other ids, but says so: `body.id` is the issue the text belongs to, `body.inherited: true` marks a borrowed body, `criteriaFrom` names the owner, and text mode prints `note: the body shown belongs to #N`. `check` still reports E102 for an id with no body of its own.
 
+<a id="explicit-dependencies"></a>
+## Explicit dependencies
+
+`issuemd relate FILE 2 --depends-on 8 --dry-run` previews an edge meaning **#2 depends on #8**. Apply the full S-I; add `--remove` to remove that precise edge. New edges require exact, live IDs and may not create a cycle. Closing, reopening and retiring issues do not erase their edges. A retired endpoint is not the same as a missing one.
+
+```bash
+issuemd list FILE --all --json --relations | node scripts/dependency-graph.mjs | dot -Tsvg -o dependencies.svg
+```
+
+Run the example from the issuemd checkout (or copy the script beside your project). Graphviz is optional and is not part of issuemd. `--relations` adds `relations` and `relationNodes` to the same `snapshot`; it does not require `--expand` and works with large shared rows. Status and priority filters apply to rows; edges stay visible, and their exact endpoints say whether they were selected. A damaged block or cycle is refused; see E135 in `check --json`. Edges come only from `relate`, not prose `#ID` references or priority.
+
 ## Read an orphaned section frame
 
 When `check --json` lists a section in `archive.orphanFrames`, use its `key` and full `sha256`:

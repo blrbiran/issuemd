@@ -27,6 +27,9 @@
 import { testStage } from "./io.js";
 import { noteProjection } from "./ledger-facts.js";
 
+const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+export const isThematicBreak = (line: string): boolean => THEMATIC_BREAK.test(line);
+
 export const HTML_BLOCK_TAGS = new Set([
   "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col", "colgroup",
   "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form",

@@ -14,6 +14,9 @@ import { reviewNoteInput } from "../write/review-note.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { readBodyFile, readCriteriaFile } from "./write-shared.js";
+import { operationDigest } from "../preview-operation.js";
+import { retryPreview } from "../cli-token.js";
+import { CRITERIA_ITEM_MARKER } from "../criteria-list-item.js";
 
 const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
 
@@ -83,7 +86,7 @@ function criteriaInput(context: RunContext, v: Values, verb: "criteria" | "narro
   return { lines, ...(note ? { note } : {}) };
 }
 
-const LIST_ITEM_ANY = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+const LIST_ITEM_ANY = new RegExp(String.raw`^ {0,3}(?:${CRITERIA_ITEM_MARKER})[ \t]+\S`);
 
 function parseLabelLineSafe(line: string): boolean {
   // Mirrors the reader's label grammar closely enough to refuse a label line
@@ -99,8 +102,10 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   if (item) {
     if ("code" in item) return item;
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
+    // A pre-upgrade preview of a pasted marker described a different physical line.
+    if (item.prefixed && context.operation != null) context.operation = operationDigest("criteria-item-prefix-v1", [context.operation], {});
     return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview("issuemd criteria item edit:"),
-      needsFullToken("issuemd criteria", "item edit")), planCriteria, { idText, edit: { item } });
+      needsFullToken("issuemd criteria", "item edit")), planCriteria, { idText, edit: { item: item.mutation } });
   }
   if (file != null && idText != null && rest.length === 2) {
     const inputRefusal = checkPreviewInputs(context, file, "criteria", v, "criteria-file");
@@ -138,9 +143,15 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
     if ("code" in read) return read;
     noteLines = trimBlank(read.lines);
   }
+  if ((v.note != null || v["note-file"] != null) && !noteLines.some((line) => line.trim() !== "")) {
+    return err(`issuemd narrow: --${v.note != null ? "note" : "note-file"} is empty; supply a nonblank note or omit that option\n`, 2);
+  }
   const review = reviewNoteInput(noteLines, !replacing);
   if ("code" in review) return review;
-  return executeWrite(context, file, !!v["dry-run"], replacing ? UNGUARDED : { ...UNGUARDED, reviewedLedger: true }, planNarrow, {
-    idText, ...input, noteLines: review.lines, authorLabel: review.authorLabel, status: v.status,
+  if (replacing && !review.copiedStamp && context.gate?.reviewedEffect) {
+    return retryPreview(context, "issuemd narrow: this reviewed token needs the original review input; re-run --dry-run\n", "plan-changed");
+  }
+  return executeWrite(context, file, !!v["dry-run"], replacing && !review.copiedStamp ? UNGUARDED : { ...UNGUARDED, reviewedLedger: true }, planNarrow, {
+    idText, ...input, review, status: v.status,
   });
 }

@@ -10,6 +10,7 @@ import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseI
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
+import { relationDiagnostics } from "./issue-relations.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
@@ -1425,8 +1426,8 @@ if (missing.length > 0) {
   warnings.push({
     code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
     ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
-    message: `ids missing from the tables: ${shown} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; ` +
-      `if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`,
+    message: `ids missing from the tables: ${shown} (not expunged); leave uncertain gaps advisory or restore deleted rows. ` +
+      `For confirmed unused IDs, run 'issuemd sync FILE --skipped --ids LIST --dry-run'; --expunged retires the ids for good`,
   });
 }
 }
@@ -1511,6 +1512,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     warnings: parsed.warnings.map((diagnostic) => ({ ...diagnostic })),
   };
   const { rows, errors, warnings } = ledger;
+  for (const diagnostic of relationDiagnostics(parsed)) errors.push(diagnostic);
   const checkSource = options.archiveSource ?? (options.archive?.parsed && !options.archive.problem ? materializedSource(options.archive) : undefined);
   const open = flatten(rows.open);
   const closed = flatten(rows.closed);
