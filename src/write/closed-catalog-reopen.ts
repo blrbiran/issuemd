@@ -8,6 +8,7 @@ import { finalizeCandidate, type EditSource } from "../edit-plan.js";
 import { findRow } from "../ledger-read.js";
 import { planReopenCandidate } from "../reopen-workflow.js";
 import { shellQuote } from "../cli-text.js";
+import { perIdRefusal } from "./refusals.js";
 
 /** Prepare the ownership transfer in the verified descriptor scope. No ledger
  * or archive mutation happens here; publication must install the residual
@@ -16,6 +17,8 @@ export function prepareClosedCatalogReopen(source: EditSource, archive: ArchiveP
   const { ledger, loaded } = source;
   const found = findRow(ledger, id);
   if (found?.table !== "closed") return { problem: `#${id} is not a closed issue` };
+  const sharedRow = perIdRefusal("reopen", id, found);
+  if (sharedRow) return { problem: sharedRow.stderr.trimEnd() };
   const { active, legacy, problems } = resolveClosedIssueArchiveClaims(ledger, archive, new Set([id]));
   if (problems.length) return { problem: problems[0]!.problem };
   const claim = active.get(id);

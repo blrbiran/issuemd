@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-16，见「闭项目录布局验证与命令纠错」；旧轮分诊保留作历史记录。
+最近更新：2026-12-16，见「关单保真、真实目录复开与附录修复」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,7 +37,18 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## 闭项目录布局验证与命令纠错（2026-12-16，最新）
+## 关单保真、真实目录复开与附录修复（2026-12-16，最新）
+
+- **集成未完成，先现查。** 阶段工作在 `session/close-fidelity-appendix-20261216`。`main` 与远端尚未接收本轮改动；接手查 `git status -sb`、`git ls-remote --heads origin main`、`git rev-list --left-right --count origin/main...main`，用 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 核对实际提交。本机全局 CLI 留原已验证构建，未发包。本轮测试者台账只读，前后 SHA 一致；由测试者按证据更新状态。
+- **本轮代码。** [独审规格](../superpowers/specs/2026-12-16-close-fidelity-and-appendix-repair-design.md) · [实施计划](../superpowers/plans/2026-12-16-close-fidelity-and-appendix-repair.md)。默认 close 复用无备份复开渲染，以逐行比较决定是否可省略备份；嵌套围栏、行内空白和历史注释不再静默折叠。已知平台不支持伴档写时保留内联，外部归档故障零写。带预演的默认存储选择要求完整 S-I；已经关闭的条目更正不绑定无关平台策略。单条和批量使用同一规则，保留显式 `--keep-body` 与 `--drop-body`。
+- **#385/#328 仍部分解决。** 目录准备使用真实复开候选，不用伪造 Issue 标题；用正式活动证据归属验证遮蔽和物理身份，判据更新移动坐标也能验证，同描述符读回混合的旧式外移判据；共用普通复开的共享闭表行拒绝，避免内部候选移除同一行的其他编号。CLI 生产写禁令不变；不选择 Packed16，不启用迁移，不为 #328 另做压缩。继续等三份精确配套伴档和可验证的旧写者拒写。
+- **#372 / W284。** `sync FILE --appendix-strays --dry-run` 原位包装所有可证明安全的游离区间；`appendixStrays.wrapped`／`skipped` 显示理由，危险 H4、受管块和未闭合 Markdown 分开跳过，完整 S-I 一笔应用。诊断和修复共用区间模型，验证真实 H3 的范围，不外移或删除原文；密集 diff 使用经过验证的插入位置，不误呈现整片删除。#359 既有退休和恢复不变。
+- **黄金安装待明确确认。** [逐例审计汇总](../superpowers/specs/2026-12-16-close-fidelity-golden-migration.json)。独立候选 `.superpowers/sdd/2026-12-16-close-fidelity-and-appendix-repair/audited-ship.json.gz`保留 11,326 条记录，261 例／306 平台差分，96 个持久效果验证保留精确原文，41 次受审拒绝零写。以同轮隔离构建成功回放独立候选 10,957/10,957；默认 `golden/corpus.json.gz` 保持原摘要，不能把候选绿当默认绿。获准后先备份原件并按汇总核验两份 SHA，再安装并运行 `node scripts/golden.mjs verify .dist-close-complete`（不带 `--corpus`，验证真正的默认入口）；只有通过才快进本地 `main`、备份后重建全局 CLI，另按接手会话确认权限推送并查同提交 Linux／原生 Windows CI。
+- **本机门禁。** 隔离构建 `.dist-close-complete` 的 `npm run typecheck` 通过；`TZ=UTC ISSUEMD_REQUIRE_BASE=1 ISSUEMD_BUILD_DIR=.dist-close-complete bun test tests` **3,528 通过 / 3 跳过 / 0 失败**。Windows 策略定向 **278 通过 / 87 跳过 / 0 失败**，不是原生 CI。开工前的冻结基线曾在 `/dev/fd` 符号链接用例失败，单文件循环 48/48；另一次并行全量运行的写执行器钩子超时，单文件重跑及最终串行全量通过。未为波动放宽超时或删除用例。
+- **性能。** macOS / Node 24 同本机旧 `.dist-test` 对照，标准四类四档增长和回退门禁均通过（17,600 项 `check` / `list` / `close-dry` / `body-all-open` 中位 898 / 740 / 2,075 / 836 ms）。密集 W284 合成预演与本轮原 Myers 路径对照：2,048 区间时不再把 18,422 行未改原文显示为删除，diff 790,922 → 335,724 B，三次交替中位 340 → 309 ms。只代表此合成预演与常规增长检查，不外推到生产迁移或原生 Windows。
+- **分诊。** #313/#124 的关单保真残留待主线验收后给测试者复测，不替测试者写状态。#308 保留有界 r3，不引入通用 v4；真实并发受阻先保留原预演和回执。#366 在上轮主线已可复测。不要用本机不齐的归档判断原档丢失。
+
+## 闭项目录布局验证与命令纠错（2026-12-16，历史）
 
 - **集成与 CI。** 本轮已快进合入本地 `main`，本次交接现查远端 `main` 与本地是同一提交。该提交的 [CI](https://github.com/blrbiran/issuemd/actions/runs/49598086777) 中原生 Windows `windows` 已通过，Linux `test` 查询时仍在运行。接手现查 `git status -sb`、`git ls-remote --heads origin main`、`git rev-list --left-right --count origin/main...main`，按 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 核对实际提交；交接文档后续提交不沿用旧 CI 状态。全局链接的 `issuemd` 已从合入后的干净 `main` 重建，旧构建保留在 `.superpowers/sdd/2026-12-16-cli-recovery/dist-backup.QsZOrs1X/dist`。开发版 `0.2.0` 未发包。测试者台账仍只读，本轮哈希前后一致。
 - **#385/#328：完成实验，生产仍部分。** [独审规格](../superpowers/specs/2026-12-16-catalog-evaluation-and-cli-recovery-design.md) · [可复现测量与边界](../superpowers/specs/2026-12-16-catalog-evaluation-results.md) · [计划](../superpowers/plans/2026-12-16-closed-catalog-evaluation.md)。`node scripts/closed-catalog-bench.mjs .dist-test --rounds 6` 比较平面、二叉 Patricia 与 16 路紧凑页，保留实际历史前缀并逐条验物理发布字节。512 条复核的可达控制量 434,647 → 44,970 B，累计伴档 1,444,650 → 1,130,758 B，准备＋发布 71.4 → 53.4 ms；另带约 8 MiB 无关载荷 106.8 → 89.5 ms。本机合成归档发布器测量，不含 CLI 全链或持久布局验收；紧凑页历史不可达字节更多、单行超过当前 256 B，作为后续候选，不定持久格式。独审后结构回放验证了实际拼装的 64 个属主及 512 个原始精确帧身份。

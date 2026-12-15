@@ -45,13 +45,13 @@ function prepare(file: string, id: string) {
   return withArchivePhysicalFacts(file, (archive) => prepareClosedCatalogReopen({ loaded, ledger, errors: ledger.errors, warnings: ledger.warnings }, archive, id));
 }
 
-function plan(extra: readonly string[][] = [], archivedBody = body, legacyCriteria = false) {
+function plan(extra: readonly string[][] = [], archivedBody = body, legacyCriteria = false, ids = "8") {
   const storedBody = frame("body", "8", archivedBody);
   const full = root([storedBody, evidenceFrame, noteFrame, detachedFrame].map(({ identity }) => identity));
   const witness = closedCatalogWitness([full]);
   if ("problem" in witness) throw new Error(witness.problem);
   const criteria = legacyCriteria ? frame("criteria", "8", ["verbatim legacy criteria"]) : undefined;
-  const visibleRow = criteria ? row.replace("checked", "（全文已外移）") : row;
+  const visibleRow = (criteria ? row.replace("checked", "（全文已外移）") : row).replace("| 8 |", `| ${ids} |`);
   const ledger = `${canonical.replace("| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |", visibleRow).replace("## 怎么用",
     `<!-- issuemd:closed-catalog-witness:v1 count=1 sha256=${witness.sha256} -->\n\n## 怎么用`).trimEnd()}
 
@@ -68,6 +68,10 @@ test("reopening returns the original body and only releases its visible linked e
   const result = plan();
   expect(result).toMatchObject({ value: { body, root: fallback.sha256,
     restoredEvidence: [evidenceFrame.identity] } });
+});
+
+test("catalog reopen refuses a shared row instead of losing its other closed ID", () => {
+  expect(plan([], body, false, "8, 9")).toMatchObject({ value: { problem: expect.stringContaining("shares a row") } });
 });
 
 test("a physically duplicated body member cannot be handed back to the open issue", () => {

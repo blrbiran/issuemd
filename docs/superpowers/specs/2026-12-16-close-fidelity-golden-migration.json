@@ -1,0 +1,27 @@
+{
+  "purpose": "Audited close-fidelity and W284 contract change; the original corpus has not been installed over",
+  "originalSha256": "ab33e052aeea762959494ed826af71ba761bf0227b03ed8bdaa948826e785ffb",
+  "candidateSha256": "629ee48ebcf79c7d45c225b3d95abbcb0b473cb26c14fdbf484eaae492d8a0e5",
+  "candidate": ".superpowers/sdd/2026-12-16-close-fidelity-and-appendix-repair/audited-ship.json.gz",
+  "detailedAudit": ".superpowers/sdd/2026-12-16-close-fidelity-and-appendix-repair/audited-ship.json",
+  "replayedCases": 10957,
+  "retainedRecords": 11326,
+  "distinctChangedCases": 261,
+  "platformDifferences": 306,
+  "changedExpected": { "primary": 45, "simulatedWindows": 261 },
+  "causes": {
+    "closePreviewReceiptOrRetry": 139,
+    "w284RecoveryDiagnostic": 24,
+    "closePreservation": 96,
+    "syncHelp": 6,
+    "reviewRequiredZeroWrite": 41
+  },
+  "checks": [
+    "Replayed each changed expectation twice with the appropriate archive policy.",
+    "Compared each newly retained inline or companion body payload to its original source lines.",
+    "Verified no changes to source and companion for reviewed-plan refusals.",
+    "Preserved case identities, captured files, retirement metadata, and all other corpus entries.",
+    "The two Windows inline closes with a hidden appendix now report the existing structural refusal; three formerly unproducible Windows preview token cases now report the expected stale-plan refusal. These also left bytes unchanged."
+  ],
+  "defaultCorpusInstalled": false
+}

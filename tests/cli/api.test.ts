@@ -153,9 +153,9 @@ test("ten concurrent queries each get their own result and leave process.exitCod
 test("concurrent writes through run equal the same writes made one at a time", async () => {
   // Promise.all starts the calls together; each run keeps its own state, so
   // no write sees another's. This checks result equality, not true parallelism.
-  // Each close publishes into its ledger's archive file; the third ledger
-  // turns the archive index off, so only its archive gets no .idx (the
-  // index decision is per call, round 74).
+  // Each close saves the body. With a companion it publishes frames and the
+  // third ledger turns indexing off; with no companion capability it keeps
+  // the body inline. Both storage decisions and index policy are per call.
   const ledgers = ["a", "b", "c", "d", "e"];
   const text = (name: string) => name === "c"
     ? fixtureText("canonical-clean.md").replace("\n", "\n<!-- issuemd:config archive-index=off -->\n")
@@ -185,7 +185,11 @@ test("concurrent writes through run equal the same writes made one at a time", a
   const sequential = await runAll(join(dir, "sequential"), false);
   const concurrent = await runAll(join(dir, "concurrent"), true);
   expect(concurrent).toEqual(sequential);
-  expect(sequential.map(({ code }) => code)).toEqual([archiveWrites ? 0 : 2, 0, archiveWrites ? 0 : 2, 0, archiveWrites ? 0 : 2]);
+  expect(sequential.map(({ code }) => code)).toEqual([0, 0, 0, 0, 0]);
+  if (!archiveWrites) {
+    expect(sequential.map(({ files }) => files["ledger.md"]!.includes("（已关闭，正文保留）"))).toEqual([true, false, true, false, true]);
+    expect(sequential.some(({ files }) => "ledger.archive.md" in files)).toBe(false);
+  }
   if (archiveWrites && process.env.ISSUEMD_ARCHIVE_INDEX === undefined) {
     expect(sequential.map(({ files }) => "ledger.archive.md.idx" in files)).toEqual([true, false, false, false, true]);
   }

@@ -244,6 +244,13 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
   };
   const expected = await session(async (args) => {
     const result = await base(args);
+    if (!archiveWrites && args.includes("--criteria-to-archive") && result.code === 2) {
+      // The historical unsupported message conflates copying a criteria
+      // record with choosing where close stores a body. Keep the refusal
+      // and all file comparisons; the obsolete body flag advice is gone.
+      const removeBodyAdvice = (text: string) => text.replace("not supported on this platform; use --keep-body or --drop-body", "not supported on this platform");
+      return { ...result, stderr: removeBodyAdvice(result.stderr), stdout: removeBodyAdvice(result.stdout) };
+    }
     if (result.code !== 0 || !args.includes("--dry-run") || !["prune", "rename", "close"].includes(args[0]!)) return result;
     // #253: adjust only the old preview's action reports; applies, candidate
     // bytes, warnings, and the remaining preview output still compare exactly.
@@ -443,7 +450,8 @@ const noted = (id: string, text: string, flags: string[] = []): Setup => async (
 const renamed = (id: string, title: string): Setup => async (runner, path) => applied(runner, ["rename", path, id, title]);
 /** Move the custom H2 out to the archive file (base build). */
 const sectionMoved: Setup = async (runner, path) => applied(runner, ["section", path, "设计笔记", "--to-archive"]);
-const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][] = [
+type ComparisonCase = [label: string, fixture: string, argv: (path: string) => string[], setup?: Setup, tokenJson?: boolean, companionPolicy?: boolean];
+const OWN_CASES: ComparisonCase[] = [
   ["split a shared open row (W212, missing body)", "shared-row.md", (path) => ["split", path, "21"]],
   // Task 9b: --to-archive publishes frames (preview summary, created note, extra.archive).
   ["body --to-archive --block", "review-round.md", (path) => ["body", path, "2", "--to-archive", "--block", "复核记录（2026-11-30）"], undefined, true],
@@ -486,7 +494,7 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["close --archive-patch (body backup)", "canonical-clean.md", (path) => ["close", path, "3", "--status", "已修", "--archive-patch"], undefined, true],
   ["close --no-criteria (body backup of the whole body)", "canonical-clean.md", (path) => ["close", path, "4", "--no-criteria"], undefined, true],
   ["close --status --criteria with a pipe (body backup)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "延后", "--criteria", "宽度 | 记忆"], undefined, true],
-  ["close --note --status (body backup, plan line)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修", "--note", "复核：通过"]],
+  ["close --note --status (body backup, plan line)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修", "--note", "复核：通过"], undefined, false, true],
   ["close a backed-up id again (resume, no changes)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修"], closed("2")],
   ["close a backed-up id with its frame gone (W278)", "canonical-clean.md", (path) => ["close", path, "2", "--status", "已修"], closed("2", undefined, true)],
   ["close a backed-up id --criteria-from-body (resume)", "canonical-clean.md", (path) => ["close", path, "2", "--criteria-from-body"], closed("2")],
@@ -519,9 +527,10 @@ const OWN_CASES: [string, string, (path: string) => string[], Setup?, boolean?][
   ["close --notes-to-archive of a missing id (refusal)", "canonical-clean.md", (path) => ["close", path, "99", "--notes-to-archive", "--keep-latest", "1"]],
   ["close --notes-to-archive with a bad id (refusal after the guard)", "canonical-clean.md", (path) => ["close", path, "x1", "--notes-to-archive", "--keep-latest", "1"]],
 ];
-for (const [label, name, argv, setup, writesFrames] of OWN_CASES) {
-  // A setup or a case that archives needs archive writes (round 70: not on win32).
-  test.skipIf(noBase || ((setup != null || writesFrames === true) && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
+for (const [label, name, argv, setup, writesFrames, companionPolicy] of OWN_CASES) {
+  // Older builds cannot predict auto-inline storage; the Windows close
+  // fixture pins the current policy directly (archive-unsupported.test.ts).
+  test.skipIf(noBase || ((setup != null || writesFrames === true || companionPolicy === true) && !archiveWrites))(`${label} (${name}) matches the round-73 base build`, async () => {
     await sameAsBase(name, argv, setup, writesFrames ?? false);
   });
 }
