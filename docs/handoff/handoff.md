@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-15，见「分组 v2 导出验真基础与小节退休计划」；旧轮分诊保留作历史记录。
+最近更新：2026-12-15，见「自包含导出与可逆小节退休」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,7 +37,16 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## 分组 v2 导出验真基础与小节退休计划（2026-12-15，最新）
+## 自包含导出与可逆小节退休（2026-12-15，最新）
+
+- **接手入口。** 用 `git status -sb`、`git ls-remote --heads origin main`、`git rev-list --left-right --count origin/main...main` 确认本地与远端，再用 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 查同一提交的 Linux `test` 和原生 Windows `windows`。开发版本仍为 `0.2.0`，npm 发布另定。本轮的有条件推送授权不跨会话。冻结运行器、历史工作树和测试者台账仍保留。
+- **#353 可供复测。** `expunge --to` 默认生成分组 v2 导出，包含可证明归属的原始行、完整附件和传递依赖帧。计划基于单归档描述符的物理事实、保留号和证据排他性，见证绑定确切路径、文件身份和完整原字节。同一物理目标已有 v2 认领与新选中条目一起核对实际候选。先发布并验真目标，再提交源台账。`expunge FILE ID [ID…] --relocate --to PATH --dry-run` 从旧登记属主读出已验真的选中条目，支持复制/改名后的逐范围重定向，旧目标和未选路由原样保留。v1 继续兼容读与有证修复，W287 仍为 advisory，复制/改名后的 v2 恢复走重定向。先升级所有参与写入的 CLI，再使用 v2。参见[设计](../superpowers/specs/2026-12-15-expunge-v2-routes.md)与[黄金迁移](../superpowers/specs/2026-12-15-expunge-v2-golden-migration.json)。
+- **#359 可供复测。** `section FILE "### TITLE" --retire --dry-run` 用一行受管 H3 保留原位，并将布局证明写进匹配伴随归档。`check --json.archive.retiredSections` 给原标题、当前行和精确证明身份；`read FILE "### TITLE" --archived` 在普通 H3 零匹配时可读取唯一已验真退休内容，重名时用 `read FILE --retired-section KEY SHA256`。`section FILE KEY SHA256 --restore-retired --dry-run` 逐字节恢复旧布局，只读伴档可用。修复循环覆盖末行 Markdown 例子、计数归档、传统 footer 语义、最终候选竞争认领、发布/源替换后的回执。保留旧孤帧的 `read --orphan-section` 明确出口。不会依据旧帧标题猜原位置。真实 Orca 的 13 个小节须拿**删前台账与精确配套归档**在隔离副本复测。参见[设计](../superpowers/specs/2026-12-15-reversible-section-retirement.md)与[帮助黄金迁移](../superpowers/specs/2026-12-15-section-retirement-golden-migration.json)。
+- **算法与性能。** 严格退休位置、物理帧与旧诊断投影分开，共用读取和替换接点。普通命令没有退休签名时保持兼容快路径，普通优先级预演未打开归档。#353 在另一组本机合成负载中，归档约 48 MiB、内容都与选中行无关，预演三次中位数从 456 降到 324 ms，峰值 RSS 从 321.4 降到 149.7 MiB。macOS / Node 24，三档 512/1,024/2,048，预热后每组 5 次，中等量 2,048 小节普通 `check` 186.5→191.6 ms、优先级预演 186.0→196.6 ms，无严格归属投影。2,048 个退休小节 `check` 261.8 ms / 120.0 MiB，精确孤帧读 203.7 ms，原位恢复预演 350.6 ms / 155.1 MiB；均为每命令一次规划扫描。现有四项增长门禁全过，17,600 项的 `check` 874 ms、`list` 719 ms、`close-dry` 2,005 ms、`body-all-open` 807 ms。可跑 `node scripts/section-retirement-bench.mjs BASE CANDIDATE --rounds 5` 并单独跑标准增长门禁。本机合成结果不外推到原生 Windows 和真实 tester 台账。
+- **验证证据。** 合入前本机 `npm run typecheck` 通过，强制冻结全量 **3,371 通过 / 3 跳过 / 0 失败**，黄金 **10,957/10,957**，归档生命周期 Windows 策略定向 **31 通过 / 37 跳过 / 0 失败**。#353 黄金迁移审查了 135 个用例、270 个平台差分。#359 旧格式诊断的 5 个历史差分已恢复，黄金迁移只改 3 个帮助用例的 6 个平台输出，无文件效果。原生 Windows 及 Linux 远端 CI 按当前 `main` 的实际提交现查。
+- **测试者与后续。** #353/#359 请用新构建对完整副本复测；#347、#355、#358、#364、#369 先复验证据和回执后由测试者更新状态。#308 保持有界 `r3`，下一次正常并发误拒时保留原预演、两份输入与机器回执。#278 已标已修，缺伴随文件的 W278/W287 不证明原数据丢失。`--wrap`、按旧标题重挂、重编号、物理回收和通用 v4 暂缓。#27/#273/#319/#320/#328/#349/#366 无优先新增证据。测试者台账前后字节一致。
+
+## 分组 v2 导出验真基础与小节退休计划（2026-12-15，历史）
 
 - **接手先现查。** 这轮从干净且本地/远端一致的 `main` 建立 `session/verified-retirement-20261215`，此前相同提交的 Linux `test` 与原生 Windows `windows` 已过。接手按提交现查 `git status -sb`、`git ls-remote --heads origin main`、`git rev-list --left-right --count origin/main...main` 和 `gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)"`。本轮授权的推送条件是全部工作完成，当前阶段没有触发。后续会话不能沿用临时授权。0.2.0 仍未发布。
 - **#353 已写代码、未启用写侧。** [分组 v2 独审设计](../superpowers/specs/2026-12-15-expunge-v2-routes.md) · [实施计划](../superpowers/plans/2026-12-15-grouped-expunge-v2.md)。v2 可见记录和压缩的 proof-required 集有双向约束，整组丢失、旧格式降级、模糊属主和受保护的归属变化会报 `E134`。流式读侧共用源/目标身份、原始字节摘要、解析和工作上限；未完整验证报 `W291`，且 `find --include-expunged` 不释放未证明的命中。混合旧记录保留明确旧版状态；现有 `expunge` 仍写 v1，在带 v2 认领的台账上拒绝走旧写入口，历史 `repair-export` 也受该保护。当前读侧夹具并非新写侧已经交付的证据。
