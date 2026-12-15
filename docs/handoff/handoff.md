@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-15，见「自包含导出与可逆小节退休」；旧轮分诊保留作历史记录。
+最近更新：2026-12-15，见「写入输入、显式依赖与闭项归档目录基础」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,7 +37,17 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## 自包含导出与可逆小节退休（2026-12-15，最新）
+## 写入输入、显式依赖与闭项归档目录基础（2026-12-15，最新）
+
+- **接手先查。** `git status -sb`、`git log --oneline -10`、`git ls-remote --heads origin main`，及 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"`。上轮用户手动推送已核对：本地/远端 main 对齐，同提交 Linux 和原生 Windows CI 通过。当前轮在 `session/cli-archive-relations-20261215`，未合入或推送；全局 CLI 仍指向上一轮。开发版 `0.2.0` 未发版。测试者台账只读，缺伴随档不推断原始数据丢失。
+- **CLI 候选。** [独审规范](../superpowers/specs/2026-12-15-cli-input-and-help-contract-design.md) · [计划](../superpowers/plans/2026-12-15-cli-input-and-help-contract.md)。#380 双 stdin 在消费前拒绝、显式空复核拒绝、组合输入保留原子性。#384 粘贴一个明确列表前缀按纯条目落盘，旧效果令牌重新预演。#376/#378 保留作者复核头、同族副本；合法复制的尾戳重新分配，历史不完整则拒绝。#381/#382 用法三处一致，stderr `next:` 与 JSON `nextCommand` 等价。#383 显式选空号走 `sync --skipped --ids LIST` 与 S-I，不能用 W282 推断历史。补强嵌套帧、回取占用及最终替换的伴档复验。
+- **依赖视图候选（#379/#285）。** [独审设计](../superpowers/specs/2026-12-15-explicit-dependency-edges-design.md) · [计划](../superpowers/plans/2026-12-15-explicit-dependency-edges.md)。`relate FILE FROM --depends-on TO [--remove]` 写前言唯一结构化边；只从显式关系取边，E135 校验可见性、精确端点及循环。`list FILE --all --json --relations` 给同快照图，可不展开范围；`scripts/dependency-graph.mjs` 读 JSON 产 DOT，Graphviz 外置。本机无 `dot`，不把 DOT 测试当成 SVG 已验收。旧目录元数据不参与该图。
+- **#385 仍部分。** [独审设计](../superpowers/specs/2026-12-15-closed-issue-archive-catalog-design.md) · [计划](../superpowers/plans/2026-12-15-closed-issue-archive-catalog.md)。内部短根见证、Patricia 节点路径复制、物理唯一/内容摘要/精确属主、真实正文位置和传递 evidence 认领有隔离夹具。合成 256/1,024/4,096 条追加的单次最大新节点 9/11/13，载荷上界实测 1,896/2,327/2,757 B（`ISSUEMD_TEST_CATALOG_GROWTH=1 bun test tests/archive/closed-issue-catalog.test.ts`）；不等于实际磁盘发布成本。**没有新格式生产写入、迁移动词或完整 read/close/reopen/expunge 接线。** 续做该计划、验证旧写者隔离和已安装伴档后源 CAS；缺真实三份伴档只用合成证明，不能宣布交付。
+- **黄金安装待本人确认。** [逐例审计](../superpowers/specs/2026-12-15-cli-relations-golden-migration.json)：173 例 / 346 平台差分，326 例次为精确诊断或用法变化、20 例次仅帮助，退出码和各个持久文件 SHA 不变。当前 `golden/corpus.json.gz` 保留原文件；自动审批拦下覆盖。原备份、核验脚本及 `golden-audited-candidate.json.gz` 在 `.superpowers/sdd/2026-12-15-cli-input-and-help-contract/`，随本机工作区保留。用 `node scripts/golden.mjs verify .dist-test --corpus .superpowers/sdd/2026-12-15-cli-input-and-help-contract/golden-audited-candidate.json.gz` 跑独立候选。拿到覆盖批准后，先 `cmp` 确认受保护路径仍与备份一致，再安装候选，跑默认 `npm run golden`。不得把独立候选绿当作默认门禁绿。
+- **验证与集成。** 本轮本机 `npm run typecheck` 通过；`TZ=UTC ISSUEMD_REQUIRE_BASE=1 npm test` 3,423 通过 / 3 跳过 / 0 失败；独立审计候选黄金 10,957/10,957；Windows 只读策略模拟定向 37 过 / 2 跳过 / 0 失败，非原生 Windows。macOS / Node 24 四类增长门禁全过，17,600 项本机中位数依次为 `check` 864 ms、`list` 716 ms、`close-dry` 1,979 ms、`body-all-open` 843 ms；另用上一轮 `dist` 作基线，四类四档均通过同一增长/回退门禁（不外推到原生 Windows 或 #385 持久写入）。本轮无新的远端 CI。代码保存在开发分支；先补完 #385 的公开生命周期并跑过默认黄金门禁，再按用户确认快进 main、重建全局链接版，核对本轮是否另有推送授权，并查发布提交的两平台 CI。有条件推送授权不跨会话，当前未触发。
+- **范围。** #308 保留有界 r3，#377 暂缓；#27/#273/#319/#320/#328/#349/#366 无优先新证据，不自动扩大。#353/#359 等上轮交付已在台账标已修；真实 Orca 13 小节仍需删前台账与精确匹配伴档。最终由测试者复测并更新，开发者不写其台账。
+
+## 自包含导出与可逆小节退休（2026-12-15，历史）
 
 - **接手入口。** 用 `git status -sb`、`git ls-remote --heads origin main`、`git rev-list --left-right --count origin/main...main` 确认本地与远端，再用 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 查同一提交的 Linux `test` 和原生 Windows `windows`。开发版本仍为 `0.2.0`，npm 发布另定。本轮的有条件推送授权不跨会话。冻结运行器、历史工作树和测试者台账仍保留。
 - **集成状态。** 已快进合入本地 `main` 并重建全局链接版 `dist`，保留原构建备份。合入后重新执行类型检查、强制冻结全量和黄金回放，均通过。推送 `git push origin main` 被自动审批拦住，要求用户直接确认远端这次写入；远端保持在本轮基线，本轮远端 CI 尚未启动。下一步由用户手动推送，或在新消息明确授权后现查工作树与远端并推送，再查该提交 CI。此状态按上面的 Git 命令动态确认。
