@@ -1169,8 +1169,20 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
 }
 
 /** Retain only identities when the rest of the write needs no historical payloads. */
-export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1]): PreparedPublication | ArchiveRefusal {
-  return prepareArchiveWith(ledgerPath, (raw) => scanCleanArchive(raw, frameIdentityOf) ?? scanBufferedArchive(raw, frameIdentityOf), options, true);
+export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1] & { frames?: readonly FrameInput[] }): PreparedPublication | ArchiveRefusal {
+  const prepared = prepareArchiveWith(ledgerPath, (raw) => scanCleanArchive(raw, frameIdentityOf) ?? scanBufferedArchive(raw, frameIdentityOf), options, true);
+  if ("refusal" in prepared || options?.selected || !prepared.current) return prepared;
+  // Selection proves the entire short-hash lookup. With no selected snapshot,
+  // don't let a late matching prefix pass through append de-duplication.
+  const sections = options?.frames?.filter(({ kind }) => kind === "section");
+  if (sections?.length) {
+    const existing = prepared.current.parsed.frames.filter(({ kind }) => kind === "section");
+    const prefixes = new Set(existing.map(({ key, sha256 }) => `${key}\0${sha256.slice(0, 16)}`));
+    if (prefixes.size && sections.some(({ key, payload }) => prefixes.has(`${key}\0${payloadSha(payload).slice(0, 16)}`))) {
+      return { refusal: `'${prepared.name}' has a matching section frame not verified during selection; re-run --dry-run`, code: 4 };
+    }
+  }
+  return prepared;
 }
 
 function prepareArchiveWith<T extends PublicationArchive>(
