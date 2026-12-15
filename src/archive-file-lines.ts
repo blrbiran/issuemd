@@ -18,6 +18,9 @@ export type ArchiveCursor = {
   digestPayload?(start: number, end: number): string;
   /** Raw bytes of the next line, when the cursor can supply them without decoding. */
   nextBytes?(): { bytes: Buffer; start: number; end: number } | undefined;
+  /** An fd cursor hashes payload lines as it walks their byte ranges. */
+  beginPayloadDigest?(): void;
+  endPayloadDigest?(): string;
 };
 
 export const unstableArchiveRead = () => new Error("E130 file changed while being read");

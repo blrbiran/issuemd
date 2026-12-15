@@ -1,4 +1,4 @@
-import { indexFrameLookup, withArchiveCheckManifest, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type FrameMeta, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
+import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 
@@ -39,6 +39,7 @@ export type CheckFrameSource = {
   tornTail?: number;
   duplicates: number;
   frames: readonly FrameHeader[];
+  identities: FrameIdentities;
   /** Decoded payload bytes per frame identity (lines joined by LF), when known. */
   bytesByIdentity?: ReadonlyMap<string, number>;
   /**
@@ -64,9 +65,6 @@ type MaterializedArchiveRead = {
   ledgerName?: string;
   siblings?: readonly { name: string; parsed: unknown }[];
 };
-
-const identity = (frame: { kind: string; key: string; sha256: string }) =>
-  `${frame.kind}\0${frame.key}\0${frame.sha256}`;
 
 const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0${sha16}`;
 
@@ -124,7 +122,7 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
   const parsed = read.parsed;
   const frames: FrameHeader[] = (parsed?.frames ?? []).map((frame) => frameHeader(frame));
   const payloads = new Map<string, readonly string[]>();
-  for (const frame of parsed?.frames ?? []) payloads.set(identity(frame), frame.payload);
+  for (const frame of parsed?.frames ?? []) payloads.set(frameIdentityKey(frame), frame.payload);
   let claims: { ledger: ClaimLedger; value: Set<string> } | undefined;
   return {
     ...(read.name !== undefined ? { name: read.name } : {}),
@@ -139,7 +137,8 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
     ...(parsed?.tornTail !== undefined ? { tornTail: parsed.tornTail } : {}),
     duplicates: parsed?.duplicates ?? 0,
     frames,
-    load: (frame) => payloads.get(identity(frame)),
+    identities: parsed ? materializedFrameIdentities(parsed) : compatibilityFrameIdentities(frames),
+    load: (frame) => payloads.get(frameIdentityKey(frame)),
     claims: (ledger) => {
       if (claims?.ledger === ledger) return claims.value;
       const lines = (function* () {
@@ -187,14 +186,9 @@ export function withArchiveFacts<T>(
       bytesByIdentity.set(`${frame.kind}\0${frame.key}\0${frame.sha256}`, bytes);
     },
   };
-  const read = withArchiveCheckManifest(ledgerPath, (manifest, loadPayload) => {
+  const read = withArchiveCheckPhysicalFacts(ledgerPath, ({ manifest, loadPayload, exact, prefix }) => {
     const cache = new Map<string, readonly string[]>();
-    const metaByIdentity = new Map<string, FrameMeta>();
-    const frames: FrameHeader[] = manifest.frames.map((meta) => {
-      const key = `${meta.kind}\0${meta.key}\0${meta.sha256}`;
-      metaByIdentity.set(key, meta);
-      return frameHeader(meta, true);
-    });
+    const frames = manifest.frames.map((meta) => frameHeader(meta, true));
     let claims: ReadonlySet<string> | undefined;
     const source: CheckFrameSource = streamingSource({
       ...(manifest.name !== undefined ? { name: manifest.name } : {}),
@@ -205,12 +199,13 @@ export function withArchiveFacts<T>(
       ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
       duplicates: manifest.duplicates,
       frames,
+      identities: { exact, prefix },
       bytesByIdentity,
       load: (frame, retention) => {
-        const key = identity(frame);
+        const key = frameIdentityKey(frame);
         const cached = cache.get(key);
         if (cached) return cached;
-        const meta = metaByIdentity.get(key);
+        const meta = exact(frame.kind, frame.key, frame.sha256)?.meta;
         if (!meta) return undefined;
         const payload = loadPayload(meta);
         if (retention !== "transient") cache.set(key, payload);
@@ -224,6 +219,7 @@ export function withArchiveFacts<T>(
     // An unusable archive (foreign header, damaged header) still reports its
     // encoding, damage and torn tail as W277, exactly like the buffered path.
     const manifest = read.manifest;
+    const frames = manifest.frames.map((frame) => frameHeader(frame, true));
     const source: CheckFrameSource = {
       ...(read.name !== undefined ? { name: read.name } : {}),
       bytes: manifest.bytes,
@@ -234,7 +230,8 @@ export function withArchiveFacts<T>(
       problems: manifest.problems,
       ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
       duplicates: manifest.duplicates,
-      frames: manifest.frames.map((frame) => frameHeader(frame, true)),
+      frames,
+      identities: compatibilityFrameIdentities(frames),
       load: () => undefined,
       claims: () => new Set<string>(),
     };

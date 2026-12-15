@@ -1,3 +1,4 @@
+import { sectionClaimInventory } from "./section-claims.js";
 import { bodyVocabulary, mixedCriteriaLines } from "./body-vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
@@ -7,7 +8,7 @@ import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseI
 import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
@@ -821,10 +822,13 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   // `**外移记录[ k]**` line above it, show --archived, read --archived and
   // --from-archive refuse it, so the moved text has no way back.
   // A stray or misplaced marker is reported once, below, for where it sits.
-  const elsewhere = new Set([...misplacedSectionMarkers(ledger), ...strayEvidenceMarkers(ledger)].map(({ line }) => line));
+  const legacySections = sectionClaimInventory(ledger).legacyByLine;
+  const elsewhere = new Set(strayEvidenceMarkers(ledger).map(({ line }) => line));
   const pointerLabels = inPlacePointerLabels(ledger);
   for (const { kind, id, sha16, line, inKeptBody } of inPlaceMarkers(ledger)) {
-    if (inKeptBody || (kind !== "evidence" && kind !== "section") || elsewhere.has(line) || pointerLabels.has(line)) continue;
+    if (inKeptBody || (kind !== "evidence" && kind !== "section")) continue;
+    const section = legacySections.get(line);
+    if (kind === "section" ? section?.misplaced || section?.labelLine !== undefined : elsewhere.has(line) || pointerLabels.has(line)) continue;
     const who = kind === "section" ? id : `#${id}`;
     const exit = kind === "section" ? "read --archived and section --from-archive" : "show --archived and body --from-archive";
     warnings.push({
@@ -836,7 +840,8 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   // A section marker belongs right under the heading it was moved from
   // (§4.2): `section --from-archive` and `read --archived` find it by its
   // position, never under a ledger section or outside any section.
-  for (const { line, id, sha16, owner } of misplacedSectionMarkers(ledger)) {
+  for (const { line, key: id, sha16, owner, misplaced } of legacySections.values()) {
+    if (!misplaced) continue;
     warnings.push({
       code: "W278", line,
       message: `section marker ${id} sha256 ${sha16} sits ${owner ? `under '${"#".repeat(owner.level)} ${owner.title}', a ledger section` : "outside any section"}; ` +
@@ -864,16 +869,10 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   }
 }
 
-/** Live section markers whose owning section (by position) is a ledger section or none at all. */
+/** Legacy misplaced markers used by archive-lost recovery. */
 export function misplacedSectionMarkers(ledger: Ledger) {
-  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=section "))) return [];
-  const owner = sectionOwners(ledger);
-  return inPlaceMarkers(ledger).flatMap((marker) => {
-    if (marker.kind !== "section" || marker.inKeptBody) return [];
-    const heading = owner(marker.line);
-    const ledgerSection = heading?.level === 2 && (CORE_SECTIONS.has(heading.title) || isTableSection(heading.title));
-    return !heading || ledgerSection ? [{ ...marker, owner: heading }] : [];
-  });
+  return [...sectionClaimInventory(ledger).legacyByLine.values()]
+    .filter(({ misplaced }) => misplaced);
 }
 
 /** Identity of an archive frame listed by check (W279/W288). */
@@ -1005,7 +1004,14 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
   const parsed = archive.parsed;
   const facts = source ?? (parsed ? materializedSource(archive) : undefined);
-  const find = facts && !archive.problem ? indexFrameLookup({ frames: facts.frames }) : undefined;
+  const legacyLookup = facts && !archive.problem ? indexFrameLookup({ frames: facts.frames }) : undefined;
+  const find = legacyLookup && facts ? (kind: string, key: string, sha16: string) => {
+    if (kind !== "section" || sha16.length !== 16) return legacyLookup(kind, key, sha16);
+    const matches = facts.identities.prefix(kind, key, sha16);
+    if (matches.length === 0) return { missing: true } as const;
+    if (matches.length > 1) return { ambiguous: matches.map(({ meta }) => meta) };
+    return { frame: matches[0]!.meta };
+  } : undefined;
   // A file that could not be read at all (no derivable name, e.g. a
   // hard-linked ledger; not a regular file) only matters to a pointer that
   // relies on it, so it is reported once per pointer as W278 below, never as
@@ -1078,8 +1084,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   // body) rely on the archive file just as 附录 pointers do (§7).
   // A stray evidence marker is already W278 for its place (checkArchiveMarkers).
   const stray = new Set(strayEvidenceMarkers(ledger).map(({ line }) => line));
-  const misplaced = new Set(misplacedSectionMarkers(ledger).map(({ line }) => line));
-  const sectionOwner = sectionOwners(ledger);
+  const legacySections = sectionClaimInventory(ledger).legacyByLine;
   for (const { kind, id, sha16, line, inKeptBody } of inPlace) {
     if (stray.has(line)) continue;
     const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
@@ -1090,10 +1095,10 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const frame = find(kind, id, sha16);
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
     else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
-    else if (kind === "section" && !inKeptBody && !misplaced.has(line)) {
+    else if (kind === "section" && !inKeptBody && !legacySections.get(line)?.misplaced) {
       // §4.2: the frame heading names the section it came from; the marker must sit under that heading.
       const title = sectionFrameTitle(frame.frame.heading);
-      const heading = sectionOwner(line);
+      const heading = legacySections.get(line)?.owner;
       if (title !== undefined && heading && heading.title !== title) {
         w278(`${who} marker sits under '${"#".repeat(heading.level)} ${heading.title}' but its frame was moved from section 「${title}」; ` +
           `move the **外移记录** line and the marker back under the heading of 「${title}」 by hand`);

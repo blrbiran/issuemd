@@ -1,3 +1,4 @@
+import { materializedFrameIdentities } from "../../archive-file.js";
 /**
  * The `close` and `section` planners (round 73 Tasks 10a–10c, moved from commands/close.ts).
  *
@@ -814,7 +815,7 @@ function planFromArchive(snap: WriteSnapshot, title: string, occurrence: number 
   if (!archive.parsed || archive.problem) {
     return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${archive.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
   }
-  const restored = planSectionRestore(ledger, title, occurrence, archive.parsed.frames);
+  const restored = planSectionRestore(ledger, title, occurrence, archive.parsed.frames, materializedFrameIdentities(archive.parsed));
   if ("error" in restored) return refusal(verb, restored);
   const own = new Set(pointers.map((pointer) => pointer.marker + 1));
   return {

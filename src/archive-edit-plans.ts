@@ -1,12 +1,12 @@
 import {
-  framesAfterAppend, serializeArchiveFrame,
+  archiveAfterAppend, framesAfterAppend, materializedFrameIdentities, serializeArchiveFrame,
   type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import {
   applyPointerRuns, closeNoteMoveProblem, conservationProblem,
-  planSectionMove, reuseSectionRun, sectionSwaps, type PointerRestoration,
+  planSectionMove, reuseSectionRun, sectionSwaps, sectionTransferProblem, type PointerRestoration,
 } from "./compaction.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
@@ -116,7 +116,9 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
     return { error: `section "${section.title}": cannot attribute the identical archive frame to one of the duplicate headings; distinguish their titles and preview again`, code: 3 };
   }
   const bytes = Buffer.byteLength(run.payload.join("\n"), "utf8");
-  const runs = snapshot && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed) : [run];
+  const current = snapshot?.prepared.current?.parsed;
+  const identities = current && materializedFrameIdentities(current);
+  const runs = snapshot && identities && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed, identities) : [run];
   const frames: FrameInput[] = runs.map(({ key, payload }) => ({ kind: "section", key, date, payload, title: section.title }));
   try {
     frames.forEach(serializeArchiveFrame);
@@ -140,10 +142,15 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
     : { error: `section "${section.title}" cannot name unique, readable archive frames`, code: 3 as const };
   if (!uniqueArchiveClaims(parsed)) return fallbackOrRefuse();
   if (snapshot) {
-    const next = reuseAfter(snapshot, frames);
-    const swaps = sectionSwaps(parsed, `${"#".repeat(section.level)} ${section.title}`, occurrence, next, "section --to-archive");
+    for (const { key, sha256 } of runs) {
+      if (identities?.exact("section", key, sha256) && snapshot.claimed.has(`section\0${key}\0${sha256.slice(0, 16)}`)) {
+        return fallbackOrRefuse();
+      }
+    }
+    const next = archiveAfterAppend(snapshot.prepared, frames);
+    const swaps = sectionSwaps(parsed, `${"#".repeat(section.level)} ${section.title}`, occurrence, next.frames, "section --to-archive");
     const selected = new Map(restoredAt.map((entry) => [entry.pointerLine, entry]));
-    if ("error" in swaps) return fallbackOrRefuse();
+    if ("error" in swaps || sectionTransferProblem(parsed, swaps.swaps, next.identities)) return fallbackOrRefuse();
     const proven = swaps.swaps.flatMap(swap => {
       const prior = selected.get(swap.marker + 1);
       return prior ? [{ ...prior, payload: swap.frame.payload }] : [];

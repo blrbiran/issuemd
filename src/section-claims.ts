@@ -1,3 +1,4 @@
+import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import {
   APPENDIX_AUTO, CORE_SECTIONS, archiveMarkerScope, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
   isTableSection, parseArchivedMarker, physicalSectionLayout, sectionOwners, type parseLedger,
@@ -22,6 +23,7 @@ type Boundary = {
   managed?: "retired" | "appendix";
 };
 type Problem = { line: number; reason: string };
+export type SectionFrameRef = { key: string; sha256: string };
 type Slot = {
   line: number;
   raw: string;
@@ -29,7 +31,7 @@ type Slot = {
   previous?: Boundary;
   next?: Boundary;
   appendix?: Boundary;
-  identity?: { key: string; sha256: string };
+  identity?: SectionFrameRef;
   problem?: Problem;
 };
 type Pointer = {
@@ -42,6 +44,15 @@ type Pointer = {
   reason?: string;
 };
 
+type LegacyPointer = {
+  key: string;
+  sha16: string;
+  line: number;
+  labelLine?: number;
+  owner?: { line: number; level: number; title: string };
+  misplaced: boolean;
+};
+
 type SectionPositions = {
   boundaries: readonly Boundary[];
   appendices: readonly Boundary[];
@@ -51,6 +62,8 @@ type SectionPositions = {
 export type SectionClaimInventory = SectionPositions & {
   pointers: readonly Pointer[];
   slots: readonly Slot[];
+  legacyByLine: ReadonlyMap<number, LegacyPointer>;
+  legacyByOwner: ReadonlyMap<number, readonly LegacyPointer[]>;
 };
 
 const positionsCache = new WeakMap<readonly string[], SectionPositions>();
@@ -148,9 +161,11 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
   });
 
   const pointers: Pointer[] = [];
+  let hasSectionMarker = false;
   let headingIndex = 0;
   for (const [index, text] of lines.entries()) {
     if (!text.startsWith("<!-- issuemd:archived kind=section ")) continue;
+    hasSectionMarker = true;
     const marker = parseArchivedMarker(text);
     if (!marker) continue;
     const line = index + 1;
@@ -175,29 +190,81 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
     pointers.push(reason ? { key, sha16, line, owner, status: "legacy", reason }
       : { key, sha16, line, owner, labelLine, status: "whole" });
   }
-  const inventory = { ...positions, pointers, slots };
+  let legacy: ReturnType<typeof legacyPointerProjection> | undefined;
+  const legacyPointers = () => legacy ??= legacyPointerProjection(ledger, hasSectionMarker);
+  const inventory = {
+    ...positions, pointers, slots,
+    get legacyByLine() { return legacyPointers().byLine; },
+    get legacyByOwner() { return legacyPointers().byOwner; },
+  };
   claimsCache.set(lines, inventory);
   return inventory;
 }
 
-/** Historical reveal/restore and diagnostics can still use incomplete blocks. */
-const legacyCache = new WeakMap<readonly string[], ReadonlyMap<number, { key: string; sha16: string; line: number; labelLine?: number }[]>>();
-export function legacySectionPointers(ledger: Ledger, ownerLine: number) {
-  let result = legacyCache.get(ledger.lines);
-  if (!result) {
-    const byOwner = new Map<number, { key: string; sha16: string; line: number; labelLine?: number }[]>();
-    const ownerAt = sectionOwners(ledger);
-    const labels = inPlacePointerLabels(ledger);
-    for (const marker of inPlaceMarkers(ledger)) {
-      if (marker.kind !== "section" || marker.inKeptBody) continue;
-      const owner = ownerAt(marker.line);
-      if (!owner) continue;
-      const group = byOwner.get(owner.line) ?? [];
-      group.push({ key: marker.id, sha16: marker.sha16, line: marker.line, labelLine: labels.get(marker.line) });
-      byOwner.set(owner.line, group);
-    }
-    result = byOwner;
-    legacyCache.set(ledger.lines, result);
+function legacyPointerProjection(ledger: Ledger, hasSectionMarker: boolean) {
+  const byLine = new Map<number, LegacyPointer>();
+  const byOwner = new Map<number, LegacyPointer[]>();
+  if (!hasSectionMarker) return { byLine, byOwner };
+  const ownerAt = sectionOwners(ledger);
+  const labels = inPlacePointerLabels(ledger);
+  for (const marker of inPlaceMarkers(ledger)) {
+    if (marker.kind !== "section" || marker.inKeptBody) continue;
+    const { line, id: key, sha16 } = marker;
+    const owner = ownerAt(line);
+    const misplaced = !owner || (owner.level === 2 && (CORE_SECTIONS.has(owner.title) || isTableSection(owner.title)));
+    const entry = { key, sha16, line, labelLine: labels.get(line), owner, misplaced };
+    byLine.set(line, entry);
+    if (!owner) continue;
+    const group = byOwner.get(owner.line);
+    if (group) group.push(entry);
+    else byOwner.set(owner.line, [entry]);
   }
-  return result.get(ownerLine) ?? [];
+  return { byLine, byOwner };
+}
+
+/** Historical reveal/restore and diagnostics can still use incomplete blocks. */
+export function legacySectionPointers(ledger: Ledger, ownerLine: number): readonly LegacyPointer[] {
+  return sectionClaimInventory(ledger).legacyByOwner.get(ownerLine) ?? [];
+}
+
+type LiveClaim = { identity: SectionFrameRef; pointer: Pointer };
+type Unresolved = {
+  pointer: Pointer;
+  reason: "invalid-position" | "missing-frame" | "ambiguous-prefix" | "unknown-count" | "duplicate-frame" | "competing-pointers";
+};
+
+/** Only one whole pointer and one physical frame can establish a live claim. */
+export function resolveLiveSections(inventory: SectionClaimInventory, identities: FrameIdentities) {
+  const claims = new Map<string, LiveClaim>();
+  const claimants = new Map<string, Pointer[]>();
+  const unresolved = new Map<number, Unresolved>();
+  for (const pointer of inventory.pointers) {
+    const { key, sha16, line } = pointer;
+    if (pointer.status !== "whole") {
+      unresolved.set(line, { pointer, reason: "invalid-position" });
+      continue;
+    }
+    const matches = identities.prefix("section", key, sha16);
+    const frame = matches[0];
+    if (matches.length !== 1 || !frame) {
+      unresolved.set(line, { pointer, reason: frame ? "ambiguous-prefix" : "missing-frame" });
+      continue;
+    }
+    const { sha256 } = frame.meta;
+    const exact = frameIdentityKey(frame.meta);
+    const group = claimants.get(exact);
+    if (group) group.push(pointer);
+    else claimants.set(exact, [pointer]);
+    if (frame.count !== 1) {
+      unresolved.set(line, { pointer, reason: frame.count === undefined ? "unknown-count" : "duplicate-frame" });
+    } else claims.set(exact, { identity: { key, sha256 }, pointer });
+  }
+  for (const [identity, group] of claimants) {
+    if (group.length === 1) continue;
+    claims.delete(identity);
+    for (const pointer of group) {
+      if (!unresolved.has(pointer.line)) unresolved.set(pointer.line, { pointer, reason: "competing-pointers" });
+    }
+  }
+  return { claims, claimants, unresolved };
 }

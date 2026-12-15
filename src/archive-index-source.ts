@@ -17,13 +17,13 @@
 
 import { basename } from "node:path";
 import type { CheckFrameSource, FrameHeader } from "./archive-check-facts.js";
+import { compatibilityFrameIdentities } from "./archive-file.js";
 import { frameHeader, ledgerClaims } from "./archive-check-facts.js";
-import { indexMatches, readArchiveIndex, readIndexedFrame, readIndexedFrameHeader, type ArchiveIndexFrame } from "./archive-index.js";
+import { indexMatches, readArchiveIndex, readIndexedFrame, readIndexedFrameHeader } from "./archive-index.js";
 
 /** The index cannot prove this answer; rerun on the verified scan. */
 export class IndexFallback extends Error {}
 
-const identity = (frame: { kind: string; key: string; sha256: string }) => `${frame.kind}\0${frame.key}\0${frame.sha256}`;
 const claimIdentity = (frame: { kind: string; key: string; sha256: string }) => `${frame.kind}\0${frame.key}\0${frame.sha256.slice(0, 16)}`;
 
 /**
@@ -49,7 +49,7 @@ export function indexedCheckSource(archivePath: string, expectedLedgerName?: str
     if (frame.kind === "section" && !readIndexedFrameHeader(archivePath, frame)) return undefined;
   }
   const frames: FrameHeader[] = index.frames.map((frame) => frameHeader(frame));
-  const byIdentity = new Map<string, ArchiveIndexFrame>(index.frames.map((frame) => [identity(frame), frame]));
+  const identities = compatibilityFrameIdentities(index.frames);
   return {
     name: index.archive.name,
     bytes: index.archive.size,
@@ -59,8 +59,10 @@ export function indexedCheckSource(archivePath: string, expectedLedgerName?: str
     problems: index.problems,
     duplicates: index.duplicates,
     frames,
+    // The sidecar stores de-duplicated offsets and only a global duplicate count.
+    identities,
     load(frame) {
-      const row = byIdentity.get(identity(frame));
+      const row = identities.exact(frame.kind, frame.key, frame.sha256)?.meta;
       if (!row) throw new IndexFallback("frame is not in the index");
       const read = readIndexedFrame(archivePath, row);
       if (!("payload" in read)) throw new IndexFallback("frame no longer verifies");

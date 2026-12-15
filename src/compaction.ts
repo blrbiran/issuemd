@@ -1,3 +1,4 @@
+import { compatibilityFrameIdentities, frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import { isEnglishBodyLabel } from "./body-vocabulary.js";
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
@@ -9,7 +10,7 @@ import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange 
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
-import { legacySectionPointers } from "./section-claims.js";
+import { legacySectionPointers, resolveLiveSections, sectionClaimInventory } from "./section-claims.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
@@ -1271,7 +1272,7 @@ function sectionRun(ledger: Ledger, section: SectionRange, key: string, from: nu
 }
 
 /** Only a complete, attributable prefix can be reused for a section. */
-export function reuseSectionRun(ledger: Ledger, move: SectionMove, frames: readonly Frame[], claimed: ReadonlySet<string>): SectionRun[] {
+export function reuseSectionRun(ledger: Ledger, move: SectionMove, frames: readonly Frame[], claimed: ReadonlySet<string>, identities: FrameIdentities): SectionRun[] {
   const { section, run, pointers } = move;
   if (!run) return [];
   // An initial frame key cannot distinguish two headings of the same level
@@ -1279,6 +1280,7 @@ export function reuseSectionRun(ledger: Ledger, move: SectionMove, frames: reado
   if (!pointers.length && !uniqueSectionHeading(ledger, section)) return [run];
   const heading = ledger.lines[section.from - 1]!;
   const matches = unclaimedUniqueFrames(frames, claimed).filter(frame => frame.kind === "section" &&
+    identities.exact("section", frame.key, frame.sha256)?.count === 1 &&
     (pointers.length ? frame.key === run.key : sectionFrameTitle(frame.heading) === section.title &&
       frame.key === `s-${createHash("sha256").update(`${heading}\n${frame.payload.join("\n")}`, "utf8").digest("hex").slice(0, 12)}`) &&
     frame.payload.length <= run.payload.length && linesMatch(ledger.lines, run.from, frame.payload))
@@ -1324,19 +1326,43 @@ export function sectionSwaps(ledger: Ledger, title: string, occurrence: number |
 export function sectionPointerSwaps<T extends FrameIdentity>(pointers: readonly SectionPointer[], frames: readonly T[], verb: string):
   { swaps: PointerSwap<T>[] } | SectionError {
   const swaps: PointerSwap<T>[] = [];
+  const identities = compatibilityFrameIdentities(frames);
   for (const pointer of pointers) {
-    const found = matchSwaps([pointer], frames, "section", pointer.key, verb);
+    const matches = pointer.sha16.length === 16
+      ? identities.prefix("section", pointer.key, pointer.sha16).map(({ meta }) => meta)
+      : frames;
+    const found = matchSwaps([pointer], matches, "section", pointer.key, verb);
     if ("error" in found) return found;
     swaps.push(...found.swaps);
   }
   return { swaps };
 }
 
+/** A legacy swap still needs unambiguous physical bytes before it can write. */
+export function sectionTransferProblem(ledger: Ledger, swaps: readonly PointerSwap[], identities: FrameIdentities): SectionError | undefined {
+  const { claimants } = resolveLiveSections(sectionClaimInventory(ledger), identities);
+  const selected = new Set<string>();
+  for (const { marker, frame } of swaps) {
+    const { key, sha256 } = frame;
+    const exact = frameIdentityKey(frame);
+    const count = identities.exact("section", key, sha256)?.count;
+    const who = `section ${key} sha256=${sha256.slice(0, 16)} (L${marker + 1})`;
+    if (count !== 1) return { error: `${who} ${count === undefined ? "has no verified physical frame count" : `matches ${count} physical frames`}; see 'issuemd check' W278`, code: 3 };
+    if (selected.has(exact) || claimants.get(exact)?.some(({ line }) => line !== marker + 1)) {
+      return { error: `${who} has a competing live section pointer; see 'issuemd check' W278`, code: 3 };
+    }
+    selected.add(exact);
+  }
+  return undefined;
+}
+
 /** §6.1 `--from-archive`: every pointer block of the section back in place, from its frame. */
-export function planSectionRestore(ledger: Ledger, title: string, occurrence: number | undefined, frames: readonly Frame[]):
+export function planSectionRestore(ledger: Ledger, title: string, occurrence: number | undefined, frames: readonly Frame[], identities: FrameIdentities):
   { section: SectionRange; lines: string[]; restored: number } | SectionError {
   const found = sectionSwaps(ledger, title, occurrence, frames, "issuemd section --from-archive");
   if ("error" in found) return found;
+  const problem = sectionTransferProblem(ledger, found.swaps, identities);
+  if (problem) return problem;
   return { section: found.section, lines: applyEvidenceSwaps(ledger.lines, found.swaps), restored: found.swaps.length };
 }
 
