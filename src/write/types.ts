@@ -102,6 +102,8 @@ export type ApplyPolicy = {
    * it after planning and inside the lock.
    */
   readSet?: () => readonly ReadSetEntry[];
+  /** The planner captures the archive dependency from its own scan. */
+  plannedArchiveRead?: true;
 };
 
 /** How `ApplyPolicy.open` captures its manifest (see there). */

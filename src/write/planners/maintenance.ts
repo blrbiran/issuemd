@@ -1,8 +1,11 @@
 /** Plan pruning and retirement; the executor owns publication and recovery. */
 import { createdNote } from "../../cli-commit.js";
 import { err, type CliResult } from "../../cli-result.js";
-import { archiveNameOf, payloadSha, serializeArchiveFrame, type FrameInput } from "../../archive-file.js";
-import { freedIds, freedIdList } from "../../drop.js";
+import { archiveNameOf, payloadSha, serializeArchiveFrame, type ArchiveWitness, type FrameInput, type FrameMeta } from "../../archive-file.js";
+import { captureArchiveWitness, inputsRefusal } from "../../cli-preview.js";
+import { freedIds, freedIdListWithArchiveFacts } from "../../drop.js";
+import { archiveReservationFactsOf } from "../../ledger-search.js";
+import type { ExpungeArchive } from "../../expunge-evidence.js";
 import { terminate } from "../../edit-plan.js";
 import { joinDocument } from "../../io.js";
 import {
@@ -131,17 +134,39 @@ type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
 
 const verb = "issuemd expunge";
 
-export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) => {
-  const { file, context } = snap;
-  const dry = snap.dryRun;
-  const { loaded, ledger } = snap.source;
+export const planExpungeRows: Planner<ExpungeInput> = (snap, input) => {
+  const { ledger, loaded } = snap.source;
   if (inventoryExpungeTo(ledger).proofRoutes.size > 0) {
     return err("issuemd: legacy expunge cannot update a v2 proof ledger; use a build with v2 export publication\n", 3);
   }
-  const { readOrProblem } = snap.archive();
-  let archived: ReturnType<typeof readOrProblem> | undefined;
-  const readArchive = () => archived ??= readOrProblem();
-  const plan = planExpunge(ledger, file, ids, readArchive);
+  const [dependency] = snap.context.readSet?.() ?? [];
+  const plan = (archive: ExpungeArchive<FrameMeta>, witness?: ArchiveWitness) => {
+    if (!dependency || (witness && witness.path !== dependency.path)) {
+      return snap.retryPreview(`${verb}: archive location changed while planning; re-run --dry-run\n`, "plan-changed");
+    }
+    captureArchiveWitness(snap.context, dependency.path, witness);
+    const changedInputs = inputsRefusal(snap.context, snap.file, loaded.path);
+    if (changedInputs) return changedInputs;
+    if (archive.problem) return err(`${verb}: the archive cannot be verified (${archive.problem}); nothing written\n`, 3);
+    return expungeRowsWithArchive(snap, input, archive);
+  };
+  const scan = snap.archive().physicalFacts(({ manifest, loadPayload, exact, witness }) => {
+    const problem = manifest.problems[0]?.message ?? (manifest.tornTail !== undefined ? "archive has an incomplete tail" : undefined);
+    return plan({ frames: manifest.frames, load: loadPayload, physicalCount: ({ kind, key, sha256 }) => exact(kind, key, sha256)?.count ?? 0, problem }, witness);
+  }, { witness: true });
+  if ("value" in scan) return scan.value;
+  if (scan.missing) return plan({ frames: [], load: () => [] });
+  if (scan.problem?.includes("E130") || (!snap.dryRun && snap.context.gate?.inputs !== undefined)) {
+    return snap.retryPreview(`${verb}: the reviewed archive is no longer usable (${scan.problem ?? "unavailable"}); re-run --dry-run\n`, "plan-changed");
+  }
+  return err(`${verb}: ${scan.problem ?? "cannot inspect the source archive"}; nothing written\n`, 3);
+};
+
+function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeInput, archive: ExpungeArchive<FrameMeta>): WritePlan | CliResult {
+  const { file, context } = snap;
+  const dry = snap.dryRun;
+  const { loaded, ledger } = snap.source;
+  const plan = planExpunge(ledger, file, ids, archive);
   if ("error" in plan) {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
       expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
@@ -164,15 +189,17 @@ export const planExpungeRows: Planner<ExpungeInput> = (snap, { ids, to, json }) 
   const after = parseLedger(joinDocument(lines, loaded.doc));
   const expungedSet = new Set(plan.ids);
   // The expunged ids themselves stay reserved by the marker; anything else freed is refused.
-  const { parsed: archive } = readArchive();
   const touchesEvidence = (line: string) => line.includes("issuemd-evidence-") || line.includes("<!-- issuemd:archived kind=body ");
   if (plan.rows.some(touchesEvidence) || plan.attachments.some(({ chunks }) => chunks.some((lines) => lines.some(touchesEvidence)))) {
-    const source = archive ? { parsed: archive } : undefined;
-    const old = new Set(unlinkedEvidence(ledger, loaded.path, source).map(({ anchor }) => anchor));
-    const lost = unlinkedEvidence(after, loaded.path, source).find(({ anchor }) => !old.has(anchor));
+    // Both ledgers refer to the same read-only archive. The checker loads only
+    // reachable bodies from this descriptor and discards each after inspection.
+    const source = { frames: archive.frames, problem: archive.problem, load: archive.load };
+    const old = new Set(unlinkedEvidence(ledger, loaded.path, undefined, source).map(({ anchor }) => anchor));
+    const lost = unlinkedEvidence(after, loaded.path, undefined, source).find(({ anchor }) => !old.has(anchor));
     if (lost) return err(`${verb}: the removal would leave #${lost.anchor} without an evidence entry; keep its row or restore a link first; nothing written\n`, 3);
   }
-  const freed = freedIdList(ledger, after, archive);
+  const reservations = archiveReservationFactsOf(archive.frames, archive.load, ledger.statuses.classOf);
+  const freed = freedIdListWithArchiveFacts(ledger, after, reservations);
   if (freed.length > 0) return err(`${verb}: removing the row(s) and their attachments would free ids they reserve by reference (${freed.join(", ")}); nothing written\n`, 3);
   const conservation = expungeConservationProblem(ledger, after, plan);
   if (conservation) return err(`${verb}: refusing to write; ${conservation}; nothing written\n`, 3);

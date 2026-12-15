@@ -814,10 +814,12 @@ export function withArchiveManifestOffsets<T>(
   captureWitness = false,
 ): { read: ManifestRead<T>; offsets: number[] } {
   const missing = (problem: string): { read: { problem: string }; offsets: number[] } => ({ read: { problem }, offsets: [] });
-  const location = archiveLocation(ledgerPath);
-  if ("problem" in location) return missing(location.problem ?? "the archive file cannot be located");
-  const { name, dir, ino } = location;
+  let name = archiveNameOf(basename(ledgerPath)) ?? "the companion archive";
   try {
+    const location = archiveLocation(ledgerPath);
+    if ("problem" in location) return missing(location.problem ?? "the archive file cannot be located");
+    const { dir, ino } = location;
+    name = location.name;
     const requested = join(dir, name);
     const path = captureWitness ? join(realpathSync(dir), name) : requested;
     const result = withRegularFileNoFollow(path, (fd, stat): { read: ManifestRead<T>; headingOffsets: number[] } => {

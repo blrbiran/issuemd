@@ -268,9 +268,9 @@ export function ledgerFilePath(file: string, onMissingEntry?: () => void): strin
   return symlink ? realpathSync(file) : file;
 }
 
-export function archiveReadSet(file: string): ReadSetEntry[] {
+export function archiveReadSet(file: string, canonicalPath = false): ReadSetEntry[] {
   try {
-    const ledger = ledgerFilePath(file);
+    const ledger = canonicalPath ? realpathSync(file) : ledgerFilePath(file);
     const archive = archiveFileFor(ledger);
     return [{ name: "archive", ...("path" in archive ? archive : { path: ledger, state: `lookup:${archive.problem}` }) }];
   } catch (error) {

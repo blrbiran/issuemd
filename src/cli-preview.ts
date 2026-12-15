@@ -1,5 +1,5 @@
 import { shellQuote } from "./cli-text.js";
-import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, realpathSync, type BigIntStats } from "node:fs";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { type Loaded } from "./edit-plan.js";
 import { type ParsedIfUnchanged } from "./cli-token.js";
@@ -121,7 +121,7 @@ export function findDashPatternHint(argv: string[], error: Error, known: (arg: s
 /** The options that read an input file, or stdin when the value is `-` (the public API refuses those). */
 export const INPUT_FLAGS = ["body-file", "criteria-file", "note-file"] as const;
 export type InputFlag = typeof INPUT_FLAGS[number];
-type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string; oneShot?: boolean };
+type InputRead = { flag: string; spec: string; bytes: Buffer; stamp?: string; oneShot?: boolean; entry?: string };
 
 /** The pseudo-input flag a read-set witness uses (see CaptureReadSet). */
 export const READ_SET_PREFIX = "read:";
@@ -141,11 +141,20 @@ export function captureReadSet(context: RunContext): void {
   }
 }
 
+const readStamp = (stat: BigIntStats) => JSON.stringify([String(stat.dev), String(stat.ino), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
+
+/** Bind an archive read already performed by the planner, without opening it a second time. */
+export function captureArchiveWitness(context: RunContext, path: string, witness?: { stat: BigIntStats; sha256: string }): void {
+  context.reads.push({ flag: `${READ_SET_PREFIX}archive`, spec: path,
+    bytes: Buffer.from(witness ? `sha256:${witness.sha256}` : "absent"),
+    stamp: witness ? readStamp(witness.stat) : "absent",
+    ...(witness ? { entry: `${witness.stat.dev}:${witness.stat.ino}` } : {}) });
+}
+
 /** The identity of the file a read-set entry names: absent and unreadable are identities too. */
 export function readSetIdentity(path: string): string {
   try {
-    const stat = lstatSync(path, { bigint: true });
-    return JSON.stringify([String(stat.dev), String(stat.ino), String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]);
+    return readStamp(lstatSync(path, { bigint: true }));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" ? "absent" : `unreadable:${code ?? "unknown"}`;
@@ -161,16 +170,28 @@ export function readSetContent(path: string): string {
   }
 }
 
+function verifiedReadEntry(path: string, read: InputRead): boolean {
+  try {
+    return withRegularFileNoFollow(path, (fd, stat) =>
+      readStamp(fstatSync(fd, { bigint: true })) === read.stamp &&
+      `sha256:${digestFile(fd, stat).sha}` === read.bytes.toString("utf8") &&
+      readSetIdentity(path) === read.stamp) === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Compare local identity after planning, and actual bytes at publication. */
-export function readSetRefusal(context: RunContext, verifyContents = false, replaced: readonly string[] = []): CliResult | undefined {
-  if (!context.readSet) return undefined;
-  const present = context.readSet().filter(({ name }) => !replaced.includes(name));
+export function readSetRefusal(context: RunContext, verifyContents = false, replaced: readonly string[] = [],
+  resolved = context.readSet?.()): CliResult | undefined {
+  if (!resolved) return undefined;
+  const present = resolved.filter(({ name }) => !replaced.includes(name));
   const expected = new Map(context.reads.filter(({ flag }) => flag.startsWith(READ_SET_PREFIX) &&
     !replaced.includes(flag.slice(READ_SET_PREFIX.length))).map((entry) => [entry.flag, entry]));
   const changed = present.find(({ name, path, state }) => {
     const read = expected.get(`${READ_SET_PREFIX}${name}`);
     return read?.spec !== path || read.stamp !== (state ?? readSetIdentity(path)) ||
-      (verifyContents && read.bytes.toString("utf8") !== (state ?? readSetContent(path)));
+      (verifyContents && (read.entry !== undefined ? !verifiedReadEntry(path, read) : read.bytes.toString("utf8") !== (state ?? readSetContent(path))));
   });
   return changed || expected.size !== present.length
     ? retryPreview(context, `issuemd: an operation dependency changed (${changed?.name ?? "read set"}); re-run --dry-run and review again\n`, "plan-changed", { snapshot: null })
@@ -282,9 +303,14 @@ function orderedInputs(context: RunContext): InputRead[] {
   return [...context.reads].sort((a, b) => (a.flag < b.flag ? -1 : a.flag > b.flag ? 1 : 0));
 }
 
+function reviewedInputDigest(parts: InputRead[]): string {
+  return inputDigest(parts.map((part) => part.entry === undefined ? part
+    : { flag: part.flag, bytes: Buffer.from(JSON.stringify([part.spec, part.entry, part.bytes.toString("utf8")])) }));
+}
+
 /** The input digest for this run, or undefined when it read no inputs. */
 function currentInputs(context: RunContext): string | undefined {
-  return context.reads.length === 0 ? undefined : inputDigest(orderedInputs(context));
+  return context.reads.length === 0 ? undefined : reviewedInputDigest(orderedInputs(context));
 }
 
 /** S-I binds the file, its inputs, and the operation in separate segments. */
@@ -350,8 +376,8 @@ function inputDigestRefusal(context: RunContext): CliResult | undefined {
 }
 
 /** Check the non-content parts of a preview token before comparing the snapshot. */
-export function inputsRefusal(context: RunContext, file: string, path: string): CliResult | undefined {
-  return previewIdentityRefusal(context, file, path) ?? operationRefusal(context) ?? inputDigestRefusal(context);
+export function inputsRefusal(context: RunContext, file: string, path: string, deferDigest = false): CliResult | undefined {
+  return previewIdentityRefusal(context, file, path) ?? operationRefusal(context) ?? (deferDigest ? undefined : inputDigestRefusal(context));
 }
 
 /** A content-only snapshot cannot authorise an apply that consumes external inputs. */

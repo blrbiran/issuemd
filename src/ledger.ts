@@ -1886,17 +1886,20 @@ function evidenceLinkTargets(text: string): Set<string> {
 /** W289 definitions use Markdown visibility. Mentions remain literal, including in examples. */
 export function evidenceAnchorsWithoutMentions(
   ledger: ReturnType<typeof parseLedger>,
-  reachable: readonly { lines: string[]; pointerLine: number }[] = [],
+  reachable: () => Iterable<{ lines: string[]; pointerLine: number }> = () => [],
   fileName?: string,
 ): { anchor: string; line: number; archived?: true }[] {
   type Range = [start: number, end: number];
-  const mentions: { text: string; declarations: Set<string>; links?: Set<string> }[] = [];
   const definitions = new Map<string, { line: number; archived?: true }>();
   const anchorOf = (match: RegExpMatchArray) => (match[1] ?? match[2] ?? match[3] ?? match[4])!;
   const covers = (ranges: readonly Range[], start: number) => ranges.some(([from, to]) => start >= from && start < to);
   const ownMarkdown = fileName && /\.md$/i.test(fileName) ? fileName : undefined;
   const encodedName = ownMarkdown && encodeURIComponent(ownMarkdown);
-  for (const { lines, pointerLine } of [{ lines: ledger.lines, pointerLine: undefined }, ...reachable]) {
+  function* sources() {
+    yield { lines: ledger.lines, pointerLine: undefined };
+    yield* reachable();
+  }
+  for (const { lines, pointerLine } of sources()) {
     if (!lines.some((line) => line.includes("issuemd-evidence-"))) continue;
     const { fenced, comments } = archiveMasks(lines);
     const visible = bodyVisibility(lines, fenced);
@@ -1906,11 +1909,6 @@ export function evidenceAnchorsWithoutMentions(
     const code = inlineCodeRangesInDocument(visible.text, raw.map((html, index) => html || fenced[index]! || comments[index]!));
     for (const [index, text] of lines.entries()) {
       if (!text.includes("issuemd-evidence-")) continue;
-      if (text.includes("#issuemd-evidence-")) {
-        const declarations = new Set(Array.from(text.matchAll(EVIDENCE_DEFINITION), anchorOf));
-        const links = declarations.size > 0 && text.includes("](") ? evidenceLinkTargets(text) : undefined;
-        mentions.push({ text, declarations, ...(links ? { links } : {}) });
-      }
       if (fenced[index] || comments[index] || visible.hidden[index]) continue;
       for (const match of visible.text[index]!.matchAll(EVIDENCE_DEFINITION)) {
         if (covers(code.get(index) ?? [], match.index!)) continue;
@@ -1921,14 +1919,18 @@ export function evidenceAnchorsWithoutMentions(
       }
     }
   }
-  const missing: { anchor: string; line: number; archived?: true }[] = [];
-  for (const [anchor, at] of definitions) {
-    const needle = `#${anchor}`;
-    const found = mentions.some(({ text, declarations, links }) => {
+  const missing = new Map(definitions);
+  if (missing.size === 0) return [];
+  for (const { lines } of sources()) for (const text of lines) {
+    if (!text.includes("#issuemd-evidence-")) continue;
+    const declarations = new Set(Array.from(text.matchAll(EVIDENCE_DEFINITION), anchorOf));
+    const links = declarations.size > 0 && text.includes("](") ? evidenceLinkTargets(text) : undefined;
+    for (const anchor of missing.keys()) {
+      const needle = `#${anchor}`;
       if (declarations.has(anchor)) {
-        return links !== undefined && (links.has(needle) ||
-          (ownMarkdown !== undefined && links.has(`${ownMarkdown}${needle}`)) ||
-          (encodedName !== undefined && links.has(`${encodedName}${needle}`)));
+        if (links?.has(needle) || ownMarkdown !== undefined && links?.has(`${ownMarkdown}${needle}`) ||
+            encodedName !== undefined && links?.has(`${encodedName}${needle}`)) missing.delete(anchor);
+        continue;
       }
       for (let start = text.indexOf(needle); start >= 0; start = text.indexOf(needle, start + needle.length)) {
         if (/[A-Za-z0-9_-]/.test(text[start - 1] ?? "")) {
@@ -1940,13 +1942,13 @@ export function evidenceAnchorsWithoutMentions(
         if (/^[\w-]|^[.:][\w.:-]/.test(tail)) continue;
         // A period or colon can end prose, or be the last byte of a custom id.
         if (/^[.:]/.test(tail) && definitions.has(anchor + tail[0])) continue;
-        return true;
+        missing.delete(anchor);
+        break;
       }
-      return false;
-    });
-    if (!found) missing.push({ anchor, ...at });
+    }
+    if (missing.size === 0) return [];
   }
-  return missing.sort((a, b) => a.line - b.line);
+  return [...missing].map(([anchor, at]) => ({ anchor, ...at })).sort((a, b) => a.line - b.line);
 }
 
 /** Count a body on W201's UTF-8 basis. `line` is the one-based heading line. */

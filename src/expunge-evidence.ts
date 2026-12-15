@@ -1,4 +1,4 @@
-import { indexFrameLookup, type ArchiveRead, type Frame } from "./archive-file.js";
+import { indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
 import { evidenceFenceEnd, generatedEvidenceDefinition as definition, ownerLinks } from "./expunge-closure.js";
@@ -8,6 +8,13 @@ type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
 type Owned = { id: string; range: Range };
 type Evidence = Owned & { anchor: string; heading: number };
+
+export type ExpungeArchive<F extends FrameIdentity> = {
+  frames: readonly F[];
+  load(frame: F): string[];
+  physicalCount?(frame: F): number;
+  problem?: string;
+};
 
 const refuse = ({ id, heading }: Evidence, reason: string) => `#${id} has moved evidence at L${heading}; ${reason}. Keep the row and review its evidence`;
 
@@ -71,18 +78,15 @@ export function possibleAnchors(line: string): Iterable<string> {
   return new Set([...decodeEvidenceAnchorLine(line).matchAll(/issuemd-evidence-[1-9]\d*[a-z]?(?:-[1-9]\d*)?/g)].map(([anchor]) => anchor));
 }
 
-export function expungeEvidence(ledger: Ledger, selected: ReadonlySet<string>, readArchive: () => ArchiveRead): Owned[] | string {
+export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selected: ReadonlySet<string>, archive: ExpungeArchive<F>): Owned[] | string {
   if (!ledger.lines.some((line) => line.includes("### Evidence from Issue #"))) return [];
   const evidence = evidenceRanges(ledger, selected);
   if (typeof evidence === "string" || evidence.length === 0) return evidence;
   const byAnchor = new Map(evidence.map((item) => [item.anchor, item]));
   if (byAnchor.size !== evidence.length) return refuse(evidence[0]!, "an evidence anchor has more than one definition");
-  const archive = readArchive();
   const pointers = reliedPointers(ledger);
-  if ((!archive.missing && (!archive.parsed || archive.problem)) || archive.parsed?.problems.length || archive.parsed?.tornTail != null) {
-    return refuse(evidence[0]!, "the archive cannot be verified");
-  }
-  const frames = archive.parsed?.frames ?? [];
+  if (archive.problem) return refuse(evidence[0]!, "the archive cannot be verified");
+  const { frames, load } = archive;
   const lookup = indexFrameLookup({ frames });
   for (const pointer of pointers) {
     if (!("frame" in lookup(pointer.kind, pointer.id, pointer.sha16))) {
@@ -93,7 +97,7 @@ export function expungeEvidence(ledger: Ledger, selected: ReadonlySet<string>, r
   for (const pointer of pointers) if (pointer.kind === "body" && selected.has(pointer.id)) {
     bodyClaims.set(pointer.id, (bodyClaims.get(pointer.id) ?? 0) + 1);
   }
-  const archivedBodies = new Map<string, Frame>();
+  const archivedBodies = new Map<string, F>();
   for (const pointer of archivedPointers(ledger)) {
     if (pointer.kind !== "body" || !selected.has(pointer.id)) continue;
     const match = lookup(pointer.kind, pointer.id, pointer.sha16);
@@ -106,7 +110,7 @@ export function expungeEvidence(ledger: Ledger, selected: ReadonlySet<string>, r
   const owners = new Set(evidence.map((item) => item.id));
   const found = new Set<string>();
   const liveLinks = new Map<number, string>();
-  const frameLinks = new Map<Frame, Map<number, string>>();
+  const frameLinks = new Map<F, Map<number, string>>();
   for (const id of owners) {
     const own = kept.filter((item) => item.id === id);
     const archived = archivedBodies.get(id);
@@ -122,7 +126,7 @@ export function expungeEvidence(ledger: Ledger, selected: ReadonlySet<string>, r
       }
     } else if (archived) {
       const links = new Map<number, string>();
-      for (const { anchor, offset } of ownerLinks(archived.payload)) {
+      for (const { anchor, offset } of ownerLinks(load(archived))) {
         if (byAnchor.get(anchor)?.id !== id) continue;
         links.set(offset, anchor);
         found.add(anchor);
@@ -143,7 +147,7 @@ export function expungeEvidence(ledger: Ledger, selected: ReadonlySet<string>, r
   }
   for (const frame of frames) {
     const links = frameLinks.get(frame);
-    for (const [index, line] of frame.payload.entries()) {
+    for (const [index, line] of load(frame).entries()) {
       for (const anchor of possibleAnchors(line)) {
         const item = byAnchor.get(anchor);
         if (item && links?.get(index) !== anchor) return refuse(item, `another reference in archive ${frame.kind} ${frame.key} prevents an exclusive move`);

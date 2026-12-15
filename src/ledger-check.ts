@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead, type Frame } from "./archive-file.js";
+import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, CORE_SECTIONS, inPlaceMarkers, inPlacePointerLabels, isTableSection, sectionOwners, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
@@ -731,8 +731,13 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   }
 }
 
-export function unlinkedEvidence(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
-  return evidenceAnchorsWithoutMentions(ledger, evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
+type EvidenceFrameSource<F extends FrameHeader> = Pick<CheckFrameSource, "problem"> & {
+  frames: readonly F[];
+  load(frame: F, retention?: "transient"): readonly string[] | undefined;
+};
+
+export function unlinkedEvidence<F extends FrameHeader>(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: EvidenceFrameSource<F>) {
+  return evidenceAnchorsWithoutMentions(ledger, () => evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
 }
 
 function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
@@ -766,18 +771,21 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveChe
 }
 
 /** Only body frames reachable through a live, unambiguous pointer supply evidence text. */
-function evidenceReachableBodies(ledger: Ledger, archive: ArchiveCheckRead | undefined, source?: CheckFrameSource): { lines: string[]; pointerLine: number }[] {
-  const frames = source && source.problem === undefined ? source.frames : archive?.parsed && !archive.problem ? archive.parsed.frames : undefined;
-  if (!frames) return [];
+function evidenceReachableBodies<F extends FrameHeader>(ledger: Ledger, archive: ArchiveCheckRead | undefined, source?: EvidenceFrameSource<F>) {
+  if (source && source.problem === undefined) return reachableBodies(ledger, source.frames, (frame) => source.load(frame, "transient"));
+  if (archive?.parsed && !archive.problem) return reachableBodies(ledger, archive.parsed.frames, (frame) => frame.payload);
+  return [];
+}
+
+function* reachableBodies<F extends FrameHeader>(ledger: Ledger, frames: readonly F[], load: (frame: F) => readonly string[] | undefined): Iterable<{ lines: string[]; pointerLine: number }> {
   const find = indexFrameLookup({ frames });
-  const load = source ? (frame: FrameHeader) => source.load(frame) : (frame: FrameHeader) => (frame as Frame).payload;
-  return archivedPointers(ledger).flatMap(({ kind, id, sha16, line }) => {
-    if (kind !== "body") return [];
+  for (const { kind, id, sha16, line } of archivedPointers(ledger)) {
+    if (kind !== "body") continue;
     const found = find(kind, id, sha16);
-    if (!("frame" in found)) return [];
+    if (!("frame" in found)) continue;
     const payload = load(found.frame);
-    return payload ? [{ lines: [...payload], pointerLine: line }] : [];
-  });
+    if (payload) yield { lines: [...payload], pointerLine: line };
+  }
 }
 
 /**

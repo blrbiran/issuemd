@@ -67,6 +67,7 @@ export function executeWrite<I extends PlannerInput>(
     reviewedLedger: policy.reviewedLedger,
     ...(policy.loadOnly ? { loadOnly: true as const } : {}),
     ...(policy.peek ? { peek: policy.peek } : {}),
+    ...(policy.plannedArchiveRead ? { deferDigest: true as const } : {}),
   };
   // A plan with `replan` that meets a ledger race before publishing is
   // planned again from a fresh snapshot (spec §6.2 step 7): at most
@@ -76,12 +77,10 @@ export function executeWrite<I extends PlannerInput>(
     // (InputThunk), as compact's old attempt loop did.
     const value = "thunk" in input ? (input as InputThunk<I>).thunk() : input;
     if (isRefusal(value)) return value;
-    // Capture the read set BEFORE the ledger opens: `loadWritable` compares
-    // the token's inputs segment during the open, so a witness recorded after
-    // it would make a correct S-I read as changed. A replan re-captures; the
-    // real inputs captured by the command layer are kept.
+    // The default load validates the token's input digest as it opens the ledger.
+    // An archive planner supplies its own witness after opening the source.
     for (let at = context.reads.length - 1; at >= 0; at--) if (context.reads[at]!.flag.startsWith(READ_SET_PREFIX)) context.reads.splice(at, 1);
-    captureReadSet(context);
+    if (!policy.plannedArchiveRead) captureReadSet(context);
     const { result, replan } = writeOnce(context, file, dryRun, policy, planner, value, how);
     const limit = isLocalReview(context.gate) ? 3 : replan?.attempts;
     if (!result.prePublishLedgerRace || limit === undefined || attempt >= limit) return result;
@@ -100,7 +99,7 @@ function writeOnce<I extends PlannerInput>(
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
   if ("code" in plan) return { result: local && plan.code !== 4 ? reviewedEffectChanged(context) : stalePlanning(context, policy, wrap(plan)) };
   // Check the declared destructive effect and the read set before publishing.
-  const refusal = plannedReviewRefusal(plan, context, file, dryRun) ?? readSetRefusal(context, dryRun);
+  const refusal = plannedReviewRefusal(plan, context, file, dryRun) ?? readSetRefusal(context, dryRun && !policy.plannedArchiveRead);
   if (refusal) return { result: wrap(refusal) };
   return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
 }

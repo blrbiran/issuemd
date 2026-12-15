@@ -119,7 +119,8 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   // published by the executor before the ledger (`WritePlan.target`).
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(verb), needsFullToken(verb)),
-    readSet: () => archiveReadSet(file),
+    readSet: () => archiveReadSet(file, true),
+    plannedArchiveRead: true,
     peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
   }, planExpungeRows, { ids, to, json: !!v.json });
 }

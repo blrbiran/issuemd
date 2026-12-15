@@ -54,7 +54,7 @@ export function writeBlockReason(raw: Buffer): "utf8" | "eol" | undefined {
 }
 
 export function loadWritable(
-  context: RunContext, file: string, expected?: string, beforeToken?: (content: string) => void,
+  context: RunContext, file: string, expected?: string, beforeToken?: (content: string) => void, deferDigest = false,
 ): Loaded | CliResult {
   if (file === "-") return err("issuemd: write commands do not support stdin ('-')\n", 2);
   try {
@@ -92,7 +92,7 @@ export function loadWritable(
     const content = joinDocument(lines, doc);
     const snapshot = snapshotOf(content);
     beforeToken?.(content);
-    const refusal = expected == null ? undefined : inputsRefusal(context, file, path);
+    const refusal = expected == null ? undefined : inputsRefusal(context, file, path, deferDigest);
     if (refusal) return refusal;
     // A local review still checks all non-content segments on the resolved path.
     // Its target bytes are compared after the write gate finalizes the effect.
@@ -765,13 +765,14 @@ export function openLedger(
   context: RunContext,
   file: string,
   expected?: string,
+  deferDigest = false,
 ): EditSource | CliResult {
   let parsed: ReturnType<typeof parseLedger> | undefined;
   const operationForLedger = context.operationForLedger;
   const loaded = loadWritable(context, file, expected, operationForLedger && ((content) => {
     parsed = parseLedger(content);
     context.operation = operationForLedger(parsed);
-  }));
+  }), deferDigest);
   if ("code" in loaded) return loaded;
   const content = joinDocument(loaded.lines, loaded.doc);
   const ledger = parsed ?? parseLedger(content);

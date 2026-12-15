@@ -103,6 +103,11 @@ export function freedIdsWithArchiveFacts(before: Ledger, after: Ledger, original
   return renderFreed(freedEntriesOf(before, after, [original], appended ? [original, appended] : [original]), false);
 }
 
+/** Compare ID reservations using an already scanned, unchanged archive. */
+export function freedIdListWithArchiveFacts(before: Ledger, after: Ledger, archive: ArchiveReservationFacts): string[] {
+  return freedEntriesOf(before, after, [archive], [archive]).map(({ id }) => id);
+}
+
 /** Reserved ids the candidate would free, one entry each (`#485`, `the highest id N`). */
 export function freedIdList(before: Ledger, after: Ledger, archive?: ArchivedFrames, archiveAfter = archive): string[] {
   return freedEntries(before, after, archive, archiveAfter).map(({ id }) => id);

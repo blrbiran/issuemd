@@ -18,7 +18,14 @@ const withArchive = (frames: string[][]) => {
 
 const envelopes = (file: string) => archive.readSelectedArchiveEnvelopes(file, [identity]);
 
-const planWithProof = (file: string, text: string) => planExpunge(parseLedger(text), file, ["1"], () => archive.readArchiveFor(file), true);
+function planWithProof(file: string, text: string) {
+  const result = archive.withArchivePhysicalFacts(file, ({ manifest, loadPayload, exact }) => planExpunge(parseLedger(text), file, ["1"], {
+    frames: manifest.frames,
+    load: loadPayload,
+    physicalCount: ({ kind, key, sha256 }) => exact(kind, key, sha256)?.count ?? 0,
+  }, true));
+  return "value" in result ? result.value : { code: 3, error: result.problem ?? "missing archive" };
+}
 const ptr = ({ kind, key, sha256 }: archive.FrameIdentity) => `<!-- issuemd:archived kind=${kind} key=${key} sha256=${sha256.slice(0, 16)} -->`;
 
 test("the planner's closure includes owned criteria and evidence reachable only via a body", () => {

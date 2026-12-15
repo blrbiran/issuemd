@@ -18,7 +18,7 @@ import { applyToken, readInputBytes, type InputFlag, type RunContext } from "../
 import { err, type CliResult, type RetryDetail, type RetryReason } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, readArchivedFrame, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { archiveWritesSupported, prepareArchive, prepareArchiveForSelection, readArchivedFrame, withArchivePhysicalFacts, type ArchivePhysicalFacts, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
@@ -51,6 +51,7 @@ export interface ArchiveView {
   reservations(ledger?: Ledger): { archive?: ParsedArchive; warning: string };
   /** The ledger's archive as read for a restore, or the problem reading it (`body --from-archive`). */
   readOrProblem(): ArchiveRead;
+  physicalFacts<T>(consume: (facts: ArchivePhysicalFacts) => T, options?: Parameters<typeof withArchivePhysicalFacts<T>>[2]): ReturnType<typeof withArchivePhysicalFacts<T>>;
   /** The next review-round stamp number for an issue, counting its archived rounds (`narrow`). */
   nextStampSeq(ledger: Ledger, id: string): { seq: number } | { skip: string };
   stampSequences(ledger: Ledger): ReturnType<typeof stampSequenceLookup>;
@@ -172,6 +173,8 @@ export type OpenHow = {
   reviewedLedger?: true;
   /** Load and parse without the unusable-ledger refusal; check lazily (`ApplyPolicy.loadOnly`). */
   loadOnly?: true;
+  /** The source gate may check the input digest after the planner captures an archive witness. */
+  deferDigest?: true;
   /** The verb's readers behind `peek` (`ApplyPolicy.peek`). */
   peek?: PeekReaders;
 };
@@ -181,7 +184,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   const opened: Opened | CliResult = manifest?.kind === "body" ? openWithManifest(context, file, manifest.path, manifest.verb)
     : manifest ? openWithItemsManifest(context, file, manifest.path, manifest.verb, manifest.kind === "compact")
     : how.loadOnly ? { source: loadOnly(context, file, how.ifUnchanged) }
-    : { source: openLedger(context, file, how.ifUnchanged) };
+    : { source: openLedger(context, file, how.ifUnchanged, how.deferDigest) };
   if ("code" in opened) return opened;
   const { captured, criteria, compact } = opened;
   const source = requireIntactExportRoutes(opened.source);
@@ -194,6 +197,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
+    physicalFacts: (consume, options) => withArchivePhysicalFacts(source.loaded.path, consume, options),
     nextStampSeq: (ledger, id) => how.reviewedLedger
       ? stampSequenceLookup(ledger, (stampArchive ??= reviewedStampArchive(context, source.loaded.path)).read)(id)
       : nextStampSeq(ledger, id, file),
