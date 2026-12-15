@@ -1036,7 +1036,9 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
 
 // A candidate's grammar is deliberately wider than the exact slot spelling.
 // An exposed reserved opener is still a boundary when its own comment is broken.
-const sectionRetirementOpener = /^[ \t]*###[ \t]+.*?(<!--[ \t]*issuemd:section-retired)(?=[: \t]|-->|$)/u;
+const retirementComment = String.raw`<!--[ \t]*issuemd:section-retired(?=[: \t]|-->|$)`;
+const sectionRetirementOpener = new RegExp(String.raw`^[ \t]*###[ \t]+.*?(${retirementComment})`, "u");
+const retirementCommentAtStart = new RegExp(`^${retirementComment}`, "u");
 const retirementShape = (text: string) => sectionRetirementOpener.test(text);
 const hiddenByBlocks = (masks: ArchiveMasks, index: number) =>
   masks.fenced[index] || masks.rawHtml[index] || masks.comments[index];
@@ -1086,10 +1088,14 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
     if (code[0]?.[0] === 0) continue;
     const opener = sectionRetirementOpener.exec(text);
     const at = opener ? opener[0].length - opener[1]!.length : -1;
-    const prospective = at >= 0 && !isEscapedMarkdownChar(text, at) && !code.some(([start, end]) => start <= at && at < end);
+    // The first reserved example may already be closed; use the lexer’s actual
+    // unclosed opener to attribute the comment that reaches the frame tail.
+    const open = masks.commentOpeners.get(index);
+    const openSlotComment = opener !== null && open !== undefined && retirementCommentAtStart.test(text.slice(open));
+    const prospective = openSlotComment || (at >= 0 && !isEscapedMarkdownChar(text, at) && !code.some(([start, end]) => start <= at && at < end));
     if (prospective) {
       slotLines.add(line);
-      if (masks.commentOpeners.get(index) === at) openSlotComments.add(line);
+      if (openSlotComment) openSlotComments.add(line);
     }
     if (masks.comments[index] && !prospective) continue;
     if (text.trim() === KEPT_BODY_END) endMarkers.push(line);

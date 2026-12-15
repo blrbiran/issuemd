@@ -58,6 +58,16 @@ test("a v3 payload can end in its own unterminated retirement example", () => {
   }
 });
 
+test("a closed retirement example does not hide the actual opener on the v3 tail line", () => {
+  const payload = ["Kept prose", `${slot} ${slot.slice(slot.indexOf("<!--"), -4)}`];
+  const ledger = parseLedger(appendix(...serializeKeptBodyV3("1", "登录页闪烁", payload), "### After", "ordinary"));
+  for (const view of [ledger, candidateOf(ledger)]) {
+    expect(kept(view)).toMatchObject({ payload, framingEnd: lineOf(view, end) });
+    expect(inventory(view).slots).toEqual([]);
+    expect(archiveEnvelopeDiagnostics(view)).toEqual([]);
+  }
+});
+
 test("invalid v3 count cannot use an unframed end example to release a later slot", () => {
   const framed = serializeKeptBodyV3("1", "登录页闪烁", ["An inline example follows", end, "More payload", slot]);
   for (const count of ["0", "unknown"]) {
