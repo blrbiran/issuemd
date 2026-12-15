@@ -71,7 +71,7 @@ export class ArchiveFileLines implements ArchiveCursor {
   }
 
   constructor(private readonly source: number | ((start: number, length: number) => Buffer), private readonly size: number,
-    private readonly maxLineBytes = Infinity) {
+    private readonly maxLineBytes = Infinity, private readonly observeBytes?: (bytes: Buffer) => void) {
     if (size) this.fill();
     this.bom = this.chunk[0] === 0xef && this.chunk[1] === 0xbb && this.chunk[2] === 0xbf;
     if (this.bom) this.offset = 3;
@@ -85,7 +85,8 @@ export class ArchiveFileLines implements ArchiveCursor {
     this.chunk = typeof this.source === "number"
       ? readArchiveBytes(this.source, this.base, length) : this.source(this.base, length);
     if (this.base + this.chunk.length <= this.furthest) return;
-    // Observe raw encoding only on the first traversal of each chunk.
+    // Observe raw bytes only on the first traversal of each chunk.
+    this.observeBytes?.(this.chunk);
     this.crlf ||= (this.last === CR && this.chunk[0] === LF) || this.chunk.includes("\r\n");
     this.last = this.chunk[this.chunk.length - 1]!;
     this.furthest = this.base + this.chunk.length;

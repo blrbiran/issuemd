@@ -14,7 +14,7 @@
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, unlinkSync, writeSync, type Stats,
+  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, realpathSync, unlinkSync, writeSync, type BigIntStats, type Stats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { digestFile, matchesFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
@@ -780,6 +780,26 @@ export function withArchiveManifest<T>(
   return withArchiveManifestOffsets(ledgerPath, consume, observe).read;
 }
 
+export type ArchiveWitness = {
+  path: string;
+  owner: string;
+  stat: BigIntStats;
+  sha256: string;
+};
+
+function verifyArchiveEntry(path: string, observed: BigIntStats) {
+  const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (!current?.isFile() || current.dev !== observed.dev || current.ino !== observed.ino ||
+      current.size !== observed.size || current.mtimeNs !== observed.mtimeNs || current.ctimeNs !== observed.ctimeNs) {
+    throw unstableArchiveRead();
+  }
+}
+
+function manifestFrame({ heading, ...frame }: ScannedFrame): FrameMeta {
+  // W278 checks where a section moved from; other kinds carry no heading key.
+  return heading !== undefined && frame.kind === "section" ? { ...frame, heading } : frame;
+}
+
 /**
  * The `withArchiveManifest` scan, also reporting each retained
  * frame's heading byte offset (same order as `manifest.frames`). A publish
@@ -787,24 +807,26 @@ export function withArchiveManifest<T>(
  */
 export function withArchiveManifestOffsets<T>(
   ledgerPath: string,
-  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[], loadEnvelope: (range: EnvelopeRange) => Buffer) => T,
+  consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[], loadEnvelope: (range: EnvelopeRange) => Buffer, witness?: ArchiveWitness) => T,
   observe?: PayloadObserver,
   onPhysicalFrame?: PhysicalFrameObserver,
   maxLineBytes?: number,
+  captureWitness = false,
 ): { read: ManifestRead<T>; offsets: number[] } {
   const missing = (problem: string): { read: { problem: string }; offsets: number[] } => ({ read: { problem }, offsets: [] });
   const location = archiveLocation(ledgerPath);
   if ("problem" in location) return missing(location.problem ?? "the archive file cannot be located");
   const { name, dir, ino } = location;
   try {
-    const result = withRegularFileNoFollow(join(dir, name), (fd, stat): { read: ManifestRead<T>; headingOffsets: number[] } => {
-      const cursor = new ArchiveFileLines(fd, stat.size, maxLineBytes);
+    const requested = join(dir, name);
+    const path = captureWitness ? join(realpathSync(dir), name) : requested;
+    const result = withRegularFileNoFollow(path, (fd, stat): { read: ManifestRead<T>; headingOffsets: number[] } => {
+      const observed = captureWitness ? fstatSync(fd, { bigint: true }) : undefined;
+      if (observed) verifyArchiveEntry(path, observed);
+      const digest = observed && createHash("sha256");
+      const cursor = new ArchiveFileLines(fd, stat.size, maxLineBytes, digest ? (chunk) => digest.update(chunk) : undefined);
       const headingOffsets: number[] = [];
-      const scan = scanFrames(cursor, false, ({ heading, ...frame }) => ({
-        ...frame,
-        // W278 checks where a section moved from; other kinds carry no heading key.
-        ...(heading !== undefined && frame.kind === "section" ? { heading } : {}),
-      }), observe, headingOffsets, onPhysicalFrame);
+      const scan = scanFrames(cursor, false, manifestFrame, observe, headingOffsets, onPhysicalFrame);
       const manifest: ArchiveManifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
@@ -823,7 +845,11 @@ export function withArchiveManifestOffsets<T>(
         }, ({ start, end }) => {
           if (!active) throw new Error("archive envelope read outside its descriptor scope");
           return readArchiveBytes(fd, start, end - start);
-        });
+        }, observed && digest ? { path, owner: ledgerName, stat: observed, sha256: digest.digest("hex") } : undefined);
+        if (observed) {
+          verifyArchiveEntry(path, observed);
+          if (path !== requested) verifyArchiveEntry(requested, observed);
+        }
         return { read: { name, value } as ManifestRead<T>, headingOffsets };
       } finally {
         active = false;
@@ -837,39 +863,71 @@ export function withArchiveManifestOffsets<T>(
   }
 }
 
+const frameIdentityKey = ({ kind, key, sha256 }: FrameIdentity) => `${kind}\0${key}\0${sha256}`;
+
+type PhysicalFrame = { meta: FrameMeta; count: number; envelope: EnvelopeRange };
+
+export type ArchivePhysicalFacts = {
+  manifest: ArchiveManifest;
+  witness?: ArchiveWitness;
+  exact(kind: string, key: string, sha256: string): Readonly<PhysicalFrame> | undefined;
+  prefix(kind: string, key: string, sha16: string): readonly Readonly<PhysicalFrame>[];
+  loadPayload(meta: FrameMeta): string[];
+  loadEnvelope(meta: FrameMeta): Buffer;
+};
+
+/** Frame metadata and optional write witness from the same archive descriptor. */
+export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts: ArchivePhysicalFacts) => T,
+  { witness: captureWitness, maxLineBytes }: { witness?: boolean; maxLineBytes?: number } = {}): ManifestRead<T> {
+  const frames = new Map<string, PhysicalFrame>();
+  const prefixes = new Map<string, PhysicalFrame[]>();
+  return withArchiveManifestOffsets(ledgerPath, (manifest, loadPayload, readEnvelope, witness) => consume({
+    manifest, witness, loadPayload,
+    exact: (kind, key, sha256) => frames.get(`${kind}\0${key}\0${sha256}`),
+    prefix: (kind, key, sha16) => prefixes.get(`${kind}\0${key}\0${sha16}`) ?? [],
+    loadEnvelope(meta) {
+      const physical = frames.get(frameIdentityKey(meta));
+      if (!physical || physical.count !== 1) throw unstableArchiveRead();
+      const raw = readEnvelope(physical.envelope);
+      const cursor = new ArchiveFileLines((offset, length) => raw.subarray(offset, offset + length), raw.length, maxLineBytes);
+      const head = cursor.next();
+      const frame = head && readEmbeddedArchiveFrame(cursor, head, 1);
+      if (!frame || "problem" in frame || frameIdentityKey(frame) !== frameIdentityKey(meta) || cursor.next() || cursor.encodingFacts().encoding !== "ok") {
+        throw unstableArchiveRead();
+      }
+      return raw;
+    },
+  }), undefined, (meta, envelope) => {
+    const identity = frameIdentityKey(meta);
+    const prior = frames.get(identity);
+    if (prior) { prior.count++; return; }
+    const physical = { meta: manifestFrame(meta), count: 1, envelope };
+    frames.set(identity, physical);
+    const prefix = `${meta.kind}\0${meta.key}\0${meta.sha256.slice(0, 16)}`;
+    const group = prefixes.get(prefix);
+    if (group) group.push(physical);
+    else prefixes.set(prefix, [physical]);
+  }, maxLineBytes, captureWitness).read;
+}
+
 /** Copy selected complete frame envelopes without loading other payloads. */
 export function readSelectedArchiveEnvelopes(ledgerPath: string, selected: readonly FrameIdentity[], maxBytes = 64 * 1024 * 1024):
     { value: string[][] } | { problem: string } {
   if (!selected.length) return { value: [] };
-  const identity = ({ kind, key, sha256 }: FrameIdentity) => `${kind}\0${key}\0${sha256}`;
-  const matches = new Map(selected.map((frame) => [identity(frame), { count: 0, range: undefined as EnvelopeRange | undefined }]));
-  const result = withArchiveManifestOffsets(ledgerPath, (manifest, _payload, loadEnvelope) => {
+  const result = withArchivePhysicalFacts(ledgerPath, ({ manifest, exact, loadEnvelope }) => {
     if (manifest.encoding !== "ok" || manifest.problems.length || manifest.tornTail !== undefined) return { problem: "archive frame scan is not complete" };
-    const ranges: EnvelopeRange[] = [];
+    const frames: FrameMeta[] = [];
     let bytes = 0;
-    for (const frame of selected) {
-      const { count, range } = matches.get(identity(frame))!;
-      if (count === 0 || range === undefined) return { problem: `${frame.kind} ${frame.key} is missing from the archive` };
-      if (count > 1) return { problem: `${frame.kind} ${frame.key} matches ${count} physical frames` };
-      bytes += range.end - range.start;
+    for (const { kind, key, sha256 } of selected) {
+      const physical = exact(kind, key, sha256);
+      if (!physical) return { problem: `${kind} ${key} is missing from the archive` };
+      if (physical.count !== 1) return { problem: `${kind} ${key} matches ${physical.count} physical frames` };
+      bytes += physical.envelope.end - physical.envelope.start;
       if (bytes > maxBytes) return { problem: "selected archive envelopes exceed the byte budget" };
-      ranges.push(range);
+      frames.push(physical.meta);
     }
-    const lines = ranges.map((range, at) => {
-      const raw = loadEnvelope(range);
-      const cursor = new ArchiveFileLines((offset, length) => raw.subarray(offset, offset + length), raw.length, 1024 * 1024);
-      const head = cursor.next();
-      const frame = head && readEmbeddedArchiveFrame(cursor, head, 1);
-      if (!frame || "problem" in frame || identity(frame) !== identity(selected[at]!) || cursor.next() || cursor.encodingFacts().encoding !== "ok") {
-        throw unstableArchiveRead();
-      }
-      return raw.toString("utf8").replace(/\n$/u, "").split("\n");
-    });
-    return { value: lines };
-  }, undefined, (frame, range) => {
-    const match = matches.get(identity(frame));
-    if (match) { match.count++; match.range ??= range; }
-  }, 1024 * 1024).read;
+    return { value: frames.map((frame) => loadEnvelope(frame).toString("utf8").replace(/\n$/u, "").split("\n")) };
+  }, { maxLineBytes: 1024 * 1024 });
   return "value" in result ? result.value : { problem: result.problem ?? "archive is unavailable" };
 }
 
