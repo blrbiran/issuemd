@@ -4,7 +4,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
 import { appendixBlankLines, removeAppendixBlock } from "./blank-lines.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX } from "./criteria-source.js";
+import { closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, type ClosedCriteriaSource } from "./criteria-source.js";
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
@@ -35,11 +35,13 @@ type ReopenCandidateInput = {
   readCriteriaArchive: () => ArchiveRead | undefined;
   /** The body frame a pointer names, read from the ledger's archive (the planner's snapshot). */
   readBodyFrame: (sha16: string) => { name: string; frame: Frame } | { name?: string; problem: string; foreign?: true };
+  /** Already verified from the catalog descriptor, not a second lookup by short digest. */
+  catalog?: { body?: readonly string[]; criteria?: ClosedCriteriaSource };
 };
 
 type ReopenRefusal = { code: 2 | 3; message: string };
 type ReopenPlan = {
-  edit: EditPlan;
+  edit: Extract<EditPlan, { candidate: string[] }>;
   preserveTrailingBlanks: boolean;
   criteriaPromoted?: { from: string[]; to: string[] };
   restored: boolean;
@@ -79,26 +81,26 @@ function inlineCodeCommitHashes(text: string): string {
  * line is derived at reopen time, never part of an archived payload; so when
  * the payload already holds a one-line `**关闭时判据**` (an earlier reopen
  * wrote it), the last one is updated in place instead of adding a second
- * (round 41 I3). `replaced` is the payload index of that line.
+ * (round 41 I3).
  */
-function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): { lines: string[]; replaced?: number } {
+function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): string[] {
   const restored = [...payload];
   const archivedCriteria = extractCriteria(restored);
-  if (criteria === "") return { lines: restored };
+  if (criteria === "") return restored;
   const history = labelBlocksIn(restored).filter(({ label }) => label === "关闭时判据").at(-1);
   if (history) {
-    if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return { lines: restored };
+    if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
     // Only the one-line form is rewritten; a hand-written block with more
     // lines stays, and the new line goes after it (the last one counts).
     if (history.lines.slice(1).every((line) => line.trim() === "")) {
       const at = history.line - 1;
       if (/^\*\*关闭时判据\*\*[:：]/.test(restored[at]!)) {
         restored[at] = `**关闭时判据**：${criterionEvidence}`;
-        return { lines: restored, replaced: at };
+        return restored;
       }
     }
   } else if (archivedCriteria === criteria) {
-    return { lines: restored };
+    return restored;
   }
   // Insert before the payload's trailing blank lines, so the line keeps one
   // blank before it and the next heading keeps its separator (a push after
@@ -106,7 +108,7 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
   let end = restored.length;
   while (end > 0 && restored[end - 1]!.trim() === "") end--;
   restored.splice(end, 0, "", `**关闭时判据**：${criterionEvidence}`);
-  return { lines: restored };
+  return restored;
 }
 
 /**
@@ -224,7 +226,7 @@ function verifyRestoredPayload(
   const candidateLedger = structuralView(candidateLines, loaded.doc.finalNewline);
   const restoredBlock = bodyBlocksFor(candidateLedger, idText)[0];
   const actual = restoredBlock
-    ? candidateLedger.lines.slice(restoredBlock.line, restoredBlock.line + payload.length)
+    ? candidateLedger.lines.slice(restoredBlock.line, Math.min(restoredBlock.end, restoredBlock.line + payload.length))
     : [];
   if (!restoredBlock || actual.length !== payload.length || actual.some((line, index) => line !== payload[index])) {
     return refuse(`issuemd reopen: refusing to write; restored ${what} for #${idText} would change line records\n`, 3);
@@ -237,13 +239,13 @@ function verifyRestoredPayload(
 
 /** Construct and prove the closed-row candidate from the original write snapshot. */
 export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | ReopenRefusal {
-  const { source, found, file, quotedFile, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame } = input;
+  const { source, found, file, quotedFile, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame, catalog } = input;
   const { ledger, loaded } = source;
   // "" is a legal priority (most open rows in real ledgers have none).
   const priority = found.row.priority;
   // One source for closed criteria (round 37 §6.3): a moved cell reopens with
   // its original text and record, read from the criteria frame.
-  const criteriaSource = closedCriteriaSource(ledger, readCriteriaArchive, idText, found.row.criteria);
+  const criteriaSource = catalog?.criteria ?? closedCriteriaSource(ledger, readCriteriaArchive, idText, found.row.criteria);
   if (criteriaSource.unavailable) {
     return refuse(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
       "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
@@ -295,7 +297,8 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     return refuse(`issuemd reopen: #${idText} has ${pointers.length} archive pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); keep one by hand, then retry\n`, 3);
   }
   const pointer = pointers[0];
-  let framePayload: string[] | undefined;
+  if (catalog?.body && (archived || pointer)) return refuse(`issuemd reopen: #${idText} has competing body backups\n`, 3);
+  let framePayload = catalog?.body ? [...catalog.body] : undefined;
   let skeletonReason: string | undefined;
   if (pointer) {
     const frame = readBodyFrame(pointer.sha16);
@@ -327,7 +330,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // (those separate it from whatever follows and must stay).
   let archiveSpan: { start: number; end: number } | undefined;
   let restored: string[] | undefined;
-  let archivedPayloadLines: string[] | undefined;
+  let provePayload = false;
   let matchesProjectedKeep = false;
   if (archived) {
     const located = locateArchivePayload(ledger, archived, archiveIndex.masks);
@@ -338,7 +341,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     const range = located.range;
     if (range.version === "v2" || range.version === "v3") {
       restored = loaded.lines.slice(range.start - 1, range.end);
-      archivedPayloadLines = [...restored];
+      provePayload = true;
     } else {
       const overlapping = archiveIndex.hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
       if (overlapping.length > 0) {
@@ -359,20 +362,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
         criteriaViewText(current) === closedCell &&
         JSON.stringify(criteriaItemsFromOccurrences(current)) === JSON.stringify(criteriaSource.record);
     }
-    if (!matchesProjectedKeep) {
-      const rebuilt = restoreArchivedBody(criteria, restored, criterionEvidence);
-      if (rebuilt.replaced != null && archivedPayloadLines) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
-      restored = rebuilt.lines;
-    }
+    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence);
     const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
     archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
   } else if (framePayload) {
-    const rebuilt = restoreArchivedBody(criteria, framePayload, criterionEvidence);
-    restored = rebuilt.lines;
-    archivedPayloadLines = [...framePayload];
-    // The in-place update of the derived **关闭时判据** line is the one
-    // change to the payload; the restore check expects it (round 41 I3).
-    if (rebuilt.replaced != null) archivedPayloadLines[rebuilt.replaced] = rebuilt.lines[rebuilt.replaced]!;
+    provePayload = true;
+    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence);
   }
 
   // Reclaim only the exact generated section, and only if every remaining
@@ -470,8 +465,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     ? insertLines(lines, bodyAt, restoredBlock)
     : insertBlock(lines, bodyAt, bodyLines);
 
-  if (archivedPayloadLines) {
-    const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, archivedPayloadLines, framePayload ? "archive frame" : "v2/v3 payload");
+  const restoredFrom = framePayload ? "archive frame" : "v2/v3 payload";
+  if (provePayload) {
+    // The immutable payload is only transformed by restoreArchivedBody's
+    // closing-history rule. Validate the rendered result, including insertions
+    // before trailing separators, at the actual body location.
+    const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, restored!, restoredFrom);
     if (refusal) return refusal;
   }
 
@@ -497,6 +496,10 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     if (promoted) {
       const headingAt = bodyAt - 1 + (restoredBlock.length - bodyLines.length);
       lines = [...lines.slice(0, headingAt + 1), ...promoted, ...lines.slice(headingAt + 1 + restored!.length)];
+      if (provePayload) {
+        const refusal = verifyRestoredPayload(loaded, ledger, lines, restoreAtEof, idText, promoted, restoredFrom);
+        if (refusal) return refusal;
+      }
       bodyLines = [bodyLines[0]!, ...promoted];
       criteriaPromoted = { from: bodyItems, to: tableItems };
     }
