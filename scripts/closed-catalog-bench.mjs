@@ -13,7 +13,7 @@ const rounds = roundsAt === -1 ? 3 : Number(args[roundsAt + 1]);
 assert(build && Number.isInteger(rounds) && rounds >= 1 && rounds <= 10,
   "usage: closed-catalog-bench.mjs BUILD [--rounds N] [--structure-only]");
 const moduleURL = (name) => pathToFileURL(resolve(build, "src", `${name}.js`)).href;
-const { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } = await import(moduleURL("archive-file"));
+const { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } = await import(moduleURL("archive-file"));
 const { serializeCloseNote } = await import(moduleURL("close-notes"));
 const { editClosedCatalog, emptyClosedCatalog, verifyClosedCatalog } = await import(moduleURL("closed-issue-catalog"));
 const date = "2026-12-15";
@@ -178,10 +178,24 @@ for (const arm of arms) {
   }
   const snapshots = parts.map((state) => state.snapshot());
   const archive = parts.flatMap((part) => part.emitted);
-  structure.push({ arm, workload: "64x8", notes: snapshots.reduce((n, row) => n + row.notes, 0),
-    liveControlBytes: snapshots.reduce((n, row) => n + row.liveControlBytes, 0),
-    historicalControlBytes: snapshots.reduce((n, row) => n + row.historicalControlBytes, 0),
-    incrementalArchiveBytes: Buffer.byteLength(header) + bytes(archive) });
+  const combined = parseArchive(Buffer.from(header + archive.join("")));
+  assert.deepEqual(combined.problems, []);
+  assert.equal(combined.frames.length, archive.length, "combined archive lost or duplicated a frame");
+  const actualNotes = new Map(combined.frames.filter(({ kind }) => kind === "close-note").map(({ key, sha256 }) => [key, sha256]));
+  const expectedNotes = new Map();
+  for (let owner = 1; owner <= 64; owner++) {
+    for (let ordinal = 1; ordinal <= 8; ordinal++) {
+      const expected = note(String(owner), ordinal);
+      expectedNotes.set(expected.key, expected.sha256);
+    }
+  }
+  assert.deepEqual(actualNotes, expectedNotes, "combined archive changed owner or original note identity");
+  const sum = (key) => snapshots.reduce((n, row) => n + row[key], 0);
+  const incrementalArchiveBytes = Buffer.byteLength(header) + bytes(archive);
+  structure.push({ arm, workload: "64x8", notes: actualNotes.size,
+    liveControlFrames: sum("liveControlFrames"), liveControlBytes: sum("liveControlBytes"),
+    historicalControlFrames: sum("historicalControlFrames"), historicalControlBytes: sum("historicalControlBytes"),
+    incrementalArchiveBytes, freshArchiveBytes: incrementalArchiveBytes - sum("historicalControlBytes") });
   many.set(arm, archive);
 }
 
