@@ -7,9 +7,10 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
+import { FRAME_KINDS, frameIdentityKey, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
-import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
+import { catalogFrameDomain, catalogProjection, isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, unknownCatalogKind, type CatalogProjection, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
+import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-archive-claims.js";
 import { relationDiagnostics } from "./issue-relations.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
@@ -63,7 +64,10 @@ type Options = {
   bodySizeAdviceWithBaseline?: (id: string, baseline: AdviceBaseline) => string | undefined;
 };
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
-type ParsedCheckOptions = Omit<Options, "archive"> & { archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource };
+type ParsedCheckOptions = Omit<Options, "archive"> & {
+  archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource;
+  catalog?: CatalogProjection; verifyCatalog?: boolean;
+};
 type RowId = { span: IdSpan; row: LedgerRow };
 /**
  * "errors" computes only the errors (see checkLedgerWithIndex);
@@ -717,13 +721,21 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
 const openId = (ledger: Ledger, id: string) => rowHolding(ledger.rows.open, id) !== undefined;
 
 /** W278: a closed cell ending in （全文已外移） with no criteria pointer (round 37 §6.3). */
-function checkMovedCriteriaCells(ledger: Ledger) {
+function checkMovedCriteriaCells(ledger: Ledger, catalog?: CatalogProjection) {
   const { warnings } = ledger;
   // A closed cell that says its text moved needs the pointer that leads to
   // the frame; without it reads give no criteria and reopen refuses (§6.3).
   const criteriaPointers = archivedCriteriaPointers(ledger);
+  let catalogCriteria: IdSet | undefined;
   for (const row of ledger.rows.closed) {
     if (!row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    // A grouped row has one summary cell, but its archived criteria belong
+    // only to exact root owners covered by the row (never to their siblings).
+    catalogCriteria ??= new IdSet((catalog?.source.roots ?? closedIssueCatalogSource(ledger).roots).flatMap(({ id }) => {
+      const claim = catalog?.active.get(id);
+      return !catalog || claim?.criteria || !claim ? [parseId(id)!] : [];
+    }));
+    if (row.ids.some((span) => catalogCriteria!.has(span))) continue;
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     const id = idText(row.ids[0]!);
     if (single && criteriaPointers.has(id)) continue;
@@ -744,8 +756,22 @@ export function unlinkedEvidence<F extends FrameHeader>(ledger: Ledger, file: st
   return evidenceAnchorsWithoutMentions(ledger, () => evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
 }
 
-function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
-  const missing = unlinkedEvidence(ledger, file, archive, source);
+function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource, catalog?: CatalogProjection) {
+  const catalogBodies = new Map<number, { id: string; frame: FrameHeader }>();
+  for (const { root, members } of catalog?.active.values() ?? []) {
+    const frame = members.find(({ kind }) => kind === "body");
+    if (frame) catalogBodies.set(root.line, { id: root.id, frame });
+  }
+  function* reachable() {
+    yield* evidenceReachableBodies(ledger, archive, source);
+    for (const [pointerLine, { frame }] of catalogBodies) {
+      const payload = source?.load(frame, "transient");
+      if (payload) yield { pointerLine, lines: [...payload] };
+    }
+  }
+  const missing = catalogBodies.size
+    ? evidenceAnchorsWithoutMentions(ledger, reachable, file === "-" ? undefined : basename(file))
+    : unlinkedEvidence(ledger, file, archive, source);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
   const { appendices } = archiveInventory(ledger);
@@ -754,7 +780,7 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveChe
   for (const { anchor, line, archived } of missing) {
     while (blocks[at] && blocks[at]!.end < line) at++;
     const owner = blocks[at];
-    const id = owner && owner.line <= line ? idText(owner.id) : undefined;
+    const id = owner && owner.line <= line ? idText(owner.id) : archived ? catalogBodies.get(line)?.id : undefined;
     const appendixId = !archived && appendices.some((section) => section.line_start < line && line <= section.line_end)
       ? /^issuemd-evidence-(\d+)$/.exec(anchor)?.[1]
       : undefined;
@@ -798,9 +824,9 @@ function* reachableBodies<F extends FrameHeader>(ledger: Ledger, frames: readonl
  * evidence marker outside its own open body, a criteria pointer on an open id,
  * a marker without its label line, a moved-criteria cell without its pointer.
  */
-function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
+function checkArchiveMarkers(ledger: Ledger, openIds: IdSet, catalog?: CatalogProjection) {
   const { warnings } = ledger;
-  checkMovedCriteriaCells(ledger);
+  checkMovedCriteriaCells(ledger, catalog);
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) return;
   // Evidence and section markers may repeat per key (one per moved run);
   // only the same (kind, key, sha16) twice is a duplicate (§15.1). Markers
@@ -885,11 +911,12 @@ type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanF
   retiredSections?: { line: number; title: string; key: string; sha256: string; restoreProblem?: string }[] };
 
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
-function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics, retired: ReadonlySet<string> = new Set()): FrameDiagnostics {
+function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics, retired: ReadonlySet<string>, catalog?: CatalogProjection): FrameDiagnostics {
   const frames = source.frames;
   const unclaimed = out.unclaimedFrames;
   if (frames.length === 0) return out;
   const named = source.claims(ledger);
+  const inCatalogDomain = catalogFrameDomain(catalog);
   let bodies: Map<string, ReturnType<typeof bodyBlocks>[number] | null> | undefined;
   const bodyHashes = new Map<string, string>();
   const streaming = isStreamingSource(source);
@@ -925,9 +952,11 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   // Expunge takes the pointers out on purpose and leaves frames as history.
   const expunged = expungedIds(ledger).ids;
   let live: IdSet | undefined;
-  const namedOrRetired = ({ kind, key, sha256 }: FrameHeader): boolean => {
+  const namedOrRetired = (frame: FrameHeader): boolean => {
+    const { kind, key, sha256 } = frame;
     if (kind === "section" && retired.has(sectionFrameIdentity({ key, sha256 }))) return true;
-    if (named.has(`${kind}\0${key}\0${sha256.slice(0, 16)}`)) return true;
+    if (catalog?.claimed.has(frameIdentityKey(frame))) return true;
+    if (!inCatalogDomain(frame) && named.has(`${kind}\0${key}\0${sha256.slice(0, 16)}`)) return true;
     // Body frames use equalsOpenBody below, not the retired-ID test.
     if (kind === "body" || kind === "section") return false;
     const owner = frameIssueId(kind, key);
@@ -949,7 +978,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   // if some payload still needs checking, and release each before the next.
   function* backups() {
     for (const frame of frames) {
-      if (frame.kind !== "body") continue;
+      if (frame.kind !== "body" || (inCatalogDomain(frame) && !catalog?.claimed.has(frameIdentityKey(frame)))) continue;
       const payload = source.load(frame, "transient");
       if (payload !== undefined) yield payload;
     }
@@ -963,11 +992,12 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
     const sha16 = sha256.slice(0, 16);
     const info = { kind, key, sha16 };
     if (kind === "body") {
-      if (unclaimed && equalsOpenBody(frame)) unclaimed.push(info);
+      if ((unclaimed || inCatalogDomain(frame)) && equalsOpenBody(frame)) unclaimed?.push(info);
+      else if (inCatalogDomain(frame)) out.orphanFrames.push(info);
       continue;
     }
     if (kind === "criteria") {
-      if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
+      if (!inCatalogDomain(frame) && (newestCriteria.get(key) !== sha256 || openId(ledger, key))) continue;
       // A changed cell is an orphan unless it actually restored the items.
       const row = closedRow(key);
       const cell = row?.criteria ?? "";
@@ -982,7 +1012,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
         unclaimed?.push(info);
         continue;
       }
-      if (inBackup.has(payload)) continue;
+      if (!inCatalogDomain(frame) && inBackup.has(payload)) continue;
     }
     if (kind === "section") {
       const title = sectionFrameTitle(frame.heading);
@@ -999,7 +1029,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, catalog?: CatalogProjection): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1028,7 +1058,9 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       const what = { bom: "starts with a BOM", crlf: "has CRLF line endings", "invalid-utf8": "is not valid UTF-8" }[facts.encoding];
       w277(`${name} ${what}; archive files are LF-only UTF-8 without a BOM, and appends are refused until it is fixed`);
     }
-    for (const problem of facts.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
+    for (const problem of facts.problems) {
+      if (!unknownCatalogKind(problem)) w277(`${name}:L${problem.line}: ${problem.message}`);
+    }
     if (facts.tornTail !== undefined) {
       w277(`${name}:L${facts.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
     }
@@ -1133,15 +1165,18 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     return { line: record.line, title: layout.title, ...record.identity, ...(restoreProblem ? { restoreProblem } : {}) };
   });
   const result: FrameDiagnostics = { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}), ...(retiredSections?.length ? { retiredSections } : {}) };
-  const diagnostics = facts && !archive.problem ? frameDiagnostics(ledger, facts, result, retired) : result;
+  const diagnostics = facts && !archive.problem ? frameDiagnostics(ledger, facts, result, retired, catalog) : result;
   const orphans = diagnostics.orphanFrames;
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
       (orphans.length > 8 ? `, … ${orphans.length - 8} more` : "");
+    const searchHint = orphans.some(catalogFrameDomain(catalog))
+      ? "the text is still there, but 'issuemd find' does not search catalog payloads without a verified claim"
+      : "the text is still there and 'issuemd find FILE TEXT' searches it";
     warnings.push({
       code: "W279", line: anchor,
       message: `${orphans.length} archive frame(s) in ${name} have no marker in the ledger and were not restored (${shown}); ` +
-        "the text is still there and 'issuemd find FILE TEXT' searches it — put a pointer back or restore the text by hand, or leave it (check --json: archive.orphanFrames)",
+        `${searchHint} — put a pointer back or restore the text by hand, or leave it (check --json: archive.orphanFrames)`,
     });
   }
   for (const { kind, key, sha16 } of diagnostics.unclaimedFrames ?? []) {
@@ -1166,7 +1201,7 @@ function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warni
   const damaged = new Set(notes.problems.map(({ id }) => id));
   const keys = new Map<string, { sequences: Set<number>; line: number }>();
   // A lost note (round 41 E3) still took its key: no gap.
-  for (const { id, key, line } of [...notes.notes, ...notes.pointers, ...notes.lost]) {
+  for (const { id, key, line } of [...notes.notes, ...notes.archived, ...notes.pointers, ...notes.lost]) {
     const entry = keys.get(id) ?? { sequences: new Set<number>(), line };
     entry.sequences.add(Number(key.split(".").at(-1)));
     entry.line = Math.min(entry.line, line);
@@ -1438,19 +1473,23 @@ if (missing.length > 0) {
  * written while the archive was away). Same order as before the round-76
  * extraction.
  */
-function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefined, warnings: Diagnostic[]): CloseNoteInventory | undefined {
-  if (!hasCloseNoteSignatures(parsed.lines)) return undefined;
+function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefined, warnings: Diagnostic[], catalog?: CatalogProjection): CloseNoteInventory | undefined {
+  if (!hasCloseNoteSignatures(parsed.lines) && !catalog?.active.size) return undefined;
   const ledgerOnly = inventoryCloseNotes(parsed);
   const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
-  const closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
+  const legacy = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
+  const closeNotes = catalog ? catalogCloseNotes(legacy, catalog.active) : legacy;
   for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
   checkCloseNoteKeys(closeNotes, warnings);
   return closeNotes;
 }
 /** Full-scope archive facts: archive markers and evidence entries. */
-function checkArchiveFacts(ledger: Ledger, file: string, options: ParsedCheckOptions, checkSource: CheckFrameSource | undefined, openIds: IdSet) {
-  checkArchiveMarkers(ledger, openIds);
-  checkEvidenceEntries(ledger, file, options.archive, checkSource);
+function checkArchiveFacts(ledger: Ledger, file: string, options: ParsedCheckOptions, checkSource: CheckFrameSource | undefined, openIds: IdSet, catalog?: CatalogProjection) {
+  for (const { code, id, line, problem } of catalog?.problems ?? []) {
+    ledger.warnings.push({ code, line, ...(id && { id }), message: `closed catalog${id ? ` #${id}` : ""}: ${problem}` });
+  }
+  checkArchiveMarkers(ledger, openIds, catalog);
+  checkEvidenceEntries(ledger, file, options.archive, checkSource, catalog);
 }
 
 /** Round 61: resolve W201 advice once the report is final. */
@@ -1572,9 +1611,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
 
   let closeNotes: CloseNoteInventory | undefined;
+  let catalog: CatalogProjection | undefined;
   if (full) {
     // errors-scope: skip
-    closeNotes = readCloseNotes(parsed, checkSource, warnings);
+    catalog = options.catalog ?? (options.archive || options.archiveSource || options.verifyCatalog ? catalogProjection(parsed, checkSource) : undefined);
+    closeNotes = readCloseNotes(parsed, checkSource, warnings, catalog);
     checkAppendixAdvice(parsed, warnings);
     // errors-scope: end
   }
@@ -1696,11 +1737,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
   if (full) {
     // errors-scope: skip
-    checkArchiveFacts(ledger, file, options, checkSource, ids.open);
+    checkArchiveFacts(ledger, file, options, checkSource, ids.open, catalog);
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource || (file === "-" && hasRetirementSyntax(ledger))
-    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource)
+    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, catalog)
     : undefined;
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole

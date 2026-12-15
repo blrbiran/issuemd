@@ -39,6 +39,7 @@ import { identifyExpungeTarget, readRelocationSources, type PeekedExpungeTarget 
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
 import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, requireIntactExportRoutes, unusableLedger } from "../cli-shared.js";
+import { unsupportedCatalogWrite } from "./policy.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ArchivePointers = NonNullable<NonNullable<Parameters<typeof prepareArchive>[1]>["pointers"]>;
@@ -190,6 +191,8 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   const { captured, criteria, compact } = opened;
   const source = requireIntactExportRoutes(opened.source);
   if ("code" in source) return source;
+  const catalog = unsupportedCatalogWrite(source.ledger);
+  if (catalog) return err(`issuemd: ${catalog}\n`, 3);
   let identity: string | undefined;
   let identityKey: { real: string; parent: string } | undefined;
   let openedIdentityKey: { real: string; parent: string } | undefined;

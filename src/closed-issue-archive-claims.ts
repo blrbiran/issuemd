@@ -1,7 +1,9 @@
 /** The source and physical proof for live closed-issue archive claims. */
 import { frameIdentityKey, type FrameIdentities, type FrameIdentity } from "./archive-file.js";
 import { closedCatalogWitness, verifyClosedCatalog, type ClosedCatalog } from "./closed-issue-catalog.js";
-import { inventoryCloseNotes } from "./close-notes.js";
+import { inventoryCloseNotes, parseMovedNotePayload, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
+import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+import { verifiedCriteriaFramePayload } from "./criteria-source.js";
 import { IdSet, idText, parseId } from "./issue-id.js";
 import {
   APPENDIX_AUTO, ISSUE_HEADING, LOST_RECORD, archiveMarkerScope, archiveMasks, archivedPointers,
@@ -10,7 +12,7 @@ import {
 import { inlineCodeRangesInDocument } from "./scan.js";
 import { lowerBound, type LineSpan } from "./sections.js";
 
-const CATALOG_KIND = "issue-catalog";
+export const CLOSED_ISSUE_CATALOG_KIND = "issue-catalog";
 const HEADING = "### 闭项归档目录 <!-- issuemd:closed-catalog:v1 -->";
 const SIGNATURE = /^(?: {0,3}###[ \t]+.*?)?<!--[ \t]*issuemd:closed-catalog(?:-root|-witness)?(?=[: \t]|-->|$)/u;
 const ROOT = /^<!-- issuemd:closed-catalog-root:v1 id=([1-9]\d{0,15}[a-z]?) sha256=([0-9a-f]{64}) -->$/u;
@@ -26,7 +28,11 @@ type Witness = { count: number; sha256: string; line: number };
 type Problem = { code: "W278"; line: number; id?: string; problem: string };
 type Source = { roots: readonly Root[]; witness?: Witness; section?: LineSpan; problems: readonly Problem[] };
 type BodyEvidence<F> = { offset: number; frame: F };
-type CatalogClaim<F> = { root: Root; catalog: ClosedCatalog; nodes: readonly F[]; members: readonly F[]; bodyEvidence: readonly BodyEvidence<F>[] };
+type CatalogCriterion<F> = { frame: F; value: NonNullable<ReturnType<typeof verifiedCriteriaFramePayload>> };
+type CatalogClaim<F> = {
+  root: Root; catalog: ClosedCatalog; nodes: readonly F[]; members: readonly F[]; bodyEvidence: readonly BodyEvidence<F>[];
+  criteria?: CatalogCriterion<F>; notes: readonly CloseNote[];
+};
 type LegacyClaim<F> = { id: string; line: number; frame: F; bodyEvidence: readonly BodyEvidence<F>[] };
 type LegacyPointer = { id: string; line: number; kind: string; key: string; sha16: string };
 type Failure = { problem: string };
@@ -39,10 +45,22 @@ function maskedLines(lines: string[], masks: ReturnType<typeof archiveMasks>) {
   return (at: number) => block[at] || code?.get(at)?.[0]?.[0] === 0;
 }
 
+export function hasClosedIssueCatalogSyntax(lines: readonly string[]): boolean {
+  return lines.some((line) => SIGNATURE.test(line));
+}
+
+/** Parse an exact control line, not proof that the line sits in a live slot. */
+export function parseClosedIssueCatalogRoot(text: string): { id: string; sha256: string } | undefined {
+  const matched = ROOT.exec(text);
+  if (!matched) return undefined;
+  const id = parseId(matched[1]!);
+  return id && idText(id) === matched[1] ? { id: matched[1]!, sha256: matched[2]! } : undefined;
+}
+
 /** Discover source slots without opening an archive. Spans are 1-based and half-open. */
 export function closedIssueCatalogSource(ledger: Ledger): Source {
   const { lines } = ledger;
-  if (!lines.some((line) => SIGNATURE.test(line))) return { roots: [], problems: [] };
+  if (!hasClosedIssueCatalogSyntax(lines)) return { roots: [], problems: [] };
   const layout = physicalSectionLayout(ledger);
   const { inPayload } = archiveMarkerScope(ledger);
   const masked = maskedLines(lines, layout.masks);
@@ -86,9 +104,9 @@ export function closedIssueCatalogSource(ledger: Ledger): Source {
   for (const line of candidates) {
     if (line === section?.start) continue;
     const text = lines[line - 1]!;
-    const root = ROOT.exec(text);
+    const root = parseClosedIssueCatalogRoot(text);
     if (root && section && line > section.start && line < section.end) {
-      roots.push({ line, id: root[1]!, sha256: root[2]! });
+      roots.push({ line, ...root });
       continue;
     }
     const matched = WITNESS.exec(text);
@@ -168,12 +186,23 @@ function bodyEvidence<F extends Meta>(archive: Archive<F>, body: F, target: (sha
   return links;
 }
 
-function verifyRoot<F extends Meta>(root: Root, archive: Archive<F>, state: "open" | "closed",
-  hasKeptBody: boolean, legacySlots: ReadonlyMap<string, number>): CatalogClaim<F> | Failure {
+type RootContext = {
+  state: "open" | "closed";
+  hasKeptBody?: boolean;
+  legacySlots?: ReadonlyMap<string, number>;
+  criteriaRecord?: boolean;
+  notes?: readonly CloseNote[];
+  reservedNoteKeys?: readonly string[];
+};
+
+/** Verify one exact root and the semantics of every attached record. Export
+ * readers can call this over their independently verified physical facts. */
+export function verifyClosedIssueCatalogRoot<F extends Meta>(root: Root, archive: Archive<F>, context: RootContext): CatalogClaim<F> | Failure {
   const { id, sha256 } = root;
+  const { state, hasKeptBody, legacySlots } = context;
   const nodes: F[] = [];
   const catalog = verifyClosedCatalog(id, sha256, (digest) => {
-    const meta = uniqueFrame(archive, CATALOG_KIND, id, digest);
+    const meta = uniqueFrame(archive, CLOSED_ISSUE_CATALOG_KIND, id, digest);
     if (!meta || (meta.payloadBytes !== undefined && meta.payloadBytes > MAX_CONTROL_BYTES)) return undefined;
     const payload = archive.loadPayload(meta);
     if (payload?.length !== 1) return undefined;
@@ -183,11 +212,14 @@ function verifyRoot<F extends Meta>(root: Root, archive: Archive<F>, state: "ope
   if ("problem" in catalog) return catalog;
   const members: F[] = [];
   const evidence = new Map<string, F | undefined>();
+  const notes: CloseNote[] = [];
+  const noteKeys = new Set([...(context.notes ?? []).map(({ key }) => key), ...context.reservedNoteKeys ?? []]);
+  let criteria: CatalogCriterion<F> | undefined;
   let body: F | undefined;
   for (const { kind, key, sha256 } of catalog.members()) {
     if (state === "open" && (kind === "body" || kind === "criteria")) return { problem: `open issue #${id} has a closed-only ${kind} member` };
     if (kind === "body" && hasKeptBody) return { problem: `catalog body for #${id} competes with a kept body` };
-    if (legacySlots.has(slotKey(kind, key, sha256.slice(0, 16)))) return { problem: `competing legacy and catalog slots for ${kind} ${key}` };
+    if (legacySlots?.has(closedIssueArchiveSlotKey(kind, key, sha256.slice(0, 16)))) return { problem: `competing legacy and catalog slots for ${kind} ${key}` };
     const frame = uniqueFrame(archive, kind, key, sha256);
     if (!frame) return { problem: `missing or physically ambiguous ${kind} member ${key} ${sha256}` };
     members.push(frame);
@@ -196,12 +228,39 @@ function verifyRoot<F extends Meta>(root: Root, archive: Archive<F>, state: "ope
       const prefix = sha256.slice(0, 16);
       evidence.set(prefix, evidence.has(prefix) ? undefined : frame);
     }
+    if (kind === "criteria") {
+      if (context.criteriaRecord) return { problem: `catalog criteria for #${id} compete with an inline criteria record` };
+      const payload = archive.loadPayload(frame);
+      const value = payload && verifiedCriteriaFramePayload(payload, id);
+      if (!value) return { problem: `malformed catalog criteria for #${id} or invalid carried criteria record` };
+      criteria = { frame, value };
+    }
+    if (kind === "close-note") {
+      if (noteKeys.has(key)) return { problem: `catalog close note ${key} competes with a source note record` };
+      const payload = archive.loadPayload(frame);
+      const note = payload && parseMovedNotePayload(key, payload);
+      if (!note) return { problem: `malformed catalog close note ${key}` };
+      const { line } = root;
+      notes.push({ ...note, line, start: line, end: line, archived: true });
+      noteKeys.add(key);
+    }
+  }
+  if (notes.length) {
+    const corrected = new Set<string>();
+    for (const { key, supersedes } of [...context.notes ?? [], ...notes]) {
+      if (supersedes === undefined) continue;
+      const [owner, sequence] = supersedes.split(".");
+      if (owner !== id || !noteKeys.has(supersedes) || Number(sequence) >= Number(key.split(".")[1]) || corrected.has(supersedes)) {
+        return { problem: `catalog close note history cannot prove ${key} supersedes ${supersedes}` };
+      }
+      corrected.add(supersedes);
+    }
   }
   const links = body ? bodyEvidence(archive, body, (prefix) => evidence.get(prefix)) : [];
-  return "problem" in links ? links : { root, catalog, nodes, members, bodyEvidence: links };
+  return "problem" in links ? links : { root, catalog, nodes, members, bodyEvidence: links, notes, ...(criteria && { criteria }) };
 }
 
-const slotKey = (kind: string, key: string, sha16: string) => kind === "evidence" ? `${kind}\0${key}\0${sha16}` : `${kind}\0${key}`;
+export const closedIssueArchiveSlotKey = (kind: string, key: string, sha16: string) => kind === "evidence" ? `${kind}\0${key}\0${sha16}` : `${kind}\0${key}`;
 
 /** Exact legacy pointers admitted by their live path, without the diagnostic payload fold. */
 function legacyPointers(ledger: Ledger, problems: Problem[], selected?: ReadonlySet<string>): LegacyPointer[] {
@@ -259,15 +318,37 @@ export function resolveClosedIssueArchiveClaims<F extends Meta>(ledger: Ledger, 
   const kept = new Set(archiveMarkerScope(ledger).inventory.archives.map(({ id }) => id));
   const legacySlots = new Map<string, number>();
   for (const { kind, key, sha16 } of pointers) {
-    const slot = slotKey(kind, key, sha16);
+    const slot = closedIssueArchiveSlotKey(kind, key, sha16);
     legacySlots.set(slot, (legacySlots.get(slot) ?? 0) + 1);
+  }
+  const inlineCriteria = roots.length ? inventoryCriteriaItemsRecords(ledger) : undefined;
+  const criteriaOwners = new Set([...inlineCriteria?.records ?? [], ...inlineCriteria?.problems ?? []].map(({ id }) => id));
+  const inlineNotes = roots.length ? inventoryCloseNotes(ledger) : undefined;
+  const notesByOwner = new Map<string, CloseNote[]>();
+  const keysByOwner = new Map<string, string[]>();
+  function addByOwner<T>(index: Map<string, T[]>, id: string, entry: T) {
+    const bucket = index.get(id);
+    if (bucket) bucket.push(entry);
+    else index.set(id, [entry]);
+  }
+  for (const note of inlineNotes?.notes ?? []) addByOwner(notesByOwner, note.id, note);
+  for (const { id, key } of inlineNotes?.lost ?? []) addByOwner(keysByOwner, id, key);
+  const wantedNotes = new Set(roots.map(({ id }) => id));
+  for (const { id, key, sha16, line } of inlineNotes?.pointers ?? []) {
+    if (!archive || !wantedNotes.has(id) || legacySlots.get(closedIssueArchiveSlotKey("close-note", key, sha16)) !== 1) continue;
+    const frame = uniquePrefix(archive, "close-note", key, sha16);
+    const payload = frame && archive.loadPayload(frame);
+    const note = payload && parseMovedNotePayload(key, payload);
+    if (note) addByOwner(notesByOwner, id, { ...note, line, start: line, end: line, archived: true });
   }
   const refused = new Set<string>();
   for (const root of roots) {
     const { id, line } = root;
     const state = owner(id);
-    const resolved = state && archive ? verifyRoot(root, archive, state, kept.has(id), legacySlots) :
-      { problem: state ? "closed catalog needs a readable companion archive" : "closed catalog has no unique exact row owner" };
+    const resolved = state && archive ? verifyClosedIssueCatalogRoot(root, archive, {
+      state, hasKeptBody: kept.has(id), legacySlots, criteriaRecord: criteriaOwners.has(id),
+      notes: notesByOwner.get(id), reservedNoteKeys: keysByOwner.get(id),
+    }) : { problem: state ? "closed catalog needs a readable companion archive" : "closed catalog has no unique exact row owner" };
     if ("problem" in resolved) {
       problems.push(problemAt(line, resolved.problem, id));
       refused.add(id);
@@ -279,7 +360,7 @@ export function resolveClosedIssueArchiveClaims<F extends Meta>(ledger: Ledger, 
     if (refused.has(id)) continue;
     const state = owner(id);
     if (!state || ((kind === "body" || kind === "criteria") && state !== "closed") || (kind === "body" && kept.has(id)) ||
-        legacySlots.get(slotKey(kind, key, sha16)) !== 1) {
+        legacySlots.get(closedIssueArchiveSlotKey(kind, key, sha16)) !== 1) {
       problems.push(problemAt(line, `ambiguous or misplaced legacy ${kind} slot ${key}`, id));
       continue;
     }
@@ -320,4 +401,18 @@ export function resolveClosedIssueArchiveClaims<F extends Meta>(ledger: Ledger, 
   }
   problems.sort((left, right) => left.line - right.line);
   return result;
+}
+
+/** Combine only verified history. The legacy note inventory can flag a
+ * correction whose target is absent from its view but present in the root. */
+export function catalogCloseNotes<F extends Meta>(inventory: CloseNoteInventory, active: ReadonlyMap<string, CatalogClaim<F>>): CloseNoteInventory {
+  const moved = [...active.values()].flatMap(({ notes }) => notes);
+  if (!moved.length) return inventory;
+  const owners = new Set(moved.map(({ id }) => id));
+  const valid = (notes: CloseNote[]) => notes.map((note) =>
+    owners.has(note.id) && note.supersedesInvalid ? { ...note, supersedesInvalid: undefined } : note);
+  return {
+    ...inventory, notes: valid(inventory.notes), archived: [...valid(inventory.archived), ...moved],
+    problems: inventory.problems.filter(({ id, message }) => !id || !owners.has(id) || !message.startsWith("Close note ") || !message.includes("supersedes")),
+  };
 }

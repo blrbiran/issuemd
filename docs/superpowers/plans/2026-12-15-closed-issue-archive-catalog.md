@@ -38,23 +38,29 @@
 
 ### Task 2: Shared exact active ownership vs legacy diagnostic adapter
 
+Status: read projections, semantic member checks, and independent review fixes are implemented and verified on synthetic and legacy fixtures. Directory creation is still off.
+
 **Files:** `src/archive-edit-plans.ts`, `src/archive-check-facts.ts`, `src/ledger-check.ts`, `src/ledger-read.ts`, `src/ledger-search.ts`, a dedicated `src/closed-issue-archive-claims.ts`, `tests/archive/closed-issue-archive-claims.test.ts`.
 
 **Interfaces:** one request `(parsed ledger, physical facts, optional exact selection) → roots, active members, authored source spans, per-owner diagnostics`; one legacy adapter from provable body/criteria/note/evidence inventory; distinct physical frame keys and line range cleanup.
 
-- [ ] Write failing tests for preserving legacy attachment projections, identical nested evidence, duplicate physical matches, lost root with surviving witness, old root substitution, inactive historical frame suppression, ordinary `list` not opening the archive, and visibility/range rejection.
-- [ ] Verify RED then implement the claims adapter first; don't overload conservative W279 folds with exact live slot eligibility. Resolve active catalog membership using Task 1 plus one descriptor; preserve each consumer's context and fallback rules. Account for unchanged row/diagnostic properties.
-- [ ] Run the claim tests and legacy archive targeted suite; ensure no candidate golden file diff for old ledgers unless independently approved. Leave format write off.
+- [ ] Extend `tests/archive/closed-issue-archive-claims.test.ts` with a physically valid but malformed note, a criteria frame with a bad item digest, a competing inline record, and missing or duplicated catalog members. Assert W278 with exact ID and no active claim. Extract fixture builders into `tests/closed-issue-catalog.fixture.ts` if the CLI tests need them. Run the focused file and verify those cases fail for missing semantic checks.
+- [ ] Reuse the existing `close-notes` and `criteria-source` decoders for catalog payload checks. Wire a single descriptor-scoped active projection from `withArchiveFacts` using the existing `resolveClosedIssueArchiveClaims` interface. Project problem/absence/verified separately. Legacy check heuristics may remain for legacy-only data, but historical catalog controls and payloads must not suppress real W279 or become prose hits.
+- [ ] Add `tests/archive/closed-issue-catalog-read.test.ts` through `run` for fixture `check --strict`, `show --archived`, `show --json` criteria items and close notes, and `find`. Assert archived body, criteria, note and evidence text, exact #8a/#22 ownership, and failure after removing one frame. Assert ordinary list bypasses the descriptor. Test before and after consumer integration. Run legacy archive/read/find tests and default golden after building. Leave all format creation off.
 
 ### Task 3: Recoverable export and handoff of archive ownership
+
+Status: independent bounded v2 export verification, exact source selection/candidate preparation, and the pure reopen residual-root transfer are verified. Ordinary write command activation, source ownership removal and publication remain open. All general source writes and archive adoption refuse a catalog ledger in this candidate.
 
 **Files:** `src/expunge.ts`, `src/expunge-closure.ts`, `src/expunge-proof.ts`, `src/close-workflow.ts`, `src/reopen-workflow.ts`, `src/close-notes.ts`; tests `tests/archive/closed-issue-archive-roundtrip.test.ts`.
 
 - [ ] Write RED for v2 export without companion, old v2 routes still verifiable, root/nested payload deleted or duplicate, selective relocation, reopened exact body/criteria but retained history and `--supersedes`, optional inline keeping, CLI Windows refusal/same bytes.
-- [ ] Replace per-line semantic assumptions with the claims projection while preserving source physical byte splices. Add a schema-dispatched bounded reader for catalog closure in v2 chunks; verify actual serialized candidate like existing v2. Use existing raw envelope reads; no speculative path guessing or rehashing historical claims. Restore body/criteria and transfer remaining claims without reshuffling note ids.
+- [ ] Replace per-line semantic assumptions with the claims projection while preserving source physical byte splices. Add a schema-dispatched bounded reader for catalog closure in v2 chunks; verify actual serialized candidate like existing v2. Use existing raw envelope reads; no speculative path guessing or rehashing historical claims. Export proof must reject unclaimed controls and prove child and payload identities without the companion. Reopen transfers restored body evidence back to its in-place claim, requiring that the original sha16 marker still resolves uniquely. Keep residual history and unattached members in the root without reshuffling note IDs. Keep public mutations off until Task 4.
 - [ ] Run round-trip, old export, section, and platform policy tests. Keep default-write off.
 
 ### Task 4: Activation and normal writes with durable publication
+
+Blocked as a public format. The frozen previous main accepted a source-only write against an active catalog witness. No reliable brake for that binary on the same writable path has been demonstrated. Real migration requires exact companion samples; read-only timings do not validate durable publication.
 
 **Files:** `src/write/planners/compact.ts`, `src/write/planners/close.ts`, `src/write/executor.ts` (share final archive witness guard), `src/cli-help.ts`, write docs, tests `tests/archive/closed-issue-catalog-publication.test.ts`.
 

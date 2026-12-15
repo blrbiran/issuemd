@@ -9,7 +9,8 @@
  * The archive file is read at most once per resolver, i.e. once per command.
  */
 
-import { findFrame, type ArchiveRead } from "./archive-file.js";
+import { findFrame, frameIdentityKey, type ArchiveRead } from "./archive-file.js";
+import type { CatalogProjection, FrameHeader } from "./archive-check-facts.js";
 import { applyEvidenceSwaps, evidenceSwaps } from "./compaction.js";
 import { attachNoteSource, type NoteFrameSource } from "./close-notes.js";
 import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
@@ -29,7 +30,32 @@ export type ArchiveFileBody = {
 type ArchiveFileBodyProblem = { id: string; archiveFile?: string; pointerLine: number; problem: string };
 type ArchiveFileLookup = ArchiveFileBody | ArchiveFileBodyProblem;
 
+export function catalogOwnerReader(projection: CatalogProjection) {
+  const roots = new Map(projection.source.roots.map((root) => [root.id, root]));
+  const problems = new Map(projection.problems.flatMap(({ id, problem }) => id ? [[id, problem] as const] : []));
+  const global = projection.source.problems[0];
+  return (id: string) => {
+    const root = roots.get(id);
+    // A surviving but invalid witness cannot tell us which owners' roots
+    // vanished. It is not evidence that an unlisted owner had no history.
+    if (global) return { state: "unavailable" as const, line: root?.line ?? global.line, problem: global.problem };
+    const verified = projection.active.get(id);
+    if (verified) return { state: "verified" as const, claim: verified };
+    if (root) return { state: "unavailable" as const, line: root.line, problem: problems.get(id) ?? "catalog root was not verified" };
+    return { state: "absent" as const };
+  };
+}
+
+type CatalogBodyRead = {
+  projection: CatalogProjection;
+  owner: ReturnType<typeof catalogOwnerReader>;
+  name: string;
+  load(frame: FrameHeader): readonly string[] | undefined;
+  bytesByIdentity?: ReadonlyMap<string, number>;
+};
+
 export type ArchiveBodyResolver = {
+  catalog?: CatalogBodyRead;
   /** The backed-up body for a closed row, or undefined when it has no pointer. */
   forRow(rowIds: readonly IdSpan[], requestedId: string): ArchiveFileLookup | undefined;
   /** A lookup already resolved by `forRow`, by the pointer's id. */
@@ -59,12 +85,14 @@ export function archiveBodyResolver(
   readArchive: () => ArchiveRead | undefined,
   readIndexed: IndexedBodyRead | undefined,
   readNoteSource?: () => NoteFrameSource | undefined,
+  catalog?: CatalogBodyRead,
 ): ArchiveBodyResolver;
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
   readIndexed?: IndexedBodyRead,
   readNoteSource?: () => NoteFrameSource | undefined,
+  catalog?: CatalogBodyRead,
 ): ArchiveBodyResolver {
   let pointers: Map<string, ArchivedPointer[]> | undefined;
   let archive: { read: ArchiveRead | undefined } | undefined;
@@ -101,7 +129,29 @@ export function archiveBodyResolver(
     };
   };
   const resolver: ArchiveBodyResolver = {
+    ...(catalog && { catalog }),
     forRow(rowIds, requestedId) {
+      const own = catalog?.owner(requestedId);
+      if (own?.state === "unavailable") {
+        const failure = { id: requestedId, archiveFile: catalog!.name, pointerLine: own.line, problem: own.problem };
+        cache.set(requestedId, failure);
+        return failure;
+      }
+      if (own?.state === "verified") {
+        const body = own.claim.members.find(({ kind }) => kind === "body");
+        if (body) {
+          const cached = cache.get(requestedId);
+          if (cached) return cached;
+          const { line: pointerLine } = own.claim.root;
+          const archiveFile = catalog!.name;
+          const payload = catalog!.load(body);
+          const result = payload ? { id: requestedId, archiveFile, pointerLine, payload: [...payload],
+            frameLine: body.line, payloadLine: body.line + 3, sha256: body.sha256 } :
+            { id: requestedId, archiveFile, pointerLine, problem: "catalog body could not be read" };
+          cache.set(requestedId, result);
+          return result;
+        }
+      }
       if (!pointers) {
         pointers = new Map();
         for (const pointer of archivedPointers(ledger)) {
@@ -154,6 +204,19 @@ export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: st
   }
   return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (pointer L${problem.pointerLine}) ` +
     `but cannot be read: ${problem.problem}; see W277/W278 in: issuemd check ${quoted(file)}\n`;
+}
+
+/** Catalog evidence names the authored root line and its actual physical
+ * frame line. Several distinct identities can share the same authored line. */
+export function archivedCatalogEvidence(resolver: ArchiveBodyResolver, id: string) {
+  const read = resolver.catalog;
+  const own = read?.owner(id);
+  if (!read || own?.state !== "verified") return [];
+  return own.claim.members.flatMap((frame) => {
+    if (frame.kind !== "evidence") return [];
+    return [{ file: read.name, sha256: frame.sha256, line: own.claim.root.line,
+      lines: frame.end - frame.line - 4, bytes: read.bytesByIdentity?.get(frameIdentityKey(frame)), frameLine: frame.line }];
+  });
 }
 
 // ---- moved evidence (round 37 C, spec §7) ----------------------------------

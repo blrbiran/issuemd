@@ -123,6 +123,15 @@ export function criteriaFramePayload(payload: readonly string[], id: string): Pi
   return { cell, ...(record ? { record: record.items, ...(record.explicit ? { explicit: true } : {}) } : {}) };
 }
 
+/** Catalog membership proves the full cell and any carried record; unlike
+ * legacy display, a malformed or stale carried record cannot be ignored. */
+export function verifiedCriteriaFramePayload(payload: readonly string[], id: string): ReturnType<typeof criteriaFramePayload> | undefined {
+  const raw = payload[0];
+  if (raw === undefined || splitCells(`|${raw}|`).length !== 1) return undefined;
+  const decoded = criteriaFramePayload(payload, id);
+  return decoded.cell.trim() !== "" && (payload.length === 1 || decoded.record !== undefined) ? decoded : undefined;
+}
+
 /** The item list of a cell: its record's when it has one, else the cell heuristic's. */
 export function criteriaItemsOf(cell: string, record?: readonly string[]): string[] {
   return [...(record ?? criteriaItemsFromCell(cell).items)];

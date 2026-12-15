@@ -1,6 +1,7 @@
 import { DEFAULT_STATUSES, type StatusClass } from "./statuses.js";
 import { sectionFrameTitle } from "./archive-file.js";
 import { isRetirementControl } from "./section-retirement-proof.js";
+import { CLOSED_ISSUE_CATALOG_KIND } from "./closed-issue-archive-claims.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -670,6 +671,7 @@ function appendArchiveHits<F extends SearchFrame>(
   // Archive lines belong to another file: preserve frame order after ledger hits.
   const resolveOwner = ownerResolver(ledger);
   for (const frame of archive.frames) {
+    if (frame.kind === CLOSED_ISSUE_CATALOG_KIND) continue;
     const payload = load(frame);
     if (!payload || isRetirementControl(frame, payload)) continue;
     let owner: Pick<SearchMatch, "id" | "section" | "table"> | undefined;
@@ -801,7 +803,7 @@ export function findExpungeExports(ledger: Ledger, location: { dir: string; name
  */
 export function findScope(
   ledger: Ledger,
-  archive: { frames: number; skipped: boolean } = { frames: 0, skipped: false },
+  archive: { frames: number; skipped: boolean; incomplete?: boolean } = { frames: 0, skipped: false },
   exports?: FindScope["expungeTargets"],
 ): FindScope {
   const ranges = sourceRanges(ledger);
@@ -838,6 +840,6 @@ export function findScope(
     ...(notSearched ? { expungedTargetsNotSearched: notSearched } : {}),
     complete: notSearched === 0 && (exports === undefined || (destinations.proofErrors.length === 0 && exports.every(({ status }) => status === "searched"))) &&
       ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 &&
-      tableParsed("open") && tableParsed("closed") && !archive.skipped,
+      tableParsed("open") && tableParsed("closed") && !archive.skipped && !archive.incomplete,
   };
 }

@@ -1,5 +1,5 @@
 import { isRetirementControl } from "./section-retirement-proof.js";
-import { indexFrameLookup, type FrameIdentity } from "./archive-file.js";
+import { frameIdentityKey, indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
 import { evidenceFenceEnd, generatedEvidenceDefinition as definition, ownerLinks } from "./expunge-closure.js";
@@ -79,7 +79,8 @@ export function possibleAnchors(line: string): Iterable<string> {
   return new Set([...decodeEvidenceAnchorLine(line).matchAll(/issuemd-evidence-[1-9]\d*[a-z]?(?:-[1-9]\d*)?/g)].map(([anchor]) => anchor));
 }
 
-export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selected: ReadonlySet<string>, archive: ExpungeArchive<F>): Owned[] | string {
+export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selected: ReadonlySet<string>, archive: ExpungeArchive<F>,
+  catalogBodies?: ReadonlyMap<string, FrameIdentity>): Owned[] | string {
   if (!ledger.lines.some((line) => line.includes("### Evidence from Issue #"))) return [];
   const evidence = evidenceRanges(ledger, selected);
   if (typeof evidence === "string" || evidence.length === 0) return evidence;
@@ -106,6 +107,12 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
       return refuse(evidence[0]!, `#${pointer.id} has ambiguous closed-body pointers`);
     }
     archivedBodies.set(pointer.id, match.frame);
+  }
+  if (catalogBodies?.size) for (const frame of frames) {
+    const catalogBody = catalogBodies.get(frame.key);
+    if (!catalogBody || frameIdentityKey(catalogBody) !== frameIdentityKey(frame)) continue;
+    if (archivedBodies.has(frame.key)) return refuse(evidence[0]!, `#${frame.key} has ambiguous closed-body pointers`);
+    archivedBodies.set(frame.key, frame);
   }
   const kept = archiveInventory(ledger).archives;
   const owners = new Set(evidence.map((item) => item.id));

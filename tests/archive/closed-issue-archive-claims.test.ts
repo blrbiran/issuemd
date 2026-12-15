@@ -1,59 +1,22 @@
 import { expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, withArchivePhysicalFacts, type ArchivePhysicalFacts, type FrameIdentity } from "../../src/archive-file.js";
+import { withArchivePhysicalFacts, type ArchivePhysicalFacts } from "../../src/archive-file.js";
 import { closedIssueCatalogSource, resolveClosedIssueArchiveClaims } from "../../src/closed-issue-archive-claims.js";
-import { closedCatalogWitness, editClosedCatalog, emptyClosedCatalog } from "../../src/closed-issue-catalog.js";
 import { serializeCloseNote } from "../../src/close-notes.js";
+import { serializeCriteriaItemsRecord } from "../../src/criteria-items-record.js";
 import { parseLedger } from "../../src/ledger.js";
 import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
-import { canonical, tempDir, writerInDirs } from "../kit.js";
-
-const heading = "### 闭项归档目录 <!-- issuemd:closed-catalog:v1 -->";
-const issueCatalog = "issue-catalog";
-const date = "2026-12-15";
-const fixture = writerInDirs(tempDir("issuemd-closed-claims-"));
-const row = "| 8a, 22 | 已修 | | exact grouped ID | checked |";
-const base = canonical.replace("## 正文", `${row}\n\n## 正文`).replace(`\n\n${row}`, `\n${row}`);
-
-function ptr(frame: FrameIdentity) {
-  return `<!-- issuemd:archived kind=${frame.kind} key=${frame.key} sha256=${frame.sha256.slice(0, 16)} -->`;
-}
-
-function frame(kind: "body" | "criteria" | "close-note" | "evidence", key: string, payload: string[]) {
-  const identity = { kind, key, sha256: payloadSha(payload) };
-  return { identity, raw: serializeArchiveFrame({ kind, key, date, payload, label: "复核记录", blocks: 1 }) };
-}
-
-function catalog(id: string, ...members: FrameIdentity[]) {
-  const planned = editClosedCatalog(emptyClosedCatalog(id), members.map((add) => ({ add })));
-  if ("problem" in planned || !planned.root) throw new Error("fixture needs a directory root");
-  const frames = planned.written.map(({ payload }) =>
-    frame("body", id, [payload]).raw.map((line) => line.replace("kind=body ", `kind=${issueCatalog} `)));
-  return { id, sha256: planned.root, frames };
-}
-
-type Root = { id: string; sha256: string };
-const pointer = ({ id, sha256 }: Root) => `<!-- issuemd:closed-catalog-root:v1 id=${id} sha256=${sha256} -->`;
-function witness(roots: readonly Root[]) {
-  const committed = closedCatalogWitness(roots);
-  if ("problem" in committed) throw new Error(committed.problem);
-  return `<!-- issuemd:closed-catalog-witness:v1 count=${committed.count} sha256=${committed.sha256} -->`;
-}
-
-function text(roots: readonly Root[], entries = roots.map(pointer), led = base) {
-  return `${led.replace("## 怎么用", `${witness(roots)}\n\n## 怎么用`).trimEnd()}\n\n${heading}\n${entries.join("\n")}\n`;
-}
+import { base, catalog, catalogFixture, date, frame, heading, issueCatalog, pointer, ptr, row, text, witness } from "../closed-issue-catalog.fixture.js";
+import { canonical } from "../kit.js";
 
 function inspect(ledger: string, frames: readonly string[][], selected?: ReadonlySet<string>, observe?: (facts: ArchivePhysicalFacts) => ArchivePhysicalFacts) {
-  const file = fixture(ledger);
-  writeFileSync(file.replace(/x\.md$/u, "x.archive.md"), [...ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((source) => [...source, ""])].join("\n"));
+  const file = catalogFixture(ledger, frames);
   const result = withArchivePhysicalFacts(file, (facts) => resolveClosedIssueArchiveClaims(parseLedger(ledger), observe?.(facts) ?? facts, selected));
   if (!("value" in result)) throw new Error(result.problem ?? "archive fixture unreadable");
   return result.value;
 }
 
 const body8 = frame("body", "8", ["### Issue 8: 原来的正文", "", "**原文**：正文。"]);
-const note8a = frame("close-note", "8a.2", serializeCloseNote("8a", date, 2, ["保留复核"], "8a.1"));
+const note8a = frame("close-note", "8a.1", serializeCloseNote("8a", date, 1, ["保留复核"]));
 const criteria22 = frame("criteria", "22", ["必须逐字保存"]);
 
 test("a hidden issue heading cannot claim a visible evidence pointer from another owner", () => {
@@ -84,7 +47,7 @@ test("visible exact roots resolve independently for a closed range and multi-ID 
   }));
   expect(selective.problems).toEqual([]);
   expect([...selective.active.keys()]).toEqual(["8a"]);
-  expect(loads).toEqual([issueCatalog]);
+  expect(loads).toEqual([issueCatalog, "close-note"]);
 });
 
 test("a surviving witness refuses missing, hidden, duplicated and stale roots before any physical lookup", () => {
@@ -184,6 +147,30 @@ test("a catalog body cannot compete with a kept body for its exact owner", () =>
   const facts = inspect(led, [...root.frames, body8.raw]);
   expect(facts.claimed.size).toBe(0);
   expect(facts.problems[0]).toMatchObject({ code: "W278", id: "8", problem: expect.stringContaining("kept body") });
+});
+
+test("catalog semantic failure makes the whole exact root unavailable", () => {
+  const checked = "literal cell";
+  const forgedItems = serializeCriteriaItemsRecord("8a", date, "different cell", ["false item"], true);
+  const inlineItems = serializeCriteriaItemsRecord("8a", date, checked, ["inline item"], true);
+  const goodItems = serializeCriteriaItemsRecord("8a", date, checked, ["archived item"], true);
+  const cases = [
+    { member: frame("close-note", "8a.1", ["not a close note envelope"]), why: "close note" },
+    { member: frame("close-note", "8a.2", serializeCloseNote("8a", date, 2, ["dangling correction"], "8a.1")), why: "supersedes" },
+    { member: frame("criteria", "8a", [checked, "", ...forgedItems]), why: "criteria" },
+    { member: frame("criteria", "8a", ["alpha|ignored"]), why: "criteria" },
+    { member: frame("criteria", "8a", [checked, "", ...goodItems]), inline: inlineItems, why: "criteria" },
+    { member: note8a, inline: serializeCloseNote("8a", date, 1, ["competing inline note"]), why: "close note" },
+  ];
+  for (const { member, inline, why } of cases) {
+    const other = frame("evidence", "8a", ["also not claimed on failure"]);
+    const root = catalog("8a", member.identity, other.identity);
+    const ledger = inline ? `${base.trimEnd()}\n\n${inline.join("\n")}\n` : base;
+    const facts = inspect(text([root], undefined, ledger), [...root.frames, member.raw, other.raw]);
+    expect(facts.problems).toContainEqual(expect.objectContaining({ code: "W278", id: "8a", problem: expect.stringContaining(why) }));
+    expect(facts.active.has("8a")).toBe(false);
+    expect(facts.claimed.size).toBe(0);
+  }
 });
 
 test("a legacy pointer quoted across lines does not claim its matching physical frame", () => {

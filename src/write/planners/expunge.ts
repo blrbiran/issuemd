@@ -12,9 +12,7 @@ import { unlinkedEvidence } from "../../ledger-check.js";
 import type { ExpungeToTarget, Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { receiptIds } from "../../cli-format.js";
 import { differentExpungeAliasPath, exposeNewRetirement, inventoryExpungeTo, setExportProofRoutes, verifiedRouteDeltaProblem } from "../../expunge-to.js";
-import { proveExpungeOutput } from "../../expunge-output-proof.js";
-import { MAX_EXPORT_BYTES, type ExportChunkProof } from "../../expunge-proof.js";
-import { expungeConservationProblem, planExpunge, guardPublishedExpungeTarget, removedAttachmentLine, targetTailDiff, type Attachment, type PreparedTarget } from "../../expunge.js";
+import { expungeConservationProblem, planExpunge, guardPublishedExpungeTarget, provePreparedExpungeTarget, removedAttachmentLine, selectExpungeEnvelopes, targetTailDiff, type PreparedTarget } from "../../expunge.js";
 import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 
 type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
@@ -59,20 +57,10 @@ function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeI
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
       expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);
   }
-  const attachments = new Map<string, Attachment>(plan.attachments.map((item) => [item.id, item]));
-  const dependencies = [...(plan.frameProofs ?? [])];
-  if (dependencies.length) {
-    if (!facts) return err(`${verb}: source archive evidence is unavailable; nothing written\n`, 3);
-    const selected = facts.selectedEnvelopes(dependencies.flatMap(([, frames]) => frames), MAX_EXPORT_BYTES);
-    if ("problem" in selected) return err(`${verb}: ${selected.problem}; nothing written\n`, 3);
-    let at = 0;
-    for (const [id, frames] of dependencies) {
-      const attachment = attachments.get(id) ?? { id, chunks: [] };
-      attachments.set(id, { ...attachment, frames: selected.value.slice(at, at + frames.length) });
-      at += frames.length;
-    }
-  }
-  const peeked = snap.peek(to, { expungeTarget: { header: plan.header, rows: plan.rows, attachments: [...attachments.values()] } });
+  const selected = selectExpungeEnvelopes(plan, facts);
+  if ("problem" in selected) return err(`${verb}: ${selected.problem}; nothing written\n`, 3);
+  const attachments = selected.value;
+  const peeked = snap.peek(to, { expungeTarget: { header: plan.header, rows: plan.rows, attachments } });
   if ("refusal" in peeked) return err(`${verb}: ${peeked.refusal}; nothing written\n`, peeked.code);
   if ("code" in peeked) return peeked;
   const { prepared, owner, existing, legacy } = peeked;
@@ -83,15 +71,7 @@ function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeI
       ? `${verb}: --to target changed while planning; re-run --dry-run\n`
       : `${verb}: --to resolved to a different destination while planning; re-run --dry-run\n`, "plan-changed");
   }
-  const selection = plan.rowIds.map((id, index) => {
-    const attachment = attachments.get(id);
-    const chunks: ExportChunkProof[] = [
-      ...(attachment?.chunks ?? []).map((lines) => ({ kind: "inline" as const, lines })),
-      ...(attachment?.frames ?? []).map((lines) => ({ kind: "frame" as const, lines })),
-    ];
-    return { id, row: plan.rows[index]!, chunks };
-  });
-  const verified = proveExpungeOutput(prepared.next, owner, prepared.recordedPath, plan.header, selection, existing, legacy);
+  const verified = provePreparedExpungeTarget(prepared, owner, { ...plan, attachments }, existing, legacy);
   if ("problem" in verified) return err(`${verb}: cannot verify --to '${to}': ${verified.problem}; nothing written\n`, 3);
   const retired = parseLedger(joinDocument(plan.lines, loaded.doc));
   const visible = expungedIds(ledger).ids.size ? retired.lines : exposeNewRetirement(retired, !highWaterRecords(ledger).length);
@@ -125,7 +105,7 @@ function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeI
   const remaining = bulk ? `${bulk.remaining} remain in the ledger; ` : "";
   const targetReceipt = `${receiptIds(named, json)} → ${to} (${bulk ? `${scale}; ${remaining}` : ""}`;
   const how = !prepared.current ? "creates the file" : prepared.appendedRows === plan.rows.length ? "appends" : `appends ${prepared.appendedRows}; ${plan.rows.length - prepared.appendedRows} already there`;
-  const attachmentInfo = [...attachments.values()].map(({ id, chunks, frames = [] }) => ({
+  const attachmentInfo = attachments.map(({ id, chunks, frames = [] }) => ({
     id, blocks: chunks.length + frames.length, lines: [...chunks, ...frames].reduce((total, chunk) => total + chunk.length, 0),
   }));
   const carried = attachmentInfo.map(({ id, lines, blocks }) => `  #${id} attachments: ${lines} line(s) in ${blocks} block(s) → '## Attachments of #${id}'\n`).join("");

@@ -416,12 +416,18 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   return { frame, payload };
 }
 
+type ArchiveEnvelopeOptions = { allowIssueCatalog?: true };
+const unknownFrameKind = (kind: string) => `archive frame kind=${kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)`;
+
 /** Validate one exact embedded frame with the archive grammar and no payload materialization. */
-export function readEmbeddedArchiveFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number): FrameIdentity | { problem: string } {
+export function readEmbeddedArchiveFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, options?: ArchiveEnvelopeOptions): FrameIdentity | { problem: string } {
   if (!heading.text.startsWith("### ")) return { problem: "embedded frame heading is missing" };
   const read = readFrame(cursor, heading, line, false);
   if ("problem" in read) return read;
   const { kind, key, sha256 } = read.frame;
+  if (options?.allowIssueCatalog && kind === "issue-catalog") {
+    return canonicalKey(key) ? { kind, key, sha256 } : { problem: "invalid embedded catalog frame key" };
+  }
   return (FRAME_KINDS as readonly string[]).includes(kind) ? { kind, key, sha256 } : { problem: "unknown embedded archive frame kind" };
 }
 
@@ -478,7 +484,7 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
     if (damage) problems.push(damage);
     damage = undefined;
     if (!(FRAME_KINDS as readonly string[]).includes(frame.kind)) {
-      problems.push({ line, message: `archive frame kind=${frame.kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)` });
+      problems.push({ line, message: unknownFrameKind(frame.kind) });
     }
     const identity = `${frame.kind}\0${frame.key}\0${frame.sha256}`;
     if (seen.has(identity)) duplicates++;
@@ -931,8 +937,8 @@ export type ArchivePhysicalFacts = FrameIdentities<PhysicalFrame> & {
   manifest: ArchiveManifest;
   witness?: ArchiveWitness;
   loadPayload(meta: FrameMeta): string[];
-  loadEnvelope(meta: FrameMeta): Buffer;
-  selectedEnvelopes(selected: readonly FrameIdentity[], maxBytes?: number): ArchiveEnvelopes;
+  loadEnvelope(meta: FrameMeta, options?: ArchiveEnvelopeOptions): Buffer;
+  selectedEnvelopes(selected: readonly FrameIdentity[], maxBytes?: number, options?: ArchiveEnvelopeOptions): ArchiveEnvelopes;
 };
 
 /** Frame metadata and optional write witness from the same archive descriptor. */
@@ -943,20 +949,20 @@ export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts:
     manifest, witness, loadPayload,
     exact: identities.exact,
     prefix: identities.prefix,
-    loadEnvelope(meta) {
+    loadEnvelope(meta, options) {
       const physical = identities.exact(meta.kind, meta.key, meta.sha256);
       if (!physical || physical.count !== 1) throw unstableArchiveRead();
       const raw = readEnvelope(physical.envelope);
       const cursor = new ArchiveFileLines((offset, length) => raw.subarray(offset, offset + length), raw.length, maxLineBytes);
       const head = cursor.next();
-      const frame = head && readEmbeddedArchiveFrame(cursor, head, 1);
+      const frame = head && readEmbeddedArchiveFrame(cursor, head, 1, options);
       if (!frame || "problem" in frame || frameIdentityKey(frame) !== frameIdentityKey(meta) || cursor.next() || cursor.encodingFacts().encoding !== "ok") {
         throw unstableArchiveRead();
       }
       return raw;
     },
-    selectedEnvelopes(selected, maxBytes) {
-      return selectedArchiveEnvelopes(this, selected, maxBytes);
+    selectedEnvelopes(selected, maxBytes, options) {
+      return selectedArchiveEnvelopes(this, selected, maxBytes, options);
     },
   }), observe, (meta, envelope) => identities.add({ meta, count: 1, envelope }), maxLineBytes, captureWitness).read;
 }
@@ -965,9 +971,10 @@ type ArchiveEnvelopes = { value: string[][] } | { problem: string };
 
 /** Copy selected complete frame envelopes from an already checked descriptor. */
 export function selectedArchiveEnvelopes({ manifest, exact, loadEnvelope }: ArchivePhysicalFacts,
-  selected: readonly FrameIdentity[], maxBytes = 64 * 1024 * 1024): ArchiveEnvelopes {
+  selected: readonly FrameIdentity[], maxBytes = 64 * 1024 * 1024, options?: ArchiveEnvelopeOptions): ArchiveEnvelopes {
   if (!selected.length) return { value: [] };
-  if (manifest.encoding !== "ok" || manifest.problems.length || manifest.tornTail !== undefined) return { problem: "archive frame scan is not complete" };
+  if (manifest.encoding !== "ok" || manifest.tornTail !== undefined || manifest.problems.some(({ message }) =>
+    !options?.allowIssueCatalog || message !== unknownFrameKind("issue-catalog"))) return { problem: "archive frame scan is not complete" };
   const frames: FrameMeta[] = [];
   let bytes = 0;
   for (const { kind, key, sha256 } of selected) {
@@ -978,7 +985,7 @@ export function selectedArchiveEnvelopes({ manifest, exact, loadEnvelope }: Arch
     if (bytes > maxBytes) return { problem: "selected archive envelopes exceed the byte budget" };
     frames.push(physical.meta);
   }
-  return { value: frames.map((frame) => loadEnvelope(frame).toString("utf8").replace(/\n$/u, "").split("\n")) };
+  return { value: frames.map((frame) => loadEnvelope(frame, options).toString("utf8").replace(/\n$/u, "").split("\n")) };
 }
 
 export function readSelectedArchiveEnvelopes(ledgerPath: string, selected: readonly FrameIdentity[], maxBytes?: number): ArchiveEnvelopes {

@@ -1,7 +1,17 @@
 import { inputsRefusal, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
+import { closedIssueCatalogSource } from "../closed-issue-archive-claims.js";
+import type { parseLedger } from "../ledger.js";
 import type { ApplyPolicy, WritePlan } from "./types.js";
+
+/** Guard all source/companion writes until planners can transfer catalog ownership. */
+export function unsupportedCatalogWrite(ledger: ReturnType<typeof parseLedger>): string | undefined {
+  const catalog = closedIssueCatalogSource(ledger);
+  if (catalog.section || catalog.witness || catalog.problems.length > 0) {
+    return "this ledger uses a closed-issue archive catalog; writes are not supported by this build";
+  }
+}
 
 /** A gate that compares only the ledger's bytes (a bare S): no identity/operation segments, not a legacy token. */
 export const lenientGate = (gate: RunContext["gate"]): boolean =>
