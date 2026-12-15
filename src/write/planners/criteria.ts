@@ -10,6 +10,7 @@ import { criteriaLossReport, criteriaReview } from "../criteria-effect.js";
 import { insertNarrowReviewNote, reviewNoteLanded, type ReviewNoteDraft } from "../review-note.js";
 import { perIdRow } from "../refusals.js";
 import type { Planner } from "../types.js";
+import type { TailAppendScope } from "../local-append-effect.js";
 import { malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
@@ -137,12 +138,18 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
 
   let stampNote = "";
   let addedLabel: string | undefined;
+  let localAppend: TailAppendScope | undefined;
   if (noteLines.length > 0) {
     const dates = snap.dates();
     const inserted = insertNarrowReviewNote(lines, editedBlock, review, criteria === undefined,
       () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText, copiedStamp));
     if ("code" in inserted) return inserted;
     if (inserted.stampNote) stampNote = `note: #${idText} round not stamped: ${inserted.stampNote}; its order falls back to the label\n`;
+    // The effect may vary a generated sequence, but not the author's label.
+    if (criteria === undefined && status == null && authorLabel === inserted.label && !copiedStamp && !inserted.stampNote) {
+      const at = inserted.at - 1;
+      localAppend = { id: idText, at, lines: inserted.lines.slice(at, at + inserted.lines.length - lines.length), site: "review-note" };
+    }
     lines = inserted.lines;
     addedLabel = inserted.label;
     changes.push(`note inserted at L${inserted.at} as **${inserted.label}**${authorLabel ? " (author label)" : ""}`);
@@ -159,6 +166,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   return {
     change: { candidate: lines },
     requiresFullToken: needsFullToken("issuemd narrow", criteria === undefined ? "review note" : "replacement"),
+    ...(localAppend ? { localAppend } : {}),
     ...criteriaReview("narrow", loss),
     gate: {
       receipt: criteria === undefined ? `#${idText} review recorded` : `#${idText} narrowed`,

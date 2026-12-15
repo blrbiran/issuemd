@@ -5,12 +5,14 @@ import { diagnosticsBeyond } from "../diagnostic-key.js";
 import { bodyBlocksFor } from "../document-index.js";
 import type { EditSource } from "../edit-plan.js";
 import { parseId, spanCovers, type IdSpan } from "../issue-id.js";
-import { archivedPointers, archiveMasks, inPlaceMarkers, type Diagnostic } from "../ledger.js";
-import { bodyLabels, labelName } from "../ledger-edit.js";
+import { archivedPointers, archiveMasks, inPlaceMarkers, lostRecordLines, lostRecordOwner, type Diagnostic } from "../ledger.js";
+import { bodyLabels, labelName, padBlock } from "../ledger-edit.js";
+import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
+import { isCalendarDate } from "../body-manifest.js";
 import { maxStampSeq, stampLine, stripSeqStamp, visibleStamp } from "../round-stamps.js";
 
 /** The planner proposes the lines after this 1-based source line. Not proof. */
-export type TailAppendScope = { id: string; at: number; lines: readonly string[] };
+export type TailAppendScope = { id: string; at: number; lines: readonly string[]; site?: "review-note" };
 type Ledger = EditSource["ledger"];
 type Final = { content: string; parsed: Ledger; warnings: Diagnostic[] };
 
@@ -49,30 +51,59 @@ function visibleInsertion(ledger: Ledger, at: number, lines: readonly string[]):
 }
 
 type RebasedEffect = { bytes: number; effect: string; seq: number };
-export type LocalAppendEffect = { exact: string; rebased?: RebasedEffect };
+export type LocalAppendEffect = { exact?: string; rebased?: RebasedEffect };
 
 function explicitHead(line: string) {
   const stamp = visibleStamp(line);
-  if (!stamp) return;
+  if (!stamp || !isCalendarDate(stamp.date)) return;
   const stripped = stripSeqStamp(line);
   const match = /^\*\*([^*]+)\*\*(?:[:：]|$)/u.exec(stripped);
   if (!match || stampLine(stripped, stamp) !== line) return;
   const label = labelName(match[1]!);
   const round = explicitReviewRoundKey(label);
   if (round === undefined) return;
-  return { label, round, stamp, stripped };
+  return { label, round, stamp, stripped, hasText: !!stripped.slice(match[0].length).trim() };
 }
 
-/** The first rebase contract deliberately excludes any detached stamp source. */
+function detachedHistory(ledger: Ledger, id: string) {
+  return ledger.sections.some(({ title }) => title === `Evidence from Issue #${id}`) ||
+    archivedPointers(ledger).some((marker) => marker.kind === "body" && marker.id === id) ||
+    inPlaceMarkers(ledger).some((marker) => marker.kind === "evidence" && !marker.inKeptBody && marker.id === id) ||
+    lostRecordLines(ledger).some((loss) => (loss.kind === "body" || loss.kind === "evidence") && lostRecordOwner(loss) === id);
+}
+
+/** Both sites admit only complete, generated, distinct and contiguous rounds. */
+function proveRounds(baseline: string[], lines: readonly string[], pending: NonNullable<ReturnType<typeof explicitHead>>) {
+  const labels = new Set<string>();
+  const rounds = new Set<string>();
+  for (const { label } of bodyLabels(baseline, 1, baseline.length)) {
+    labels.add(label);
+    const round = explicitReviewRoundKey(label);
+    if (round !== undefined) rounds.add(round);
+  }
+  let seq = maxStampSeq(baseline);
+  const heads: { at: number; hasText: boolean }[] = [];
+  for (const [index, line] of lines.entries()) {
+    if (!/^\s*\*\*/u.test(line) && !visibleStamp(line)) continue;
+    const head = explicitHead(line);
+    if (!head || (index !== 0 && lines[index - 1] !== "") || head.stamp.seq !== seq + 1 || labels.has(head.label) || rounds.has(head.round)) return;
+    seq = head.stamp.seq;
+    labels.add(head.label);
+    rounds.add(head.round);
+    heads.push({ at: index, hasText: head.hasText });
+  }
+  if (labels.has(pending.label) || rounds.has(pending.round) || pending.stamp.seq !== seq + 1) return;
+  return heads;
+}
+
+/** The original reviewed tail preimage and prefix offset remain stable. */
 function rebasableEffect(ledger: Ledger, id: string, heading: number, body: string[], afterSeam: string[], inserted: readonly string[],
   row: string, format: unknown, eol: string, baselineBytes?: number): RebasedEffect | undefined {
   const start = inserted.findIndex((line) => line.trim() !== "");
   if (start !== 1 || inserted[0] !== "" || !inserted.at(-1)?.trim()) return;
   const pending = explicitHead(inserted[start]!);
   if (!pending || inserted.slice(start + 1).some((line) => /^\s*\*\*/u.test(line) || visibleStamp(line))) return;
-  if (ledger.sections.some(({ title }) => title === `Evidence from Issue #${id}`) ||
-      archivedPointers(ledger).some((marker) => marker.kind === "body" && marker.id === id) ||
-      inPlaceMarkers(ledger).some((marker) => marker.kind === "evidence" && !marker.inKeptBody && marker.id === id)) return;
+  if (detachedHistory(ledger, id)) return;
 
   let prefixCount = body.length;
   if (baselineBytes !== undefined) {
@@ -86,26 +117,9 @@ function rebasableEffect(ledger: Ledger, id: string, heading: number, body: stri
   }
   const prefix = body.slice(0, prefixCount);
   const suffix = body.slice(prefixCount);
-  const labels = new Set<string>();
-  const rounds = new Set<string>();
-  for (const { label } of bodyLabels(prefix, 1, prefix.length)) {
-    labels.add(label);
-    const round = explicitReviewRoundKey(label);
-    if (round !== undefined) rounds.add(round);
-  }
-  let seq = maxStampSeq(prefix);
-  if (suffix.length > 0) {
-    if (suffix[0] !== "" || !explicitHead(suffix[1] ?? "") || !visibleInsertion(ledger, heading - 1 + prefixCount, suffix)) return;
-    for (const [index, line] of suffix.entries()) {
-      if (!/^\s*\*\*/u.test(line) && !visibleStamp(line)) continue;
-      const head = explicitHead(line);
-      if (!head || suffix[index - 1] !== "" || head.stamp.seq !== seq + 1 || labels.has(head.label) || rounds.has(head.round)) return;
-      seq = head.stamp.seq;
-      labels.add(head.label);
-      rounds.add(head.round);
-    }
-  }
-  if (labels.has(pending.label) || rounds.has(pending.round) || pending.stamp.seq !== seq + 1) return;
+  if (suffix.length > 0 && (suffix[0] !== "" || !explicitHead(suffix[1] ?? "") ||
+      !visibleInsertion(ledger, heading - 1 + prefixCount, suffix))) return;
+  if (!proveRounds(prefix, suffix, pending)) return;
   const prefixText = prefix.join(eol);
   const bytes = Buffer.byteLength(prefixText);
   const sha = createHash("sha256").update(prefixText, "utf8").digest("hex");
@@ -113,8 +127,48 @@ function rebasableEffect(ledger: Ledger, id: string, heading: number, body: stri
   return { bytes, seq: pending.stamp.seq, effect: JSON.stringify([id, row, format, sha, afterSeam, fixedInsertion, pending.stamp.date]) };
 }
 
+function criteriaReviewEffect(ledger: Ledger, id: string, heading: number, beforeSite: string[], afterSite: string[],
+  inserted: readonly string[], row: string, format: unknown, eol: string, baselineBytes?: number): RebasedEffect | undefined {
+  const criteria = afterSite[0]!;
+  const note = inserted.slice(inserted[0] === "" ? 1 : 0, -1);
+  const pending = explicitHead(note[0] ?? "");
+  if (!pending || !note.at(-1)?.trim() || note.slice(1).some((line) => /^\s*\*\*/u.test(line) || visibleStamp(line))) return;
+  const actualInsert = padBlock(note, beforeSite.at(-1), criteria);
+  if (actualInsert.length !== inserted.length || actualInsert.some((line, index) => line !== inserted[index])) return;
+
+  let bytes = 0;
+  let count = 0;
+  for (const line of beforeSite) {
+    bytes += Buffer.byteLength(line) + eol.length;
+    count++;
+    if (baselineBytes !== undefined && bytes >= baselineBytes) break;
+  }
+  if (baselineBytes !== undefined && baselineBytes !== bytes) return;
+  const prefix = beforeSite.slice(0, count);
+  const run = beforeSite.slice(count);
+  if (run.length && !visibleInsertion(ledger, heading - 1 + count, run)) return;
+  const heads = proveRounds([...prefix, ...afterSite], run, pending);
+  if (!heads || (run.length > 0 && heads.length === 0)) return;
+  // Reconstruct the possible insertion history using the same lexical padding
+  // as the writer; do not strip pre-existing blank lines or accept stray text.
+  let offset = 0;
+  let left = prefix.at(-1);
+  for (const [index, head] of heads.entries()) {
+    const block = run.slice(head.at, heads[index + 1]?.at);
+    if (!head.hasText && !block.slice(1).some((line) => line.trim())) return;
+    const padded = padBlock(block, left, criteria);
+    if (padded.some((line, part) => run[offset + part] !== line)) return;
+    offset += padded.length;
+    left = padded.at(-1);
+  }
+  if (offset !== run.length) return;
+  const sha = createHash("sha256").update(prefix.join(eol), "utf8").digest("hex");
+  return { bytes, seq: pending.stamp.seq,
+    effect: JSON.stringify(["narrow:before-criteria", id, row, format, sha, afterSite, [pending.stripped, ...note.slice(1)], pending.stamp.date]) };
+}
+
 /** Prove a single insertion against the finished, serialized ledger. */
-export function localAppendEffect(source: EditSource, final: Final, { id, at, lines }: TailAppendScope, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
+export function localAppendEffect(source: EditSource, final: Final, { id, at, lines, site }: TailAppendScope, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
   const { loaded, ledger, warnings } = source;
   const oldText = loaded.serialized?.content;
   if (oldText == null || !lines.length || !visibleInsertion(final.parsed, at, lines)) return undefined;
@@ -125,8 +179,8 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
   // A following indented heading could become part of the inserted list,
   // despite retaining its heading identity in the ledger's structural scan.
   const nextHeading = loaded.lines[before.body.end];
-  if (!/^### /u.test(loaded.lines[before.body.line - 1]!) ||
-      (nextHeading !== undefined && !/^#{1,6}(?:[ \t]|$)/u.test(nextHeading))) return undefined;
+  const tailSeamSafe = nextHeading === undefined || /^#{1,6}(?:[ \t]|$)/u.test(nextHeading);
+  if (!/^### /u.test(loaded.lines[before.body.line - 1]!) || (!site && !tailSeamSafe)) return undefined;
   const { doc } = loaded;
   const advance = (line: number) => line > at ? line + lines.length : line;
   if (ledger.sections.length !== final.parsed.sections.length || ledger.sections.some((section, index) => {
@@ -148,10 +202,27 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
       !final.content.startsWith(oldText.slice(0, end)) || !final.content.startsWith(insertion, end) ||
       !final.content.endsWith(oldText.slice(end))) return undefined;
   const row = loaded.lines[before.row.line - 1]!;
-  const body = loaded.lines.slice(before.body.line - 1, before.body.end).join(doc.eol);
+  const bodyLines = loaded.lines.slice(before.body.line - 1, before.body.end);
   const format = [doc.bom, doc.eol, doc.finalNewline];
-  const exact = JSON.stringify([id, ...format, row, body, Buffer.byteLength(oldText.slice(heading, end)), insertion]);
-  const rebased = reviewed && reviewed.version !== "r3" ? undefined : rebasableEffect(ledger, id, before.body.line,
-    loaded.lines.slice(before.body.line - 1, at), loaded.lines.slice(at, before.body.end), lines, row, format, doc.eol, reviewed?.prefixBytes);
+  const canRebase = (!reviewed || reviewed.version === "r3") && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
+  const left = loaded.lines.slice(before.body.line - 1, at);
+  const right = loaded.lines.slice(at, before.body.end);
+  const oldBytes = reviewed?.version === "r3" ? reviewed.prefixBytes : undefined;
+  const tail = () => tailSeamSafe ? rebasableEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
+  if (site === "review-note") {
+    if (!canRebase) return;
+    const criteria = [...bodyLabels(bodyLines, 1, bodyLines.length)].filter(({ label }) => isCanonicalCriteriaLabel(label));
+    if (criteria.length === 0) {
+      if (right.some((line) => line.trim() !== "")) return;
+      const rebased = tail();
+      return rebased && { rebased: { ...rebased, effect: JSON.stringify(["narrow:tail", rebased.effect]) } };
+    }
+    if (criteria.length !== 1 || criteria[0]!.line + before.body.line - 1 !== at + 1 || !right[0]?.startsWith("**") ||
+      !ledger.visible.has(at + 1) || !final.parsed.visible.has(at + lines.length + 1) || detachedHistory(ledger, id)) return;
+    const rebased = criteriaReviewEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes);
+    return rebased && { rebased };
+  }
+  const exact = JSON.stringify([id, ...format, row, bodyLines.join(doc.eol), Buffer.byteLength(oldText.slice(heading, end)), insertion]);
+  const rebased = canRebase ? tail() : undefined;
   return { exact, ...(rebased ? { rebased } : {}) };
 }

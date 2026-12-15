@@ -19,7 +19,7 @@ export function reviewLedgerEffect(context: RunContext, loaded: Loaded, content:
   if (date == null) return undefined;
   if (!isCalendarDate(date)) return err("issuemd: cannot issue a reviewed write with an invalid date\n", 2);
   if (!dryRun && !submitted) return reviewedEffectChanged(context);
-  const version = submitted?.version ?? (localEffect?.rebased ? "r3" : localEffect ? "r2" : "r1");
+  const version = submitted?.version ?? (localEffect?.rebased ? "r3" : localEffect?.exact !== undefined ? "r2" : "r1");
   const prefix = applyToken(context, loaded, version === "r1" ? undefined : gate?.ledger);
   if (version === "r3") {
     const rebased = localEffect?.rebased;
@@ -28,8 +28,8 @@ export function reviewLedgerEffect(context: RunContext, loaded: Loaded, content:
     if (submitted?.version === "r3" && !token.endsWith(`-${submitted.hash}-${submitted.prefixBytes}`)) return reviewedEffectChanged(context);
     return token;
   }
-  if (version === "r2" && !localEffect) return reviewedEffectChanged(context);
-  const token = reviewedLedgerToken(prefix, date, version === "r2" ? localEffect!.exact : content, version);
+  if (version === "r2" && localEffect?.exact === undefined) return reviewedEffectChanged(context);
+  const token = reviewedLedgerToken(prefix, date, version === "r2" ? localEffect!.exact! : content, version);
   return submitted && !token.endsWith(submitted.hash) ? reviewedEffectChanged(context) : token;
 }
 

@@ -2,6 +2,8 @@ import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";
+import { archiveMasks } from "../ledger.js";
+import { inlineCodeRangesInDocument } from "../scan.js";
 import { bodyLabels, criteriaOccurrencesFromLabelBlocks, insertBlock, isCriteriaLabel, labelBlocksIn, trimBlank } from "../ledger-edit.js";
 import { stripSeqStamp, visibleStamp } from "../round-stamp-syntax.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
@@ -52,6 +54,17 @@ export function insertNarrowReviewNote(
   const body = lines.slice(block.line - 1, block.end);
   const labels = [...bodyLabels(body, 1, body.length)];
   const canonical = labels.find(({ label }) => isCanonicalCriteriaLabel(label));
+  if (reviewOnly && canonical && body.some((line) => line.includes("`"))) {
+    const { fenced, comments, rawHtml } = archiveMasks(lines);
+    const masked = body.map((_, index) => {
+      const at = block.line - 1 + index;
+      return !!(fenced[at] || comments[at] || rawHtml[at]);
+    });
+    const spans = inlineCodeRangesInDocument(body, masked);
+    if (spans.get(canonical.line - 1)?.[0]?.[0] === 0) {
+      return err("issuemd narrow: the criteria label starts inside a multiline inline code span; no note inserted\n", 2);
+    }
+  }
   if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
   const used = new Set(labels.map(({ label }) => label));
   const label = authorLabel && !used.has(authorLabel) ? authorLabel
