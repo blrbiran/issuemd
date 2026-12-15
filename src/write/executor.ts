@@ -490,6 +490,16 @@ function commitWithFrames(
   const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
   const unchangedLedger = gated.unchanged;
   const append = planArchiveAppend(prepared, frames);
+  // Section selection proves the whole short-hash lookup, not just that an
+  // identical frame exists. Without that snapshot, a late matching prefix
+  // cannot be accepted through append de-duplication or used by a preview.
+  if (!options.reuseSnapshot && prepared.current) {
+    const sectionPrefix = ({ key, sha256 }: { key: string; sha256: string }) => `${key}\0${sha256.slice(0, 16)}`;
+    const selected = new Set(append.described.filter(({ kind }) => kind === "section").map(sectionPrefix));
+    if (selected.size && prepared.current.parsed.frames.some((frame) => frame.kind === "section" && selected.has(sectionPrefix(frame)))) {
+      return { result: refuse(`'${prepared.name}' has a matching section frame not verified during selection; re-run --dry-run`, 4) };
+    }
+  }
 
   if (dryRun) {
     const refusal = options.beforePublish?.(loaded.lines, newLines);

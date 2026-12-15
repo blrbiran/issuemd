@@ -6,6 +6,7 @@ import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, readAr
 import { foldClaims, materializedSource, withArchiveFacts } from "../../src/archive-check-facts.js";
 import { writeIndexFromManifest } from "../../src/archive-index-bridge.js";
 import { indexedCheckSource } from "../../src/archive-index-source.js";
+import { __setTestHook } from "../../src/io.js";
 import { run } from "../../src/cli.js";
 import { checkParsedLedger } from "../../src/ledger-check.js";
 import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
@@ -244,5 +245,49 @@ test("scoped restoration preserves neighboring bytes and the archive", async () 
     expect(cliOutput(await baseRun(apply))).toEqual(cliOutput(result));
     expect(readFileSync(file, "utf8")).toBe(saved);
     expect(readFileSync(path)).toEqual(raw);
+  }
+});
+
+// The first check reads the source; the second gates the candidate, after
+// read-set validation and just before the archive is prepared for publishing.
+test.skipIf(!archiveWrites).each(["section", "compact"] as const)("%s refuses a companion changed after candidate selection", async (verb) => {
+  const key = `s-${createHash("sha256").update(`${selector}\n${frame.payload.join("\n")}`).digest("hex").slice(0, 12)}`;
+  const chosen = { ...frame, key };
+  const body: FrameInput = { ...frame, kind: "body", key: "999", payload: ["unrelated"] };
+  const ledger = text(`${selector}\n\n${frame.payload.join("\n")}`);
+  const withArchive = (frames: FrameInput[]) => Buffer.from([...ARCHIVE_HEADER("x.md"), "", ...frames.flatMap(value => [...serializeArchiveFrame(value), ""])].join("\n"));
+  for (const initial of ["absent", "body-only", "torn"] as const) {
+    if (initial === "torn" && verb === "section") continue;
+    for (const dry of [true, false]) {
+      const file = fixture(ledger);
+      const path = file.replace(/\.md$/u, ".archive.md");
+      if (initial === "body-only") writeFileSync(path, withArchive([body]));
+      const command = verb === "section" ? [verb, file, selector, "--to-archive"] : [verb, file, "--section", selector];
+      const preview = dry ? undefined : await run([...command, "--dry-run"]);
+      if (preview) expect(preview.code, preview.stderr).toBe(0);
+      const apply = preview ? (verb === "section" ? ["--if-unchanged", printedToken(preview.stderr)] : ["--if-plan", preview.meta!.plan!]) : ["--dry-run"];
+      if (initial === "torn") writeFileSync(path, Buffer.concat([withArchive([]), Buffer.from("\n### Torn\n")]));
+      // A single exact hit is also unsafe when another archived payload names it.
+      const claim = { ...body, payload: [marker.replace(frame.key, key)] };
+      const replacement = withArchive(initial === "body-only" ? [chosen, claim] : [chosen, chosen]);
+      const hooks = process.env.ISSUEMD_TEST_HOOKS;
+      let gated = 0;
+      process.env.ISSUEMD_TEST_HOOKS = "1";
+      __setTestHook(stage => {
+        if (stage === "check-parsed-ledger" && ++gated === 2) writeFileSync(path, replacement);
+      });
+      try {
+        const result = await run([...command, ...apply]);
+        expect(gated).toBeGreaterThanOrEqual(2);
+        expect(result.code, `${initial}, dryRun=${dry}: ${result.stderr}`).toBe(4);
+        expect(result.stderr).toContain("--dry-run");
+        expect(readFileSync(file, "utf8")).toBe(ledger);
+        expect(readFileSync(path)).toEqual(replacement);
+      } finally {
+        __setTestHook(undefined);
+        if (hooks === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+        else process.env.ISSUEMD_TEST_HOOKS = hooks;
+      }
+    }
   }
 });
