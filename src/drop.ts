@@ -406,6 +406,16 @@ function managedFrameError(wanted: string, verb: string): string {
 /** A located section: heading at 1-based `from`, content up to `to` (exclusive). */
 export type SectionRange = { from: number; to: number; level: 2 | 3; title: string };
 
+/** Can a following heading survive the closing seam of this section? */
+export function sectionSeamVisible(range: readonly string[]): boolean {
+  let end = range.length;
+  while (end > 1 && range[end - 1]!.trim() === "") end--;
+  const seam = [...range.slice(0, end), "", "# issuemd-probe"];
+  const { fenced, comments, rawHtml } = archiveMasks(seam);
+  const at = seam.length - 1;
+  return !(fenced[at] || comments[at] || rawHtml[at]);
+}
+
 type PhysicalHeading = ReturnType<typeof sectionPositions>["boundaries"][number];
 type HeadingIndex = {
   byTitle: Map<string, PhysicalHeading[]>;
@@ -557,10 +567,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   // At the end of the file or of 附录 nothing after the range re-checks it
   // (seamKept compares a suffix only when there is one): what follows a seam
   // is a blank line and a heading, and that must still be visible.
-  let lastText = range.length;
-  while (lastText > 1 && range[lastText - 1]!.trim() === "") lastText--;
-  const seam = [...range.slice(0, lastText), "", PROBE];
-  if ((to > ledger.lines.length || level === 3) && masked(seam)(seam.length - 1)) {
+  if ((to > ledger.lines.length || level === 3) && !sectionSeamVisible(range)) {
     return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
   }
   return { from, to, level, title: wanted };

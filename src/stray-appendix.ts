@@ -34,7 +34,17 @@ type StrayRun = {
  * line; fenced, comment and raw-HTML lines are not content. Existing parsers
  * supply every block; nothing here matches a block's lines itself.
  */
-export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun[] {
+const runsByLines = new WeakMap<readonly string[], readonly StrayRun[]>();
+
+export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): readonly StrayRun[] {
+  const cached = runsByLines.get(ledger.lines);
+  if (cached) return cached;
+  const runs = scanStrayAppendixRuns(ledger);
+  runsByLines.set(ledger.lines, runs);
+  return runs;
+}
+
+function scanStrayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun[] {
   const { lines } = ledger;
   const { appendices, masks } = archiveInventory(ledger);
   if (appendices.length === 0) return [];
@@ -76,8 +86,9 @@ export function strayAppendixRuns(ledger: ReturnType<typeof parseLedger>): Stray
 
   const headings = new Map(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start, level }) => [line_start, level]));
   const runs: StrayRun[] = [];
+  const appendixAt = orderedAppendixLookup(appendices);
   for (const { end, after } of ends.sort((a, b) => a.end - b.end)) {
-    const appendix = appendices.find(({ line_start, line_end }) => end > line_start && end <= line_end);
+    const appendix = appendixAt(end);
     if (!appendix) continue;
     let start = 0;
     let last = 0;
@@ -140,8 +151,19 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
   return end;
 }
 
+/** Each consumer supplies increasing physical lines; appendix sections are
+ * disjoint and already in document order. */
+function orderedAppendixLookup(appendices: ReturnType<typeof archiveInventory>["appendices"]) {
+  let at = 0;
+  return (line: number) => {
+    while (at < appendices.length && appendices[at]!.line_end < line) at++;
+    const section = appendices[at];
+    return section && line > section.line_start ? section : undefined;
+  };
+}
+
 /** Lost-record lines in the 附录 (round 41 E3), in file order. */
 function appendixLostRecords(ledger: ReturnType<typeof parseLedger>): { line: number; kind: string; key: string }[] {
-  const { appendices } = archiveInventory(ledger);
-  return lostRecordLines(ledger).filter(({ line }) => appendices.some(({ line_start, line_end }) => line > line_start && line <= line_end));
+  const appendixAt = orderedAppendixLookup(archiveInventory(ledger).appendices);
+  return lostRecordLines(ledger).filter(({ line }) => appendixAt(line));
 }

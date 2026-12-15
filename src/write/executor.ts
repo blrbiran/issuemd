@@ -217,8 +217,8 @@ function isRefusal(input: unknown): input is CliResult {
 }
 
 /** The plain diff of a candidate against the opened ledger, in the ledger's own line endings and BOM. */
-function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[]): string {
-  return unifiedDiff(loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "");
+function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[], insertions?: CommitOptions["previewInsertions"]): string {
+  return unifiedDiff(loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "", insertions);
 }
 
 type ResultMeta = { emptyPreviewReceipt?: string; previewReceipt?: string; receipt: string | undefined; report: string | undefined; warnings: Diagnostic[]; extra?: Record<string, unknown> };
@@ -296,7 +296,7 @@ function commitLedgerOnly(
   const extra = context.gate?.reviewedEffect?.version === "r3" && effect?.rebased ? { ...options.extra, roundSeq: effect.rebased.seq } : options.extra;
   const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra };
   if (dryRun) {
-    const diff = ledgerDiff(file, loaded, newLines);
+    const diff = ledgerDiff(file, loaded, newLines, options.previewInsertions);
     return previewed(loaded, diff || "(no changes)\n", diff || "(no changes)", (report ?? "") + snapshotNote(context, loaded, options.apply, reviewed), meta);
   }
   // A verb that asked for the state the ledger is already in changed nothing;

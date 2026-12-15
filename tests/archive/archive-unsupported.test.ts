@@ -52,8 +52,18 @@ test.skipIf(!archiveWrites)("a close preview cannot switch its backup policy dur
   expect(external.ok).toBe(true);
   expect(cli([...args, "--if-unchanged", inline.ifUnchanged]).status).toBe(4);
   expect(windows([...args, "--if-unchanged", external.ifUnchanged]).status).toBe(4);
+  expect(windows([...args, "--if-unchanged", external.snapshot]).status).toBe(4);
+  expect(cli([...args, "--if-unchanged", inline.snapshot]).status).toBe(4);
   expect(readFileSync(path, "utf8")).toBe(canonical);
   expect(existsSync(archive)).toBe(false);
+});
+
+test.skipIf(!archiveWrites)("editing an already closed row does not bind a backup policy it does not use", () => {
+  const { path } = fresh();
+  const args = ["close", path, "1", "--criteria", "已复核", "--json"];
+  const preview = cli([...args, "--dry-run"]);
+  expect(preview.status).toBe(0);
+  expect(windows([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]).status).toBe(0);
 });
 
 test("--keep-body and --drop-body still close without an archive file", () => {

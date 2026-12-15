@@ -36,6 +36,14 @@ for (const body of [
   });
 }
 
+test("default reopen does not rewrite an author comment in a historical criteria placeholder", async () => {
+  const file = fixture(source("**验收判据**：核对原文。\n\n**关闭时判据**： <!-- 历史占位 -->\n"));
+  const before = bodyOf(file);
+  expect((await run(["close", file, "2", "--criteria-from-body"])).code).toBe(0);
+  expect((await run(["reopen", file, "2"])).code).toBe(0);
+  expect(bodyOf(file)).toEqual(before);
+});
+
 test("a recoverable inline criterion does not add a body backup", async () => {
   const file = fixture(source("**验收判据**：可原样重建。\n"));
   const result = await run(["close", file, "2", "--criteria-from-body", "--json"]);

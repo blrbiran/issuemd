@@ -1,5 +1,5 @@
 import { err } from "../../cli-result.js";
-import { locateSection } from "../../drop.js";
+import { locateSection, sectionSeamVisible } from "../../drop.js";
 import { archiveInventory, type parseLedger } from "../../ledger.js";
 import { hasNonStampMarker } from "../../round-stamps.js";
 import { strayAppendixRuns } from "../../stray-appendix.js";
@@ -7,7 +7,7 @@ import type { Planner } from "../types.js";
 
 const verb = "issuemd sync --appendix-strays";
 type Run = ReturnType<typeof strayAppendixRuns>[number];
-type Skip = "nested-heading" | "managed-content" | "ambiguous-appendix";
+type Skip = "nested-heading" | "managed-content" | "ambiguous-appendix" | "unclosed-container";
 const span = ({ start, end, totalBytes }: Run) => ({ start, end, bytes: totalBytes });
 const interval = ({ start, end }: Run) => `L${start}–L${end}`;
 
@@ -18,7 +18,7 @@ function skipReason(lines: readonly string[], run: Run, singleAppendix: boolean)
   for (let line = run.gap.from; line < run.gap.to; line++) {
     if (hasNonStampMarker(lines[line - 1]!)) return "managed-content";
   }
-  return undefined;
+  return sectionSeamVisible(["### Unclassified appendix", "", ...lines.slice(run.gap.from - 1, run.gap.to - 1)]) ? undefined : "unclosed-container";
 }
 
 const runKey = (run: Run, line: (input: number) => number) => JSON.stringify([
@@ -93,6 +93,7 @@ export const planSyncAppendixStrays: Planner<Record<never, never>> = (snap) => {
   return {
     change: { candidate },
     gate: { report, extra, validateCandidate,
+      previewInsertions: additions.map(({ at, lines }) => ({ before: at - 1, count: lines.length })),
       receipt: `sync --appendix-strays: wrapped ${additions.length} run(s)`,
       previewReceipt: `sync --appendix-strays: wrap ${additions.length} run(s)` },
   };

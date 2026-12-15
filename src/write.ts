@@ -11,7 +11,31 @@
  */
 
 type Op = { kind: " " | "-" | "+"; text: string };
+export type PreviewInsertion = { before: number; count: number };
 const CONTEXT = 3;
+
+/** Reuse an insertion plan only if it describes the entire finalized diff. */
+function insertionScript(old: string[], next: string[], inserts: readonly PreviewInsertion[]): { start: number; ops: Op[] } | undefined {
+  if (inserts.length === 0) return undefined;
+  const start = Math.max(0, inserts[0]!.before - CONTEXT);
+  const ops: Op[] = [];
+  let i = 0;
+  let j = 0;
+  const matchThrough = (end: number) => {
+    while (i < end) {
+      if (old[i] !== next[j++]) return false;
+      if (i >= start) ops.push({ kind: " ", text: old[i]! });
+      i++;
+    }
+    return true;
+  };
+  for (const { before, count } of inserts) {
+    if (!Number.isInteger(before) || !Number.isInteger(count) || before < i || before > old.length || count <= 0 ||
+        !matchThrough(before) || j + count > next.length) return undefined;
+    for (let end = j + count; j < end; j++) ops.push({ kind: "+", text: next[j]! });
+  }
+  return matchThrough(old.length) && j === next.length ? { start, ops } : undefined;
+}
 
 /** Myers over the changed middle, with only the common lines a hunk can use. */
 function editScript(old: string[], next: string[]): { start: number; ops: Op[] } {
@@ -113,8 +137,9 @@ export function unifiedDiff(
   eol: "\n" | "\r\n" = "\n",
   /** The file's BOM (U+FEFF) when it has one: it belongs to the first line. */
   bom = "",
+  insertions?: readonly PreviewInsertion[],
 ): string {
-  const { start: omitted, ops } = editScript(old, next);
+  const { start: omitted, ops } = (insertions && insertionScript(old, next, insertions)) ?? editScript(old, next);
   if (ops.length === 0) return "";
 
   // Absolute line numbers (0-based), including the omitted common prefix.

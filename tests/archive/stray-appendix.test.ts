@@ -80,6 +80,31 @@ test("safe wraps before the next managed heading leave a later unsafe range repo
   expect(w284(json)[0]!.line).toBe(appendixStrays.skipped[0].start + 2);
 });
 
+test("an unclosed fence in one gap does not block other safe repairs", async () => {
+  const note = serializeCloseNote("1", "2026-12-15", 2, ["Keep the frame."]);
+  const f = await withNote(["", "safe stray", "", ...note, "", "unsafe stray", "", "~~~", "not closed"]);
+  const result = await run([...repairArgs(f.path), "--dry-run"]);
+  expect(result.code).toBe(0);
+  const { appendixStrays, nextCommand } = JSON.parse(result.stdout);
+  expect(appendixStrays).toMatchObject({ wrapped: [{ title: "未归类附录 1" }], skipped: [{ reason: "unclosed-container" }] });
+  expect(nextCommand).toContain("--appendix-strays");
+});
+
+test("many insertion-only W284 hunks never preview old content as removed", async () => {
+  const count = 1_015;
+  const after: string[] = ["", "keep original line 1", ""];
+  for (let sequence = 2; sequence <= count; sequence++) {
+    after.push(...serializeCloseNote("1", "2026-12-15", sequence, [`Note ${sequence}`]), "", `keep original line ${sequence}`, "");
+  }
+  const f = await withNote(after);
+  const preview = await run([...repairArgs(f.path), "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const { diff, appendixStrays } = JSON.parse(preview.stdout);
+  expect(appendixStrays.wrapped).toHaveLength(count);
+  expect(diff.match(/^\+### 未归类附录 /gm)).toHaveLength(count);
+  expect(diff.split("\n").slice(2).some((line: string) => line.startsWith("-"))).toBe(false);
+});
+
 /** A ledger with close note #1.1 as the last thing in 附录, then `after` straight after its end marker. */
 async function withNote(after: string[]) {
   const f = fresh(canonical);

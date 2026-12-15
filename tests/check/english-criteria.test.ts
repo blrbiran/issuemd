@@ -57,6 +57,18 @@ test("English starter generates English new and reopen skeletons", async () => {
   expect(open.body.content).not.toContain("**验收判据**");
 });
 
+test("English template criteria can close and reopen without a body backup", async () => {
+  const file = fixture();
+  await json(["new", file, "--title", "Fast-path template"]);
+  await json(["criteria", file, "1", "--criteria", "Works."]);
+  const before = (await json(["show", file, "1"])).body.content;
+  const closed = await json(["close", file, "1", "--criteria-from-body"]);
+  expect(closed.archive).toBeUndefined();
+  expect(readFileSync(file, "utf8")).not.toContain("（已关闭，正文保留）");
+  await json(["reopen", file, "1"]);
+  expect((await json(["show", file, "1"])).body.content).toBe(before);
+});
+
 test("an English criteria item edit keeps the original heading", async () => {
   const file = fixture();
   await create(file, labels + criteria);

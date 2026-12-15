@@ -86,7 +86,7 @@ function inlineCodeCommitHashes(text: string): string {
 function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): string[] {
   const restored = [...payload];
   const archivedCriteria = extractCriteria(restored);
-  if (criteria === "") return restored;
+  if (criteria === "" || archivedCriteria === criteria) return restored;
   const history = labelBlocksIn(restored).filter(({ label }) => label === "关闭时判据").at(-1);
   if (history) {
     if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
@@ -99,8 +99,6 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
         return restored;
       }
     }
-  } else if (archivedCriteria === criteria) {
-    return restored;
   }
   // Insert before the payload's trailing blank lines, so the line keeps one
   // blank before it and the next heading keeps its separator (a push after

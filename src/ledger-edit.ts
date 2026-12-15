@@ -1525,7 +1525,7 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
   // block keeps the surrounding spacers untouched.
   let addition = listShaped
     ? ["", `**${words.criteria}**`, ...values]
-    : ["", `**${words.criteria}**${words.colon}${values[0]!.trimStart()}`];
+    : ["", `**${words.criteria}**${words.colon}${words.colon === ":" ? " " : ""}${values[0]!.trimStart()}`];
   if (block) {
     start = block.line - 1;
     count = block.lines.length;
@@ -1540,7 +1540,9 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
     const prefix = CRITERIA_LINE_PREFIX.exec(block.lines[0]!)?.[0];
     if (!prefix) return { error: `cannot preserve the criteria label at L${block.line + offset}` };
     const delimiter = /[:：](?:\*\*)?[ \t]*$/.test(prefix) ? "" : isEnglishBodyLabel(block.label) ? ":" : "：";
-    addition = additionLines(`${prefix}${delimiter}`);
+    const templateGap = !listShaped && block.inline === "" && isEnglishBodyLabel(block.label) &&
+      `${prefix}${delimiter}` === "**Acceptance criteria**:" ? " " : "";
+    addition = additionLines(`${prefix}${delimiter}${templateGap}`);
   }
   const candidate = [...body.slice(0, start), ...addition, ...body.slice(start + count)];
   const after = labelBlocksIn(candidate);

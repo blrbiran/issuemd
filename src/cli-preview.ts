@@ -184,6 +184,9 @@ export type RunContext = {
   operation?: string;
   /** Derive a versioned operation from the exact document opened by the write gate. */
   operationForLedger?: (ledger: ReturnType<typeof parseLedger>) => string | undefined;
+  /** A second operation before source selection. The open gate checks only
+   * the derived operation, never this provisional value. */
+  operationBeforeLedger?: string;
   readonly destination?: string;
   readonly rejectOperation?: string;
   /**
@@ -312,11 +315,11 @@ function previewIdentityRefusal(context: RunContext, file: string, path: string)
   return undefined;
 }
 
-function operationRefusal(context: RunContext): CliResult | undefined {
+function operationRefusal(context: RunContext, beforeLedger?: string): CliResult | undefined {
   const gate = context.gate;
   if (gate?.operation == null) return;
   if (context.rejectOperation) return retryPreview(context, `issuemd: E132 ${context.rejectOperation}; re-run --dry-run\n`, "plan-changed");
-  if (gate.operation !== context.operation) {
+  if (gate.operation !== context.operation && gate.operation !== beforeLedger) {
     return retryPreview(context, "issuemd: E132 operation or target changed since the preview; re-run --dry-run\n", "plan-changed");
   }
 }
@@ -372,7 +375,7 @@ export function checkPreviewInputs(context: RunContext, file: string, verb: stri
     }
     return reviewedInputsRefusal(context, false);
   }
-  const mismatch = previewIdentityRefusal(context, file, file) ?? operationRefusal(context);
+  const mismatch = previewIdentityRefusal(context, file, file) ?? operationRefusal(context, context.operationBeforeLedger);
   if (mismatch) return mismatch;
   for (const flag of flags) {
     const spec = v[flag];

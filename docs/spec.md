@@ -545,7 +545,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 | 不能重建原文，不带 flag，平台明确不支持伴档写入 | 保留原文在主账的既有内联归档块，照常执行默认关单的判据检查；预演及应用绑定存储策略 | `kept … in 附录 … (this platform cannot write the companion archive)` |
 | `--keep-body` | 照旧留在 `## 附录`（kept-body v3，W250） | 不变 |
 | `--drop-body` | 删除，不备份、不写指针 | 不变 |
-| 有散文，但归档文件不可用 | **不退回静默删除**：exit 2（Windows、归档文件只读、文件系统不支持 link）或 exit 3（不属于本台账、尾部不完整、BOM/CRLF、符号链接/硬链接、台账有指针但归档文件缺失、台账依赖的指针在归档文件里找不到帧——例如旧的检出），字节不变 | `… it cannot be backed up: <原因>.` + `Choose: --keep-body (…) or --drop-body (…)` |
+| 需要备份、平台支持写入，但归档文件不可用 | **不退回静默删除**：exit 2（归档文件只读、文件系统不支持 link）或 exit 3（不属于本台账、尾部不完整、BOM/CRLF、符号链接/硬链接、台账有指针但归档文件缺失、台账依赖的指针在归档文件里找不到帧——例如旧的检出），字节不变 | `… it cannot be backed up: <原因>.` + `Choose: --keep-body (…) or --drop-body (…)` |
 | 有散文，归档文件在本次关闭途中被改动（exit 4，竞争） | 什么都没删 | `#ID: the archive file changed while closing; nothing was deleted — retry the same command (…)`；**不**给 `--drop-body` 选项，避免把短暂竞争变成无备份删除 |
 
 - **陈旧指针**：每条关闭路径（默认备份、`--keep-body`、`--drop-body`）都先删掉该 id 已有的指针；只有默认备份再写新指针。旧客户端 reopen 后留下的指针因此不会在 `--drop-body` 之后让下一次 reopen 恢复旧帧。
@@ -609,7 +609,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 **持久性**：rename 或 link 已成功、而目录 fsync 返回 EINVAL/ENOTSUP/EISDIR 时，退出码不变，回执多一行 `note: written; durability not confirmed (directory fsync: <code>)`，`--json` 带 `durable:false`。这与「平台不支持」（exit 2，什么都没写）是两回事。
 
-**平台**：Linux / macOS 支持（macOS 上 libuv 的 fsync 已用 `F_FULLFSYNC`）。**Windows 上会写归档文件的操作 exit 2**（`archive file writes are not supported on this platform; use --keep-body or --drop-body`）；读路径（check / find / reopen）照常。Windows 没有目录 fsync（第七十四轮）：文件数据照常 fsync，改名后的目录项靠 NTFS 日志，按「已持久」报告（不打 durability 提示），断电时改名仍可能回滚到旧内容（不会损坏）；改名覆盖时若另一进程正开着目标（EPERM/EACCES/EBUSY）重试至多 2 秒；锁与回收哨兵的排他创建先 lstat 名字（Windows 的排他创建会穿过符号链接在其目标处建文件），名字上有任何东西都算被占。不支持硬链接的文件系统（`link` 返回 EPERM/ENOTSUP/EXDEV）在新建时 exit 2，尚未发布任何东西。归档文件只读（EACCES/EPERM）时追加 exit 2。NFS 与共享盘上的原子性取决于服务器，不作保证。
+**平台**：Linux / macOS 支持（macOS 上 libuv 的 fsync 已用 `F_FULLFSYNC`）。**Windows 不发布伴档帧**：默认关单需要备份时使用内联保留，`body --to-archive` 等明确要求写伴档的操作仍 exit 2；读路径（check / find / reopen）照常。Windows 没有目录 fsync（第七十四轮）：文件数据照常 fsync，改名后的目录项靠 NTFS 日志，按「已持久」报告（不打 durability 提示），断电时改名仍可能回滚到旧内容（不会损坏）；改名覆盖时若另一进程正开着目标（EPERM/EACCES/EBUSY）重试至多 2 秒；锁与回收哨兵的排他创建先 lstat 名字（Windows 的排他创建会穿过符号链接在其目标处建文件），名字上有任何东西都算被占。不支持硬链接的文件系统（`link` 返回 EPERM/ENOTSUP/EXDEV）在新建时 exit 2，尚未发布任何东西。归档文件只读（EACCES/EPERM）时追加 exit 2。NFS 与共享盘上的原子性取决于服务器，不作保证。
 
 **退出码**：2 = 把归档文件当台账、平台/文件系统不支持、归档文件只读；3 = 不属于本台账、名字歧义、尾部不完整、BOM/CRLF、符号链接或硬链接、台账 nlink>1、有指针但归档文件缺失（「…but that file is missing; <复制/改名提示，同 W278>; then retry. issuemd will not create a new one」）、回读核对失败、帧缺失；4 = 锁内字节变化、锁超时、发布时 EEXIST。
 
@@ -919,6 +919,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]
                 or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]
+                or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]
   issuemd section FILE "TITLE"|"### TITLE" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]
                 or: issuemd section FILE "### TITLE" --retire [--occurrence N] (--dry-run | --if-plan TOKEN) [--json]
                 or: issuemd section FILE KEY SHA256 --restore-retired (--dry-run | --if-plan TOKEN) [--json]

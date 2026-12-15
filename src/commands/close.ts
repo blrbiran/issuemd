@@ -22,6 +22,7 @@ import { localDate } from "../local-date.js";
 import { CRITERIA_MOVED_SUFFIX } from "../criteria-items-record.js";
 import { operationDigest } from "../preview-operation.js";
 import { archiveWritesSupported } from "../archive-file.js";
+import { findRow } from "../ledger-read.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
@@ -110,7 +111,11 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   // Same argv on platforms with different storage capabilities can mean a
   // different reviewed close. A full preview token must not switch policies.
   if (!v["keep-body"] && !v["drop-body"] && !archiveWritesSupported()) {
-    context.operation = operationDigest("close", rest.slice(1), { ...v, bodyStorage: "inline-if-needed" });
+    const base = context.operation;
+    const ids = rest.slice(1);
+    const inline = operationDigest("close", ids, { ...v, bodyStorage: "inline-if-needed" });
+    context.operationBeforeLedger = inline;
+    context.operationForLedger = (ledger) => ids.some((id) => findRow(ledger, id)?.table === "open") ? inline : base;
   }
   if (rest.length > 2) return closeBatch(context, rest, v);
   const file = rest[0];

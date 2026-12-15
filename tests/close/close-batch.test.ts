@@ -467,7 +467,11 @@ test.skipIf(!archiveWrites)("a crash after the frames landed: re-running the bat
     delete process.env.ISSUEMD_TEST_LOCK_AGE_MS;
     delete process.env.ISSUEMD_TEST_HOOKS;
   }
-  const applied = JSON.parse((await run(["close", f.path, "2", "3", "4", "--if-unchanged", preview.snapshot, "--json"])).stdout);
+  const refused = await run(["close", f.path, "2", "3", "4", "--if-unchanged", preview.snapshot]);
+  expect(refused.code).toBe(4);
+  expect(sha(f.path)).toBe(before);
+  expect(read(f.archive)).toBe(framed);
+  const applied = JSON.parse((await run(["close", f.path, "2", "3", "4", "--if-unchanged", preview.ifUnchanged, "--json"])).stdout);
   expect({ ok: applied.ok, error: applied.error }).toEqual({ ok: true, error: undefined });
   expect(applied.archive.frames.map((frame: { appended: boolean }) => frame.appended)).toEqual([false, false, false]);
   expect(read(f.archive)).toBe(framed);

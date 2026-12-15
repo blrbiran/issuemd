@@ -704,15 +704,13 @@ export function planOpenClose(input: {
   // The single-id write appends the freed-ids note after the report; the
   // batch keeps it per id, in the same place.
   if (backup && frame) options.report = (options.report ?? "") + reservationNote;
-  // #308: a bare snapshot binds only the ledger's bytes, so it cannot prove a
-  // destructive option or CLI-supplied criteria were the reviewed ones. The
-  // two such plans are a body deleted without a backup and a criteria cell the
-  // caller rewrites from the command line (a promoted body criteria cell is
-  // already part of the bytes a bare S covers, so it is not one of them).
+  // #308: a bare snapshot binds only ledger bytes, not explicit changes
+  // or a reviewed choice of backup storage. Direct ungated close is unchanged.
   const deletesBody = block != null && !keepBody && !!v["drop-body"];
   const overridesCriteria = cellCriteria != null || (!!v["no-criteria"] && fromBody != null);
-  const requiresFullToken = deletesBody || overridesCriteria
-    ? `issuemd close: #${idText}: this close ${deletesBody ? "deletes the body without a backup" : "replaces the recorded criteria cell"}; ` +
+  const choosesBackup = automaticInline || backup !== undefined;
+  const requiresFullToken = deletesBody || overridesCriteria || choosesBackup
+    ? `issuemd close: #${idText}: this close ${deletesBody ? "deletes the body without a backup" : overridesCriteria ? "replaces the recorded criteria cell" : "selects how the original body is backed up"}; ` +
       "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n"
     : undefined;
   return {

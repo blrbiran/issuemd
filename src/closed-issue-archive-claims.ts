@@ -263,7 +263,7 @@ export function verifyClosedIssueCatalogRoot<F extends Meta>(root: Root, archive
 export const closedIssueArchiveSlotKey = (kind: string, key: string, sha16: string) => kind === "evidence" ? `${kind}\0${key}\0${sha16}` : `${kind}\0${key}`;
 
 /** Exact legacy pointers admitted by their live path, without the diagnostic payload fold. */
-function legacyPointers(ledger: Ledger, problems: Problem[], selected?: ReadonlySet<string>): LegacyPointer[] {
+export function liveLegacyArchivePointers(ledger: Ledger, problems: Problem[], selected?: ReadonlySet<string>): LegacyPointer[] {
   if (!ledger.lines.some((line) => LEGACY_MARKER.test(line))) return [];
   const out: LegacyPointer[] = [];
   const { inventory } = archiveMarkerScope(ledger);
@@ -312,7 +312,7 @@ export function resolveClosedIssueArchiveClaims<F extends Meta>(ledger: Ledger, 
   const result = { source, problems, active, legacy, claimed };
   if (problems.length) return result;
   const roots = source.roots.filter(({ id }) => !selected || selected.has(id));
-  const pointers = legacyPointers(ledger, problems, selected);
+  const pointers = liveLegacyArchivePointers(ledger, problems, selected);
   if (!roots.length && !pointers.length) return result;
   const owner = ownerLookup(ledger);
   const kept = new Set(archiveMarkerScope(ledger).inventory.archives.map(({ id }) => id));

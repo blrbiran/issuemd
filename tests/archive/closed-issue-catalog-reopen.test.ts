@@ -19,7 +19,7 @@ const body = ["", "**外移记录**：Original evidence.",
 const note = serializeCloseNote("8", date, 1, ["Keep historical review."]);
 const detached = ["Evidence not inserted back into the body."];
 
-function frame(kind: "body" | "close-note" | "evidence", key: string, payload: string[]) {
+function frame(kind: "body" | "close-note" | "evidence" | "criteria", key: string, payload: string[]) {
   const identity = { kind, key, sha256: payloadSha(payload) };
   return { identity, raw: serializeArchiveFrame({ kind, key, date, payload, label: "evidence", blocks: 1 }) };
 }
@@ -45,19 +45,21 @@ function prepare(file: string, id: string) {
   return withArchivePhysicalFacts(file, (archive) => prepareClosedCatalogReopen({ loaded, ledger, errors: ledger.errors, warnings: ledger.warnings }, archive, id));
 }
 
-function plan(extra: readonly string[][] = [], archivedBody = body) {
+function plan(extra: readonly string[][] = [], archivedBody = body, legacyCriteria = false) {
   const storedBody = frame("body", "8", archivedBody);
   const full = root([storedBody, evidenceFrame, noteFrame, detachedFrame].map(({ identity }) => identity));
   const witness = closedCatalogWitness([full]);
   if ("problem" in witness) throw new Error(witness.problem);
-  const ledger = `${canonical.replace("| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |", row).replace("## 怎么用",
+  const criteria = legacyCriteria ? frame("criteria", "8", ["verbatim legacy criteria"]) : undefined;
+  const visibleRow = criteria ? row.replace("checked", "（全文已外移）") : row;
+  const ledger = `${canonical.replace("| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |", visibleRow).replace("## 怎么用",
     `<!-- issuemd:closed-catalog-witness:v1 count=1 sha256=${witness.sha256} -->\n\n## 怎么用`).trimEnd()}
 
-### 闭项归档目录 <!-- issuemd:closed-catalog:v1 -->
+${criteria ? `${ptr(criteria.identity)}\n\n` : ""}### 闭项归档目录 <!-- issuemd:closed-catalog:v1 -->
 <!-- issuemd:closed-catalog-root:v1 id=8 sha256=${full.sha256} -->
 `;
   const file = fixture(ledger);
-  const frames = [storedBody.raw, evidenceFrame.raw, noteFrame.raw, detachedFrame.raw, ...full.physical, ...extra];
+  const frames = [storedBody.raw, evidenceFrame.raw, noteFrame.raw, detachedFrame.raw, ...full.physical, ...(criteria ? [criteria.raw] : []), ...extra];
   writeFileSync(file.replace(/x\.md$/u, "x.archive.md"), [...ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((lines) => [...lines, ""])].join("\n"));
   return prepare(file, "8");
 }
@@ -75,6 +77,16 @@ test("a physically duplicated body member cannot be handed back to the open issu
 test("a restored bare evidence marker never loses its catalog claim", () => {
   const noLabel = body.filter((line) => !line.startsWith("**外移记录**"));
   expect(plan([], noLabel)).toMatchObject({ value: { problem: expect.stringContaining("live evidence") } });
+});
+
+test("a comment masking the evidence label cannot carry a live claim", () => {
+  const masked = ["", "<!-- author note", "**外移记录**：hidden -->", body.at(-1)!];
+  expect(plan([], masked)).toMatchObject({ value: { problem: expect.stringContaining("live evidence") } });
+});
+
+test("catalog body and a verified legacy criteria pointer can reopen together", () => {
+  const result = plan([], body, true);
+  expect(result).toMatchObject({ value: { criteria: { cell: "verbatim legacy criteria" }, restoredEvidence: [evidenceFrame.identity] } });
 });
 
 test.skipIf(!archiveWrites).each([false, true])("catalog reopens an actual close frame (reviewed override: %j)", async (override) => {

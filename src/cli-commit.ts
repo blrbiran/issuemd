@@ -156,6 +156,8 @@ export type CommitOptions = {
   retirementArchive?: RetirementArchiveDependency;
   sectionTransfer?: ReadonlySet<number>;
   neutralSectionClaims?: true;
+  /** Optional insertion-only preview hint; verified against the final lines. */
+  previewInsertions?: readonly import("./write.js").PreviewInsertion[];
   relationBlock?: readonly string[]; // Exact preamble bytes an authorized relate operation may install.
     /** Split may name missing bodies individually instead of once per range. */
     tolerate?: (diagnostic: Diagnostic) => boolean;
