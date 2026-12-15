@@ -145,11 +145,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
       () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText, copiedStamp));
     if ("code" in inserted) return inserted;
     if (inserted.stampNote) stampNote = `note: #${idText} round not stamped: ${inserted.stampNote}; its order falls back to the label\n`;
-    // The effect may vary a generated sequence, but not the author's label.
-    if (criteria === undefined && status == null && authorLabel === inserted.label && !copiedStamp && !inserted.stampNote) {
-      const at = inserted.at - 1;
-      localAppend = { id: idText, at, lines: inserted.lines.slice(at, at + inserted.lines.length - lines.length), site: "review-note" };
-    }
+    if (status == null && inserted.reviewSplice) localAppend = { id: idText, ...inserted.reviewSplice };
     lines = inserted.lines;
     addedLabel = inserted.label;
     changes.push(`note inserted at L${inserted.at} as **${inserted.label}**${authorLabel ? " (author label)" : ""}`);

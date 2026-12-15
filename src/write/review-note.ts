@@ -78,7 +78,10 @@ export function insertNarrowReviewNote(
   if (copiedStamp && !stamped.lines.slice(at - 1, at - 1 + grown).some(visibleStamp)) {
     return err(`issuemd narrow: cannot assign a fresh review stamp: ${stamped.note ?? "no provable review head"}; nothing written\n`, 3);
   }
-  return { lines: stamped.lines, label, at, stampNote: stamped.note };
+  // A tool-generated sequence may vary on rebase, but an authored label may not.
+  const reviewSplice = reviewOnly && authorLabel === label && !copiedStamp && !stamped.note
+    ? { at: at - 1, lines: stamped.lines.slice(at - 1, at - 1 + grown), site: "review-note" as const } : undefined;
+  return { lines: stamped.lines, label, at, stampNote: stamped.note, reviewSplice };
 }
 
 export function reviewNoteLanded(original: string[], body: string[], label: string, note: string[]): boolean {
