@@ -148,10 +148,8 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
 }
 
 export type CommitOptions = {
-  /** Last read-dependent check for a ledger-only operation, under its lock. */
-  beforeWrite?: () => CliResult | undefined;
-  /** Recheck only the dependencies of the finalized bytes at the atomic replace. */
-  beforeReplace?: { verify(): CliResult | undefined; recheck(): CliResult | undefined };
+  beforeWrite?: () => CliResult | undefined; // Last ledger-only read-dependent check, under the lock.
+  beforeReplace?: { verify(): CliResult | undefined; recheck(): CliResult | undefined }; // Finalized dependencies at atomic replace.
   retirement?: RetirementTransition;
   retirementArchive?: RetirementArchiveDependency;
   sectionTransfer?: ReadonlySet<number>;

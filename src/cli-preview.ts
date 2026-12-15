@@ -299,6 +299,12 @@ export function bindExactRetirementOperation(context: RunContext, usesExactRetir
     ? operationDigest("exact-retirement-v1", [operation], {}) : operation;
 }
 
+export function bindOperationAlternative(context: RunContext, alternative: string, applies: (ledger: ReturnType<typeof parseLedger>) => boolean): void {
+  const base = context.operation;
+  context.operationBeforeLedger = alternative;
+  context.operationForLedger = (ledger) => applies(ledger) ? alternative : base;
+}
+
 /** Reconstruct the S-I token a preview of this ledger and these inputs would print. */
 export function applyToken(context: RunContext, loaded: Loaded, snapshot = loaded.snapshot): string {
   return ifUnchangedToken(context, snapshot, loaded.path, currentInputs(context));

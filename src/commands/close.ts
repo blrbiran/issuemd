@@ -10,7 +10,7 @@ import {
   criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planCloseNotesToArchive, planSection, type CloseBatchInput,
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
-import { type RunContext, checkPreviewInputs, reviewedInputsRefusal } from "../cli-preview.js";
+import { bindOperationAlternative, type RunContext, checkPreviewInputs, reviewedInputsRefusal } from "../cli-preview.js";
 import { archiveReadSet, parseOccurrence, Values } from "../cli-shared.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../close-note-input.js";
@@ -108,14 +108,10 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   }
   if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(context, rest, v);
   if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
-  // Same argv on platforms with different storage capabilities can mean a
-  // different reviewed close. A full preview token must not switch policies.
   if (!v["keep-body"] && !v["drop-body"] && !archiveWritesSupported()) {
-    const base = context.operation;
     const ids = rest.slice(1);
-    const inline = operationDigest("close", ids, { ...v, bodyStorage: "inline-if-needed" });
-    context.operationBeforeLedger = inline;
-    context.operationForLedger = (ledger) => ids.some((id) => findRow(ledger, id)?.table === "open") ? inline : base;
+    bindOperationAlternative(context, operationDigest("close", ids, { ...v, bodyStorage: "inline-if-needed" }),
+      (ledger) => ids.some((id) => findRow(ledger, id)?.table === "open"));
   }
   if (rest.length > 2) return closeBatch(context, rest, v);
   const file = rest[0];
