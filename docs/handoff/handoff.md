@@ -39,12 +39,13 @@
 
 ## 精简黄金与文本迁移（2026-12-16，最新）
 
-- **接手位置。** `session/curated-golden-20261216` 承接已审阅写入工作。先查 `git status -sb`、`git log --oneline -5` 与实际本地/远端主线。旧 `.gz` 未被覆盖或物理删除，只停止跟踪；原件逐字备份 `.superpowers/sdd/golden-before-text-ePJFZz/original-corpus.json.gz`。本轮不修改外部测试者台账，不重建全局 `dist`，不推送或重写共享历史。
+- **接手位置。** 经用户确认，`session/curated-golden-20261216` 已无冲突快进合入本地 `main`，包含上轮受审写入与本轮精简文本语料。用 `git status -sb`、`git log --oneline -5`、`git rev-list --left-right --count origin/main...main` 现查状态。旧 `.gz` 已停止跟踪；切换分支时 Git 移除了工作副本，随后从 `.superpowers/sdd/golden-before-text-ePJFZz/original-corpus.json.gz` 无覆盖地恢复为忽略文件，已核对字节一致。未改测试者台账及全局 `dist`，未推送或重写共享历史。
 - **黄金真相只在 `golden/corpus/`。** 三份有序 UTF-8 流，`meta.json` 绑定摘要；输入、场景与预期分离，等值 Windows 预期省一份存储但仍独立回放。`verify` 不写入；`harvest` / `record` 必须指定全新 `--out`，新案例需 `--discover` 后审阅，默认不回灌全量调用。见 README 和[设计](../superpowers/specs/2026-12-16-curated-golden-design.md)。精简库不授权自动删除测试；保留既有退役判据、变异诊断与冻结对拍。
 - **精简证据。** 从上轮已审候选（SHA `45943506af241636dd48d6b75c0b8cdac64eea6be0914b8e00b7c2d8830af075`）导入；11,326 行 / 10,957 回放 → 9,346 行 / 9,346 回放。1,595 条实际等价回放、17 条仍由活测试生成的规模用例（16 条原本参与验证）、368 条未参与验证的记录移出。完整裁剪记录 `.superpowers/sdd/golden-curation-final-20261216.json`，默认目录摘要 `3a524f08047c48730f43aae7bdc00469f45f27c41f03473ea26a7a7d39be1307`。所有保留记录和输入逐条等于已审候选，2,557 条退役判据全保留。大伴档测试另钉预演和模拟 Windows 拒绝时源/伴档逐字不变。
 - **体积与耗时。** 原包展开约 41.23 MiB，首份精简文本检出 24.50 MiB；隔离 Git 对单个快照的 pack，gzip 3.45 MiB、精简文本 3.21 MiB。macOS / 同构建 / 4 worker 串行对照，完整 74.30 s 与精简 74.10 s，没有实证墙钟提速；测得最大 RSS 432,013,312 → 285,622,272 B（非所有进程 RSS 总和）。最终不带 `--corpus` 的默认回放 **9,346/9,346**；冻结全量 **3,579 过 / 3 跳过 / 0 失败**、类型检查通过。保留大规模和真实 Windows 门禁，未运行新提交原生 CI。
+- **本地主线复验。** 快进后从干净树单独构建 `.dist-curated-main-20261216`，`npm run typecheck` 通过，强制冻结全量 **3,579 过 / 3 跳过 / 0 失败**，不带 `--corpus` 的默认黄金 **9,346/9,346**。直接运行 `node .dist-curated-main-20261216/bin/issuemd.js` 使用合入版；标准台账 `check --strict` 零错误、零警告。PATH 上的全局 `issuemd` 仍用旧 `dist`，复测前用 `--version` 分辨。
 - **历史清理演练。** 一次性单分支裸克隆 `.superpowers/sdd/golden-history-rehearsal.HCi7t0/trial.git`，仅过滤 `golden/corpus.json.gz`、保留空和退化提交；pack **138.57 → 10.68 MiB**，1,100 个提交数及新尖端整棵树摘要不变，旧路径不可达、`git fsck` 通过。从裁剪后干净检出离线构建，不存在旧 `.gz`，默认回放 **9,346/9,346**。该数字只针对试验分支，不包含远端全部 refs 和服务端缓存；没有重写真实仓库。
-- **下一步。** 先正常合入并核对同提交原生 CI，再决定共享历史改写。需要列出实际 refs、建立独立可恢复备份、核对已有克隆/标签/PR 的迁移窗口，取得明确强推许可；旧历史的回放须从备份取旧黄金。#308 仍等测试者复测，#385 不开生产迁移。
+- **下一步。** 本轮许可只覆盖本地合入；未推 `origin/main`，合入提交在远端尚无 CI。用户推送或明确授权推送后，以 `gh run list --workflow ci.yml --commit "$(git rev-parse main)"` 查同提交原生 Windows 和 Linux，不能沿用旧 run。共享历史改写仍需清点实际 refs、建立可恢复备份、核对已有克隆/标签/PR 的迁移窗口并取得明确强推许可。#308 仍等测试者复测，#385 不开生产迁移。
 
 ## 受审写入与归档恢复（2026-12-16，历史）
 
@@ -53,7 +54,7 @@
 - **#308：复核＋状态。** `narrow --note[-file] … --status OPEN` 用同一次受审提交记录复核及开放状态，判据逐字保留。不需重传判据；单独改状态仍用 `status`。实际状态变化最多签精确局部 r2，不能局部证明时用整账 r1；目标行漂移（即使已处于请求状态）拒绝，其他 issue 不影响合资格 r2。保留原复核 r2/r3/r4、关单日期及输入绑定。[设计](../superpowers/specs/2026-12-16-review-with-status-design.md) · [计划](../superpowers/plans/2026-12-16-review-with-status.md)
 - **#308：证据归档意图。** 单条及 `--all-open` 的 `body --to-archive` 与 `compact --bodies` 共用 v3 的内容与布局证明；`nextCommand` 用 `--if-plan`。复核完整选择范围：以前无动作的条目新增可搬轮次也 `added`/exit 4，仅新增一轮且仍不搬不会误拒。体积超过 16 KiB 回到精确 v2。普通 body 仍绑定伴档整份字节（含无档），新预演给可选同日整账 S-I；旧 body/compact 证据令牌重预演，`--from-archive` 不变。验证发布前重算和首次发布后不重放；伴档读回后再变会保留源正文。未做通用 v4、任意块合并或其他搬移动词的升级。[设计](../superpowers/specs/2026-12-16-evidence-move-intent-design.md) · [计划](../superpowers/plans/2026-12-16-evidence-move-intent.md)
 - **本地验证。** `npm run typecheck`、最终隔离构建 `.dist-reviewed-ship` 的冻结全量 **3,573 过 / 3 跳过 / 0 失败**。相对现有全局构建 `dist` 的四类四档增长/回退门禁通过（macOS / Node 24，三次；17,600 项 `check` / `list` / `close-dry` / `body-all-open` 中位数 928 / 750 / 2,163 / 861 ms）。这不测实际大伴档写入的全部开销。最终构建的 Windows 策略模拟定向 **65 过 / 56 跳过 / 0 失败**，不是新提交的原生 Windows CI。
-- **合入阻塞：默认黄金未安装。** [审计摘要及精确 SHA](../superpowers/specs/2026-12-16-reviewed-writes-golden-migration.json)。保留 11,326 条记录、输入、退役及保真标志；249 例／348 个平台输出差分，退出码与持久文件效果全部相同。用最终构建 `.dist-reviewed-ship` 对独立候选 `.superpowers/sdd/2026-12-16-evidence-move-intent/audited-final.json.gz` 回放 **10,957/10,957**。自动审批否决替换 `golden/corpus.json.gz` 的调用，原件不变，未绕过。取得适用直接授权或由用户完成后：按摘要核对两份 SHA，原件逐字备份，安装候选，默认 `node scripts/golden.mjs verify .dist-reviewed-ship` 不带 `--corpus` 回放。门禁绿后再快进本地 `main`；本轮全完成才有效的推送许可没有使用，下一会话按适用权限处理并核查同 SHA 的 CI。
+- **当时的黄金安装阻塞（已由新格式消除）。** [审计摘要及精确 SHA](../superpowers/specs/2026-12-16-reviewed-writes-golden-migration.json)。保留 11,326 条记录、输入、退役及保真标志；249 例／348 个平台输出差分，退出码与持久文件效果全部相同。用 `.dist-reviewed-ship` 对独立候选 `.superpowers/sdd/2026-12-16-evidence-move-intent/audited-final.json.gz` 回放 **10,957/10,957**。当时自动审批否决替换 `golden/corpus.json.gz`；随后按用户批准从该候选生成精简文本语料并合入本地 `main`，详见「精简黄金与文本迁移」。不要把旧候选覆回默认路径。
 - **分诊。** #308 保留「部分解决」，前述有界项等测试者用可验证构建复测；#385/#328 继续等真实配套伴档和旧写者隔离，不迁移、不手工删重。#313/#124 保真回归不需本轮再改。#349/#377/#319 及 #285 超出现有 `depends-on` 的关系暂缓，无新需求不扩。外部测试者台账未改；此处的缺伴档是本地副本状态，不能推断测试者数据丢失。
 
 ## 黄金集成与 macOS 描述符夹具（2026-12-16，历史）
