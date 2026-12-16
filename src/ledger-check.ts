@@ -67,6 +67,7 @@ export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & {
   archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource;
   catalog?: CatalogProjection; verifyCatalog?: boolean;
+  proseRepairFile?: string;
 };
 type RowId = { span: IdSpan; row: LedgerRow };
 /**
@@ -202,7 +203,7 @@ function checkBodySize(
   if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>): { id: string; warning: Diagnostic }[] {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile = "FILE"): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
@@ -325,7 +326,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
           warnings.push({
             code: "W264", line: occurrence.line, id,
             message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**. ` +
-              (isProseCriteriaSupplement(occurrence) ? proseSupplementAdvice("FILE", id, occurrence.label) :
+              (isProseCriteriaSupplement(occurrence) ? proseSupplementAdvice(proseRepairFile, id, occurrence.label) :
                 "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)"),
           });
         }
@@ -1527,7 +1528,8 @@ function checkTablesAndBodies(
       errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
     }
   }
-  for (const advice of checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null, scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined)) pendingAdvice.push(advice);
+  for (const advice of checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null,
+    scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined, options.proseRepairFile)) pendingAdvice.push(advice);
   checkRows(ledger, ids);
   return limits;
 }

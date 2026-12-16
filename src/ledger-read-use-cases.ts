@@ -25,12 +25,12 @@ type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
 
 export function inspectLedger(document: LedgerDocument, file: string, input: CheckInput): LedgerInspection {
   const ledger = document.parsed();
+  const common = { strict: input.strict, verifyCommits: input.verifyCommits, proseRepairFile: file === "-" ? undefined : file };
   if (file !== "-" && input.withSource) {
     const read = input.withSource((source) => checkParsedLedger(ledger, file, {
-      strict: input.strict,
+      ...common,
       bodySizeAdvice: input.bodySizeAdvice?.(ledger, document.raw, undefined),
       bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, undefined),
-      verifyCommits: input.verifyCommits,
       archiveSource: source,
       includeUnclaimedFrames: true,
       expungeTargetDir: dirname(realpathSync(file)),
@@ -55,10 +55,9 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
     };
     const siblings = archive.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
     const report = checkParsedLedger(ledger, file, {
-      strict: input.strict,
+      ...common,
       bodySizeAdvice: input.bodySizeAdvice?.(ledger, document.raw, siblings),
       bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
-      verifyCommits: input.verifyCommits,
       archive,
       includeUnclaimedFrames: true,
       expungeTargetDir: dirname(realpathSync(file)),
@@ -68,11 +67,10 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
   const archive = file === "-" ? undefined : input.readArchive();
   const siblings = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
   const report = checkParsedLedger(ledger, file, {
-    strict: input.strict,
+    ...common,
     verifyCatalog: true,
     bodySizeAdvice: file === "-" ? undefined : input.bodySizeAdvice?.(ledger, document.raw, siblings),
     bodySizeAdviceWithBaseline: file === "-" ? undefined : input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
-    verifyCommits: input.verifyCommits,
     ...(archive ? { archive, includeUnclaimedFrames: true } : {}),
     expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
   });

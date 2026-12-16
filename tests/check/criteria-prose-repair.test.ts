@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { built } from "../built.js";
+import { shellQuote } from "../../src/cli-text.js";
 import { run } from "../../src/cli.js";
 import { canonical, pinnedDate, tempDir, writerInDirs } from "../kit.js";
 
@@ -9,6 +12,33 @@ const criterion = "**验收判据**：含 3 个连续空行的样本导出后仍
 const withCandidate = (text: string) => canonical.replace(criterion, `${criterion}\n\n${text}`);
 
 const supplement = "**残留判据**：这是一段背景说明。";
+
+test("check emits the same copyable W264 preview in text and JSON for a named file", async () => {
+  const spaced = writerInDirs(tempDirForSpaced, "owner's ledger.md");
+  const source = withCandidate(supplement);
+  const file = spaced(source);
+  const checked = await run(["check", file]);
+  const json = await run(["check", file, "--json"]);
+  const { message } = JSON.parse(json.stdout).warnings.find(({ code }: { code: string }) => code === "W264");
+  const command = /preview: (issuemd .*? --dry-run) \(use --occurrence/.exec(message)?.[1];
+  expect(command).toContain(`issuemd body ${shellQuote(file)} 3 --relabel`);
+  expect(checked.stdout).toContain(command!);
+  if (process.platform !== "win32") {
+    const preview = spawnSync("/bin/sh", ["-c", command!.replace(/^issuemd /, `node ${shellQuote(built("bin/issuemd.js"))} `)], { encoding: "utf8" });
+    expect(preview.status, preview.stderr).toBe(0);
+    expect(preview.stdout).toContain("+**Explanation**");
+  }
+  expect(readFileSync(file, "utf8")).toBe(source);
+});
+
+const tempDirForSpaced = tempDir("issuemd-criteria-spaced-");
+
+test("check on stdin leaves a named-file placeholder for W264", () => {
+  const checked = spawnSync("node", [built("bin/issuemd.js"), "check", "-", "--json"], { input: withCandidate(supplement), encoding: "utf8" });
+  expect(checked.status, checked.stderr).toBe(0);
+  const { message } = JSON.parse(checked.stdout).warnings.find(({ code }: { code: string }) => code === "W264");
+  expect(message).toContain("issuemd body FILE 3 --relabel");
+});
 
 test("W264 points to relabeling explanatory prose without altering any payload bytes", async () => {
   const file = fixture(withCandidate(supplement));
