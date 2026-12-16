@@ -106,7 +106,7 @@ test("advice reads an independent archive snapshot and refuses to fabricate fact
   expect(readArchiveReservationFacts(path)).toBeUndefined();
 });
 
-test.skipIf(!archiveWrites)("body archives rounds with projected reservations and preserves the preview on fallback", async () => {
+test.skipIf(!archiveWrites)("body uses the selected archive for reservations without reopening a separate manifest", async () => {
   const path = fixture(canonicalLedger().replace("\n### Issue 3:",
     "\n**第一轮复核（2026-11-01）**：Old evidence.\n\n**第二轮复核（2026-11-10）**：Keep this.\n\n### Issue 3:"), "ledger.md");
   writeFileSync(join(dirname(path), "ledger.archive.md"), [
@@ -126,10 +126,10 @@ test.skipIf(!archiveWrites)("body archives rounds with projected reservations an
     const preview = await run(args);
     expect(preview.code).toBe(0);
     expect(preview.stdout).toContain("-**第一轮复核（2026-11-01）**：Old evidence.");
-    expect(projections).toBe(1);
+    expect(projections).toBe(0);
     fail = true;
     expect(await run(args)).toEqual(preview);
-    expect(projections).toBe(2);
+    expect(projections).toBe(0);
   } finally {
     __setTestHook(undefined);
     if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;

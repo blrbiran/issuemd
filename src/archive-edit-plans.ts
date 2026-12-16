@@ -27,9 +27,10 @@ export function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: 
 }
 
 /** The archive as read early for choosing frames to reuse (read by WriteSnapshot.archive().reuseSnapshot). */
-export type ReuseSnapshot = { prepared: PreparedArchive; frames: ParsedArchive["frames"]; claimed: Set<string> };
+export type ReuseSnapshot = { prepared: PreparedArchive; frames: ParsedArchive["frames"]; claimed: Set<string>;
+  loadTransient(frame: ParsedArchive["frames"][number]): readonly string[] };
 
-export function reuseAfter(snapshot: ReuseSnapshot, frames: FrameInput[]): ParsedArchive["frames"] {
+export function reuseAfter(snapshot: Pick<ReuseSnapshot, "prepared">, frames: FrameInput[]): ParsedArchive["frames"] {
   return framesAfterAppend(snapshot.prepared, frames);
 }
 

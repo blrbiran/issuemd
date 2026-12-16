@@ -935,11 +935,17 @@ export function reuseEvidenceRuns(ledger: Ledger, plans: EvidencePlan[], frames:
     if (previous) previous.push(frame);
     else byIssue.set(frame.key, [frame]);
   }
+  const existing = new Map<string, Set<string>>();
+  for (const { kind, id, sha16 } of inPlaceMarkers(ledger)) {
+    if (kind !== "evidence" || !byIssue.has(id)) continue;
+    const known = existing.get(id) ?? new Set<string>();
+    known.add(sha16);
+    existing.set(id, known);
+  }
   return plans.map(plan => {
     const candidates = byIssue.get(plan.id);
     if (!candidates || !plan.runs.length) return plan;
-    const existing = inPlaceMarkers(ledger).filter(({ kind, id }) => kind === "evidence" && id === plan.id);
-    const used = new Set(existing.map(({ sha16 }) => sha16));
+    const used = new Set(existing.get(plan.id));
     const chosen = new Set<Frame>();
     const splits: { runs: PlannedRun[]; changed: boolean }[] = [];
     for (const run of plan.runs) {
@@ -1034,22 +1040,22 @@ type FoundPointer = { label: number; marker: number; sha16: string; k?: number }
  * document order. A missing or ambiguous frame, or a marker without its label
  * line, is code 3. Shared by evidence and section restore and read views.
  */
-function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: readonly T[], kind: "evidence" | "section", key: string, verb: string): { swaps: PointerSwap<T>[] } | PlanError {
+function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: readonly T[], kind: "evidence" | "section", key: string, verb: string,
+  index?: FrameIdentities<{ meta: T }>): { swaps: PointerSwap<T>[] } | PlanError {
   const swaps: PointerSwap<T>[] = [];
   const who = kind === "evidence" ? `evidence ${key}` : `section ${key}`;
   for (const pointer of pointers) {
     if (pointer.k === undefined) {
       return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **外移记录** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
     }
-    const matches = new Map<string, T>();
-    for (const frame of frames) {
-      if (frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16)) matches.set(frame.sha256, frame);
-    }
-    if (matches.size !== 1) {
-      const what = matches.size === 0 ? "no archive frame" : `${matches.size} archive frames`;
+    const matches = index && pointer.sha16.length === 16 ? index.prefix(kind, key, pointer.sha16)
+      : Array.from(new Map(frames.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16))
+          .map((meta) => [meta.sha256, { meta }])).values());
+    if (matches.length !== 1) {
+      const what = matches.length === 0 ? "no archive frame" : `${matches.length} archive frames`;
       return { error: `${verb}: ${what} for ${who} sha256=${pointer.sha16} (L${pointer.marker + 1}); see 'issuemd check' W278`, code: 3 };
     }
-    swaps.push({ label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: [...matches.values()][0]! });
+    swaps.push({ label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: matches[0]!.meta });
   }
   return { swaps };
 }
@@ -1060,10 +1066,11 @@ function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: r
  * ambiguous frame, or a marker without its label line, is code 3. Shared by
  * `--from-archive` (§5.7) and the `show --archived` read view (§7).
  */
-export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame[], verb: string): { swaps: EvidenceSwap[] } | PlanError {
+export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame[], verb: string,
+  index?: FrameIdentities<{ meta: Frame }>): { swaps: EvidenceSwap[] } | PlanError {
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
-  return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb);
+  return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb, index);
 }
 
 /** Marker-order restore, including the empty separator of each continuation. */

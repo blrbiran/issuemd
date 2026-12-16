@@ -3,9 +3,10 @@
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
 import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
-import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
+import { decodeCompactIntent, decodeEvidenceIntent, intentDateCurrent } from "../compact-intent.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { localDate } from "../local-date.js";
+import { archiveWritesSupported } from "../archive-file.js";
 import { retryPreview } from "../cli-token.js";
 import {
   planBodyDropBlock, planBodyFromArchive, planBodyMoveEvidence, planBodyRelabel, planBodyReplace, planBodyToArchive,
@@ -46,7 +47,8 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   const given = v["if-plan"];
   if (given != null && v["if-unchanged"] != null) return err(`${verb}: use only one preview token\n`, 2);
   const intent = given?.startsWith("v3:") ? decodeCompactIntent(given) : undefined;
-  if (given != null && !intent && parsePlanToken(given)?.version !== 2) return err(`${verb}: --if-plan expects the v3 or v2 token from the preview\n`, 2);
+  const review = given?.startsWith("e1:") ? decodeEvidenceIntent(given) : undefined;
+  if (given != null && !intent && !review && parsePlanToken(given)?.version !== 2) return err(`${verb}: --if-plan expects the e1, v3 or v2 token from the preview\n`, 2);
   const today = localDate();
   if (intent && !intentDateCurrent(intent.date, today)) return retryPreview(context, `${verb}: preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
   // The secondary exact gate is day-specific: old or cross-day gates re-preview.
@@ -55,13 +57,13 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   return executeWrite(context, file, !!v["dry-run"], {
     ...(planMode ? { guard: dryRunOrIfPlan(`${verb} ${mode}`), planToken: { ...(given == null ? {} : { given }), gatesApply: true } }
       : previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move"))),
-    readSet: () => archiveReadSet(file, true),
+    ...(!planMode || !review && (given != null || !archiveWritesSupported()) ? { readSet: () => archiveReadSet(file, true) } : {}),
     ...(given != null ? { stalePlanning: `${verb}: reviewed evidence move no longer applies; re-run --dry-run\n` } : {}),
-  }, planBodyToArchive, toArchiveInput(rest, v, given, intent));
+  }, planBodyToArchive, toArchiveInput(rest, v, given, intent, review));
 }
 
 /** `--to-archive`'s argv after the guard, in today's order. */
-function toArchiveInput(rest: string[], v: Values, given?: string, intent?: ToArchiveInput["intent"]): ToArchiveInput | CliResult {
+function toArchiveInput(rest: string[], v: Values, given?: string, intent?: ToArchiveInput["intent"], review?: ToArchiveInput["review"]): ToArchiveInput | CliResult {
   const file = rest[0];
   if (file == null) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
   const occurrence = parseOccurrence(v, "body");
@@ -89,7 +91,7 @@ function toArchiveInput(rest: string[], v: Values, given?: string, intent?: ToAr
   } else {
     select = { block, ...(occurrence != null ? { occurrence } : {}) };
   }
-  return { idText: allOpen ? undefined : rest[1]!, select, json: !!v.json, given, intent };
+  return { idText: allOpen ? undefined : rest[1]!, select, json: !!v.json, given, intent, review };
 }
 
 /** `--from-archive`'s argv after the guard, in today's order. */

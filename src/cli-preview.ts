@@ -310,6 +310,11 @@ export function applyToken(context: RunContext, loaded: Loaded, snapshot = loade
   return ifUnchangedToken(context, snapshot, loaded.path, currentInputs(context));
 }
 
+/** The planner already read these bytes. Include them in the optional exact preview token. */
+export function capturePreviewArchive(context: RunContext, path: string, sha: string): void {
+  context.reads.push({ flag: `${READ_SET_PREFIX}archive`, spec: path, bytes: Buffer.from(sha === "absent" ? sha : `sha256:${sha}`) });
+}
+
 function previewIdentityRefusal(context: RunContext, file: string, path: string): CliResult | undefined {
   const gate = context.gate;
   if (gate?.legacy) {

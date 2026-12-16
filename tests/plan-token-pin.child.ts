@@ -97,8 +97,17 @@ try {
     scenarioDir = dir;
     const path = join(dir, "x.md");
     writeFileSync(path, ledger);
-    const out = await run([...argv(path, dir), "--dry-run"]);
+    const args = argv(path, dir);
+    const out = await run([...args, "--dry-run"]);
     tokens[label] = /^plan: (\S+)$/m.exec(out.stderr)?.[1] ?? null;
+    const legacy = process.env.ISSUEMD_PINNED_COMPACT_TOKEN;
+    if (legacy && label === "compact: --bodies keep-latest=1") {
+      const applied = await run([...args, "--if-plan", legacy]);
+      if (applied.code !== 0) throw new Error(`the previous evidence token did not apply: ${applied.stderr}`);
+      if (!readFileSync(path, "utf8").includes("kind=evidence key=2") || (await run(["check", path, "--strict"])).code !== 0) {
+        throw new Error("the previous evidence token did not land its verified move");
+      }
+    }
   }
   process.stdout.write(JSON.stringify(tokens));
 } finally {

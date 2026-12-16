@@ -20,7 +20,7 @@ const fresh = (text = canonical) => {
   return { dir, path, archive: join(dir, "x.archive.md"), manifest: join(dir, "m.json") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const TOKEN = /plan: (v[123]:\S+)/;
+const TOKEN = /plan: ((?:v[123]|e1):\S+)/;
 const planOf = (stderr: string) => TOKEN.exec(stderr)![1]!;
 const on = (date: string) => { process.env.ISSUEMD_TEST_DATE = date; };
 
@@ -87,7 +87,7 @@ test.skipIf(!archiveWrites)("compact refuses a v1 token from before full evidenc
   const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 3 };
   const v1 = compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
-  expect(planOf(preview.stderr)).toMatch(/^v3:2026-12-01:/);
+  expect(planOf(preview.stderr)).toMatch(/^e1:2026-12-01:/);
   const applied = await run([...args, "--if-plan", v1]);
   expect(applied.code).toBe(4);
   expect(applied.stderr).toContain("re-run --dry-run");

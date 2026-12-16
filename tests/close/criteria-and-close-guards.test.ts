@@ -281,7 +281,7 @@ test.skipIf(!archiveWrites)("item 8: body --all-open and compact receipts cap th
       const args = verb[0] === "body" ? ["body", f.path, ...verb.slice(1)] : ["compact", f.path, ...verb.slice(1)];
       const preview = await run([...args, "--dry-run"]);
       expect(preview.code).toBe(0);
-      const bind = verb[0] === "body" ? ["--if-unchanged", snapshot(preview.stderr)] : ["--if-plan", /plan: (v3:\S+)/.exec(preview.stderr)![1]!];
+      const bind = verb[0] === "body" ? ["--if-unchanged", snapshot(preview.stderr)] : ["--if-plan", /plan: (e1:\S+)/.exec(preview.stderr)![1]!];
       const result = await run([...args, ...bind, ...(json ? ["--json"] : [])]);
       expect(result.code).toBe(0);
       if (json) {

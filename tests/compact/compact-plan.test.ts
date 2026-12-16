@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseArchive } from "../../src/archive-file.js";
+import { ARCHIVE_HEADER, parseArchive, serializeArchiveFrame } from "../../src/archive-file.js";
 import { compactPlanToken, ledgerIdentity, manifestPlanToken, captureJsonManifest } from "../../src/body-manifest.js";
 import { createHash } from "node:crypto";
 import { run } from "../../src/cli.js";
@@ -36,7 +36,8 @@ async function json(args: string[]) {
 async function preview(args: string[]) {
   const res = await json([...args, "--dry-run"]);
   expect(res.code, res.stderr).toBe(0);
-  expect(res.data.plan).toMatch(/^v3:/);
+  const mixed = args.includes("--section") || args.includes("--criteria-manifest") || args.includes("--close-notes");
+  expect(res.data.plan).toMatch(mixed ? /^v3:/ : /^e1:/);
   expect(res.data.nextCommand).toContain(res.data.plan);
   return res.data;
 }
@@ -162,6 +163,39 @@ test.skipIf(!archiveWrites)("mixed compact rechecks a previously empty evidence 
   expect(result.code).toBe(4);
   expect(result.data.changed).toEqual([{ id: "3", label: "第一轮复核（2026-11-01）", why: "added" }]);
   expect(existsSync(f.archive)).toBe(false);
+});
+
+test.skipIf(!archiveWrites).each([false, true])("late matching frame is not treated as reviewed (companion previously existed: %p)", async (existing) => {
+  const f = fixture();
+  if (existing) expect((await run(["close", f.file, "2", "--criteria-from-body"])).code).toBe(0);
+  const args = ["body", f.file, "3", "--to-archive", "--keep-latest", "1"];
+  const pre = await preview(args);
+  const before = readFileSync(f.file);
+  const prefix = existing ? readFileSync(f.archive, "utf8").trimEnd().split("\n") : ARCHIVE_HEADER("ledger.md");
+  const frame = serializeArchiveFrame({ kind: "evidence", key: "3", date: "2025-01-01", payload: [old.trimEnd()], label: "第一轮复核（2026-11-01）", blocks: 1 });
+  const archive = [...prefix, "", ...frame, ""].join("\n");
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => { if (stage === "plan-evidence-candidate") writeFileSync(f.archive, archive); });
+  expect((await apply(args, pre.plan)).code).toBe(4);
+  expect(readFileSync(f.file)).toEqual(before);
+  expect(readFileSync(f.archive, "utf8")).toBe(archive);
+});
+
+test.skipIf(!archiveWrites).each(["archive-link", "ledger-write"])("a late companion alias at %s preserves the source", async (seam) => {
+  const f = fixture();
+  const file = join(f.dir, "Aı.md");
+  renameSync(f.file, file);
+  const args = ["compact", file, "--bodies", "keep-latest=1"];
+  const pre = await preview(args);
+  const before = readFileSync(file);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage === seam) writeFileSync(join(f.dir, "AI.archive.md"), "unrelated directory entry\n", { flag: "wx" });
+  });
+  const result = await apply(args, pre.plan);
+  expect(result.code, result.stderr).toBe(4);
+  expect(readFileSync(file)).toEqual(before);
+  expect(existsSync(join(f.dir, "Aı.archive.md"))).toBe(seam === "ledger-write");
 });
 
 test.skipIf(!archiveWrites)("a companion replaced after readback cannot strand removed evidence", async () => {
@@ -373,16 +407,56 @@ test.skipIf(!archiveWrites)("pointer state invalidates the same review blocks wi
   expect(readFileSync(f.archive)).toEqual(archive);
 });
 
-test.skipIf(!archiveWrites)("oversized intent uses a v2 token and therefore refuses unrelated bytes", async () => {
+test.skipIf(!archiveWrites)("extending an existing pointer binds the earlier frame's date", async () => {
+  const f = fixture(baseline.replace(latest, latest + "\n**第三轮复核（2026-11-03）**：third.\n"));
+  const first = ["body", f.file, "3", "--to-archive", "--block", "第一轮复核（2026-11-01）"];
+  const second = ["body", f.file, "3", "--to-archive", "--block", "第二轮复核（2026-11-02）"];
+  expect((await apply(first, (await preview(first)).plan)).code).toBe(0);
+  const pre = await preview(second);
+  expect(pre.diff).toContain("2 帧内容已外移");
+  const archive = readFileSync(f.archive, "utf8").replace(/date=\d{4}-\d{2}-\d{2}/, "date=2025-01-01");
+  writeFileSync(f.archive, archive);
+  const before = readFileSync(f.file);
+  expect((await apply(second, pre.plan)).code).toBe(4);
+  expect(readFileSync(f.file)).toEqual(before);
+  expect(readFileSync(f.archive, "utf8")).toBe(archive);
+});
+
+test.skipIf(!archiveWrites)("a large evidence review still applies after unrelated bytes changed", async () => {
   const rounds = Array.from({ length: 1000 }, (_, i) => `**第${i + 1}轮复核**：记录。`).join("\n\n");
   const f = fixture(canonical.replace(anchor, anchor + "\n" + rounds + "\n"));
   const pre = await json([...f.args, "--dry-run"]);
   expect(pre.code, pre.stderr).toBe(0);
-  expect(pre.data.plan).toMatch(/^v2:/);
-  expect(pre.data.report).toContain("exceeds 16 KiB");
-  writeBefore(f.file, outside, outsideNew);
-  expect((await apply(f.args, pre.data.plan)).code).toBe(4);
+  expect(pre.data.plan).toMatch(/^e1:/);
+  expect(pre.data.plan.length).toBeLessThan(400);
+  writeBefore(f.file, "**第1轮复核**：记录。", "**第1轮复核**：被改写的记录。");
+  const changed = readFileSync(f.file);
+  const stale = await apply(f.args, pre.data.plan);
+  expect(stale.code).toBe(4);
+  expect(stale.data.reason).toBe("plan-changed");
+  expect(stale.data.changed).toBeUndefined();
+  expect(readFileSync(f.file)).toEqual(changed);
   expect(existsSync(f.archive)).toBe(false);
+  writeBefore(f.file, "**第1轮复核**：被改写的记录。", "**第1轮复核**：记录。");
+  writeBefore(f.file, outside, outsideNew);
+  expect((await apply(f.args, pre.data.plan)).code).toBe(0);
+  expect(readFileSync(f.file, "utf8")).toContain(outsideNew);
+  expect((await run(["check", f.file, "--strict"])).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites).each([false, true])("single and batch evidence moves survive an unrelated archive write (existing: %p)", async (existing) => {
+  for (const selector of [["3"], ["--all-open"]]) {
+    const f = fixture();
+    if (existing) expect((await run(["close", f.file, "4", "--criteria-from-body"])).code).toBe(0);
+    const args = ["body", f.file, ...selector, "--to-archive", "--keep-latest", "1"];
+    const pre = await json([...args, "--dry-run"]);
+    expect(pre.code).toBe(0);
+    expect((await run(["close", f.file, "2", "--criteria-from-body"])).code).toBe(0);
+    const result = await apply(args, pre.data.plan);
+    expect(result.code, result.stderr).toBe(0);
+    expect(parseArchive(readFileSync(f.archive)).frames.find(({ kind, key }) => kind === "evidence" && key === "3")?.payload).toEqual([old.trimEnd()]);
+    expect((await run(["check", f.file, "--strict"])).code).toBe(0);
+  }
 });
 
 test.skipIf(!archiveWrites)("sustained pre-publish races never take a fourth lock attempt", async () => {

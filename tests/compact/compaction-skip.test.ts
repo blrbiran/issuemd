@@ -98,7 +98,7 @@ test.skipIf(!archiveWrites)("compact --bodies skips the id too", async () => {
   const dry = await run(["compact", path, "--bodies", "keep-latest=1", "--dry-run"]);
   expect(dry.code).toBe(0);
   expect(dry.stderr).toContain("#1 skip: moving its older rounds would free ids");
-  const token = /plan: (v3:\S+)/.exec(dry.stderr)![1]!;
+  const token = /plan: (e1:\S+)/.exec(dry.stderr)![1]!;
   const written = await run(["compact", path, "--bodies", "keep-latest=1", "--if-plan", token]);
   expect(written.code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("一轮 #485");

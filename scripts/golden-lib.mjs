@@ -93,7 +93,7 @@ const TOKEN_FLAGS = ["--if-plan", "--if-unchanged"];
 /** The hash part of an apply token, masked: the date and v3 payload stay. */
 function maskToken(value, origin) {
   const placeholder = `<TOKEN:${origin}>`;
-  const v3 = TOKEN_SHAPES.v3.exec(value);
+  const v3 = TOKEN_SHAPES.v3.exec(value) ?? TOKEN_SHAPES.e1.exec(value);
   if (v3) return v3[1] + placeholder;
   const v2 = TOKEN_SHAPES.v2.exec(value);
   if (v2) return v2[1] + placeholder;

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isCalendarDate, manifestPlanToken } from "./body-manifest.js";
 import { idText, parseId } from "./issue-id.js";
 
@@ -56,11 +57,16 @@ export function encodeCompactIntent(date: string, intent: CompactIntent, binding
 
 /** Stop at the wire budget before building an oversized token. Only the bounded payload is encoded. */
 export function boundedCompactIntent(date: string, intent: CompactIntent, bindings: CompactIntentBindings): string | undefined {
-  const limit = Math.floor((MAX_COMPACT_INTENT_TOKEN - 79) * 3 / 4);
   const prefix = `{"snapshot":${JSON.stringify(intent.snapshot)},"items":[`;
+  const payload = boundedPayload(prefix, intent.items);
+  return payload && `v3:${date}:${payload}:${checksum(date, payload, bindings)}`;
+}
+
+function boundedPayload(prefix: string, effects: readonly CompactIntentItem[]): string | undefined {
+  const limit = Math.floor((MAX_COMPACT_INTENT_TOKEN - 79) * 3 / 4);
   let size = Buffer.byteLength(prefix) + 2;
   const items: string[] = [];
-  for (const item of intent.items) {
+  for (const item of effects) {
     // Cheap lower bound: stop before serializing one giant run. Quoting,
     // escaping and UTF-8 can only make the eventual representation larger.
     let lower = size + 3 * item.labels.length + 20 * item.pointers.length - 1;
@@ -71,8 +77,46 @@ export function boundedCompactIntent(date: string, intent: CompactIntent, bindin
     if (size > limit) return undefined;
     items.push(canonical);
   }
-  const payload = Buffer.from(`${prefix}${items.join(",")}]}`, "utf8").toString("base64url");
-  return `v3:${date}:${payload}:${checksum(date, payload, bindings)}`;
+  return Buffer.from(`${prefix}${items.join(",")}]}`, "utf8").toString("base64url");
+}
+
+type EvidenceIntent = { snapshot: string; effect: string; items?: CompactIntentItem[] };
+export type DecodedEvidenceIntent = EvidenceIntent & { date: string; payload: string; hash: string };
+
+export function evidenceIntentDigest(items: readonly CompactIntentItem[]): string {
+  const hash = createHash("sha256").update("issuemd:evidence-effect:e1\0");
+  for (const item of items) hash.update(JSON.stringify(canonicalItem(item))).update("\n");
+  return hash.digest("hex");
+}
+
+const evidenceChecksum = (date: string, payload: string, bindings: CompactIntentBindings) =>
+  manifestPlanToken({ protocol: "e1", date, payload, ledger: bindings.ledger, options: bindings.options,
+    mode: bindings.mode ?? "compact", manifest: bindings.manifest ?? null }).slice(3);
+
+export function boundedEvidenceIntent(date: string, intent: CompactIntent, bindings: CompactIntentBindings): string {
+  const core: EvidenceIntent = { snapshot: intent.snapshot, effect: evidenceIntentDigest(intent.items) };
+  const json = JSON.stringify(core);
+  const payload = boundedPayload(`${json.slice(0, -1)},"items":[`, intent.items) ?? Buffer.from(json).toString("base64url");
+  return `e1:${date}:${payload}:${evidenceChecksum(date, payload, bindings)}`;
+}
+
+export function decodeEvidenceIntent(token: string): DecodedEvidenceIntent | undefined {
+  const decoded = decodePayload(token, "e1");
+  if (!decoded) return undefined;
+  const { date, payload, hash, text, value } = decoded;
+  if (!record(value) || typeof value.snapshot !== "string" || !HEX16.test(value.snapshot) ||
+      typeof value.effect !== "string" || !HEX64.test(value.effect)) return undefined;
+  const intent: EvidenceIntent = { snapshot: value.snapshot, effect: value.effect };
+  if (value.items !== undefined) {
+    if (!Array.isArray(value.items) || !value.items.every((item): item is CompactIntentItem => validItem(item) && item.kind === "evidence") ||
+        evidenceIntentDigest(value.items) !== intent.effect) return undefined;
+    intent.items = value.items.map(canonicalItem);
+  }
+  return JSON.stringify(intent) === text ? { ...intent, date, payload, hash } : undefined;
+}
+
+export function verifyEvidenceIntent(intent: DecodedEvidenceIntent, bindings: CompactIntentBindings): boolean {
+  return evidenceChecksum(intent.date, intent.payload, bindings) === intent.hash;
 }
 
 export function moveConflictSummary(changed: readonly CompactIntentChange[]): string {
@@ -80,24 +124,32 @@ export function moveConflictSummary(changed: readonly CompactIntentChange[]): st
   return summary + (changed.length > 5 ? `; ${changed.length - 5} more` : "");
 }
 
-export function decodeCompactIntent(token: string): DecodedCompactIntent | undefined {
+function decodePayload(token: string, version: "v3" | "e1"): { date: string; payload: string; hash: string; text: string; value: unknown } | undefined {
   if (token.length > MAX_COMPACT_INTENT_TOKEN) return;
-  const match = /^v3:(\d{4}-\d{2}-\d{2}):([A-Za-z0-9_-]+):([0-9a-f]{64})$/.exec(token);
-  if (!match || !isCalendarDate(match[1]!)) return;
-  const date = match[1]!, payload = match[2]!, hash = match[3]!;
+  const match = /^(v3|e1):(\d{4}-\d{2}-\d{2}):([A-Za-z0-9_-]+):([0-9a-f]{64})$/.exec(token);
+  if (match?.[1] !== version || !isCalendarDate(match[2]!)) return;
+  const date = match[2]!, payload = match[3]!, hash = match[4]!;
   const bytes = Buffer.from(payload, "base64url");
   if (bytes.toString("base64url") !== payload) return;
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    const value: unknown = JSON.parse(text);
-    if (!record(value) || !exactKeys(value, ["snapshot", "items"]) || typeof value.snapshot !== "string" || !HEX16.test(value.snapshot) ||
-        !Array.isArray(value.items) || !value.items.every(validItem)) return;
-    const intent = { snapshot: value.snapshot, items: value.items };
-    // Only the generator's canonical JSON is an intent. This also rejects
-    // duplicate keys, which JSON.parse otherwise silently collapses.
-    if (canonicalIntent(intent) !== text) return;
-    return { ...intent, date, payload, hash };
+    return { date, payload, hash, text, value: JSON.parse(text) };
   } catch { return undefined; }
+}
+
+export function decodeCompactIntent(token: string): DecodedCompactIntent | undefined {
+  const decoded = decodePayload(token, "v3");
+  if (!decoded) return;
+  const { date, payload, hash, text, value } = decoded;
+  if (!record(value) || !exactKeys(value, ["snapshot", "items"]) || typeof value.snapshot !== "string" || !HEX16.test(value.snapshot) ||
+      !Array.isArray(value.items) || !value.items.every(validItem)) return;
+  const intent = { snapshot: value.snapshot, items: value.items };
+  // Only the generator's canonical JSON is an intent. This also rejects duplicate keys.
+  return canonicalIntent(intent) === text ? { ...intent, date, payload, hash } : undefined;
+}
+
+export function changedEvidenceIntent(intent: DecodedEvidenceIntent, actual: readonly CompactIntentItem[]): CompactIntentChange[] | undefined {
+  return intent.effect === evidenceIntentDigest(actual) ? undefined : intent.items ? compareCompactIntent(intent.items, actual) : [];
 }
 
 export function verifyCompactIntent(decoded: DecodedCompactIntent, bindings: CompactIntentBindings): boolean {

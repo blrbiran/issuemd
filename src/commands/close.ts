@@ -14,7 +14,7 @@ import { bindOperationAlternative, type RunContext, checkPreviewInputs, reviewed
 import { archiveReadSet, parseOccurrence, Values } from "../cli-shared.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../close-note-input.js";
-import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
+import { decodeCompactIntent, decodeEvidenceIntent, intentDateCurrent } from "../compact-intent.js";
 import { EVIDENCE_SELECTION_VERSION } from "../compaction.js";
 import { COMMANDS } from "../cli-help.js";
 import { badIdText, err, CliResult } from "../cli-result.js";
@@ -267,9 +267,7 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   const file = rest[0];
   if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.compact.usage}\n`, 2);
   if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger, the options and the manifest");
-  // Round 73: planned by write/planners/compact.ts. The planner checks the
-  // token (intent or legacy) in its old order; the executor prints it, puts it
-  // on every result and replans a v3 apply after a pre-publication race.
+  // The planner verifies the reviewed move; the executor handles publication.
   const plan = v["if-plan"];
   const manifest = v["criteria-manifest"];
   const zero = /^keep-latest=0{1,6}$/u.test(v["close-notes"] ?? "");
@@ -289,8 +287,10 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   const verb = "issuemd compact";
   const plan = v["if-plan"];
   const intent = plan?.startsWith("v3:") ? decodeCompactIntent(plan) : undefined;
-  if (plan != null && !intent && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects a v3, v2 or v1 token from the preview\n`, 2);
-  if (intent && !intentDateCurrent(intent.date, localDate())) return retryPreview(context, `${verb}: the preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
+  const review = plan?.startsWith("e1:") ? decodeEvidenceIntent(plan) : undefined;
+  if (plan != null && !intent && !review && !parsePlanToken(plan)) return err(`${verb}: --if-plan expects an e1, v3, v2 or v1 token from the preview\n`, 2);
+  const dated = review ?? intent;
+  if (dated && !intentDateCurrent(dated.date, localDate())) return retryPreview(context, `${verb}: the preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
   let keepLatest: number | undefined;
   if (v.bodies != null) {
     const match = /^keep-latest=(\d{1,6})$/.exec(v.bodies);
@@ -317,5 +317,5 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   // it must be re-previewed, in every compact token version.
   const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null,
     ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION, evidenceProof: 1 } : {}) };
-  return { given: plan, intent, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
+  return { given: plan, intent, review, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
 }

@@ -23,7 +23,7 @@ import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-n
 import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
-import { absentArchiveGuard, readCapturedArchive, reuseSnapshot } from "./archive-reads.js";
+import { absentArchiveGuard, readCapturedArchive, reviewedArchiveSelection, reuseSnapshot } from "./archive-reads.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
   captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
@@ -68,6 +68,7 @@ export interface ArchiveView {
    * or, with `includeAll`, when there is no archive to read (`compact`).
    */
   reuseSnapshot(ledger: Ledger, includeAll?: boolean): ReuseSnapshot | undefined;
+  reviewedSelection(ledger: Ledger): ReuseSnapshot | CliResult;
   /** The ids the archive reserves, as facts, for a move that must not free one (`body --to-archive`). */
   moveReservations(): ReturnType<typeof moveReservations>;
   /** The archive as `check` reads it, siblings included; for criteria moved out of a closed row (`reopen`). */
@@ -216,6 +217,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     stampSequences: (ledger) => stampSequenceLookup(ledger, () => readArchiveOrProblem(source.loaded.path)),
     bodyAdvice: (id, candidate, loadSource) => archiveBodyAdvice(file, id, candidate, loadSource),
     reuseSnapshot: (ledger, includeAll) => reuseSnapshot(source.loaded.path, ledger, includeAll),
+    reviewedSelection: (ledger) => reviewedArchiveSelection(source.loaded.path, ledger),
     moveReservations: () => moveReservations(file, source.ledger.statuses.classOf),
     archiveForCheck: (siblings) => archiveForCheck(source.loaded.path, siblings),
     onceArchive: () => onceArchive(source.loaded.path),

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { compareCompactIntent, decodeCompactIntent, encodeCompactIntent, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentItem } from "../../src/compact-intent.js";
+import { boundedEvidenceIntent, compareCompactIntent, decodeCompactIntent, decodeEvidenceIntent, encodeCompactIntent, evidenceIntentDigest, intentDateCurrent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, verifyEvidenceIntent, type CompactIntentItem } from "../../src/compact-intent.js";
+import { compatibilityFrameIdentities } from "../../src/archive-file.js";
 
 const date = "2026-12-04";
 const snapshot = "a".repeat(16);
@@ -70,4 +71,31 @@ test("run boundaries, order, source bytes and pointer changes invalidate the int
     { id: "2", label: "A", why: "changed" }, { id: "2", label: "B", why: "changed" },
   ]);
   expect(compareCompactIntent([section], [])).toEqual([{ id: section.selector, label: section.selector, why: "gone" }]);
+});
+
+test("the evidence token commits to ordered effects even after diagnostic detail fills the budget", () => {
+  const small = boundedEvidenceIntent(date, { snapshot, items: [evidence] }, binding);
+  expect(small).toMatch(/^e1:/);
+  expect(decodeEvidenceIntent(small)?.items).toEqual([evidence]);
+  const large = Array.from({ length: 1000 }, (_, i) => ({ ...evidence, selector: String(i + 1) }));
+  const token = boundedEvidenceIntent(date, { snapshot, items: large }, binding);
+  expect(token.length).toBeLessThan(400);
+  const decoded = decodeEvidenceIntent(token)!;
+  expect(decoded.items).toBeUndefined();
+  expect(decoded.effect).toBe(evidenceIntentDigest(large));
+  expect(decoded.effect).not.toBe(evidenceIntentDigest([...large].reverse()));
+  expect(decoded.effect).not.toBe(evidenceIntentDigest(large.slice(0, -1)));
+  expect(verifyEvidenceIntent(decoded, binding)).toBe(true);
+  expect(verifyEvidenceIntent(decoded, { ...binding, options: { bodies: 2 } })).toBe(false);
+  expect(decodeEvidenceIntent(token.replace(date, "2026-02-30"))).toBeUndefined();
+  expect(decodeEvidenceIntent(mutate(token, payload => `${payload}=`))).toBeUndefined();
+});
+
+test("the frame identity index distinguishes duplicate identities from short-prefix ambiguity", () => {
+  const a = { kind: "evidence", key: "2", sha256: hash("a") };
+  const b = { ...a, sha256: "a".repeat(16) + "b".repeat(48) };
+  const index = compatibilityFrameIdentities([a, a, b, { ...a, key: "3" }]);
+  expect(index.prefix("evidence", "2", "a".repeat(16)).map(({ meta }) => meta.sha256)).toEqual([a.sha256, b.sha256]);
+  expect(index.exact("evidence", "2", a.sha256)?.meta).toEqual(a);
+  expect(index.prefix("evidence", "4", "a".repeat(16))).toEqual([]);
 });

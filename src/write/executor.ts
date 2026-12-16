@@ -528,7 +528,7 @@ function commitWithFrames(
       const refusal = options.beforePublish?.(loaded.lines, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const first = archivePublicationGuard(context, file, loaded, newLines, options);
+      const first = archivePublicationGuard(context, file, loaded, newLines, options, prepared.path);
       const witness = options.retirementArchive || options.archiveMoveReview;
       const mayIndex = indexWrite && (!options.archiveMoveReview || append.described.some(({ appended }) => appended));
       const published = publishFrames(prepared, frames, ownsLock, mayIndex, first.beforePublish, witness ? { onReplace: () => { archiveReplaced = true; } } : undefined);

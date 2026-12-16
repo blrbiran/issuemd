@@ -33,8 +33,9 @@ import { buildMoveEvidence, validateMoveEvidence } from "../../move-evidence.js"
 import { planBlockDrop } from "../../drop.js";
 import { noChanges } from "../noop.js";
 import { archiveNameOf } from "../../archive-file.js";
-import { evidenceBatch, evidenceMoveIntent, orderLine, planAllOpenEvidence, planEvidenceCandidate, unorderedPair } from "../../evidence-workflow.js";
-import { boundedCompactIntent, compareCompactIntent, moveConflictSummary, verifyCompactIntent, type DecodedCompactIntent } from "../../compact-intent.js";
+import { evidenceBatch, evidenceMoveIntent, orderLine, planAllOpenEvidence, planEvidenceCandidate, reviewedEvidenceMoveIntent, unorderedPair } from "../../evidence-workflow.js";
+import { boundedEvidenceIntent, changedEvidenceIntent, compareCompactIntent, intentDateCurrent, moveConflictSummary, verifyCompactIntent, verifyEvidenceIntent, type DecodedCompactIntent, type DecodedEvidenceIntent } from "../../compact-intent.js";
+import { archiveReservationFactsOf } from "../../ledger-search.js";
 import { validateEvidenceMove } from "../../body-advice.js";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
@@ -46,7 +47,7 @@ import type { WriteSnapshot } from "../snapshot.js";
 import { newestRoundChanges, type RemovedBlock } from "../newest-round.js";
 import { stripSeqStamp } from "../../round-stamps.js";
 import { appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
-import { readSetDigest } from "../../cli-preview.js";
+import { capturePreviewArchive, readSetDigest } from "../../cli-preview.js";
 import { isLocalReview } from "../../cli-token.js";
 import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } from "../reference-definitions.js";
 import type { TailAppendScope } from "../local-append-effect.js";
@@ -774,6 +775,7 @@ export type ToArchiveInput = {
   json: boolean;
   given?: string;
   intent?: DecodedCompactIntent;
+  review?: DecodedEvidenceIntent;
 };
 
 function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
@@ -788,23 +790,33 @@ function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
   }).join("");
 }
 
-export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, select, json, given, intent }) => {
+export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, select, json, given, intent, review }) => {
   const verb = "issuemd body --to-archive";
   const { context, file, dryRun: dry } = snap;
   const { loaded, ledger } = snap.source;
-  const date = intent?.date ?? snap.dates().given ?? snap.dates().today;
+  const { today, given: priorDate } = snap.dates();
+  const date = review?.date ?? intent?.date ?? priorDate ?? today;
   const mode = "body-evidence" as const;
   const stale = `${verb}: file, selection or archive changed since the preview; re-run --dry-run\n`;
   const binding = { mode, ledger: snap.openedIdentityKey(), options: { mode, proof: 1, id: idText ?? null,
-    select: "keepLatest" in select ? { keepLatest: select.keepLatest, keep: [...new Set(select.keep)].sort() } : select,
-    archive: readSetDigest(context) } };
-  const exact = () => compactPlanToken(loaded.snapshot, binding.options, undefined, binding.ledger, date);
+    select: "keepLatest" in select ? { keepLatest: select.keepLatest, keep: [...new Set(select.keep)].sort() } : select } };
+  const legacy = () => ({ ...binding, options: { ...binding.options, archive: readSetDigest(context) } });
   const compare = (items: DecodedCompactIntent["items"]) => {
-    if (!intent) return;
-    const changed = compareCompactIntent(intent.items, items);
-    if (changed.length) return snap.retryPreview(`${verb}: the reviewed move changed (${moveConflictSummary(changed)}); re-run --dry-run\n`, "plan-changed", { changed });
+    const changed = review ? changedEvidenceIntent(review, items) : intent ? compareCompactIntent(intent.items, items) : undefined;
+    if (changed && (review || changed.length)) {
+      const detail = changed.length ? ` (${moveConflictSummary(changed)})` : "";
+      return snap.retryPreview(`${verb}: the reviewed move changed${detail}; re-run --dry-run\n`, "plan-changed", changed.length ? { changed } : {});
+    }
   };
-  if (given != null && (intent ? !verifyCompactIntent(intent, binding) : given !== exact())) return snap.retryPreview(stale, "plan-changed");
+  if (review ? !intentDateCurrent(review.date, today) || !verifyEvidenceIntent(review, binding)
+    : given != null && (intent ? !verifyCompactIntent(intent, legacy()) : given !== compactPlanToken(loaded.snapshot, legacy().options, undefined, binding.ledger, date))) {
+    return snap.retryPreview(stale, "plan-changed");
+  }
+  const canWrite = snap.archive().writesSupported();
+  if (review && !canWrite) return err("issuemd body: archive file writes are not supported on this platform; nothing written\n", 2);
+  const selected = canWrite && (dry || review) ? snap.archive().reviewedSelection(ledger) : undefined;
+  if (selected && "code" in selected) return selected;
+  if (dry && selected) capturePreviewArchive(context, selected.prepared.path, selected.prepared.sha);
   const plans: EvidencePlan[] = [];
   const notes: string[] = [];
   if (idText !== undefined) {
@@ -828,18 +840,20 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     plans.push(planned);
   } else {
     const { keepLatest, keep } = select as { keepLatest: number; keep: string[] };
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, [], () => snap.archive().reservations().archive?.frames ?? []);
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, [], () => selected?.frames ?? snap.archive().reservations().archive?.frames ?? []);
     if ("error" in all) return err(`${all.error}; nothing written\n`, all.code);
     // Loops, not `push(...x)`: one entry per open issue can exceed a call's argument limit.
     for (const plan of all.plans) plans.push(plan);
     for (const note of all.notes) notes.push(note);
   }
 
-  const snapshot = snap.archive().reuseSnapshot(ledger);
+  const snapshot = selected ?? snap.archive().reuseSnapshot(ledger);
   const evidence = planEvidenceCandidate(ledger, loaded.lines, plans, notes, date, snapshot);
-  if ("error" in evidence) return compare([]) ?? err(`${verb}: ${evidence.error}; nothing written\n`, evidence.code);
+  if ("error" in evidence) return (intent && compare([])) || err(`${verb}: ${evidence.error}; nothing written\n`, evidence.code);
   const { frames, report, candidate, restored, items } = evidence;
-  const moved = dry || intent ? evidenceMoveIntent(ledger, plans, evidence, snapshot) : [];
+  const moved = selected ? reviewedEvidenceMoveIntent(ledger, plans, evidence, selected)
+    : intent ? evidenceMoveIntent(ledger, plans, evidence, snapshot) : [];
+  if ("error" in moved) return review ? snap.retryPreview(`${verb}: ${moved.error}; re-run --dry-run\n`, "plan-changed") : err(`${verb}: ${moved.error}; nothing written\n`, 3);
   const initial = compare(moved);
   if (initial) return initial;
   const batch = idText === undefined ? evidenceBatch(items) : undefined;
@@ -850,24 +864,25 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     return { done: { ...none, meta: { ...none.meta!, extra, batchLine } } };
   }
 
-  const reservations = validateEvidenceMove(loaded, ledger, evidence, () => snap.archive().moveReservations());
+  const reservations = validateEvidenceMove(loaded, ledger, evidence, () => selected
+    ? { facts: archiveReservationFactsOf(selected.frames, selected.loadTransient, ledger.statuses.classOf), warning: "" }
+    : snap.archive().moveReservations());
   if ("code" in reservations) return reservations;
 
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   const ids = receiptIds(plans.filter((plan) => plan.runs.length > 0).map((plan) => `#${plan.id}`), json);
-  const bounded = dry ? boundedCompactIntent(date, { snapshot: loaded.snapshot, items: moved }, binding) : undefined;
-  const fallback = dry && bounded === undefined ? "note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token\n" : "";
-  const plan = given ?? bounded ?? (dry ? exact() : undefined);
+  const plan = given ?? (dry ? boundedEvidenceIntent(date, { snapshot: loaded.snapshot, items: moved }, binding) : undefined);
+  const replan = intent || review;
   return {
     change: { candidate },
     frames,
     ...(plan ? { token: { value: plan, stale } } : {}),
-    ...(intent ? { replan: { attempts: 3 } } : {}),
+    ...(replan ? { replan: { attempts: 3 } } : {}),
     gate: {
       ...(snapshot ? { reuseSnapshot: snapshot.prepared } : {}),
       archiveMoveReview: dry ? { exactGate: snap.applyToken() } : {},
-      ...(intent ? { allowPrePublishReplan: true } : {}),
-      report: (report ?? "") + reservations.warning + fallback,
+      ...(replan ? { allowPrePublishReplan: true } : {}),
+      report: (report ?? "") + reservations.warning,
       receipt: `${ids}: ${frames.length} evidence run(s) moved to ${archiveName}`,
       previewReceipt: `${ids}: move ${frames.length} evidence run(s) to ${archiveName}`,
       archiveRefusal: (reason) => ({ stderr: `issuemd body: ${reason}; nothing written\n` }),

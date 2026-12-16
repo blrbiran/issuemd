@@ -23,6 +23,7 @@ export const TOKEN_SHAPES = {
   v1: new RegExp(`^v1:${HEX64}$`),
   v2: new RegExp(`^(v2:${DATE}:)${HEX64}$`),
   v3: new RegExp(`^(v3:${DATE}:[A-Za-z0-9_-]+:)${HEX64}$`),
+  e1: new RegExp(`^(e1:${DATE}:[A-Za-z0-9_-]+:)${HEX64}$`),
   // S, then the rest of the token (possibly cut short or malformed: the id masks it whole).
   unchanged: /^([0-9a-f]{16,})-(.+)$/,
 };
@@ -31,6 +32,7 @@ export const TOKEN_SHAPES = {
 // base64url character, so a longer hash is never cut into a token.
 const V2_TEXT = new RegExp(`(?<![A-Za-z0-9_-])(v2:${DATE}:)${HEX64}(?![0-9a-f])`, "g");
 const V3_TEXT = new RegExp(`(?<![A-Za-z0-9_-])(v3:${DATE}:[A-Za-z0-9_-]+:)${HEX64}(?![0-9a-f])`, "g");
+const E1_TEXT = new RegExp(`(?<![A-Za-z0-9_-])(e1:${DATE}:[A-Za-z0-9_-]+:)${HEX64}(?![0-9a-f])`, "g");
 // The identity segment is already <ID:n> when the case knows the ledger
 // (both normalizers replace identity digests first).
 const SI_TEXT = new RegExp(`(?<![0-9a-f])(${HEX16}-(?:<ID:\\d+>|${HEX16})${HEX16})(${HEX16})(?![0-9a-f])`, "g");
@@ -62,7 +64,7 @@ export function operationHasPath(argv) {
  * that apply a preview's token).
  */
 export function normalizeIdentityTokens(text, argv = []) {
-  let out = text.replace(V2_TEXT, "$1<PLAN2>").replace(V3_TEXT, "$1<PLAN3>").replace(REVIEWED_LEDGER_TEXT, "$1<EFFECT>");
+  let out = text.replace(V2_TEXT, "$1<PLAN2>").replace(V3_TEXT, "$1<PLAN3>").replace(E1_TEXT, "$1<PLAN-E1>").replace(REVIEWED_LEDGER_TEXT, "$1<EFFECT>");
   if (operationHasPath(argv)) out = out.replace(SI_TEXT, "$1<OPDIG>");
   return maskVersion(out, argv);
 }
@@ -131,6 +133,7 @@ const SHAPE_OF = [
   ["v1", TOKEN_SHAPES.v1],
   ["v2", TOKEN_SHAPES.v2],
   ["v3", TOKEN_SHAPES.v3],
+  ["e1", TOKEN_SHAPES.e1],
   // S-I whole: a bare S (content only) is never rebound.
   ["si", new RegExp(`^${HEX16}-[0-9a-f]{48}(?:-r[12]-${DATE}-${HEX64}|-r3-${DATE}-${HEX64}-[1-9]\\d{0,11}|-r4-${DATE}-${HEX64}-[1-9]\\d{0,11}-[1-9]\\d{0,11})?$`)],
 ];
@@ -156,16 +159,21 @@ export function extractToken(texts, flag, original) {
   const prefixes = TOKEN_PREFIXES[flag];
   if (!kind || !prefixes) return undefined;
   const found = new Set();
+  const successor = new Set();
   for (const text of texts) {
     if (typeof text !== "string") continue;
     for (const prefix of prefixes) {
       for (let at = text.indexOf(prefix); at >= 0; at = text.indexOf(prefix, at + 1)) {
         const value = /^[A-Za-z0-9:_-]+/.exec(text.slice(at + prefix.length))?.[0];
-        if (value && tokenKind(value) === kind) found.add(value);
+        if (!value) continue;
+        const shape = tokenKind(value);
+        if (shape === kind) found.add(value);
+        else if (flag === "--if-plan" && shape === "e1" && (kind === "v2" || kind === "v3")) successor.add(value);
       }
     }
   }
-  return found.size === 1 ? [...found][0] : undefined;
+  const selected = found.size ? found : successor;
+  return selected.size === 1 ? [...selected][0] : undefined;
 }
 
 /**

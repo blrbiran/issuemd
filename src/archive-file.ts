@@ -897,7 +897,7 @@ export function withArchiveManifestOffsets<T>(
 
 export const frameIdentityKey = ({ kind, key, sha256 }: FrameIdentity) => `${kind}\0${key}\0${sha256}`;
 
-type IdentityMeta = FrameIdentity & Pick<PhysicalFrameMeta, "line" | "end" | "heading" | "payloadBytes" | "proofTagPrefix">;
+type IdentityMeta = FrameIdentity & Pick<PhysicalFrameMeta, "line" | "end" | "heading" | "payloadBytes" | "proofTagPrefix"> & { date?: string };
 export type FrameIdentities<Entry = { meta: IdentityMeta; count?: number }> = {
   exact(kind: string, key: string, sha256: string): Readonly<Entry> | undefined;
   prefix(kind: string, key: string, sha16: string): readonly Readonly<Entry>[];
@@ -1159,8 +1159,9 @@ function scanCleanArchive<T>(raw: Buffer, project: (frame: PhysicalFrameMeta) =>
 const archiveClaimPrefix = Buffer.from("<!-- issuemd:archived ");
 
 /** A selection owns exact bytes and decodes only the payloads its planners use. */
-export function prepareArchiveForSelection(ledgerPath: string): { prepared: PreparedArchive; claimLines?: string[] } | ArchiveRefusal {
+export function prepareArchiveForSelection(ledgerPath: string): { prepared: PreparedArchive; claimLines?: string[]; loadTransient(frame: Frame): readonly string[] } | ArchiveRefusal {
   let claimLines: string[] | undefined;
+  const loaders = new WeakMap<Frame, () => readonly string[]>();
   const prepared = prepareArchiveWith(ledgerPath, (raw): ParsedArchive => {
     const markers: string[] = [];
     const physical = frameIdentityIndex<ObservedFrame>();
@@ -1172,21 +1173,26 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
         markers.push(bytes.toString("utf8", at, lf < 0 ? bytes.length : lf));
       }
       let payload: string[] | undefined;
-      return { ...frame, get payload() {
+      const decode = () => {
+        if (sha256Hex(bytes) !== frame.sha256) throw unstableArchiveRead();
+        return bytes.toString("utf8").split("\n");
+      };
+      const entry = { ...frame, get payload() {
         if (payload === undefined) {
           testStage("archive-selection-payload");
-          if (sha256Hex(bytes) !== frame.sha256) throw unstableArchiveRead();
-          payload = bytes.toString("utf8").split("\n");
+          payload = decode();
         }
         return payload;
       } };
+      loaders.set(entry, () => payload ?? decode());
+      return entry;
     }, (frame) => physical.add({ meta: observedFrameMeta(frame), count: 1 }));
     if (!scanned) return parseArchive(raw);
     materializedIdentities.set(scanned, physical);
     claimLines = markers;
     return scanned;
   });
-  return "refusal" in prepared ? prepared : { prepared, claimLines };
+  return "refusal" in prepared ? prepared : { prepared, claimLines, loadTransient: (frame) => loaders.get(frame)?.() ?? frame.payload };
 }
 
 /** Retain only identities when the rest of the write needs no historical payloads. */

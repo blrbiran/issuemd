@@ -57,14 +57,14 @@ test.skipIf(!archiveWrites)("the preview's own S-I still applies", async () => {
 });
 
 test.skipIf(!archiveWrites)("a compact v3 intent from the previous selection policy does not apply", async () => {
-  const { encodeCompactIntent, decodeCompactIntent } = await import("../../src/compact-intent.js");
+  const { encodeCompactIntent, decodeEvidenceIntent } = await import("../../src/compact-intent.js");
   const path = fixture();
   const before = readFileSync(path);
   const args = ["compact", path, "--bodies", "keep-latest=1"];
   const { plan } = JSON.parse((await run([...args, "--dry-run", "--json"])).stdout);
-  const { date, snapshot, items } = decodeCompactIntent(plan)!;
+  const { date, snapshot, items } = decodeEvidenceIntent(plan)!;
   const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 2 };
-  const old = encodeCompactIntent(date, { snapshot, items }, { ledger: ledgerIdentity(path), options });
+  const old = encodeCompactIntent(date, { snapshot, items: items! }, { ledger: ledgerIdentity(path), options });
   expect((await run([...args, "--if-plan", old])).code).toBe(4);
   expect(readFileSync(path)).toEqual(before);
 });

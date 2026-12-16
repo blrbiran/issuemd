@@ -1,5 +1,5 @@
 import { fstatSync, lstatSync } from "node:fs";
-import { frameIdentityKey, withArchivePhysicalFacts, payloadSha, type ArchivePhysicalFacts, type ArchiveWitness, type FrameIdentities, type FrameInput, type PublishedArchive } from "../archive-file.js";
+import { archiveFileFor, frameIdentityKey, withArchivePhysicalFacts, payloadSha, type ArchivePhysicalFacts, type ArchiveWitness, type FrameIdentities, type FrameInput, type PublishedArchive } from "../archive-file.js";
 import { withRegularFileNoFollow, writeAtomically } from "../io.js";
 import { digestFile } from "../sidecar-write.js";
 import { err, type CliResult } from "../cli-result.js";
@@ -117,8 +117,15 @@ export function replaceAfterArchiveFrames(context: RunContext, loaded: Loaded, c
   }
   const guard = published.verified && (dependency || reviewedMove)
     ? companionGuard(context, published.verified, dependency ? "the archive used by a retirement slot changed" : "the archive used by the reviewed move changed") : undefined;
+  const lookup = () => {
+    if (!reviewedMove || !published.verified) return undefined;
+    const location = archiveFileFor(loaded.path);
+    if ("path" in location && location.path === published.verified.path) return undefined;
+    return retryPreview(context, "issuemd: the companion archive lookup changed; re-run --dry-run\n", "plan-changed");
+  };
   let refusal: CliResult | undefined;
   const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock,
-    guard ? () => !(refusal = guard.verify()) : undefined, guard ? () => !(refusal = guard.recheck()) : undefined);
+    guard ? () => !(refusal = lookup() ?? guard.verify()) : undefined,
+    guard ? () => !(refusal = guard.recheck() ?? lookup()) : undefined);
   return refusal ? { retirementRefusal: { ...refusal, stderr: `${refusal.stderr}the ledger was not changed; an archive revision may already be present\n` } } : written;
 }

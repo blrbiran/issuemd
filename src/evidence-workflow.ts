@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CompactIntentItem } from "./compact-intent.js";
 import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from "./archive-edit-plans.js";
-import { archiveFrameHeading, frameIdentityKey, payloadSha, serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
+import { archiveFrameHeading, compatibilityFrameIdentities, frameIdentityKey, materializedFrameIdentities, payloadSha, serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
 import { clip, shellQuote } from "./cli-text.js";
 import {
   applyEvidencePlans, applyPointerRuns, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
@@ -361,6 +361,42 @@ export function evidenceMoveIntent(ledger: ReturnType<typeof parseLedger>, plans
   return result;
 }
 
+/** Bind real pointer targets and refuse to identify a reviewed envelope from duplicate physical frames. */
+export function reviewedEvidenceMoveIntent(ledger: ReturnType<typeof parseLedger>, plans: readonly EvidencePlan[], evidence: EvidenceCandidate,
+  snapshot: ReuseSnapshot): CompactIntentItem[] | { error: string } {
+  const items = evidenceMoveIntent(ledger, plans, evidence, snapshot);
+  const parsed = snapshot.prepared.current?.parsed;
+  const identities = parsed && materializedFrameIdentities(parsed);
+  for (const { key, kind, payload } of evidence.frames) {
+    const sha = payloadSha(payload);
+    const matches = identities?.prefix(kind, key, sha.slice(0, 16)) ?? [];
+    if (matches.length && (matches.length !== 1 || matches[0]!.meta.sha256 !== sha || matches[0]!.count !== 1)) {
+      return { error: `cannot prove a unique physical frame for #${key} ${sha.slice(0, 16)}` };
+    }
+  }
+  const extensions = new Map<string, ReturnType<typeof createHash>>();
+  for (const { extension } of evidence.restored) {
+    for (const line of extension?.prefix ?? []) {
+      const marker = parseArchivedMarker(line);
+      if (marker?.kind !== "evidence") continue;
+      const { id, sha16 } = marker;
+      const matches = identities?.prefix("evidence", id, sha16) ?? [];
+      if (matches.length !== 1 || matches[0]!.count !== 1 || !matches[0]!.meta.date) {
+        return { error: `cannot prove the archived reference for #${id} ${sha16}` };
+      }
+      const { sha256, heading, date } = matches[0]!.meta;
+      const hash = extensions.get(id) ?? createHash("sha256");
+      hash.update(JSON.stringify([sha256, heading, date])).update("\n");
+      extensions.set(id, hash);
+    }
+  }
+  for (const item of items) {
+    const hash = item.layout && extensions.get(item.selector);
+    if (hash) item.layout = hash.update(item.layout!).digest("hex");
+  }
+  return items;
+}
+
 export type EvidenceCandidate = {
   frames: FrameInput[];
   candidate: string[];
@@ -415,11 +451,12 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
   if (restored.some(({ pointerLine }) => !found.has(pointerLine))) return fallbackOrRefuse("an evidence pointer would not be readable; nothing moved");
   if (snapshot) {
     const afterFrames = reuseAfter(snapshot, frames);
+    const frameIndex = compatibilityFrameIdentities(afterFrames);
     const wanted = new Map(restored.map((entry) => [entry.pointerLine, entry]));
     const readBack: typeof restored = [];
     for (const plan of plans) {
       if (!plan.runs.length) continue;
-      const swaps = evidenceSwaps(parsed, plan.id, afterFrames, "compact");
+      const swaps = evidenceSwaps(parsed, plan.id, afterFrames, "compact", frameIndex);
       if ("error" in swaps) return fallbackOrRefuse(swaps.error);
       for (const swap of swaps.swaps) {
         const prior = wanted.get(swap.marker + 1);

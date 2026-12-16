@@ -161,7 +161,7 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   let out = (real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
     // Task 10d: a compact v3 intent's checksum binds the ledger's identity too.
-    .replace(/v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>");
+    .replace(/(?:v3|e1):\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>");
   // #326: `sync --expunged` now binds the archive it read (§3), so its inputs
   // segment is a witness digest the round-73 build never had, and the preview
   // JSON gains an `inputs` field. Mask that one segment and drop the additive
@@ -181,15 +181,15 @@ const tokenOf = (stderr: string) => /add (?:--confirm )?--if-unchanged (\S+)\)/.
 /** Frozen round 73 did not print the intent transport. Compare the still-supported exact gate and all effects. */
 function comparableEvidencePreview(result: CliResult, args: string[]): CliResult {
   if (args[0] !== "body" || !args.includes("--to-archive")) return result;
-  if (result.code === 2 && result.stderr.includes("--if-plan expects the v3 or v2 token")) {
-    const legacy = (text: string) => text.replace("--if-plan expects the v3 or v2 token from the preview", "--to-archive is its own mode; do not combine it with --if-plan");
+  if (result.code === 2 && result.stderr.includes("--if-plan expects the e1, v3 or v2 token")) {
+    const legacy = (text: string) => text.replace("--if-plan expects the e1, v3 or v2 token from the preview", "--to-archive is its own mode; do not combine it with --if-plan");
     return { ...result, stdout: legacy(result.stdout), stderr: legacy(result.stderr) };
   }
   if (!args.includes("--dry-run") || result.code !== 0) return result;
   const view = <T extends { plan?: string; ifUnchanged?: string; report?: string; nextCommand?: string }>(object: T) => {
     const { plan, ...rest } = object;
     if (!plan) return object;
-    expect(plan).toMatch(/^v[23]:/);
+    expect(plan).toMatch(/^e1:/);
     expect(rest.ifUnchanged).toMatch(/^[a-f0-9]{16}-[a-f0-9]{48}$/);
     if (rest.report) rest.report = rest.report.replace(`plan: ${plan}\n`, "").replace(`exact same-day alternative: --if-unchanged ${rest.ifUnchanged}\n`, "");
     if (rest.nextCommand) rest.nextCommand = rest.nextCommand.replace(`--if-plan ${plan}`, `--if-unchanged ${rest.ifUnchanged}`);
@@ -1164,14 +1164,16 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
     const bodySelection = at.includes("--bodies");
     const presentation = (result: CliResult) => {
       const reviewed = reviewedPresentation(result);
-      if (!bodySelection) return reviewed;
+      const text = JSON.stringify(reviewed).replaceAll("expects an e1, v3, v2 or v1 token", "expects a v3, v2 or v1 token");
+      if (!bodySelection) return JSON.parse(text);
       // Compare all original intent fields for every kind, plus the receipts.
       // The new evidence placement witness is pinned in plan-token-pin.test.ts.
-      return JSON.parse(JSON.stringify(reviewed).replace(
-        /(v3:\d{4}-\d{2}-\d{2}:)([A-Za-z0-9_-]+):[0-9a-f]{64}/g, (_, prefix: string, payload: string) => {
+      return JSON.parse(text.replace(
+        /(?:v3|e1)(:\d{4}-\d{2}-\d{2}:)([A-Za-z0-9_-]+):[0-9a-f]{64}/g, (_, dated: string, payload: string) => {
           const intent = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+          delete intent.effect;
           for (const item of intent.items) if (item.kind === "evidence") delete item.layout;
-          return prefix + Buffer.from(JSON.stringify(intent)).toString("base64url") + ":<CHECK>";
+          return "v3" + dated + Buffer.from(JSON.stringify(intent)).toString("base64url") + ":<CHECK>";
         }));
     };
     expect((await previews(run)).map(presentation)).toEqual(expected.map(presentation));
@@ -1225,7 +1227,7 @@ for (const [label, race] of [
       const copy = fresh("two-rounds.md");
       const at = ["compact", copy.path, "--bodies", "keep-latest=1"];
       const planned = planOf((await runner([...at, "--dry-run"])).stderr);
-      expect(planned).toMatch(/^v3:/);
+      expect(planned).toMatch(runner === run ? /^e1:/ : /^v3:/);
       let attempts = 0;
       setHook((stage) => { if (stage === "ledger-locked") race(copy.path, ++attempts); });
       try {
@@ -1317,7 +1319,7 @@ test.skipIf(noBase || !archiveWrites)("compact: a replan rechecks the v3 date wi
     process.env.ISSUEMD_TEST_DATE = "2026-12-01";
     try {
       const planned = planOf((await runner([...at, "--dry-run"])).stderr);
-      expect(planned).toMatch(/^v3:2026-12-01:/);
+      expect(planned).toMatch(runner === run ? /^e1:2026-12-01:/ : /^v3:2026-12-01:/);
       let attempts = 0;
       setHook((stage) => {
         if (stage !== "ledger-locked" || ++attempts !== 1) return;

@@ -40,7 +40,7 @@ const pair = (text: string) => {
   return { base, dirA, A, B, archiveA: join(dirA, "x.archive.md"), archiveB: join(dirB, "x.archive.md") };
 };
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
-const planOf = (stderr: string) => /plan: (v[123]:\S+)/.exec(stderr)![1]!;
+const planOf = (stderr: string) => /plan: ((?:v[123]|e1):\S+)/.exec(stderr)![1]!;
 const BOUND = "(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ";
 
 const cwd = process.cwd();

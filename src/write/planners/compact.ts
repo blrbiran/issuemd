@@ -3,15 +3,9 @@
  * sections, older review rounds and older close notes to the archive file in
  * one run; the executor publishes the frames.
  *
- * The plan token is the planner's: a v3 intent (what moves, bound to the
- * ledger's identity, the options and the manifest), or a v2/v1 whole-ledger
- * token when the intent is too large or when one is applied. Its checks stay
- * here in their old order, each a refusal: the intent's checksum, the
- * reviewed moves against the current ones, then (after the plan's own
- * refusals) the legacy token. The executor prints the token, names it in the
- * snapshot line and puts it on every result (`planToken.gatesApply`); with a
- * v3 intent it replans after a pre-publication ledger race (`replan`, the old
- * `runCompactAttempts`).
+ * Pure evidence compaction uses an e1 effect; mixed and historical plans
+ * retain the v3 intent or exact v1/v2 guard. The executor publishes under the
+ * current source/companion witness and may retry a pre-publication source race.
  */
 import { manifestRetryReason } from "../../cli-commit.js";
 import { receiptIds } from "../../cli-format.js";
@@ -20,7 +14,7 @@ import { readSetDigest } from "../../cli-preview.js";
 import { shellQuote } from "../../cli-text.js";
 import { compactPlanToken, manifestPlanToken, parsePlanToken, type Captured } from "../../body-manifest.js";
 import {
-  boundedCompactIntent, compareCompactIntent, moveConflictSummary, verifyCompactIntent, type CompactIntentChange, type DecodedCompactIntent,
+  boundedCompactIntent, boundedEvidenceIntent, changedEvidenceIntent, compareCompactIntent, moveConflictSummary, verifyCompactIntent, verifyEvidenceIntent, type CompactIntentChange, type DecodedCompactIntent, type DecodedEvidenceIntent,
 } from "../../compact-intent.js";
 import { planCompactCandidate, sectionSelector } from "../../compact-workflow.js";
 import { freedIds } from "../../drop.js";
@@ -36,6 +30,7 @@ export type CompactInput = {
   given: string | undefined;
   /** The given token decoded as a v3 intent. */
   intent: DecodedCompactIntent | undefined;
+  review: DecodedEvidenceIntent | undefined;
   sections: string[];
   keepLatest: number | undefined;
   keep: string[];
@@ -48,7 +43,8 @@ export type CompactInput = {
 };
 
 function changedCompactPlan(snap: WriteSnapshot, changed: CompactIntentChange[]): CliResult {
-  return snap.retryPreview(`issuemd compact: the reviewed move changed (${moveConflictSummary(changed)}); re-run --dry-run\n`, "plan-changed", { changed });
+  const detail = changed.length ? ` (${moveConflictSummary(changed)})` : "";
+  return snap.retryPreview(`issuemd compact: the reviewed move changed${detail}; re-run --dry-run\n`, "plan-changed", changed.length ? { changed } : {});
 }
 
 const manifestDigest = (manifest: Captured) =>
@@ -57,7 +53,8 @@ const manifestDigest = (manifest: Captured) =>
 export const planCompact: Planner<CompactInput> = (snap, input) => {
   const verb = "issuemd compact";
   const { context, file, dryRun: dry } = snap;
-  const { given, intent, sections, keepLatest, keep, noteKeep, manifest, options, json } = input;
+  const { given, intent, review, sections, keepLatest, keep, noteKeep, manifest, options, json } = input;
+  const onlyBodies = keepLatest !== undefined && sections.length === 0 && noteKeep === undefined && manifest === undefined;
   const opened = snap.source;
   const { loaded } = opened;
   const held = manifest != null ? snap.input(manifest, { compactManifest: true }) : undefined;
@@ -65,7 +62,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
   const captured = held?.manifest;
   const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
   const dates = snap.dates();
-  const date = intent?.date ?? dates.given ?? dates.today;
+  const date = review?.date ?? intent?.date ?? dates.given ?? dates.today;
   const binding = {
     ledger: snap.openedIdentityKey(),
     options: { ...options, sections: sections.map(sectionSelector) },
@@ -82,9 +79,16 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
   if (intent && !verifyCompactIntent(intent, binding)) {
     return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
   }
+  if (review && (!onlyBodies || !verifyEvidenceIntent(review, binding))) {
+    return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
+  }
+  const archive = snap.archive();
+  if (review && !archive.writesSupported()) return err("issuemd compact: archive file writes are not supported on this platform; nothing written\n", 2);
+  const selection = onlyBodies && archive.writesSupported() && (dry || review) ? archive.reviewedSelection(opened.ledger) : undefined;
+  if (selection && "code" in selection) return selection;
   const candidate = planCompactCandidate({
     opened, file, quotedFile: shellQuote(file), intent, date, dry, sections, keepLatest, keep, noteKeep, items: held?.items ?? [],
-    archive: snap.archive(),
+    archive, evidenceSnapshot: selection,
     services: { quoteTitle: shellQuoteTitle, unserialisableCriteria, criteriaMoveLines, criteriaMoveItems, closeNoteMoveLines },
   });
   const { logical, lines, frames, report, jsonItems, unchanged, snapshot, archiveSnapshot, archiveName, prove, skippedCloseNotes } = candidate;
@@ -101,18 +105,25 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
+  if (review) {
+    const changed = changedEvidenceIntent(review, logical);
+    if (changed) return changedCompactPlan(snap, changed);
+  }
   const legacyOptions = {
     ...options,
     ...(logical.some(({ layout }) => layout !== undefined) ? { pointerLayout: 2 } : {}),
     ...(keepLatest === undefined ? {} : { archive: snapshot ? [snapshot.prepared.path, snapshot.prepared.sha] : null }),
   };
   const legacy = zeroToken ?? compactPlanToken(loaded.snapshot, legacyOptions, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
-  if (given != null && !intent && given !== legacy) return snap.retryPreview(stale, "plan-changed");
-  const encoded = dry && !zeroToken ? boundedCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
+  const reviewed = review ?? intent;
+  if (given != null && !reviewed && given !== legacy) return snap.retryPreview(stale, "plan-changed");
+  const effects = { snapshot: loaded.snapshot, items: logical };
+  const encoded = dry && !zeroToken ? selection && logical.length ? boundedEvidenceIntent(date, effects, binding)
+    : boundedCompactIntent(date, effects, binding) : undefined;
   const oversized = dry && !zeroToken && encoded === undefined;
-  const token = intent ? given! : encoded ?? legacy;
+  const token = reviewed ? given! : encoded ?? legacy;
   if (oversized) report.push("note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token");
-  if (intent && intent.snapshot !== loaded.snapshot) report.push(`applied on newer bytes (preview snapshot ${intent.snapshot} → ${loaded.snapshot})`);
+  if (reviewed && reviewed.snapshot !== loaded.snapshot) report.push(`applied on newer bytes (preview snapshot ${reviewed.snapshot} → ${loaded.snapshot})`);
   const noParts = keepLatest === undefined && sections.length === 0 && manifest === undefined && noteKeep === undefined;
   if (noParts) report.push("no part selected: pass --bodies keep-latest=N, --section TITLE, --criteria-manifest FILE, or --close-notes keep-latest=N");
   const shown = report.length > 0 ? report.join("\n") + "\n" : "";
@@ -166,7 +177,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
       previewReceipt: `compact: move ${frames.length} frame(s) to ${archiveName}${ids.length ? ` (${receiptIds([...new Set(ids)], json)})` : ""}`,
       archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
       beforeLock: prove,
-      ...(intent ? { allowPrePublishReplan: true } : {}),
+      ...(reviewed ? { allowPrePublishReplan: true } : {}),
       ...(keepLatest !== undefined ? { archiveMoveReview: {} } : {}),
       beforePublish,
       // The same allowance as the three verbs: nothing is dropped.
@@ -176,7 +187,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     },
     // Already compared above (the intent, or the legacy token); the executor's compare cannot differ.
     token: { value: token, stale },
-    ...(intent ? { replan: { attempts: 3 } } : {}),
+    ...(reviewed ? { replan: { attempts: 3 } } : {}),
     archiveReceipt: { plan: token, extra: { items: jsonItems, ...skipReceipt } },
   };
 };

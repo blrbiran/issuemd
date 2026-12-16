@@ -4,7 +4,7 @@ import { prepareArchiveForSelection, readArchiveFor, type ArchiveRead } from "..
 import { foldClaims } from "../archive-check-facts.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
 import { READ_SET_PREFIX, type RunContext } from "../cli-preview.js";
-import type { CliResult } from "../cli-result.js";
+import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { readBytesNoFollow, sha256Hex } from "../io.js";
 import type { parseLedger } from "../ledger.js";
@@ -37,18 +37,25 @@ export function absentArchiveGuard(context: RunContext, path: string): NonNullab
 }
 
 /** The early reusable-frame census; final prepare still validates relied-on pointers. */
-export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = false): ReuseSnapshot | undefined {
+export function reviewedArchiveSelection(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = true): ReuseSnapshot | CliResult {
   try {
     const selection = prepareArchiveForSelection(path);
-    if ("refusal" in selection) return;
-    const { prepared, claimLines } = selection;
+    if ("refusal" in selection) return err(`issuemd: ${selection.refusal}; nothing written\n`, selection.code);
+    const { prepared, claimLines, loadTransient } = selection;
     const frames = prepared.current?.parsed.frames ?? [];
-    if (!includeAll && !frames.some(({ kind }) => kind === "evidence" || kind === "section")) return;
     function* payloadLines() {
       for (const frame of frames) yield* frame.payload;
     }
-    const claimed = foldClaims(ledger, claimLines ?? payloadLines(), frames.some(({ kind }) => kind === "close-note"), "reuse");
-    return { prepared, frames, claimed };
-  } catch { /* the final prepare reports the original archive failure */ }
-  return undefined;
+    const claimed = includeAll || frames.some(({ kind }) => kind === "evidence" || kind === "section")
+      ? foldClaims(ledger, claimLines ?? payloadLines(), frames.some(({ kind }) => kind === "close-note"), "reuse") : new Set<string>();
+    return { prepared, frames, claimed, loadTransient };
+  } catch (error) {
+    return err(`issuemd: cannot select archive frames: ${(error as Error).message}; nothing written\n`, 3);
+  }
+}
+
+export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = false): ReuseSnapshot | undefined {
+  const selection = reviewedArchiveSelection(path, ledger, includeAll);
+  return "code" in selection || (!includeAll && !selection.frames.some(({ kind }) => kind === "evidence" || kind === "section"))
+    ? undefined : selection;
 }

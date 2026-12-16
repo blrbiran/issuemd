@@ -234,7 +234,7 @@ test("reuse proof recovers a damaged old frame that becomes valid across the app
   };
   const expected = parseArchive(Buffer.concat([raw, Buffer.from(planArchiveAppend(prepared, [incoming]).text)])).frames;
   expect(expected.map(({ key }) => key)).toEqual(["2"]);
-  expect(reuseAfter({ prepared, frames: parsed.frames, claimed: new Set() }, [incoming])).toEqual(expected);
+  expect(reuseAfter({ prepared }, [incoming])).toEqual(expected);
 });
 
 // ---- header and ownership ------------------------------------------------

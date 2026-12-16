@@ -35,7 +35,12 @@ const PINNED: Record<string, string> = {
 
 test.skipIf(!archiveWrites)("plan tokens keep their bytes (close, compact, both manifest verbs)", () => {
   const child = fileURLToPath(new URL("../plan-token-pin.child.ts", import.meta.url));
-  const out = spawnSync(process.execPath, [child], { encoding: "utf8", env: { ...process.env, TZ: "UTC", ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: "2026-12-08" } });
+  const evidence = "compact: --bodies keep-latest=1";
+  const out = spawnSync(process.execPath, [child], { encoding: "utf8", env: { ...process.env, TZ: "UTC", ISSUEMD_TEST_HOOKS: "1", ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_PINNED_COMPACT_TOKEN: PINNED[evidence] } });
   expect({ status: out.status, stderr: out.status === 0 ? "" : out.stderr }).toEqual({ status: 0, stderr: "" });
-  expect(JSON.parse(out.stdout)).toEqual(PINNED);
+  const { [evidence]: current, ...rest } = JSON.parse(out.stdout);
+  const { [evidence]: previous, ...pinnedRest } = PINNED;
+  expect(previous).toMatch(/^v3:/);
+  expect(current).toMatch(/^e1:/);
+  expect(rest).toEqual(pinnedRest);
 }, 60000);

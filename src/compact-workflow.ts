@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { archiveNameOf, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
-import { compactConservation, planCriteriaBatch, planSectionCandidate, type CompactStep } from "./archive-edit-plans.js";
+import { compactConservation, planCriteriaBatch, planSectionCandidate, type CompactStep, type ReuseSnapshot } from "./archive-edit-plans.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
-import { evidenceMoveIntent, planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
+import { evidenceMoveIntent, planAllOpenEvidence, planEvidenceCandidate, reviewedEvidenceMoveIntent } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.js";
 import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration, type SkippedCloseNote } from "./compaction.js";
@@ -51,6 +51,7 @@ export function planCompactCandidate(input: {
   noteKeep: number | undefined;
   items: CriteriaManifestItem[];
   archive: ArchiveView;
+  evidenceSnapshot?: ReuseSnapshot;
   services: {
     quoteTitle: (title: string) => string;
     unserialisableCriteria: (moves: PlannedCriteriaMove[]) => string | undefined;
@@ -73,7 +74,7 @@ export function planCompactCandidate(input: {
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   let ledger = opened.ledger;
   let lines = loaded.lines;
-  const snapshot = archive.reuseSnapshot(ledger, true);
+  const snapshot = input.evidenceSnapshot ?? archive.reuseSnapshot(ledger, true);
   const archiveSnapshot: ArchiveRead | undefined = snapshot && { parsed: snapshot.prepared.current?.parsed, ...(snapshot.prepared.current ? {} : { missing: true }) };
   const criteriaArchiveReader = () => archiveSnapshot ? () => archiveSnapshot : archive.onceArchive();
   const steps: CompactStep[] = [];
@@ -146,19 +147,22 @@ export function planCompactCandidate(input: {
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
     // The options select all open issues, including owners that had no moves at preview.
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, () => archive.reservations().archive?.frames ?? []);
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, () => snapshot?.frames ?? archive.reservations().archive?.frames ?? []);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
       const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
       if ("error" in evidence) refusals.push({ line: evidence.error, code: evidence.code });
       else {
         const problem = evidence.frames.length > 0 ? conservationProblem(lines, evidence.candidate, evidence.restored) : undefined;
+        const moves = problem ? [] : input.evidenceSnapshot ? reviewedEvidenceMoveIntent(ledger, all.plans, evidence, input.evidenceSnapshot)
+          : evidenceMoveIntent(ledger, all.plans, evidence, snapshot);
         if (problem) refusals.push({ line: `bodies: conservation check failed: ${problem}`, code: 3 });
+        else if ("error" in moves) refusals.push({ line: `bodies: ${moves.error}`, code: 3 });
         else {
           if (evidence.report) report.push(evidence.report.trimEnd());
           for (const item of evidence.items) jsonItems.push({ kind: "evidence", ...item });
           if (evidence.frames.length > 0) {
-            for (const item of evidenceMoveIntent(ledger, all.plans, evidence, snapshot)) logical.push(item);
+            for (const item of moves) logical.push(item);
             steps.push({ kind: "evidence", before: lines, restored: evidence.restored });
             for (const frame of evidence.frames) frames.push(frame);
             lines = evidence.candidate;
