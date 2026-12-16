@@ -159,7 +159,7 @@ test.skipIf(!archiveWrites)("close --note-file: changed input is E132", async ()
   // and is still reported as --json ifUnchanged.
   const dry = JSON.parse((await run(["close", path, "2", "--status", "已修", "--note-file", note, "--dry-run", "--json"])).stdout);
   const token: string = dry.ifUnchanged;
-  expect(token).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
+  expect(token).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}-r1-2026-12-08-[0-9a-f]{64}$/);
   writeFileSync(note, "没复测。\n");
   const before = readFileSync(path, "utf8");
   const applied = await run(["close", path, "2", "--status", "已修", "--note-file", note, "--if-unchanged", token]);

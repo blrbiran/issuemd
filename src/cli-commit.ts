@@ -113,7 +113,6 @@ export function loadWritable(
   }
 }
 
-
 /**
  * The single write gate shared by every ledger verb.
  *
@@ -178,6 +177,7 @@ export type CommitOptions = {
     previewReceipt?: string;
     /** How the preview is applied (#242); default `--if-unchanged S[-I]`. */
     apply?: ApplyMode;
+  datedClose?: { date: string; planApply?: true }; // An ordinary close that emits a dated record or backup.
     /**
      * The close-note frame(s) this write appends. One frame gets the full
      * proof (padding stripped, history preserved); an array (a `close` batch,

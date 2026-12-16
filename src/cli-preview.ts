@@ -423,7 +423,10 @@ export function snapshotNote(context: RunContext, loaded: Loaded, apply: ApplyMo
   context.preview = apply;
   if (apply.kind === "preview-only") return `snapshot: ${loaded.snapshot} (read-only preview)\n`;
   // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
-  if (apply.kind === "if-plan") return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
+  if (apply.kind === "if-plan") {
+    if (reviewed) context.previewToken = reviewed; // The exact alternative is valid for one-shot inputs too.
+    return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;
+  }
   const token = reviewed ?? ifUnchangedToken(context, loaded.snapshot, loaded.path, currentInputs(context));
   context.previewToken = token;
   const gate = apply.kind === "confirm" ? `--confirm --if-unchanged ${token}` : `--if-unchanged ${token}`;

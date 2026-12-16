@@ -8,14 +8,15 @@
  */
 import { writeFileSync } from "node:fs";
 import {
-  archivePointersAfterPublishing, gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost,
+  gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost,
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, renderArchiveReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
 import { guardRefusal, lenientGate, plannedReviewRefusal, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { isLocalReview, retryPreview } from "../cli-token.js";
-import { reviewLedgerEffect, reviewedEffectChanged } from "./reviewed-ledger.js";
+import { reviewDatedClose, reviewLedgerEffect, reviewedEffectChanged, reviewedRoundExtra } from "./reviewed-ledger.js";
+import { gateArchiveCandidate, prepareArchiveForFrames } from "./archive-plan.js";
 import { localAppendEffect, type TailAppendScope } from "./local-append-effect.js";
 import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, terminate, type EditSource, type Loaded } from "../edit-plan.js";
@@ -26,8 +27,8 @@ import { unifiedDiff } from "../write.js";
 import { joinDocument, testStage, writeAtomically } from "../io.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import {
-  archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, prepareArchiveForPublish, publishFrames,
-  type FrameInput, type PreparedPublication, type PublishedArchive, type PublishedFrame,
+  archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, publishFrames,
+  type FrameInput, type PreparedPublication, type ArchiveRefusal, type PublishedArchive, type PublishedFrame,
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { targetPublicationGuards } from "./target-dependency.js";
@@ -55,7 +56,7 @@ export function executeWrite<I extends PlannerInput>(
   const guarded = guardRefusal(policy, context, file, dryRun);
   if (guarded) return guarded;
   const reviewed = context.gate?.reviewedEffect;
-  if (reviewed && !policy.reviewedLedger) return reviewedEffectChanged(context);
+  if (reviewed && !policy.reviewedLedger && !(policy.reviewedDate && reviewed.version === "r1")) return reviewedEffectChanged(context);
   if (policy.readSet) context.readSet = policy.readSet;
   // `--if-unchanged` comes from context.gate, which cli.ts sets after
   // validating the token (it keeps the ledger part, and the full token is
@@ -102,6 +103,11 @@ function writeOnce<I extends PlannerInput>(
   // Check the declared destructive effect and the read set before publishing.
   const refusal = plannedReviewRefusal(plan, context, file, dryRun) ?? readSetRefusal(context, dryRun && !policy.plannedArchiveRead);
   if (refusal) return { result: wrap(refusal) };
+  if (policy.reviewedDate) {
+    const gate = context.gate;
+    const dated = !ungated(plan) && plan.gate.datedClose;
+    if (gate?.reviewedEffect ? !dated : !dryRun && gate?.identity != null && dated) return { result: reviewedEffectChanged(context) };
+  }
   return { result: commitPlan(context, file, dryRun, policy, snap, plan, wrap), ...(plan.replan ? { replan: plan.replan } : {}) };
 }
 
@@ -183,7 +189,8 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     : result;
   // A planner-made token is printed in the planner's report, so a successful
   // gated preview carries it; `meta.plan` goes last, after `finish` (spec §6.5).
-  const shown = (result: CliResult): CliResult => dryRun && plan.token && result.code === 0 && result.meta
+  const shown = (result: CliResult): CliResult => dryRun && plan.token && result.code === 0 && result.meta &&
+    !(plan.gate.datedClose && plan.frames && context.preview?.kind === "if-unchanged")
     ? { ...result, meta: { ...result.meta, plan: plan.token.value } }
     : result;
   if (plan.frames) {
@@ -290,10 +297,12 @@ function commitLedgerOnly(
   if ("code" in gated) return local ? reviewedEffectChanged(context) : gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
   const effect = localAppend && !options.writeWarnings?.length ? localAppendEffect(source, gated, localAppend, context.gate?.reviewedEffect) : undefined;
-  const reviewed = reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate, effect);
+  const dated = reviewDatedClose(context, loaded, content, dryRun, options.datedClose);
+  if ("code" in dated) return dated;
+  const reviewed = dated.token ?? reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate, effect);
   if (reviewed != null && typeof reviewed !== "string") return reviewed;
   const { receipt, writeWarnings = [] } = options;
-  const extra = context.gate?.reviewedEffect?.version === "r3" && effect?.rebased ? { ...options.extra, roundSeq: effect.rebased.seq } : options.extra;
+  const extra = reviewedRoundExtra(context.gate, effect, options.extra);
   const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings], extra };
   if (dryRun) {
     const diff = ledgerDiff(file, loaded, newLines, options.previewInsertions);
@@ -430,27 +439,7 @@ function commitUngated(context: RunContext, file: string, source: EditSource, ca
   return applied(loaded, content, receiptLine, { receipt, report, warnings: [] }, (unchanged ? "(no changes)\n\n" : "") + report);
 }
 
-function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | "lines" | "normalized">, before: Diagnostic[], candidate: string[], frames: FrameInput[], options: CommitOptions = {}) {
-  return gateCandidate(file, loaded, before, candidate, {
-    ...options,
-    archivedMarkers: { ...options.archivedMarkers, intoFrames: [...(options.archivedMarkers?.intoFrames ?? []), ...frames.map((frame) => frame.payload)] },
-  });
-}
-
-function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], options: CommitWithArchiveOptions) {
-  const checkedSection = options.retirement?.mode === "retire" && options.retirementArchive
-    ? { ...options.retirement.identity, witness: options.retirementArchive.witness } : undefined;
-  return prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), selected: options.reuseSnapshot, frames, checkedSection });
-}
-
-/**
- * The frame commit branch (moved verbatim from cli-commit.ts
- * `commitWithArchive`, round 73): a write that also publishes frames to the
- * archive file (round 36 spec §4). The ledger passes the same gate; then,
- * under one lock: re-read the ledger bytes (B4), publish and verify the
- * frames, and only then replace the ledger. A crash anywhere leaves either
- * nothing, or frames the next run of the same command finds and reuses.
- */
+/** Publish verified companion frames under the source lock before replacing the ledger. */
 function commitWithFrames(
   context: RunContext,
   file: string,
@@ -477,12 +466,13 @@ function commitWithFrames(
   // No `extra` on this branch's results.
   const meta = { receipt, previewReceipt: options.previewReceipt, report, warnings: [...introducedWarnings, ...writeWarnings] };
   const source = joinDocument(loaded.lines, loaded.doc);
-  let prepared: ReturnType<typeof prepareArchiveForPublish>;
+  const reviewDates = options.datedClose != null && (dryRun || !!context.gate?.reviewedEffect || !!options.datedClose.planApply);
+  let prepared: PreparedPublication | ArchiveRefusal;
   let parsed: ReturnType<typeof parseLedger>;
   try {
     if (options.reuseSnapshot) testStage("archive-reuse-selected");
     parsed = loaded.serialized?.content === source ? loaded.serialized.parsed : parseLedger(source);
-    prepared = prepareArchiveForFrames(loaded.path, parsed, frames, options);
+    prepared = prepareArchiveForFrames(loaded.path, parsed, frames, options, reviewDates);
   } catch (error) {
     return { result: writeFailure(file, error) };
   }
@@ -490,7 +480,9 @@ function commitWithFrames(
   const notes = prepared.notes.join("");
   const archiveSnapshot = `archive: ${prepared.name} ${prepared.sha === "absent" ? "absent" : `sha256 ${prepared.sha.slice(0, 16)}`}\n`;
   const unchangedLedger = gated.unchanged;
-  const append = planArchiveAppend(prepared, frames);
+  const append = planArchiveAppend(prepared, frames, reviewDates);
+  const dated = reviewDatedClose(context, loaded, content, dryRun, options.datedClose, append);
+  if ("code" in dated) return { result: dated };
 
   if (dryRun) {
     const refusal = options.beforePublish?.(loaded.lines, newLines);
@@ -498,8 +490,10 @@ function commitWithFrames(
     const diff = ledgerDiff(file, loaded, newLines);
     const tail = options.archiveSummary ? archiveFrameSummary(prepared, frames, append.described) : archiveTailDiff(prepared, append);
     const shown = (diff + tail) || "(no changes)\n";
+    const apply = dated.preferSnapshot ? undefined : options.apply;
+    if (dated.preferSnapshot && options.apply?.kind === "if-plan") meta.report = report?.replace(`plan: ${options.apply.token}\n`, "");
     return {
-      result: previewed(loaded, shown, shown, (report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, options.apply),
+      result: previewed(loaded, shown, shown, (meta.report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, apply, dated.token),
         options.previewPointerLines ? { ...meta, extra: { pointers: previewEvidencePointers(parsed, gated.parsed) } } : meta),
       preview: { name: prepared.name, created: !prepared.current, frames: append.described },
     };

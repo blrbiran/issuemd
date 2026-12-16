@@ -54,6 +54,7 @@ type OpenCloseOptions = {
   receipt: string;
   previewReceipt: string;
   apply?: ApplyMode;
+  datedClose?: { date: string; planApply?: true };
   archivedMarkers?: MarkerAllowance & { warn?: string };
 };
 
@@ -686,6 +687,7 @@ export function planOpenClose(input: {
     // preservation check; only an actual note needs the appended-frame proof.
     ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),
     ...(itemsFrame ? { appendedItems: { id: idText, lines: itemsFrame } } : {}),
+    ...(frame || itemsFrame || noteFrame ? { datedClose: { date: closeDate, ...(v["if-plan"] ? { planApply: true as const } : {}) } } : {}),
     ...(inferred.length > 1 ? { validateCandidate: (candidate: ReturnType<typeof parseLedger>) =>
       criteriaRecordLanded(candidate, idText, criteria.trim(), inferred) ? undefined
         : err(`issuemd close: #${idText}'s explicit criteria record did not land; nothing written\n`, 3) } : {}),

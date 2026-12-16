@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { explicitReviewRoundKey } from "../compaction.js";
+import { bodyContentEnd } from "../cli-shared.js";
 import type { ParsedIfUnchanged } from "../cli-token.js";
 import { diagnosticsBeyond } from "../diagnostic-key.js";
 import { bodyBlocksFor } from "../document-index.js";
@@ -10,6 +11,7 @@ import { bodyLabels, labelName, padBlock } from "../ledger-edit.js";
 import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
 import { isCalendarDate } from "../body-manifest.js";
 import { maxStampSeq, stampLine, stripSeqStamp, visibleStamp } from "../round-stamps.js";
+import { reviewBoundaryVisibility } from "./review-note.js";
 
 /** The planner proposes the lines after this 1-based source line. Not proof. */
 export type TailAppendScope = { id: string; at: number; lines: readonly string[]; site?: "review-note"; exactOnly?: true };
@@ -51,7 +53,9 @@ function visibleInsertion(ledger: Ledger, at: number, lines: readonly string[]):
 }
 
 type RebasedEffect = { bytes: number; effect: string; seq: number };
-export type LocalAppendEffect = { exact?: string; rebased?: RebasedEffect };
+type TwoSiteEffect = { prefixLines: number; tailLines: number; effect: string; seq: number };
+export type LocalAppendEffect = { exact?: string; rebased?: RebasedEffect; twoSite?: TwoSiteEffect };
+type Review = NonNullable<ParsedIfUnchanged["reviewedEffect"]>;
 
 function explicitHead(line: string) {
   const stamp = visibleStamp(line);
@@ -72,8 +76,11 @@ function detachedHistory(ledger: Ledger, id: string) {
     lostRecordLines(ledger).some((loss) => (loss.kind === "body" || loss.kind === "evidence") && lostRecordOwner(loss) === id);
 }
 
-/** Both sites admit only complete, generated, distinct and contiguous rounds. */
-function proveRounds(baseline: string[], lines: readonly string[], pending: NonNullable<ReturnType<typeof explicitHead>>) {
+type RoundHead = NonNullable<ReturnType<typeof explicitHead>>;
+
+/** Validate one shared label/round namespace and a continuous set of commits,
+ * regardless of how the eligible rounds are physically arranged. */
+function followingSequence(baseline: string[], heads: readonly RoundHead[], pending: RoundHead): number | undefined {
   const labels = new Set<string>();
   const rounds = new Set<string>();
   for (const { label } of bodyLabels(baseline, 1, baseline.length)) {
@@ -81,19 +88,16 @@ function proveRounds(baseline: string[], lines: readonly string[], pending: NonN
     const round = explicitReviewRoundKey(label);
     if (round !== undefined) rounds.add(round);
   }
-  let seq = maxStampSeq(baseline);
-  const heads: { at: number; hasText: boolean }[] = [];
-  for (const [index, line] of lines.entries()) {
-    if (!/^\s*\*\*/u.test(line) && !visibleStamp(line)) continue;
-    const head = explicitHead(line);
-    if (!head || (index !== 0 && lines[index - 1] !== "") || head.stamp.seq !== seq + 1 || labels.has(head.label) || rounds.has(head.round)) return;
-    seq = head.stamp.seq;
-    labels.add(head.label);
-    rounds.add(head.round);
-    heads.push({ at: index, hasText: head.hasText });
+  const base = maxStampSeq(baseline);
+  const seen = new Set<number>();
+  for (const { label, round, stamp } of heads) {
+    if (labels.has(label) || rounds.has(round) || seen.has(stamp.seq) || stamp.seq <= base || stamp.seq > base + heads.length) return;
+    labels.add(label);
+    rounds.add(round);
+    seen.add(stamp.seq);
   }
-  if (labels.has(pending.label) || rounds.has(pending.round) || pending.stamp.seq !== seq + 1) return;
-  return heads;
+  const next = base + heads.length + 1;
+  if (!labels.has(pending.label) && !rounds.has(pending.round) && pending.stamp.seq === next) return next;
 }
 
 /** The original reviewed tail preimage and prefix offset remain stable. */
@@ -103,7 +107,6 @@ function rebasableEffect(ledger: Ledger, id: string, heading: number, body: stri
   if (start !== 1 || inserted[0] !== "" || !inserted.at(-1)?.trim()) return;
   const pending = explicitHead(inserted[start]!);
   if (!pending || inserted.slice(start + 1).some((line) => /^\s*\*\*/u.test(line) || visibleStamp(line))) return;
-  if (detachedHistory(ledger, id)) return;
 
   let prefixCount = body.length;
   if (baselineBytes !== undefined) {
@@ -117,9 +120,9 @@ function rebasableEffect(ledger: Ledger, id: string, heading: number, body: stri
   }
   const prefix = body.slice(0, prefixCount);
   const suffix = body.slice(prefixCount);
-  if (suffix.length > 0 && (suffix[0] !== "" || !explicitHead(suffix[1] ?? "") ||
-      !visibleInsertion(ledger, heading - 1 + prefixCount, suffix))) return;
-  if (!proveRounds(prefix, suffix, pending)) return;
+  if (suffix.length > 0 && (suffix[0] !== "" || !explicitHead(suffix[1] ?? ""))) return;
+  const heads = projectRun(ledger, heading - 1 + prefixCount, suffix, prefix.at(-1), afterSeam[0], true);
+  if (!heads || followingSequence(prefix, heads, pending) == null) return;
   const prefixText = prefix.join(eol);
   const bytes = Buffer.byteLength(prefixText);
   const sha = createHash("sha256").update(prefixText, "utf8").digest("hex");
@@ -146,25 +149,71 @@ function criteriaReviewEffect(ledger: Ledger, id: string, heading: number, befor
   if (baselineBytes !== undefined && baselineBytes !== bytes) return;
   const prefix = beforeSite.slice(0, count);
   const run = beforeSite.slice(count);
-  if (run.length && !visibleInsertion(ledger, heading - 1 + count, run)) return;
-  const heads = proveRounds([...prefix, ...afterSite], run, pending);
-  if (!heads || (run.length > 0 && heads.length === 0)) return;
-  // Reconstruct the possible insertion history using the same lexical padding
-  // as the writer; do not strip pre-existing blank lines or accept stray text.
-  let offset = 0;
-  let left = prefix.at(-1);
-  for (const [index, head] of heads.entries()) {
-    const block = run.slice(head.at, heads[index + 1]?.at);
-    if (!head.hasText && !block.slice(1).some((line) => line.trim())) return;
-    const padded = padBlock(block, left, criteria);
-    if (padded.some((line, part) => run[offset + part] !== line)) return;
-    offset += padded.length;
-    left = padded.at(-1);
-  }
-  if (offset !== run.length) return;
+  const heads = projectRun(ledger, heading - 1 + count, run, prefix.at(-1)!, criteria);
+  if (!heads || followingSequence([...prefix, ...afterSite], heads, pending) == null) return;
   const sha = createHash("sha256").update(prefix.join(eol), "utf8").digest("hex");
   return { bytes, seq: pending.stamp.seq,
     effect: JSON.stringify(["narrow:before-criteria", id, row, format, sha, afterSite, [pending.stripped, ...note.slice(1)], pending.stamp.date]) };
+}
+
+/** A run must be the concatenation of complete, correctly padded insertions
+ * at one seam. The order of two physical runs is not their commit order. */
+function projectRun(ledger: Ledger, at: number, run: string[], left: string | undefined, right: string | undefined, allowEmptyHead = false): RoundHead[] | undefined {
+  const heads: { index: number; head: RoundHead }[] = [];
+  if (!run.length) return [];
+  if (!visibleInsertion(ledger, at, run)) return;
+  for (const [index, line] of run.entries()) {
+    if (!/^\s*\*\*/u.test(line) && !visibleStamp(line)) continue;
+    const head = explicitHead(line);
+    if (!head || head.stamp.seq <= (heads.at(-1)?.head.stamp.seq ?? 0)) return;
+    heads.push({ index, head });
+  }
+  let verified = 0;
+  for (const [index, { index: from, head }] of heads.entries()) {
+    const block = run.slice(from, heads[index + 1]?.index);
+    // A body append can land a label alone; narrow requires actual note text.
+    if (!allowEmptyHead && !head.hasText && !block.slice(1).some((line) => line.trim())) return;
+    const padded = padBlock(block, left, right);
+    if (padded.some((line, part) => line !== run[verified + part])) return;
+    verified += padded.length;
+    left = padded.at(-1);
+  }
+  if (verified === run.length) return heads.map(({ head }) => head);
+}
+
+function twoSiteEffect(ledger: Ledger, id: string, body: { line: number; end: number }, original: string[],
+  criteria: number, tail: number, at: number, inserted: readonly string[], site: TailAppendScope["site"],
+  row: string, format: unknown, reviewed: Extract<Review, { version: "r4" }> | undefined): TwoSiteEffect | undefined {
+  const start = body.line - 1;
+  // If a tail insertion would create a right separator, that separator on
+  // rebase is indistinguishable from an original blank. Do not certify it.
+  const afterTail = ledger.lines[start + tail];
+  if (criteria <= 0 || criteria >= tail || (afterTail != null && afterTail.trim() !== "") ||
+      at !== start + (site ? criteria : tail)) return;
+  const prefixLines = reviewed?.prefixLines ?? criteria;
+  const tailLines = reviewed?.tailLines ?? tail - criteria;
+  const fixedTail = criteria + tailLines;
+  if (prefixLines > criteria || fixedTail > tail || !original[fixedTail - 1]?.trim()) return;
+
+  const fixedPrefix = original.slice(0, prefixLines);
+  const fixedCriteria = original.slice(criteria, fixedTail);
+  const edge = original.slice(tail);
+  const projected = [...fixedPrefix, ...fixedCriteria, ...edge];
+  if (reviewed && reviewBoundaryVisibility(projected, 0, projected.length, prefixLines) !== "visible") return;
+  const first = projectRun(ledger, start + prefixLines, original.slice(prefixLines, criteria), fixedPrefix.at(-1), fixedCriteria[0]);
+  const last = projectRun(ledger, start + fixedTail, original.slice(fixedTail, tail), fixedCriteria.at(-1), afterTail, true);
+  if (!first || !last) return;
+  const left = inserted[0] === "" ? 1 : 0;
+  const draft = inserted.slice(left, inserted.at(-1) === "" ? -1 : undefined);
+  const pending = explicitHead(draft[0] ?? "");
+  if (!pending || draft.slice(1).some((line) => /^\s*\*\*/u.test(line) || visibleStamp(line))) return;
+  const match = padBlock(draft, ledger.lines[at - 1], ledger.lines[at]);
+  if (match.length !== inserted.length || match.some((line, index) => line !== inserted[index])) return;
+
+  const seq = followingSequence(projected, [...first, ...last], pending);
+  if (seq == null) return;
+  return { prefixLines, tailLines, seq,
+    effect: JSON.stringify([site ? "before-criteria" : "tail", id, row, format, projected, [pending.stripped, ...draft.slice(1)], pending.stamp.date]) };
 }
 
 /** Prove a single insertion against the finished, serialized ledger. */
@@ -204,26 +253,43 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
   const row = loaded.lines[before.row.line - 1]!;
   const bodyLines = loaded.lines.slice(before.body.line - 1, before.body.end);
   const format = [doc.bom, doc.eol, doc.finalNewline];
-  const canRebase = !exactOnly && (!reviewed || reviewed.version === "r3") && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
+  let hasDetachedHistory: boolean | undefined;
+  const detached = () => hasDetachedHistory ??= detachedHistory(ledger, id);
+  const canRebase = !exactOnly && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
+  const paired = canRebase && tailSeamSafe && (!reviewed || reviewed.version === "r4") &&
+    explicitHead(lines[lines[0] === "" ? 1 : 0] ?? "") != null;
+  const criteria = site || paired ? [...bodyLabels(bodyLines, 1, bodyLines.length)].filter(({ label }) => isCanonicalCriteriaLabel(label)) : [];
+  const criterion = criteria.length === 1 ? criteria[0]!.line - 1 : undefined;
+  const criterionLine = criterion == null ? undefined : before.body.line + criterion;
+  const visibleCriteria = criterion != null && criterionLine != null && bodyLines[criterion]?.startsWith("**") &&
+    ledger.visible.has(criterionLine) && final.parsed.visible.has(advance(criterionLine)) &&
+    reviewBoundaryVisibility(loaded.lines, before.body.line - 1, before.body.end, criterionLine - 1) === "visible" &&
+    reviewBoundaryVisibility(final.parsed.lines, after.body.line - 1, after.body.end, advance(criterionLine) - 1) === "visible";
+  if (paired && visibleCriteria && !detached()) {
+    const tail = bodyContentEnd(loaded.lines, before.body.line, before.body.end) - before.body.line + 1;
+    const twoSite = twoSiteEffect(ledger, id, before.body, bodyLines, criterion, tail, at, lines, site, row, format,
+      reviewed?.version === "r4" ? reviewed : undefined);
+    if (twoSite) return { twoSite };
+  }
+  if (reviewed?.version === "r4") return;
+  const single = canRebase && (!reviewed || reviewed.version === "r3");
   const left = loaded.lines.slice(before.body.line - 1, at);
   const right = loaded.lines.slice(at, before.body.end);
   const oldBytes = reviewed?.version === "r3" ? reviewed.prefixBytes : undefined;
   const exact = JSON.stringify([id, ...format, row, bodyLines.join(doc.eol), Buffer.byteLength(oldText.slice(heading, end)), insertion]);
-  const tail = () => tailSeamSafe ? rebasableEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
+  const tail = () => single && tailSeamSafe && !detached() ? rebasableEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
   if (site === "review-note") {
-    if (detachedHistory(ledger, id)) return;
-    const criteria = [...bodyLabels(bodyLines, 1, bodyLines.length)].filter(({ label }) => isCanonicalCriteriaLabel(label));
+    if (detached()) return;
     if (criteria.length === 0) {
       if (!tailSeamSafe || right.some((line) => line.trim() !== "")) return;
-      const rebased = canRebase ? tail() : undefined;
+      const rebased = tail();
       return { exact: JSON.stringify(["narrow:tail", exact]),
         ...(rebased ? { rebased: { ...rebased, effect: JSON.stringify(["narrow:tail", rebased.effect]) } } : {}) };
     }
-    if (criteria.length !== 1 || criteria[0]!.line + before.body.line - 1 !== at + 1 || !right[0]?.startsWith("**") ||
-      !ledger.visible.has(at + 1) || !final.parsed.visible.has(at + lines.length + 1)) return;
-    const rebased = canRebase ? criteriaReviewEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
+    if (!visibleCriteria || criterionLine !== at + 1) return;
+    const rebased = single ? criteriaReviewEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
     return { exact: JSON.stringify(["narrow:before-criteria", exact]), ...(rebased ? { rebased } : {}) };
   }
-  const rebased = canRebase ? tail() : undefined;
+  const rebased = tail();
   return { exact, ...(rebased ? { rebased } : {}) };
 }

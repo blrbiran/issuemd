@@ -46,6 +46,17 @@ export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNot
   return { lines: payload, ...(first ? { authorLabel: first.label } : {}), ...(copiedStamp ? { copiedStamp: true } : {}) };
 }
 
+/** The first column of a logical label is not necessarily visible Markdown. */
+export function reviewBoundaryVisibility(lines: string[], from: number, to: number, at: number): "visible" | "inline-code" | "hidden" {
+  const { fenced, comments, rawHtml } = archiveMasks(lines);
+  const hidden = (index: number) => !!(fenced[index] || comments[index] || rawHtml[index]);
+  if (hidden(at)) return "hidden";
+  const body = lines.slice(from, to);
+  if (!body.some((line) => line.includes("`"))) return "visible";
+  const spans = inlineCodeRangesInDocument(body, body.map((_, index) => hidden(from + index)));
+  return spans.get(at - from)?.[0]?.[0] === 0 ? "inline-code" : "visible";
+}
+
 export function insertNarrowReviewNote(
   lines: string[], block: { line: number; end: number }, draft: ReviewNoteDraft,
   reviewOnly: boolean, today: () => string, next: Parameters<typeof stampWrittenRound>[3],
@@ -54,16 +65,8 @@ export function insertNarrowReviewNote(
   const body = lines.slice(block.line - 1, block.end);
   const labels = [...bodyLabels(body, 1, body.length)];
   const canonical = labels.find(({ label }) => isCanonicalCriteriaLabel(label));
-  if (reviewOnly && canonical && body.some((line) => line.includes("`"))) {
-    const { fenced, comments, rawHtml } = archiveMasks(lines);
-    const masked = body.map((_, index) => {
-      const at = block.line - 1 + index;
-      return !!(fenced[at] || comments[at] || rawHtml[at]);
-    });
-    const spans = inlineCodeRangesInDocument(body, masked);
-    if (spans.get(canonical.line - 1)?.[0]?.[0] === 0) {
-      return err("issuemd narrow: the criteria label starts inside a multiline inline code span; no note inserted\n", 2);
-    }
+  if (reviewOnly && canonical && reviewBoundaryVisibility(lines, block.line - 1, block.end, block.line + canonical.line - 2) === "inline-code") {
+    return err("issuemd narrow: the criteria label starts inside a multiline inline code span; no note inserted\n", 2);
   }
   if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
   const used = new Set(labels.map(({ label }) => label));

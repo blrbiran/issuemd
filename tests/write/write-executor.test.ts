@@ -92,6 +92,12 @@ function fresh(name: string) {
 
 /** Adapt the explicitly changed human views, leaving tokens, diffs and file effects in the comparison. */
 function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResult {
+  // Dated close previews now carry an r1 effect suffix. Only this intentional
+  // addition is projected away; each executable is applied with its own token.
+  const closeDateSuffix = result.code === 0 && ((result.meta?.dryRun && /^next: issuemd close /m.test(result.stderr)) ||
+    (/^\{"ok":true,"code":0,"command":"close",/u.test(result.stdout) && /"dryRun":true/u.test(result.stdout)))
+    ? /(\b[0-9a-f]{16}-[0-9a-f]{48})-r1-2026-12-08-[0-9a-f]{64}\b/g : undefined;
+  const closeToken = (text: string) => closeDateSuffix ? text.replace(closeDateSuffix, "$1") : text;
   const message = (text: string) => (criteriaWipe
     ? text.replace(/^warning: #\d+[a-z]? loses text in \*\*验收判据\*\* \(emptied\)\n/gm, "")
       .replace(/(removed \d+ of \d+ criteria items) with \*\*验收判据\*\* \(\d+ lines, \d+ bytes\)/g, "$1") : text)
@@ -116,6 +122,9 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
   const view = ({ conflict, pointers, ...body }: Record<string, unknown>): Record<string, unknown> => {
     if (conflict !== undefined) expect(conflict).toMatchObject({ kind: "duplicate-label", label: expect.any(String) });
     if (pointers !== undefined) expect(Array.isArray(pointers)).toBe(true);
+    // The base only reported an alternate snapshot on this v2 path if it read inputs.
+    if (closeDateSuffix && typeof body.ifUnchanged === "string" && body.ifUnchanged.slice(33, 49) === "e3b0c44298fc1c14" &&
+        closeToken(body.ifUnchanged) !== body.ifUnchanged && typeof body.nextCommand === "string" && body.nextCommand.includes(" --if-plan ")) delete body.ifUnchanged;
     const { pointers: nestedPointers, ...extra } = (body.extra ?? {}) as Record<string, unknown>;
     if (nestedPointers !== undefined) expect(Array.isArray(nestedPointers)).toBe(true);
     return {
@@ -123,6 +132,8 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
       ...(Array.isArray(body.items) ? { items: withoutRetained(body.items) } : {}),
       ...(Array.isArray(extra.items) ? { extra: { ...extra, items: withoutRetained(extra.items) } } : {}),
       ...(typeof body.receipt === "string" ? { receipt: normalizePreviewReceipt(body.receipt, body.diff, body.noChanges) } : {}),
+      ...(typeof body.ifUnchanged === "string" ? { ifUnchanged: closeToken(body.ifUnchanged) } : {}),
+      ...(typeof body.nextCommand === "string" ? { nextCommand: closeToken(body.nextCommand) } : {}),
       ...(typeof body.report === "string" ? { report: message(body.report) } : {}),
       ...(typeof body.error === "string" ? { error: message(body.error) } : {}),
       ...(Array.isArray(body.warnings) ? { warnings: body.warnings
@@ -135,7 +146,7 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     ? message(JSON.stringify(view(JSON.parse(result.stdout)))) + "\n" : message(result.stdout);
   const { meta, ...rest } = result;
   const comparableMeta = meta && view(meta as Record<string, unknown>);
-  return { ...rest, stdout, stderr: message(result.stderr), ...(comparableMeta && Object.keys(comparableMeta).length ? { meta: comparableMeta } : {}) };
+  return { ...rest, stdout: closeToken(stdout), stderr: closeToken(message(result.stderr)), ...(comparableMeta && Object.keys(comparableMeta).length ? { meta: comparableMeta } : {}) };
 }
 
 /** Replace what differs between two temp copies: the directory and the ledger identity digest. */

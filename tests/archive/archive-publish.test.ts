@@ -55,6 +55,25 @@ test("create: header + frame, ledger mode, no tmp left, read back", () => {
   expect("frames" in result && result.frames[0]).toMatchObject({ key: "1", sha256: payloadSha(["", "**现象**：散文"]), lines: 2, appended: true });
 });
 
+test("dated archive selection distinguishes historical reuse, interrupted replay, and ambiguous duplicates", () => {
+  const next = { ...body("1", ["same body"]), date: "2026-12-15" };
+  const earlier = { ...next, date: "2026-12-14" };
+  const select = (raw?: string) => {
+    const { ledger } = setup(raw);
+    const prepared = prepareArchiveForPublish(ledger, { reviewDates: true });
+    if ("refusal" in prepared) throw new Error(prepared.refusal);
+    return planArchiveAppend(prepared, [next], true);
+  };
+  const fresh = select();
+  const interrupted = select(text(next));
+  expect(fresh.described[0]?.appended).toBe(true);
+  expect(interrupted.described[0]?.appended).toBe(false);
+  expect(fresh.frameDates).toEqual(["2026-12-15"]);
+  expect(interrupted.frameDates).toEqual(fresh.frameDates);
+  expect(select(text(earlier)).frameDates).toEqual(["2026-12-14"]);
+  expect(select(text(earlier, next)).frameDates).toBeNull();
+});
+
 test("append: old bytes are a prefix and exactly one blank line separates frames", () => {
   const old = text(body("1", ["a"]));
   const { archivePath, ledger } = setup(old);

@@ -28,7 +28,7 @@ import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 
 function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   const input = closeBatchInput(context, rest, v);
-  const policy = "code" in input || !input.readSet ? UNGUARDED : { ...UNGUARDED, readSet: input.readSet };
+  const policy: ApplyPolicy = { ...UNGUARDED, reviewedDate: true, ...("code" in input || !input.readSet ? {} : { readSet: input.readSet }) };
   return executeWrite(context, rest[0]!, !!v["dry-run"], policy, planCloseBatch, input);
 }
 
@@ -164,7 +164,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   // Round 73: planned by write/planners/close.ts through the executor,
   // which compares the --if-plan token and wraps a 2/3 refusal as 4.
   const policy: ApplyPolicy = {
-    ...UNGUARDED,
+    ...UNGUARDED, reviewedDate: true,
     planToken: v["if-plan"] != null ? { given: v["if-plan"] } : {},
     wrapIfPlanFailure: { lead: "issuemd close: --if-plan no longer matches a safe candidate\n", already: / --if-plan no longer matches/ },
   };

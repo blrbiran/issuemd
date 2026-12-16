@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir } from "../kit.js";
+import { canonical, printedToken, tempDir } from "../kit.js";
 
 // #308/S3b: a content-only snapshot must not authorize a delete. A preview's
 // full S-I also binds the file, its inputs and the reviewed operation.
@@ -16,9 +16,9 @@ const ledger = (text = canonical) => {
 };
 const bytes = (path: string) => readFileSync(path, "utf8");
 const tokenOf = (text: string) => {
-  const full = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/.exec(text)?.[1];
-  expect(full).toBeDefined();
-  return { full: full!, bare: full!.slice(0, 16) };
+  const full = printedToken(text);
+  expect(full).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}/u);
+  return { full, bare: full.slice(0, 16) };
 };
 
 test("body --drop-block refuses a bare content snapshot and accepts the preview's S-I", async () => {

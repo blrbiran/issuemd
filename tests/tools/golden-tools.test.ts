@@ -425,12 +425,14 @@ describe("normalizeIdentityTokens", () => {
     expect(normalizeIdentityTokens(`v2:2026-12-08:${hash}0`)).toBe(`v2:2026-12-08:${hash}0`);
   });
 
-  test("r3 masks the path-bound digest but preserves the reviewed prefix length", () => {
-    const guard = `9982ff0f21b60ba4-${"1".repeat(48)}`;
-    const token = `${guard}-r3-2026-12-15-${"a".repeat(64)}-303`;
-    expect(normalizeIdentityTokens(token, ["body", "x.md", "2", "--append"])).toBe(`${guard}-r3-2026-12-15-<EFFECT>-303`);
-    expect(extractToken([`(add --if-unchanged ${token})`], "--if-unchanged", token)).toBe(token);
-  });
+  for (const [version, geometry] of [["r3", "303"], ["r4", "5-19"]] as const) {
+    test(`${version} masks the path-bound digest but preserves the reviewed geometry`, () => {
+      const guard = `9982ff0f21b60ba4-${"1".repeat(48)}`;
+      const token = `${guard}-${version}-2026-12-15-${"a".repeat(64)}-${geometry}`;
+      expect(normalizeIdentityTokens(token, ["body", "x.md", "2", "--append"])).toBe(`${guard}-${version}-2026-12-15-<EFFECT>-${geometry}`);
+      expect(extractToken([`(add --if-unchanged ${token})`], "--if-unchanged", token)).toBe(token);
+    });
+  }
 
   test("masks the version of `--version` and nothing else (round 74 I7)", () => {
     expect(normalizeIdentityTokens("0.2.0 (build: $BUILD/src)\n", ["--version"])).toBe("<VERSION> (build: $BUILD/src)\n");

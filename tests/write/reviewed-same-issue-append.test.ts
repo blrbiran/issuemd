@@ -25,8 +25,8 @@ for (const [first, second] of [["A", "B"], ["B", "A"]] as const) {
     const args = { A: input(file, "A", text.A), B: input(file, "B", text.B) };
     const a = await preview(args[first]);
     const b = await preview(args[second]);
-    expect(a).toContain("-r3-");
-    expect(b).toContain("-r3-");
+    expect(a).toContain("-r4-");
+    expect(b).toContain("-r4-");
     expect((await apply(args[first], a)).code).toBe(0);
     const result = await apply(args[second], b);
     expect(result.code).toBe(0);
@@ -53,15 +53,15 @@ test("an indented bold review head cannot get a relocatable same-issue token", a
   const file = fixture(canonical);
   const one = input(file, "one", `**${label(7, "A")}**：Evidence A.\n\n- one list item`);
   const two = input(file, "two", `  **${label(8, "B")}**：Evidence B.`);
-  expect(await preview(one)).toContain("-r3-");
-  expect(await preview(two)).not.toContain("-r3-");
+  expect(await preview(one)).toContain("-r4-");
+  expect(await preview(two)).not.toMatch(/-r[34]-/);
 });
 
-test("r3 binds the exact baseline and refuses a non-append edit without changing any more bytes", async () => {
+test("a relocatable append binds the exact baseline and refuses a non-append edit without changing any more bytes", async () => {
   const file = fixture(canonical);
   const args = input(file, "round", `**${label(7, "A")}**：Evidence A.`);
   const token = await preview(args);
-  expect(token).toContain("-r3-");
+  expect(token).toContain("-r4-");
   const changed = canonical.replace("无法拖拽。", "实测不同。");
   writeFileSync(file, changed);
   expect((await apply(args, token)).code).toBe(4);
@@ -75,11 +75,11 @@ test("r3 falls back to r2 when a detached sequence source exists", async () => {
   expect(await preview(args)).toContain("-r2-");
 });
 
-test("r3 refuses a newly present stamp on a hard-break line the writer cannot generate", async () => {
+test("a relocatable append refuses a newly present stamp on a hard-break line the writer cannot generate", async () => {
   const file = fixture(canonical);
   const args = input(file, "pending", `**${label(8, "B")}**：Evidence B.`);
   const token = await preview(args);
-  expect(token).toContain("-r3-");
+  expect(token).toContain("-r4-");
   const changed = canonical.replace("\n\n### Issue 3:", `\n\n**${label(7, "A")}**：Hard break.   <!-- issuemd:seq 1 2026-12-15 -->\n\n### Issue 3:`);
   writeFileSync(file, changed);
   expect((await apply(args, token)).code).toBe(4);
@@ -90,7 +90,7 @@ for (const name of ["复核记录（第7轮 第8轮 2026-12-14）", "第9轮部�
   test(`r3 does not treat ${name} as one explicit review round`, async () => {
     const file = fixture(canonical);
     const args = input(file, "ambiguous", `**${name}**：Evidence.`);
-    expect(await preview(args)).not.toContain("-r3-");
+    expect(await preview(args)).not.toMatch(/-r[34]-/);
   });
 }
 
@@ -100,15 +100,15 @@ test("r3 falls back when the insertion would create the following separator", as
   expect(await preview(args)).toContain("-r2-");
 });
 
-test("r3 refuses when combining independently valid inputs would exceed the body limit", async () => {
+test("a relocatable append refuses when combining independently valid inputs would exceed the body limit", async () => {
   const file = fixture(canonical);
   expect((await run(["limits", file, "--body-lines", "25"])).code).toBe(0);
   const payload = (round: number, name: string) => `**${label(round, name)}**：Test.\n\n${Array.from({ length: 12 }, (_, index) => `Evidence line ${index + 1}.`).join("\n")}`;
   const a = input(file, "a", payload(7, "A"));
   const b = input(file, "b", payload(8, "B"));
   const [ta, tb] = [await preview(a), await preview(b)];
-  expect(ta).toContain("-r3-");
-  expect(tb).toContain("-r3-");
+  expect(ta).toContain("-r4-");
+  expect(tb).toContain("-r4-");
   expect((await apply(a, ta)).code).toBe(0);
   const after = readFileSync(file);
   expect((await apply(b, tb)).code).toBe(4);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { __setTestHook } from "../../src/io.js";
 import { run } from "../../src/cli.js";
 import { archiveInventory, parseLedger } from "../../src/ledger.js";
-import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
+import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32, printedToken as gateOf } from "../kit.js";
 import { fileURLToPath } from "node:url";
 import { shellWord } from "../../src/cli-preview.js";
 
@@ -30,7 +30,6 @@ const sha = (path: string) => createHash("sha256").update(readFileSync(path)).di
 const read = (path: string) => readFileSync(path, "utf8");
 const archives = (dir: string) => readdirSync(dir).filter((name) => name.endsWith(".archive.md"));
 const show = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
-const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
 
 /** #4's body gains a supplement criteria block: W264, which close refuses. */
 const withW264 = canonical.replace(
@@ -172,7 +171,7 @@ test.skipIf(!archiveWrites)("--note-file: the preview gives S-I; changed note ex
   writeFileSync(noteFile, "复核：三条一起关\n");
   const preview = JSON.parse((await run(["close", f.path, "2", "3", "4", "--note-file", noteFile, "--status", "已修", "--dry-run", "--json"])).stdout);
   expect(preview.ok).toBe(true);
-  expect(preview.ifUnchanged).toMatch(/^[0-9a-f]{16}-[0-9a-f]{48}$/);
+  expect(preview.ifUnchanged).toContain("-r1-");
   expect(preview.nextCommand).toContain(`--if-unchanged ${preview.ifUnchanged}`);
   expect(preview.plan).toBeUndefined();
   expect(preview.notes).toEqual([{ id: "2", key: "2.1" }, { id: "3", key: "3.1" }, { id: "4", key: "4.1" }]);

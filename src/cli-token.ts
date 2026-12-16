@@ -13,12 +13,13 @@ import { isCalendarDate } from "./body-manifest.js";
  */
 
 /** Bare S binds only content; the reviewed token adds identity, inputs and operation. */
-const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48})(?:-(r[123])-(\d{4}-\d{2}-\d{2})-([0-9a-f]{64})(?:-([1-9]\d{0,11}))?)?)?$/;
+const IF_UNCHANGED = /^([0-9a-f]{16})(?:-([0-9a-f]{48})(?:-(r[1-4])-(\d{4}-\d{2}-\d{2})-([0-9a-f]{64})(?:-([1-9]\d{0,11})(?:-([1-9]\d{0,11}))?)?)?)?$/;
 const IF_UNCHANGED_LEGACY = /^([0-9a-f]{16})-(?:[0-9a-f]{16}|[0-9a-f]{32})$/;
 
 export type ReviewedVersion = "r1" | "r2";
 type ReviewedEffect = { version: ReviewedVersion; date: string; hash: string }
-  | { version: "r3"; date: string; hash: string; prefixBytes: number };
+  | { version: "r3"; date: string; hash: string; prefixBytes: number }
+  | { version: "r4"; date: string; hash: string; prefixLines: number; tailLines: number };
 export type ParsedIfUnchanged = {
   ledger: string; identity?: string; inputs?: string; operation?: string; legacy?: true;
   reviewedEffect?: ReviewedEffect;
@@ -26,7 +27,7 @@ export type ParsedIfUnchanged = {
 
 export function isLocalReview(gate: ParsedIfUnchanged | undefined): boolean {
   const effect = gate?.reviewedEffect;
-  return effect?.version === "r2" || effect?.version === "r3";
+  return effect != null && effect.version !== "r1";
 }
 
 /** Both older token layouts are recognized solely to ask for another preview. */
@@ -35,13 +36,15 @@ export function parseIfUnchanged(value: string): ParsedIfUnchanged | undefined {
   if (legacy) return { ledger: legacy[1]!, legacy: true };
   const match = IF_UNCHANGED.exec(value);
   if (!match) return undefined;
-  const [, ledger, guard, version, date, hash, bytes] = match;
-  if ((date != null && !isCalendarDate(date)) || (version === "r3") !== (bytes !== undefined)) return undefined;
+  const [, ledger, guard, version, date, hash, first, second] = match;
+  if ((date != null && !isCalendarDate(date)) || (version === "r3" || version === "r4") !== (first !== undefined) ||
+      (version === "r4") !== (second !== undefined)) return undefined;
   if (guard == null) return { ledger: ledger! };
   const base = { ledger: ledger!, identity: guard.slice(0, 16), inputs: guard.slice(16, 32), operation: guard.slice(32) };
   if (date == null) return base;
+  if (version === "r4") return { ...base, reviewedEffect: { version, date, hash: hash!, prefixLines: Number(first), tailLines: Number(second) } };
   const reviewedEffect: ReviewedEffect = version === "r3"
-    ? { version, date, hash: hash!, prefixBytes: Number(bytes) }
+    ? { version, date, hash: hash!, prefixBytes: Number(first) }
     : { version: version === "r2" ? "r2" : "r1", date, hash: hash! };
   return { ...base, reviewedEffect };
 }
@@ -58,6 +61,12 @@ export function reviewedLedgerToken(guard: string, date: string, effect: string,
 export function rebasedAppendToken(guard: string, date: string, prefixBytes: number, effect: string): string {
   const prefix = `${guard}-r3-${date}`;
   return `${prefix}-${reviewedHash(`${prefix}-${prefixBytes}`, effect)}-${prefixBytes}`;
+}
+
+export function twoSiteReviewToken(guard: string, date: string, prefixLines: number, tailLines: number, effect: string): string {
+  const prefix = `${guard}-r4-${date}`;
+  const counts = `${prefixLines}-${tailLines}`;
+  return `${prefix}-${reviewedHash(`${prefix}-${counts}`, effect)}-${counts}`;
 }
 
 /**

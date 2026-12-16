@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { canonical, tempDir, archiveWrites, pinnedDate, printedToken as gateOf } from "../kit.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -22,7 +22,6 @@ const fresh = (text = canonical) => {
   return { dir, path, target: join(dir, "expunged.md") };
 };
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
-const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
 const FORGED = "0123456789abcdef";
 async function forgedInput(args: string[]) {
   const preview = await run([...args, "--dry-run", "--json"]);

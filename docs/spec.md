@@ -516,7 +516,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 - 拒绝汇总（与 `status`/`priority` 批量一致）：被拒的 id 跳过，后续 id 在不含它的候选上继续规划；stderr 逐条 `#ID: <该 id 的原拒绝文案>`，末行 `issuemd close: nothing written (k of n refused)`；退出码取被拒者中最大的；**零写入**（台账与归档文件都不动）；`--json` 信封带 `ids`。
 - 回执：`wrote FILE #1, #2, #3 closed as 已修 (snapshot …)`，各 id 的正文备份/保留行与单 id 相同。
 - 原子性边界：「全有或全无」指规划阶段的任何拒绝零写入。写入时先追加归档帧再替换台账；E130、丢锁或进程在两者之间终止时，已追加的帧留在归档里（无害），重跑同一批命令（重新预演、用新给的 `--if-unchanged`）时全部帧以 `appended:false` 复用。写入中归档文件被改动 → exit 4，文案 `the archive file changed while closing #a, #b, #c; nothing was deleted — retry the same command`，不建议 `--drop-body`；其他归档拒绝列出每个有散文正文的 id 与行数/字节，出口仍为 `--keep-body` / `--drop-body`，`--json` 带 `prose: [{id, lines, bytes, labels}]`。
-- 帧日期取应用当天（与单 id `--if-unchanged` 相同）：跨零点的预演与应用，帧日期可能不同。
+- 新写入带日期的关闭判据记录、复核或正文备份时，单号和批量 `close --dry-run` 的完整令牌绑定预演日期；应用保留此日期。复用的原帧日期不被改写，预演和应用必须选到相同的帧事实。直接关单（和原先允许裸快照的非破坏性 CAS）仍用应用日；不写日期的关单不增加日期门禁。
 
 批量可用 `--notes-manifest PATH` 或 `--notes-dir DIR` 为各 id 提供不同备注。清单格式为 `{"version":1,"items":[{"id":"3","file":"notes/3.md"}]}`，相对路径以清单所在目录为准。目录读取 `<id>.md`。每个备注 id 必须属于这次关闭，缺少备注的 id 仍关闭；有备注时须显式指定 `--status`。四种备注选项互斥。备注使用原有的 UTF-8 格式和大小限制。两种按 id 读取的方式需要平台支持安全的 no-follow 读取。应用时须传预演给出的完整 `--if-unchanged S-I`。清单字节、目录内的备注文件列表或任一备注文件有变，退出 `4`，不写台账和归档。
 

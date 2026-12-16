@@ -1035,7 +1035,7 @@ export type PreparedArchive = {
   notes: string[];
 };
 
-type PublicationArchive = Omit<ParsedArchive, "frames"> & { frames: FrameIdentity[] };
+type PublicationArchive = Omit<ParsedArchive, "frames"> & { frames: FrameIdentity[]; physicalDates?: ReadonlyMap<string, string | null> };
 type PreparedProjection<T extends PublicationArchive> = Omit<PreparedArchive, "current"> & {
   current?: Omit<NonNullable<PreparedArchive["current"]>, "parsed"> & { parsed: T };
 };
@@ -1179,9 +1179,19 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
 /** Retain only identities when the rest of the write needs no historical payloads. */
 export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1] & {
   frames?: readonly FrameInput[];
+  reviewDates?: true;
   checkedSection?: { key: string; sha256: string; witness: ArchiveWitness };
 }): PreparedPublication | ArchiveRefusal {
-  const prepared = prepareArchiveWith(ledgerPath, (raw) => scanCleanArchive(raw, frameIdentityOf) ?? scanBufferedArchive(raw, frameIdentityOf), options, true);
+  const prepared = prepareArchiveWith<PublicationArchive>(ledgerPath, (raw) => {
+    const physicalDates = options?.reviewDates ? new Map<string, string | null>() : undefined;
+    const observe: PhysicalFrameObserver | undefined = physicalDates && ((frame) => {
+      const key = frameIdentityKey(frame);
+      physicalDates.set(key, physicalDates.has(key) ? null : frame.date);
+    });
+    const clean = scanCleanArchive(raw, frameIdentityOf, observe);
+    if (!clean) physicalDates?.clear(); // The buffered recovery will see the whole archive again.
+    return { ...(clean ?? scanBufferedArchive(raw, frameIdentityOf, observe)), ...(physicalDates ? { physicalDates } : {}) };
+  }, options, true);
   if ("refusal" in prepared || options?.selected || !prepared.current) return prepared;
   // Selection proves the entire short-hash lookup. With no selected snapshot,
   // don't let a late matching prefix pass through append de-duplication.
@@ -1354,35 +1364,44 @@ export function probeArchive(ledgerPath: string, { pointers = [], siblings }: { 
 }
 
 /** The frames not already present, serialized, with what each one is. */
-function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]) {
-  const present = new Set((prepared.current?.parsed.frames ?? []).map((frame) => `${frame.kind}\0${frame.key}\0${frame.sha256}`));
+function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[], reviewDates: boolean) {
+  const present = new Set((prepared.current?.parsed.frames ?? []).map(frameIdentityKey));
+  const dates = reviewDates ? new Map<string, string>() : undefined;
+  const existingDates = reviewDates ? prepared.current?.parsed.physicalDates : undefined;
   const fresh: string[][] = [];
   const described: PublishedFrame[] = [];
+  let frameDates: string[] | null | undefined = reviewDates ? [] : undefined;
   for (const frame of frames) {
     const sha256 = payloadSha(frame.payload);
     const identity = `${frame.kind}\0${frame.key}\0${sha256}`;
     const appended = !present.has(identity);
     if (appended) {
       present.add(identity);
+      dates?.set(identity, frame.date);
       fresh.push(serializeArchiveFrame(frame));
+    }
+    if (frameDates) {
+      const date = dates?.get(identity) ?? existingDates?.get(identity);
+      if (date == null) frameDates = null;
+      else frameDates.push(date);
     }
     described.push({ kind: frame.kind, key: frame.key, sha256, lines: frame.payload.length, bytes: Buffer.byteLength(frame.payload.join("\n")), appended });
   }
-  return { fresh, described };
+  return { fresh, described, ...(frameDates !== undefined ? { frameDates } : {}) };
 }
 
-type ArchiveAppend = { text: string; described: PublishedFrame[] };
+type ArchiveAppend = { text: string; described: PublishedFrame[]; frameDates?: string[] | null };
 
-export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): ArchiveAppend;
-export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[]): ArchiveAppend;
-export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[]): ArchiveAppend {
-  const { fresh, described } = planFrames(prepared, frames);
-  if (fresh.length === 0) return { text: "", described };
+export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[], reviewDates?: boolean): ArchiveAppend;
+export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[], reviewDates?: boolean): ArchiveAppend;
+export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[], reviewDates = false): ArchiveAppend {
+  const { fresh, ...facts } = planFrames(prepared, frames, reviewDates);
+  if (fresh.length === 0) return { text: "", ...facts };
   const body = fresh.map((lines) => lines.join("\n")).join("\n\n") + "\n";
-  if (!prepared.current) return { text: `${ARCHIVE_HEADER(prepared.ledgerName).join("\n")}\n\n${body}`, described };
+  if (!prepared.current) return { text: `${ARCHIVE_HEADER(prepared.ledgerName).join("\n")}\n\n${body}`, ...facts };
   const old = prepared.current.raw;
   const separator = old.length === 0 || (old.at(-1) === 10 && old.at(-2) === 10) ? "" : old.at(-1) === 10 ? "\n" : "\n\n";
-  return { text: separator + body, described };
+  return { text: separator + body, ...facts };
 }
 
 function archiveLineCount(raw: Buffer): number {

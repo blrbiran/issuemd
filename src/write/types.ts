@@ -47,6 +47,8 @@ export type ApplyPolicy = {
   guard: PreviewGuard;
   /** A reviewed apply must reproduce the final bytes of a ledger-only write. */
   reviewedLedger?: true;
+  /** Exact (r1) review of a date-bearing ordinary close, including companion publication. */
+  reviewedDate?: true;
   /** How a preview is applied; decides the snapshot note and `nextCommand`. */
   apply?: ApplyMode;
   /**

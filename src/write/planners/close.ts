@@ -455,7 +455,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   const { loaded, ledger } = snap.source;
   const status = resolveCloseStatus(ledger.statuses, v.status);
   if (typeof status !== "string") return status;
-  const today = snap.dates().today;
+  const { today, given } = snap.dates();
   // §3/§12 R11: --note on open issues closes them, so the status is named;
   // the refusal names the first open id and replays the whole batch. It comes
   // before the gate check (fix wave) so one retry fixes both: with no gate the
@@ -476,8 +476,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   if (ungated) {
     return err(`issuemd close: closing several ids needs a reviewed preview; run it with --dry-run, then apply with the --if-unchanged it prints\n`, 2);
   }
-  // §12 N1: an --if-unchanged apply dates its frames with today.
-  const closeDate = today;
+  const closeDate = given ?? today;
 
   const { steps, refused, current, finalParse } = planCloseBatchSteps({
     opened: snap.source, ids, file, v, noteFor, closeDate, batchStatus: status, services: closeServices(snap),
@@ -509,6 +508,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     report: steps.map(({ plan }) => plan.options.report ?? "").join(""),
     appendedNote: notes,
     appendedItems: items,
+    ...(frames.length || notes.length || items.length ? { datedClose: { date: closeDate } } : {}),
     observeCheck(report) { overLimit = report.warnings.filter(({ code, id }) => code === "W201" && id != null && kept.some((step) => step.idText === id)); },
     // §12 R4: the E102 of every id in the batch may go; kept archives are
     // checked again on the final candidate.
