@@ -1,5 +1,5 @@
 {
-  "purpose": "Audited ordinary reviewed close date binding and local review changes; the default golden corpus was not replaced.",
+  "purpose": "Audited ordinary reviewed close date binding and local review changes; the installed default corpus contains this candidate.",
   "originalSha256": "ab33e052aeea762959494ed826af71ba761bf0227b03ed8bdaa948826e785ffb",
   "previousAuditedSha256": "629ee48ebcf79c7d45c225b3d95abbcb0b473cb26c14fdbf484eaae492d8a0e5",
   "candidateSha256": "0ec6c24df55f1e30fd877c7998ab08808b3ee1679d9e456e9834549026265dbf",
@@ -20,5 +20,7 @@
     "For each expected refusal, ledger, companion and index bytes were unchanged by the invocation.",
     "The candidate incorporates the independently audited earlier close-fidelity and W284 changes; see the preceding migration summary."
   ],
-  "defaultCorpusInstalled": false
+  "defaultCorpusInstalled": true,
+  "defaultReplayVerifiedCases": 10957,
+  "originalBackup": ".superpowers/sdd/2026-12-16-shared-review-proof/before-install.LKscRn/original-corpus.json.gz"
 }
