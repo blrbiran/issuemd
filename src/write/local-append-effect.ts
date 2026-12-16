@@ -12,7 +12,7 @@ import { isCalendarDate } from "../body-manifest.js";
 import { maxStampSeq, stampLine, stripSeqStamp, visibleStamp } from "../round-stamps.js";
 
 /** The planner proposes the lines after this 1-based source line. Not proof. */
-export type TailAppendScope = { id: string; at: number; lines: readonly string[]; site?: "review-note" };
+export type TailAppendScope = { id: string; at: number; lines: readonly string[]; site?: "review-note"; exactOnly?: true };
 type Ledger = EditSource["ledger"];
 type Final = { content: string; parsed: Ledger; warnings: Diagnostic[] };
 
@@ -168,7 +168,7 @@ function criteriaReviewEffect(ledger: Ledger, id: string, heading: number, befor
 }
 
 /** Prove a single insertion against the finished, serialized ledger. */
-export function localAppendEffect(source: EditSource, final: Final, { id, at, lines, site }: TailAppendScope, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
+export function localAppendEffect(source: EditSource, final: Final, { id, at, lines, site, exactOnly }: TailAppendScope, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
   const { loaded, ledger, warnings } = source;
   const oldText = loaded.serialized?.content;
   if (oldText == null || !lines.length || !visibleInsertion(final.parsed, at, lines)) return undefined;
@@ -204,25 +204,26 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
   const row = loaded.lines[before.row.line - 1]!;
   const bodyLines = loaded.lines.slice(before.body.line - 1, before.body.end);
   const format = [doc.bom, doc.eol, doc.finalNewline];
-  const canRebase = (!reviewed || reviewed.version === "r3") && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
+  const canRebase = !exactOnly && (!reviewed || reviewed.version === "r3") && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
   const left = loaded.lines.slice(before.body.line - 1, at);
   const right = loaded.lines.slice(at, before.body.end);
   const oldBytes = reviewed?.version === "r3" ? reviewed.prefixBytes : undefined;
+  const exact = JSON.stringify([id, ...format, row, bodyLines.join(doc.eol), Buffer.byteLength(oldText.slice(heading, end)), insertion]);
   const tail = () => tailSeamSafe ? rebasableEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
   if (site === "review-note") {
-    if (!canRebase) return;
+    if (detachedHistory(ledger, id)) return;
     const criteria = [...bodyLabels(bodyLines, 1, bodyLines.length)].filter(({ label }) => isCanonicalCriteriaLabel(label));
     if (criteria.length === 0) {
-      if (right.some((line) => line.trim() !== "")) return;
-      const rebased = tail();
-      return rebased && { rebased: { ...rebased, effect: JSON.stringify(["narrow:tail", rebased.effect]) } };
+      if (!tailSeamSafe || right.some((line) => line.trim() !== "")) return;
+      const rebased = canRebase ? tail() : undefined;
+      return { exact: JSON.stringify(["narrow:tail", exact]),
+        ...(rebased ? { rebased: { ...rebased, effect: JSON.stringify(["narrow:tail", rebased.effect]) } } : {}) };
     }
     if (criteria.length !== 1 || criteria[0]!.line + before.body.line - 1 !== at + 1 || !right[0]?.startsWith("**") ||
-      !ledger.visible.has(at + 1) || !final.parsed.visible.has(at + lines.length + 1) || detachedHistory(ledger, id)) return;
-    const rebased = criteriaReviewEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes);
-    return rebased && { rebased };
+      !ledger.visible.has(at + 1) || !final.parsed.visible.has(at + lines.length + 1)) return;
+    const rebased = canRebase ? criteriaReviewEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
+    return { exact: JSON.stringify(["narrow:before-criteria", exact]), ...(rebased ? { rebased } : {}) };
   }
-  const exact = JSON.stringify([id, ...format, row, bodyLines.join(doc.eol), Buffer.byteLength(oldText.slice(heading, end)), insertion]);
   const rebased = canRebase ? tail() : undefined;
   return { exact, ...(rebased ? { rebased } : {}) };
 }

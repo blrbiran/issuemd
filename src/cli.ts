@@ -18,7 +18,7 @@
  *   2  usage or I/O error
  *   3  ledger validation failed
  */
-import { parseIfUnchanged, retryResult } from "./cli-token.js";
+import { isLocalReview, parseIfUnchanged, retryResult } from "./cli-token.js";
 import { INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
 import { parseErrorAdvice, unsupportedOptionAdvice } from "./cli-arg-advice.js";
 import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
@@ -251,7 +251,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const hasReviewed = gate?.reviewedEffect != null || gates.length > 1 && gates.some((token) =>
     token.kind === "option" && token.value != null && parseIfUnchanged(token.value.toLowerCase())?.reviewedEffect != null);
   const narrowReview = head === "narrow" && (values.note != null || values["note-file"] != null) &&
-    (gate?.reviewedEffect?.version === "r1" || (gate?.reviewedEffect?.version === "r3" &&
+    (gate?.reviewedEffect?.version === "r1" || (isLocalReview(gate) &&
       values.criteria == null && values["criteria-file"] == null && values.status == null));
   if (hasReviewed && (gates.length !== 1 || (!narrowReview && (head !== "body" || values["body-file"] == null)) ||
       values["if-plan"] != null || values["dry-run"] || values.confirm)) {

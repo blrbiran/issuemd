@@ -16,6 +16,40 @@ async function preview(args: string[]) {
 }
 const apply = (args: string[], token: string) => run([...args, "--if-unchanged", token, "--json"]);
 
+const plainReview = (file: string) => ["narrow", file, "2", "--note", "CLI retest passed"];
+
+test("an ordinary reviewed note survives an unrelated status write without changing either intent", async () => {
+  const file = fixture(canonical);
+  const args = plainReview(file);
+  const token = await preview(args);
+  expect((await run(["status", file, "3", "观察"])).code).toBe(0);
+  const afterStatus = readFileSync(file, "utf8");
+  const landed = await apply(args, token);
+  expect(landed.code, landed.stderr).toBe(0);
+  const final = afterStatus.replace(criterion, `\n**复核记录（2026-12-15）**：CLI retest passed <!-- issuemd:seq 1 2026-12-15 -->\n\n${criterion}`);
+  expect(readFileSync(file, "utf8")).toBe(final);
+  expect((await apply(args, token)).code).toBe(4);
+  expect(readFileSync(file, "utf8")).toBe(final);
+});
+
+test("a plain note cannot absorb another review on the same issue", async () => {
+  const file = fixture(canonical);
+  const args = plainReview(file);
+  const token = await preview(args);
+  expect(token).toContain("-r2-");
+  expect((await run(command(file, 7, "Concurrent"))).code).toBe(0);
+  const current = readFileSync(file, "utf8");
+  expect((await apply(args, token)).code).toBe(4);
+  expect(readFileSync(file, "utf8")).toBe(current);
+});
+
+test("an exact-only narrow at the tail cannot make an indented following heading part of the inserted list", async () => {
+  const file = fixture(canonical.replace(criterion, "").replace("### Issue 3:", "  ### Issue 3:"));
+  const draft = fixture("Checked\n\n- last item\n");
+  const args = ["narrow", file, "2", "--note-file", draft];
+  expect(await preview(args)).toContain("-r1-");
+});
+
 for (const eol of ["\n", "\r\n"]) {
   for (const [a, b] of [[7, 8], [8, 7]] as const) {
     test(`two reviewed narrow notes apply in order ${a}, ${b} with ${JSON.stringify(eol)}`, async () => {
