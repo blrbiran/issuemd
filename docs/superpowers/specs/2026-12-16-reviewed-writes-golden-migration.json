@@ -1,0 +1,24 @@
+{
+  "baseSha256": "0ec6c24df55f1e30fd877c7998ab08808b3ee1679d9e456e9834549026265dbf",
+  "candidateSha256": "45943506af241636dd48d6b75c0b8cdac64eea6be0914b8e00b7c2d8830af075",
+  "candidatePath": ".superpowers/sdd/2026-12-16-evidence-move-intent/audited-final.json.gz",
+  "auditPath": ".superpowers/sdd/2026-12-16-evidence-move-intent/audited-final.json",
+  "records": 11326,
+  "replayedCases": 10957,
+  "casesWithDifferences": 249,
+  "platformDifferences": 348,
+  "byCause": {
+    "bodyMoveReviewedIntentReceipt": 111,
+    "publicUsage": 12,
+    "compactEvidenceProof": 47,
+    "missingCompanionRecoveryAdvice": 70,
+    "bodyMoveNoOpExactGateVersion": 90,
+    "bodyArchiveGateUsage": 18
+  },
+  "changedExitCodes": 0,
+  "changedPersistentEffects": 0,
+  "recordIdentityAndInputBlobsPreserved": true,
+  "candidateVerified": true,
+  "defaultInstalled": false,
+  "note": "Default corpus replacement was blocked by the session's approval policy. Revalidate the actual candidate build against the audited corpus, back up and verify the original byte-for-byte with explicit approval, install, then verify without --corpus before integration."
+}

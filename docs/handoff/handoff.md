@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-16，见「黄金集成与 macOS 描述符夹具」；旧轮分诊保留作历史记录。
+最近更新：2026-12-16，见「受审写入与归档恢复」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,7 +37,17 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## 黄金集成与 macOS 描述符夹具（2026-12-16，最新）
+## 受审写入与归档恢复（2026-12-16，最新）
+
+- **接手位置。** 分支 `session/reviewed-writes-20261216`。先现查 `git status -sb`、`git log --oneline -6`、`git rev-list --left-right --count origin/main...main`；本轮没有改动测试者台账、未重建全局链接 `dist`、未启用闭项目录写入。主线既有 CI run `49710891386` 的 Linux、原生 Windows 已通过；不能当作本轮新代码的 CI 证据。
+- **W278/归档恢复。** 对普通复制/改名的台账，从既有有界兄弟档扫描给出经过 shell 引用、解析实际路径的 `archive --adopt … --dry-run`。所有直接指针匹配只是恢复候选，真正认领仍验属主、帧与依赖；多个候选不猜，Windows 提示平台限制。即使兄弟档有缺陷也不会把可找回的数据登记为丢失。`sync --archive-lost` 在最终替换前拒绝已经出现的伴档，台账原样。只修缺档恢复，目标归档已存在但属主不同的 W277 语义不变。[设计](../superpowers/specs/2026-12-16-archive-recovery-advice-design.md) · [计划](../superpowers/plans/2026-12-16-archive-recovery-advice.md)
+- **#308：复核＋状态。** `narrow --note[-file] … --status OPEN` 用同一次受审提交记录复核及开放状态，判据逐字保留。不需重传判据；单独改状态仍用 `status`。实际状态变化最多签精确局部 r2，不能局部证明时用整账 r1；目标行漂移（即使已处于请求状态）拒绝，其他 issue 不影响合资格 r2。保留原复核 r2/r3/r4、关单日期及输入绑定。[设计](../superpowers/specs/2026-12-16-review-with-status-design.md) · [计划](../superpowers/plans/2026-12-16-review-with-status.md)
+- **#308：证据归档意图。** 单条及 `--all-open` 的 `body --to-archive` 与 `compact --bodies` 共用 v3 的内容与布局证明；`nextCommand` 用 `--if-plan`。复核完整选择范围：以前无动作的条目新增可搬轮次也 `added`/exit 4，仅新增一轮且仍不搬不会误拒。体积超过 16 KiB 回到精确 v2。普通 body 仍绑定伴档整份字节（含无档），新预演给可选同日整账 S-I；旧 body/compact 证据令牌重预演，`--from-archive` 不变。验证发布前重算和首次发布后不重放；伴档读回后再变会保留源正文。未做通用 v4、任意块合并或其他搬移动词的升级。[设计](../superpowers/specs/2026-12-16-evidence-move-intent-design.md) · [计划](../superpowers/plans/2026-12-16-evidence-move-intent.md)
+- **本地验证。** `npm run typecheck`、最终隔离构建 `.dist-reviewed-ship` 的冻结全量 **3,573 过 / 3 跳过 / 0 失败**。相对现有全局构建 `dist` 的四类四档增长/回退门禁通过（macOS / Node 24，三次；17,600 项 `check` / `list` / `close-dry` / `body-all-open` 中位数 928 / 750 / 2,163 / 861 ms）。这不测实际大伴档写入的全部开销。最终构建的 Windows 策略模拟定向 **65 过 / 56 跳过 / 0 失败**，不是新提交的原生 Windows CI。
+- **合入阻塞：默认黄金未安装。** [审计摘要及精确 SHA](../superpowers/specs/2026-12-16-reviewed-writes-golden-migration.json)。保留 11,326 条记录、输入、退役及保真标志；249 例／348 个平台输出差分，退出码与持久文件效果全部相同。用最终构建 `.dist-reviewed-ship` 对独立候选 `.superpowers/sdd/2026-12-16-evidence-move-intent/audited-final.json.gz` 回放 **10,957/10,957**。自动审批否决替换 `golden/corpus.json.gz` 的调用，原件不变，未绕过。取得适用直接授权或由用户完成后：按摘要核对两份 SHA，原件逐字备份，安装候选，默认 `node scripts/golden.mjs verify .dist-reviewed-ship` 不带 `--corpus` 回放。门禁绿后再快进本地 `main`；本轮全完成才有效的推送许可没有使用，下一会话按适用权限处理并核查同 SHA 的 CI。
+- **分诊。** #308 保留「部分解决」，前述有界项等测试者用可验证构建复测；#385/#328 继续等真实配套伴档和旧写者隔离，不迁移、不手工删重。#313/#124 保真回归不需本轮再改。#349/#377/#319 及 #285 超出现有 `depends-on` 的关系暂缓，无新需求不扩。外部测试者台账未改；此处的缺伴档是本地副本状态，不能推断测试者数据丢失。
+
+## 黄金集成与 macOS 描述符夹具（2026-12-16，历史）
 
 - **远端与本地区分。** 已按用户指示把共享复核/关单日期代码快进合入并推送 `origin main`（第一次 GitHub TLS 中断，重试成功）。[代码先行的远端 CI](https://github.com/blrbiran/issuemd/actions/runs/49708434599) 原生 Windows 成功、Linux 只在默认黄金失败 650 处：该提交还带旧语料。黄金安装和 macOS 测试夹具已进一步快进到本地 `main`，不是这次代码先行推送的一部分。接手查 `git rev-list --left-right --count origin/main...main`、`git ls-remote --heads origin main` 和实际 SHA 的 CI；补推须用本轮授权，不把旧 CI 当成新组合的证据。
 - **默认黄金已在本地验证。** 按用户明确许可核对旧 SHA、候选 SHA，逐字备份后安装。[审计和 SHA](../superpowers/specs/2026-12-16-dated-close-golden-migration.json) 及原文件备份 `.superpowers/sdd/2026-12-16-shared-review-proof/before-install.LKscRn/original-corpus.json.gz`。在本地主线重建后，`node scripts/golden.mjs verify dist` **不带 `--corpus`，10,957/10,957**。全局链接 CLI 已从干净的本地代码/黄金/夹具提交构建，`check` 基准台账 0 错误/0 警告，原构建备份在 `.superpowers/sdd/2026-12-16-shared-review-proof/before-global-build.tpBbMc/dist`。冻结全量 **3,557 通过 / 3 跳过 / 0 失败**；后续只改本文交接，不影响构建源码。未发 npm 包。
