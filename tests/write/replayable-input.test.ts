@@ -48,13 +48,20 @@ test.skipIf(process.platform === "win32")("a descriptor backed by a regular file
 test.skipIf(process.platform === "win32")("descriptor paths through a symlink and dot-dot are still one-shot", () => {
   const file = fixture(canonical);
   const note = `${file}.note.md`;
-  const alias = join(file, "../fd-link");
+  const alias = join(file, "../root-link");
   writeFileSync(note, "新的复核结果。\n");
-  symlinkSync("/dev/fd", alias);
-  const path = `${alias}/../fd/3`;
+  // Resolve the symlink before `..` without walking out of the /dev/fd
+  // mount: macOS can return ENOENT for /dev/fd/../fd/3 with fd 3 still open.
+  symlinkSync("/", alias);
+  const path = `${alias}/../dev/fd/3`;
   const result = exec(["body", file, "3", "--append", "--body-file", path, "--dry-run", "--json"], note);
-  expect(result.status).toBe(0);
-  expect(JSON.parse(result.stdout).nextCommand).toBeUndefined();
+  expect(result.status, result.stderr || result.stdout).toBe(0);
+  const preview = JSON.parse(result.stdout);
+  expect(preview.nextCommand).toBeUndefined();
+  expect(preview.unreplayable).toEqual({
+    sources: [{ flag: "--body-file", path }],
+    recovery: "replace-with-regular-files",
+  });
 });
 
 test.skipIf(process.platform === "win32")("a regular-file symlink keeps its ordinary preview command", () => {
