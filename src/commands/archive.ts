@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, readdirSync, statSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  ARCHIVE_HEADER, archiveAdoptionTarget, archiveWritesSupported, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, parseArchive,
+  ARCHIVE_HEADER, archiveAdoptionOwnerMatches, archiveAdoptionTarget, archiveWritesSupported, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, parseArchive,
   publishAdoptedArchive, validFrameKey, type ArchiveRefusal, type Frame, type ParsedArchive,
 } from "../archive-file.js";
 import { reliedPointers } from "../archive-edit-plans.js";
@@ -111,9 +111,7 @@ export function cmdArchive(context: RunContext, args: string[], values: Values):
     if (!read) return refused(`source archive '${path}' is missing`);
     const parsed = parseArchive(read.raw);
     const owner = parsed.ledger;
-    if (!owner || basename(owner) !== owner || owner === "." || owner === ".." ||
-        `${owner.endsWith(".md") ? owner.slice(0, -3) : owner}.archive.md` !== basename(path) ||
-        !readdirSync(dirname(path)).includes(basename(path))) {
+    if (!archiveAdoptionOwnerMatches(owner, basename(path)) || !readdirSync(dirname(path)).includes(basename(path))) {
       return refused(`source archive '${path}' has no owner header matching its filename`);
     }
     if (parsed.encoding !== "ok" || parsed.problems.length || parsed.tornTail !== undefined || parsed.duplicates) {

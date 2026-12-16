@@ -32,8 +32,6 @@ import { inventoryCloseNotes } from "../../close-notes.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
 import { commentOpenAtLineStart } from "../../scan.js";
-import { basename } from "node:path";
-import { archiveCopyFix, archiveHolders } from "../../archive-file.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
@@ -602,11 +600,9 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
     return err(`issuemd sync --archive-lost: ${prepared.refusal}; --archive-lost only applies when the archive file is missing (see 'issuemd check' W278). Nothing written\n`, 3);
   }
   const name = prepared.archiveName!;
-  const holders = archiveHolders(prepared.siblings ?? [], relied);
-  if (holders.length > 0) {
-    const named = holders.slice(0, 3).map(({ name: sibling }) => `'${sibling}'`).join(", ");
-    return err(`issuemd sync --archive-lost: ${named} beside the ledger ${holders.length === 1 ? "holds" : "each hold"} every frame it points to, so nothing is lost: ` +
-      `${archiveCopyFix(holders.length === 1 ? named : "the one it came from", name, basename(loaded.path))} (see 'issuemd check' W278). Nothing written\n`, 2);
+  const recovery = prepared.missingRecovery!;
+  if (recovery.available) {
+    return err(`issuemd sync --archive-lost: a matching companion may still be available; ${recovery.hint} (see 'issuemd check' W278). Nothing written\n`, 2);
   }
   const plan = planArchiveLost(ledger, loaded.lines, name, snap.dates().today, shellQuote(file));
   // Final review C1: recording a loss must never change how an open issue's criteria read.
@@ -638,6 +634,7 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
   return {
     change: { candidate: plan.lines },
     gate: { receipt, previewReceipt: `sync --archive-lost: record ${plan.lost.length} pointer(s) into ${name} as lost`, report, extra,
+      beforeReplace: snap.archive().absentGuard(recovery.path),
       archivedMarkers: { allowDrop: plan.allowDrop }, lostNotes: plan.lostNotes, sectionTransfer: new Set(plan.lost.filter(({ kind }) => kind === "section").map(({ line }) => line)) },
   };
 };

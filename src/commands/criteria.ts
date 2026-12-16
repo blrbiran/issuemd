@@ -128,7 +128,8 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
   const inputRefusal = checkPreviewInputs(context, file, "narrow", v, "criteria-file", "note-file");
   if (inputRefusal) return inputRefusal;
   const replacing = v.criteria != null || v["criteria-file"] != null;
-  if (!replacing && v.status != null) return err("issuemd narrow: use issuemd status to change status without replacing criteria\n", 2);
+  const transition = !replacing && v.status != null;
+  if (transition && v.note == null && v["note-file"] == null) return err("issuemd narrow: use issuemd status for a status-only change\n", 2);
   if (!replacing && v.note == null && v["note-file"] == null) {
     return err("issuemd narrow: pass --criteria TEXT or --criteria-file PATH|- to replace criteria, or --note TEXT or --note-file PATH|- to record a review\n", 2);
   }
@@ -151,7 +152,8 @@ export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliRe
   if (replacing && !review.copiedStamp && context.gate?.reviewedEffect) {
     return retryPreview(context, "issuemd narrow: this reviewed token needs the original review input; re-run --dry-run\n", "plan-changed");
   }
-  return executeWrite(context, file, !!v["dry-run"], replacing && !review.copiedStamp ? UNGUARDED : { ...UNGUARDED, reviewedLedger: true }, planNarrow, {
+  const guard = transition ? previewRequired(needsPreview("issuemd narrow: recording a review and changing status"), needsFullToken("issuemd narrow")) : UNGUARDED;
+  return executeWrite(context, file, !!v["dry-run"], replacing && !review.copiedStamp ? guard : { ...guard, reviewedLedger: true }, planNarrow, {
     idText, ...input, review, status: v.status,
   });
 }

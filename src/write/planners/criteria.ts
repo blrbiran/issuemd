@@ -145,7 +145,9 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
       () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText, copiedStamp));
     if ("code" in inserted) return inserted;
     if (inserted.stampNote) stampNote = `note: #${idText} round not stamped: ${inserted.stampNote}; its order falls back to the label\n`;
-    if (status == null && inserted.reviewSplice) localAppend = { id: idText, ...inserted.reviewSplice };
+    if (inserted.reviewSplice && (status !== undefined || !inserted.reviewSplice.wholeOnly)) {
+      localAppend = { id: idText, ...inserted.reviewSplice, ...(status !== undefined ? { status } : {}) };
+    }
     lines = inserted.lines;
     addedLabel = inserted.label;
     changes.push(`note inserted at L${inserted.at} as **${inserted.label}**${authorLabel ? " (author label)" : ""}`);
@@ -177,7 +179,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
         if (criteria === undefined) {
           const landed = bodyBlocksFor(candidate, idText)[0];
           const body = landed ? candidate.lines.slice(landed.line - 1, landed.end) : [];
-          if (view.status !== found.row.status || !addedLabel || !reviewNoteLanded(original, body, addedLabel, noteLines)) {
+          if (view.status !== (status ?? found.row.status) || !addedLabel || !reviewNoteLanded(original, body, addedLabel, noteLines)) {
             return err(`issuemd narrow: the note would change the status, criteria or review boundary for #${idText}; nothing written\n`, 3);
           }
         } else {

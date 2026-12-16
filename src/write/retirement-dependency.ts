@@ -53,8 +53,11 @@ function exactWitness({ path, stat, sha256 }: ArchiveWitness) {
 
 export function retirementArchiveGuard(context: RunContext, dependency?: RetirementArchiveDependency, prior?: CommitOptions["beforeReplace"]): CommitOptions["beforeReplace"] {
   if (!dependency) return prior;
-  const { witness } = dependency;
-  const stale = () => retryPreview(context, "issuemd: the archive used by a retirement slot changed; re-run --dry-run\n", "plan-changed");
+  return companionGuard(context, dependency.witness, "the archive used by a retirement slot changed", prior);
+}
+
+function companionGuard(context: RunContext, witness: ArchiveWitness, message: string, prior?: CommitOptions["beforeReplace"]) {
+  const stale = () => retryPreview(context, `issuemd: ${message}; re-run --dry-run\n`, "plan-changed");
   return { verify: () => prior?.verify() ?? (!exactWitness(witness) ? stale() : undefined),
     recheck: () => prior?.recheck() ?? (!sameEntry(witness.path, witness.stat) ? stale() : undefined) };
 }
@@ -107,12 +110,13 @@ export function retiresOverActiveFrame(dependency: RetirementArchiveDependency |
 }
 
 /** Use the verified installed archive (rather than the pre-append bytes) for source replacement. */
-export function replaceAfterRetirementFrames(context: RunContext, loaded: Loaded, content: string, ownsLock: () => boolean,
-  published: PublishedArchive, dependency?: RetirementArchiveDependency) {
-  if (dependency && (!published.durable || !published.verified)) {
-    return { retirementRefusal: err(`issuemd: archive publication in '${published.name}' could not be verified as durable; the ledger was not changed\n`, 3) };
+export function replaceAfterArchiveFrames(context: RunContext, loaded: Loaded, content: string, ownsLock: () => boolean,
+  published: PublishedArchive, dependency?: RetirementArchiveDependency, reviewedMove = false) {
+  if (dependency && !published.durable || (dependency || reviewedMove) && !published.verified) {
+    return { retirementRefusal: err(`issuemd: archive publication in '${published.name}' could not be verified${dependency ? " as durable" : ""}; the ledger was not changed\n`, 3) };
   }
-  const guard = dependency && published.verified && retirementArchiveGuard(context, { ...dependency, witness: published.verified });
+  const guard = published.verified && (dependency || reviewedMove)
+    ? companionGuard(context, published.verified, dependency ? "the archive used by a retirement slot changed" : "the archive used by the reviewed move changed") : undefined;
   let refusal: CliResult | undefined;
   const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock,
     guard ? () => !(refusal = guard.verify()) : undefined, guard ? () => !(refusal = guard.recheck()) : undefined);

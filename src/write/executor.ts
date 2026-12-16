@@ -15,9 +15,9 @@ import {
 import { guardRefusal, lenientGate, plannedReviewRefusal, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { isLocalReview, retryPreview } from "../cli-token.js";
-import { reviewDatedClose, reviewLedgerEffect, reviewedEffectChanged, reviewedRoundExtra } from "./reviewed-ledger.js";
+import { proveReviewedInsertion, reviewDatedClose, reviewLedgerEffect, reviewedEffectChanged, reviewedRoundExtra } from "./reviewed-ledger.js";
 import { gateArchiveCandidate, prepareArchiveForFrames } from "./archive-plan.js";
-import { localAppendEffect, type TailAppendScope } from "./local-append-effect.js";
+import type { TailAppendScope } from "./local-append-effect.js";
 import { err, ok, type CliResult } from "../cli-result.js";
 import { materializeEdits, terminate, type EditSource, type Loaded } from "../edit-plan.js";
 import { parseLedger, type Diagnostic } from "../ledger.js";
@@ -32,7 +32,8 @@ import {
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
 import { targetPublicationGuards } from "./target-dependency.js";
-import { guardedRetirementOptions, replaceAfterRetirementFrames, ungatedRetirementOptions } from "./retirement-dependency.js";
+import { archivePublicationGuard } from "./archive-publication-guard.js";
+import { guardedRetirementOptions, replaceAfterArchiveFrames, ungatedRetirementOptions } from "./retirement-dependency.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
@@ -296,7 +297,8 @@ function commitLedgerOnly(
   const gated = gateCandidate(file, loaded, errors, candidate, options);
   if ("code" in gated) return local ? reviewedEffectChanged(context) : gated;
   const { newLines, content, report, introducedWarnings, unchanged } = gated;
-  const effect = localAppend && !options.writeWarnings?.length ? localAppendEffect(source, gated, localAppend, context.gate?.reviewedEffect) : undefined;
+  const effect = proveReviewedInsertion(context, source, gated, localAppend, !!options.writeWarnings?.length);
+  if (effect && "code" in effect) return effect;
   const dated = reviewDatedClose(context, loaded, content, dryRun, options.datedClose);
   if ("code" in dated) return dated;
   const reviewed = dated.token ?? reviewLedgerEffect(context, loaded, content, dryRun, unchanged, reviewedDate, effect);
@@ -492,8 +494,10 @@ function commitWithFrames(
     const shown = (diff + tail) || "(no changes)\n";
     const apply = dated.preferSnapshot ? undefined : options.apply;
     if (dated.preferSnapshot && options.apply?.kind === "if-plan") meta.report = report?.replace(`plan: ${options.apply.token}\n`, "");
+    const exact = options.archiveMoveReview?.exactGate;
+    const exactNote = exact ? `exact same-day alternative: --if-unchanged ${exact}\n` : "";
     return {
-      result: previewed(loaded, shown, shown, (meta.report ?? "") + notes + archiveSnapshot + snapshotNote(context, loaded, apply, dated.token),
+      result: previewed(loaded, shown, shown, (meta.report ?? "") + notes + archiveSnapshot + exactNote + snapshotNote(context, loaded, apply, dated.token ?? exact),
         options.previewPointerLines ? { ...meta, extra: { pointers: previewEvidencePointers(parsed, gated.parsed) } } : meta),
       preview: { name: prepared.name, created: !prepared.current, frames: append.described },
     };
@@ -524,19 +528,20 @@ function commitWithFrames(
       const refusal = options.beforePublish?.(loaded.lines, newLines);
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      let lateDrift: CliResult | undefined;
-      // Recheck non-archive dependencies at publication, after staging.
-      const checkInputs = context.reads.some(({ flag }) => flag.startsWith(READ_SET_PREFIX) && flag !== `${READ_SET_PREFIX}archive`)
-        ? () => (lateDrift = readSetRefusal(context, true)) === undefined : undefined;
-      const published = publishFrames(prepared, frames, ownsLock, indexWrite, checkInputs, options.retirementArchive ? { onReplace: () => { archiveReplaced = true; } } : undefined);
-      if (lateDrift) return { refusal: () => lateDrift! };
+      const first = archivePublicationGuard(context, file, loaded, newLines, options);
+      const witness = options.retirementArchive || options.archiveMoveReview;
+      const mayIndex = indexWrite && (!options.archiveMoveReview || append.described.some(({ appended }) => appended));
+      const published = publishFrames(prepared, frames, ownsLock, mayIndex, first.beforePublish, witness ? { onReplace: () => { archiveReplaced = true; } } : undefined);
+      const lateDrift = first.failure();
+      if (lateDrift) return { refusal: () => lateDrift };
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
       if ("refusal" in published) return { refusal: () => refuse(published.refusal, published.code) };
       landed = published;
       if (unchangedLedger) return { archive: published, ledgerNote: "" };
       testStage("ledger-write");
-      if (!published.appended && checkInputs && !checkInputs()) return { refusal: () => lateDrift! };
-      const written = replaceAfterRetirementFrames(context, loaded, content, ownsLock, published, options.retirementArchive);
+      const dependencyDrift = !published.appended ? first.afterReuse() : undefined;
+      if (dependencyDrift) return { refusal: () => dependencyDrift };
+      const written = replaceAfterArchiveFrames(context, loaded, content, ownsLock, published, options.retirementArchive, !!options.archiveMoveReview);
       if ("retirementRefusal" in written) return { refusal: () => written.retirementRefusal };
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;

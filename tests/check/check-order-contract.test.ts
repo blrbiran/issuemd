@@ -172,12 +172,16 @@ test.skipIf(!hasBase)("text folds only missing archive pointers while JSON prese
   const text = cli(candidate, args);
   expect(text.stdout).toContain("97 archive pointer(s)/marker(s)");
   expect(text.stdout).toContain("… (1 more, use --json for all)");
-  expect(text).toEqual(cli(baseBin, args));
+  // Only the recovery recipe may differ: the collapse, order, counts and
+  // individual W278 facts are still compared with the frozen reader.
+  const advice = (value: string) => value.replace(/restore it \(for example from git\); (?:if this ledger was copied or renamed, copy |if this ledger was copied or renamed and you have the original companion, preview it with |archive adoption requires a platform)[^;\n]+; if it cannot be found, record the loss with issuemd sync (?:FILE|'[^']+') --archive-lost --dry-run/gu, "<ARCHIVE-RECOVERY>");
+  const baseText = cli(baseBin, args);
+  expect({ ...text, stdout: advice(text.stdout) }).toEqual({ ...baseText, stdout: advice(baseText.stdout) });
   const currentJson = cli(candidate, [...args, "--json"]);
   const baseJson = cli(baseBin, [...args, "--json"]);
   const { diagnostics, errors, warnings } = JSON.parse(currentJson.stdout);
   const { diagnostics: _new, ...current } = JSON.parse(legacyReadJson(currentJson.stdout));
   const { diagnostics: _legacy, ...previous } = JSON.parse(baseJson.stdout);
   expect(diagnostics).toEqual({ errors, warnings });
-  expect({ ...currentJson, stdout: JSON.stringify(current) }).toEqual({ ...baseJson, stdout: JSON.stringify(previous) });
+  expect({ ...currentJson, stdout: advice(JSON.stringify(current)) }).toEqual({ ...baseJson, stdout: advice(JSON.stringify(previous)) });
 });

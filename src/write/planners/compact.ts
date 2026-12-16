@@ -20,7 +20,7 @@ import { readSetDigest } from "../../cli-preview.js";
 import { shellQuote } from "../../cli-text.js";
 import { compactPlanToken, manifestPlanToken, parsePlanToken, type Captured } from "../../body-manifest.js";
 import {
-  compareCompactIntent, encodeCompactIntent, MAX_COMPACT_INTENT_TOKEN, verifyCompactIntent, type CompactIntentChange, type DecodedCompactIntent,
+  boundedCompactIntent, compareCompactIntent, moveConflictSummary, verifyCompactIntent, type CompactIntentChange, type DecodedCompactIntent,
 } from "../../compact-intent.js";
 import { planCompactCandidate, sectionSelector } from "../../compact-workflow.js";
 import { freedIds } from "../../drop.js";
@@ -48,9 +48,7 @@ export type CompactInput = {
 };
 
 function changedCompactPlan(snap: WriteSnapshot, changed: CompactIntentChange[]): CliResult {
-  const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
-  const more = changed.length > 5 ? `; ${changed.length - 5} more` : "";
-  return snap.retryPreview(`issuemd compact: the reviewed move changed (${summary}${more}); re-run --dry-run\n`, "plan-changed", { changed });
+  return snap.retryPreview(`issuemd compact: the reviewed move changed (${moveConflictSummary(changed)}); re-run --dry-run\n`, "plan-changed", { changed });
 }
 
 const manifestDigest = (manifest: Captured) =>
@@ -103,12 +101,16 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     const code = refusals.some((refusal) => refusal.code === 3) ? 3 : 2;
     return err(`${verb}: nothing written:\n${refusals.map(({ line }) => `  ${line}`).join("\n")}\n`, code);
   }
-  const legacyOptions = logical.some(({ layout }) => layout !== undefined) ? { ...options, pointerLayout: 2 } : options;
+  const legacyOptions = {
+    ...options,
+    ...(logical.some(({ layout }) => layout !== undefined) ? { pointerLayout: 2 } : {}),
+    ...(keepLatest === undefined ? {} : { archive: snapshot ? [snapshot.prepared.path, snapshot.prepared.sha] : null }),
+  };
   const legacy = zeroToken ?? compactPlanToken(loaded.snapshot, legacyOptions, binding.manifest, binding.ledger, date, given != null ? parsePlanToken(given) : undefined);
   if (given != null && !intent && given !== legacy) return snap.retryPreview(stale, "plan-changed");
-  const encoded = dry && !zeroToken ? encodeCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
-  const oversized = encoded !== undefined && encoded.length > MAX_COMPACT_INTENT_TOKEN;
-  const token = intent ? given! : encoded && !oversized ? encoded : legacy;
+  const encoded = dry && !zeroToken ? boundedCompactIntent(date, { snapshot: loaded.snapshot, items: logical }, binding) : undefined;
+  const oversized = dry && !zeroToken && encoded === undefined;
+  const token = intent ? given! : encoded ?? legacy;
   if (oversized) report.push("note: the reviewed intent exceeds 16 KiB; this preview uses a v2 whole-ledger token");
   if (intent && intent.snapshot !== loaded.snapshot) report.push(`applied on newer bytes (preview snapshot ${intent.snapshot} → ${loaded.snapshot})`);
   const noParts = keepLatest === undefined && sections.length === 0 && manifest === undefined && noteKeep === undefined;
@@ -165,6 +167,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
       archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
       beforeLock: prove,
       ...(intent ? { allowPrePublishReplan: true } : {}),
+      ...(keepLatest !== undefined ? { archiveMoveReview: {} } : {}),
       beforePublish,
       // The same allowance as the three verbs: nothing is dropped.
       archivedMarkers: { allowDrop: false },

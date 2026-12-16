@@ -24,6 +24,7 @@ import { writeIndexFromManifest, type ManifestFacts } from "./archive-index-brid
 import { envAllowsArchiveIndex } from "./archive-index-config.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
+import { shellQuote } from "./cli-text.js";
 
 // ---- names -------------------------------------------------------------
 
@@ -600,7 +601,7 @@ const SIBLING_BYTES_LIMIT = 64 * 1024 * 1024;
 
 type NamedSibling<T> = { name: string; parsed: T };
 type SiblingArchive = NamedSibling<ParsedArchive>;
-type SiblingIdentity = NamedSibling<{ frames: readonly FrameIdentity[] }>;
+type SiblingIdentity = NamedSibling<{ frames: readonly FrameIdentity[] }> & { adoptionCandidate?: boolean };
 /** Siblings already read for `dir`, so one run scans them once. */
 export type SiblingScan = { dir: string; archives: readonly SiblingIdentity[] };
 /** `inKeptBody` (with `keptId`) identifies a pointer frozen inside a kept body. */
@@ -637,56 +638,67 @@ export function siblingArchives(dir: string, entries: readonly DirEntry[], own: 
 function siblingIdentities(dir: string, entries: readonly DirEntry[], own: string): SiblingIdentity[] {
   return readSiblings(dir, entries, own, (path) => withRegularFileNoFollow(path, (fd, stat) => {
     if (stat.size > SIBLING_BYTES_LIMIT) return undefined;
-    const frames = scanFrames(new ArchiveFileLines(fd, stat.size), false, ({ kind, key, sha256 }) => ({ kind, key, sha256 }));
-    return { frames: frames.frames };
-  }));
+    const cursor = new ArchiveFileLines(fd, stat.size);
+    const frames = scanFrames(cursor, false, ({ kind, key, sha256 }) => ({ kind, key, sha256 }));
+    return { frames: frames.frames, cleanOwner: cursor.encodingFacts().encoding === "ok" && !frames.problems.length && frames.tornTail === undefined && !frames.duplicates
+      && frames.frames.every(({ kind, key }) => validFrameKey(kind, key)) ? frames.ledger : undefined };
+  })).map(({ name, parsed }) => ({ name, parsed: { frames: parsed.frames }, adoptionCandidate: archiveAdoptionOwnerMatches(parsed.cleanOwner, name) }));
 }
 
-/** How to put a copied ledger's old archive under the new name (#258): its first two lines name the ledger. */
-export function archiveCopyFix(from: string, archiveName: string, ledgerName: string): string {
-  return `copy ${from} to '${archiveName}' and edit its first two lines to \`# ${ledgerName} 归档\` and \`<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->\``;
+/** File/owner predicate shared by discovery and exact archive adoption. */
+export function archiveAdoptionOwnerMatches(owner: string | undefined, name: string): owner is string {
+  return !!owner && basename(owner) === owner && owner !== "." && owner !== ".." &&
+    `${owner.endsWith(".md") ? owner.slice(0, -3) : owner}.archive.md` === name;
 }
 
-/**
- * What to do when the ledger points into an archive file that is missing
- * (#258). The archive name follows the ledger's file name, so a copied or
- * renamed ledger looks for an archive that was never there; the fix is to
- * copy the old archive under the new name and edit its first two lines. A
- * sibling archive that holds every frame the ledger points to is named.
- */
-export function missingArchiveHint(
-  ledgerName: string,
-  archiveName: string,
+type ArchiveRecovery = { hint: string; available: boolean };
+
+/** A sibling match blocks loss, but only an unambiguous plausible source gets a runnable preview. */
+export function missingArchiveRecovery(
+  location: { dir?: string; ledgerName?: string },
   siblings: readonly SiblingIdentity[],
   pointers: readonly PointerLike[],
-): string {
-  const fix = (from: string) => archiveCopyFix(from, archiveName, ledgerName);
-  // Round 41 B3: the last resort when no copy turns up.
-  // Round 41 J1: markers frozen in a kept body are left by --archive-lost, so
-  // when nothing else remains, reopening that body is the way on.
+): ArchiveRecovery {
+  const holders: SiblingIdentity[] = [];
+  const candidates: SiblingIdentity[] = [];
+  const exact = pointers.every(({ sha16 }) => sha16.length === 16);
+  if (pointers.length) for (const sibling of siblings) {
+    const counts = new Map<string, number>();
+    if (exact) for (const { kind, key, sha256 } of sibling.parsed.frames) {
+      const identity = `${kind}\0${key}\0${sha256.slice(0, 16)}`;
+      counts.set(identity, (counts.get(identity) ?? 0) + 1);
+    }
+    const countsFor = ({ kind, id, sha16 }: PointerLike) => exact ? counts.get(`${kind}\0${id}\0${sha16}`) ?? 0
+      : sibling.parsed.frames.filter((frame) => frame.kind === kind && frame.key === id && frame.sha256.startsWith(sha16)).length;
+    const matched = pointers.map(countsFor);
+    if (matched.some((count) => count === 0)) continue;
+    holders.push(sibling);
+    if (sibling.adoptionCandidate && matched.every((count) => count === 1)) candidates.push(sibling);
+  }
+  const { dir, ledgerName } = location;
+  const ledger = dir && ledgerName ? join(dir, ledgerName) : undefined;
+  const safePath = (path: string) => !/[\u0000-\u001f\u007f]/u.test(path);
+  const target = ledger && safePath(ledger) ? shellQuote(ledger) : "FILE";
+  const available = holders.length > 0;
   const kept = pointers.length > 0 && pointers.every(({ inKeptBody }) => inKeptBody) ? pointers[0]!.keptId ?? pointers[0]!.id : undefined;
-  const lost = kept !== undefined
-    ? `; if it cannot be found, the pointers left are inside kept body #${kept}: reopen it first (issuemd reopen FILE ${kept}), then follow check again; close ${kept} --keep-body later if you still want it kept`
-    : "; if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run";
-  const holders = archiveHolders(siblings, pointers);
-  if (holders.length === 1) {
-    return `if this ledger was copied or renamed: '${holders[0]!.name}' beside it holds every frame it points to — ${fix(`'${holders[0]!.name}'`)}; ` +
-      `otherwise restore it (for example from git)${lost}`;
+  const lost = available ? "" : kept !== undefined
+    ? `; if it cannot be found, the pointers left are inside kept body #${kept}: reopen it first (issuemd reopen ${target} ${kept}), then follow check again; close ${kept} --keep-body later if you still want it kept`
+    : `; if it cannot be found, record the loss with issuemd sync ${target} --archive-lost --dry-run`;
+  const restore = "restore it (for example from git)";
+  const named = holders.slice(0, 3).map(({ name }) => `'${name.replace(/[\u0000-\u001f\u007f]/g, "?")}'`).join(", ") +
+    (holders.length > 3 ? `, … ${holders.length - 3} more` : "");
+  const found = available ? `${named} beside it ${holders.length === 1 ? "holds" : "each hold"} every frame it points to; ` : "";
+  const supported = archiveWritesSupported();
+  if (dir && ledger && candidates.length === 1 && supported) {
+    const source = join(dir, candidates[0]!.name);
+    if (safePath(ledger) && safePath(source)) {
+      return { available, hint: `${found}if this ledger was copied or renamed, preview recovery: issuemd archive ${shellQuote(ledger)} --adopt ${shellQuote(source)} --dry-run; otherwise ${restore}${lost}` };
+    }
   }
-  if (holders.length > 1) {
-    const named = holders.slice(0, 3).map(({ name }) => `'${name}'`).join(", ") + (holders.length > 3 ? `, … ${holders.length - 3} more` : "");
-    return `if this ledger was copied or renamed: ${named} beside it each hold every frame it points to — ${fix("the one it came from")}; ` +
-      `otherwise restore it (for example from git)${lost}`;
-  }
-  return `restore it (for example from git); if this ledger was copied or renamed, ${fix("'<old>.archive.md'")}${lost}`;
-}
-
-/** The sibling archives that hold every frame `pointers` name (#258): a copied or renamed ledger's old archive. */
-export function archiveHolders<T extends SiblingIdentity>(siblings: readonly T[], pointers: readonly PointerLike[]): T[] {
-  // Hints only ask if the prefix occurs; ambiguity is still presence here.
-  return pointers.length === 0 ? [] : siblings.filter(({ parsed }) =>
-    pointers.every(({ kind, id, sha16 }) => parsed.frames.some((frame) =>
-      frame.kind === kind && frame.key === id && frame.sha256.startsWith(sha16))));
+  const advice = !supported ? "archive adoption requires a platform that supports archive writes"
+    : candidates.length > 1 ? `choose the original matching companion and preview it with issuemd archive ${target} --adopt SOURCE --dry-run`
+    : `if this ledger was copied or renamed and you have the original companion, preview it with issuemd archive ${target} --adopt SOURCE --dry-run`;
+  return { available, hint: `${found}${restore}; ${advice}${lost}` };
 }
 
 // ---- reading (reopen, check, find) --------------------------------------
@@ -1017,7 +1029,8 @@ export function readArchivedFrame(ledgerPath: string, kind: string, key: string,
  * into an archive file that does not exist", the one state `sync
  * --archive-lost` handles; `archiveName` and `siblings` come with it.
  */
-export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; probeDenied?: string; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingIdentity[] };
+export type ArchiveRefusal = { refusal: string; code: 2 | 3 | 4; probeDenied?: string; archiveMissing?: boolean; archiveName?: string; siblings?: readonly SiblingIdentity[];
+  missingRecovery?: ArchiveRecovery & { path: string } };
 
 export type PreparedArchive = {
   /** The archive file's name and path, derived from the ledger's real entry. */
@@ -1273,10 +1286,11 @@ type ArchiveWriteLocation = Exclude<ReturnType<typeof archiveWriteLocation>, { r
 function missingArchiveRefusal({ dir, entries, name, ledgerName }: ArchiveWriteLocation, pointers: readonly PointerLike[], siblings?: SiblingScan): ArchiveRefusal | undefined {
   if (!pointers.length) return undefined;
   const scanned = siblings?.dir === dir ? siblings.archives : siblingIdentities(dir, entries, name);
-  const hint = missingArchiveHint(ledgerName, name, scanned, pointers);
+  const physicalDir = realpathSync(dir);
+  const recovery = missingArchiveRecovery({ dir: physicalDir, ledgerName }, scanned, pointers);
   return {
-    refusal: `the ledger points to ${pointers.length} frame(s) in '${name}', but that file is missing; ${hint}; then retry. issuemd will not create a new one`,
-    code: 3, archiveMissing: true, archiveName: name, siblings: scanned,
+    refusal: `the ledger points to ${pointers.length} frame(s) in '${name}', but that file is missing; ${recovery.hint}; then retry. issuemd will not create a new one`,
+    code: 3, archiveMissing: true, archiveName: name, siblings: scanned, missingRecovery: { ...recovery, path: join(physicalDir, name) },
   };
 }
 
@@ -1727,6 +1741,7 @@ export function publishFrames(
   // Round 60: the freshly verified scan is the only source of `<archive>.idx`.
   // A failed index write is a slower read next time, never a wrong one.
   if (indexWrite && offsets.length === parsed.frames.length) {
+    if (!hasAppend && inputsCurrent && !inputsCurrent()) return changed;
     try {
       const stat = lstatSync(prepared.path);
       writeIndexFromManifest(prepared.path, { name: prepared.name, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs }, parsed as ManifestFacts & typeof parsed, offsets);

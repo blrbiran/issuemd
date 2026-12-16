@@ -56,7 +56,7 @@ test.skipIf(!archiveWrites)("compact v3 applies an unchanged reviewed intent to 
   const pre = await preview(f.args);
   writeBefore(f.file, outside, outsideNew);
   const changed = readFileSync(f.file, "utf8");
-  const otherRounds = "\n**第一轮复核（2026-11-01）**：other 1.\n\n**第二轮复核（2026-11-02）**：other 2.\n";
+  const otherRounds = "\n**第一轮复核（2026-11-01）**：other 1.\n";
   writeFileSync(f.file, changed.replace("\n## 附录", otherRounds + "\n## 附录"));
   const result = await apply(f.args, pre.plan);
   expect(result.code, result.stderr).toBe(0);
@@ -64,6 +64,33 @@ test.skipIf(!archiveWrites)("compact v3 applies an unchanged reviewed intent to 
   const text = readFileSync(f.file, "utf8");
   expect(text).toContain(outsideNew);
   expect(text).toContain(otherRounds.trim());
+  expect(parseArchive(readFileSync(f.archive)).frames.map(frame => [frame.key, frame.payload])).toEqual([["3", [old.trimEnd()]]]);
+});
+
+test.skipIf(!archiveWrites).each(["compact", "all-open"] as const)("%s detects a newly eligible owner outside the old move list", async (mode) => {
+  const f = fixture();
+  const args = mode === "compact" ? f.args : ["body", f.file, "--all-open", "--to-archive", "--keep-latest", "1"];
+  const pre = await preview(args);
+  writeBefore(f.file, "\n## 附录", "\n**第一轮复核（2026-11-01）**：other 1.\n\n**第二轮复核（2026-11-02）**：other 2.\n\n## 附录");
+  const before = readFileSync(f.file);
+  const result = await apply(args, pre.plan);
+  expect(result.code, result.stderr).toBe(4);
+  expect(result.data).toMatchObject({ reason: "plan-changed", changed: [{ id: "4", why: "added", label: "第一轮复核（2026-11-01）" }] });
+  expect(readFileSync(f.file)).toEqual(before);
+  expect(existsSync(f.archive)).toBe(false);
+});
+
+test.skipIf(!archiveWrites)("one-issue archive review survives unrelated ledger changes", async () => {
+  const f = fixture();
+  const args = ["body", f.file, "3", "--to-archive", "--keep-latest", "1"];
+  const pre = await preview(args);
+  const sameScopeDifferentVerb = await apply(f.args, pre.plan);
+  expect(sameScopeDifferentVerb.code).toBe(4);
+  expect(existsSync(f.archive)).toBe(false);
+  writeBefore(f.file, outside, outsideNew);
+  const result = await apply(args, pre.plan);
+  expect(result.code, result.stderr).toBe(0);
+  expect(readFileSync(f.file, "utf8")).toContain(outsideNew);
   expect(parseArchive(readFileSync(f.archive)).frames.map(frame => [frame.key, frame.payload])).toEqual([["3", [old.trimEnd()]]]);
 });
 
@@ -98,6 +125,55 @@ test.skipIf(!archiveWrites).each([false, true])("a pre-publication ledger race r
     expect(attempts).toBe(2);
     expect(readFileSync(f.file, "utf8")).toContain(outsideNew);
   }
+});
+
+test.skipIf(!archiveWrites).each([false, true])("archive link revalidates a staged evidence move (selected change=%p)", async (target) => {
+  const f = fixture();
+  const pre = await preview(f.args);
+  let stages = 0;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage === "archive-link" && ++stages === 1) {
+      writeBefore(f.file, target ? "first round." : outside, target ? "different evidence." : outsideNew);
+    }
+  });
+  const result = await apply(f.args, pre.plan);
+  if (target) {
+    expect(result.code).toBe(4);
+    expect(result.data.changed).toEqual([{ id: "3", label: "第一轮复核（2026-11-01）", why: "changed" }]);
+    expect(existsSync(f.archive)).toBe(false);
+    expect(existsSync(f.archive + ".idx")).toBe(false);
+  } else {
+    expect(result.code, result.stderr).toBe(0);
+    expect(stages).toBe(2);
+    expect(readFileSync(f.file, "utf8")).toContain(outsideNew);
+  }
+});
+
+test.skipIf(!archiveWrites)("mixed compact rechecks a previously empty evidence selection before section publication", async () => {
+  const f = fixture(canonical.replace("## 附录", "## Archive target\n\nResearch notes.\n\n## 附录"));
+  const args = [...f.args, "--section", "Archive target"];
+  const pre = await preview(args);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => {
+    if (stage === "archive-link") writeBefore(f.file, anchor, anchor + "\n" + old + "\n" + latest);
+  });
+  const result = await apply(args, pre.plan);
+  expect(result.code).toBe(4);
+  expect(result.data.changed).toEqual([{ id: "3", label: "第一轮复核（2026-11-01）", why: "added" }]);
+  expect(existsSync(f.archive)).toBe(false);
+});
+
+test.skipIf(!archiveWrites)("a companion replaced after readback cannot strand removed evidence", async () => {
+  const f = fixture();
+  const pre = await preview(f.args);
+  const original = readFileSync(f.file);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook(stage => { if (stage === "ledger-write") renameSync(f.archive, `${f.archive}.saved`); });
+  const result = await apply(f.args, pre.plan);
+  expect(result.code).toBe(4);
+  expect(readFileSync(f.file)).toEqual(original);
+  expect(existsSync(`${f.archive}.saved`)).toBe(true);
 });
 
 test.skipIf(!archiveWrites)("a post-publish conflict never retries internally; the original token can be reapplied after unrelated append", async () => {
@@ -191,6 +267,39 @@ test.skipIf(!archiveWrites)("exact restoration can recreate the reviewed intent,
   expect(readFileSync(f.file, "utf8")).toBe(baseline);
   expect((await apply(f.args, pre.plan)).code).toBe(0);
   expect(parseArchive(readFileSync(f.archive)).frames).toHaveLength(1);
+});
+
+test.skipIf(!archiveWrites)("an existing evidence frame's date is part of the reviewed physical effect", async () => {
+  const f = fixture();
+  const first = await preview(f.args);
+  expect((await apply(f.args, first.plan)).code).toBe(0);
+  const restore = ["body", f.file, "3", "--from-archive"];
+  const restorePreview = await json([...restore, "--dry-run"]);
+  expect((await json([...restore, "--if-unchanged", restorePreview.data.ifUnchanged])).code).toBe(0);
+  const reviewed = await preview(f.args);
+  const archive = readFileSync(f.archive, "utf8").replace(/date=\d{4}-\d{2}-\d{2}/u, "date=2020-11-01");
+  writeFileSync(f.archive, archive);
+  const result = await apply(f.args, reviewed.plan);
+  expect(result.code).toBe(4);
+  expect(result.data.changed).toContainEqual({ id: "3", label: "第一轮复核（2026-11-01）", why: "changed" });
+  expect(readFileSync(f.archive, "utf8")).toBe(archive);
+  expect(readFileSync(f.file, "utf8")).toBe(baseline);
+});
+
+test.skipIf(!archiveWrites)("an equal payload selected by occurrence is still bound to its context", async () => {
+  const dup = "**佐证**：相同正文。\n";
+  const first = "**结论**：一。\n\n" + dup;
+  const second = "**建议**：二。\n\n" + dup;
+  const f = fixture(canonical.replace(anchor, anchor + "\n" + first + "\n" + second));
+  const args = ["body", f.file, "3", "--to-archive", "--block", "佐证", "--occurrence", "1"];
+  const pre = await preview(args);
+  writeBefore(f.file, first + "\n" + second, second + "\n" + first);
+  const original = readFileSync(f.file);
+  const result = await apply(args, pre.plan);
+  expect(result.code).toBe(4);
+  expect(result.data.changed).toContainEqual({ id: "3", label: "佐证", why: "changed" });
+  expect(readFileSync(f.file)).toEqual(original);
+  expect(existsSync(f.archive)).toBe(false);
 });
 
 test.skipIf(!archiveWrites)("a v3 H2 selection stays H2 when a same-name appendix H3 is added", async () => {

@@ -316,6 +316,6 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   // `selection` versions the logical-round choice (#332): tokens issued before
   // it must be re-previewed, in every compact token version.
   const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null,
-    ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION } : {}) };
+    ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION, evidenceProof: 1 } : {}) };
   return { given: plan, intent, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
 }

@@ -173,16 +173,17 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
   const loaded = loadFile(file);
   if ("code" in loaded) return loaded;
   try {
+    const ledgerPath = file === "-" ? undefined : realpathSync(file);
     let archiveMeta: { name: string; bytes: number; frames: number; byKind: Record<string, { frames: number; bytes: number }>; duplicates?: number } | undefined;
     const { ledger, archive, siblings: siblingScan, report, notes } = inspectLedger(loaded, file, {
       strict: v.strict,
       readArchive: () => {
-        try { return readArchiveForCheck(ledgerFilePath(file)); }
+        try { return ledgerPath === undefined ? undefined : readArchiveForCheck(ledgerPath); }
         catch (error) { return archiveReadThrew(error); }
       },
-      withSource: file === "-" ? undefined : (consume) => {
+      withSource: ledgerPath === undefined ? undefined : (consume) => {
         try {
-          return withArchiveFacts(ledgerFilePath(file), (source) => {
+          return withArchiveFacts(ledgerPath, (source) => {
             archiveMeta = archiveMetaOf(source, archiveNameHint(file));
             return consume(source);
           });
@@ -197,7 +198,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     const code = report.ok ? 0 : 3;
     // Cache the completed probe, including a successful (undefined) result.
     let archiveProbe: { blocked: ReturnType<typeof archiveWriteBlocked> } | undefined;
-    const probe = () => (archiveProbe ??= { blocked: archiveWriteBlocked(file, ledger, siblingScan) }).blocked;
+    const probe = () => ledgerPath === undefined ? undefined : (archiveProbe ??= { blocked: archiveWriteBlocked(ledgerPath, ledger, siblingScan) }).blocked;
     const archiveFile = archiveMeta ?? (archive?.parsed && archive.name
       ? { name: archive.name, bytes: archive.bytes ?? 0, frames: archive.parsed.frames.length, byKind: framesByKind(archive.parsed.frames), ...(archive.parsed.duplicates > 0 ? { duplicates: archive.parsed.duplicates } : {}) }
       : undefined);
@@ -284,12 +285,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
         // Final review Minor 2: the compaction line already gave the reason and the way out.
         lines.push(`${head}; archive writes are blocked (see the compaction line above), so closing issues will not shrink it`);
       } else if (blocked) {
-        // A missing archive's reason already says restore / --archive-lost (or
-        // reopen a kept body) once; give it the real file instead of repeating it.
-        const reason = blocked.archiveMissing
-          ? blocked.reason.replace(/issuemd (sync|reopen) FILE /gu, (_, verb: string) => `issuemd ${verb} ${shellQuote(file)} `)
-          : blocked.reason;
-        lines.push(`${head}; archive writes are blocked (${reason}), so closing issues will not shrink it`);
+        lines.push(`${head}; archive writes are blocked (${blocked.reason}), so closing issues will not shrink it`);
       } else {
         const name = archiveNameHint(file);
         lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);
@@ -1097,7 +1093,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
     unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string; probeDenied?: string;
   } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
-  const all = planAllOpenEvidence(ledger, file, 1, [], [], undefined, () => archiveForReservations(file).archive?.frames ?? []);
+  const all = planAllOpenEvidence(ledger, file, 1, [], [], () => archiveForReservations(file).archive?.frames ?? []);
   if ("error" in all) return report;
   for (const plan of all.plans) {
     if (plan.unordered) {
@@ -1141,6 +1137,10 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
  */
 function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean; probeDenied?: string } | undefined {
   if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
+  const catalog = closedIssueCatalogSource(ledger);
+  if (catalog.section || catalog.witness || catalog.problems.length) {
+    return { reason: "this build does not write closed-issue archive catalogs", archiveMissing: false };
+  }
   try {
     const refused = probeArchive(file, { pointers: reliedPointers(ledger), siblings });
     return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true, ...(refused.probeDenied ? { probeDenied: refused.probeDenied } : {}) };

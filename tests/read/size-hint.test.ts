@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,7 +95,7 @@ test.skipIf(!archiveWrites)("blocked archive writes without a compaction line: t
   expect(text.some((entry) => entry.startsWith("compaction:"))).toBe(false);
   const line = text.find((entry) => entry.startsWith("size:"))!;
   expect(line).toContain("; archive writes are blocked (the ledger points to 1 frame(s) in 'ledger.archive.md', but that file is missing; restore it (for example from git)");
-  expect(line).toContain(`record the loss with issuemd sync '${path}' --archive-lost --dry-run`);
+  expect(line).toContain(`record the loss with issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`);
   expect(line.split("--archive-lost").length).toBe(2);
   expect(line.split("restore it").length).toBe(2);
   expect(line).toEndWith(", so closing issues will not shrink it");

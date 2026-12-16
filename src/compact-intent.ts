@@ -7,7 +7,7 @@ type IntentPointer = { key: string; sha16: string };
 export type CompactIntentItem = { kind: CompactIntentKind; selector: string; labels: string[]; sha256: string; pointers: IntentPointer[]; layout?: string };
 type CompactIntent = { snapshot: string; items: CompactIntentItem[] };
 export type DecodedCompactIntent = CompactIntent & { date: string; payload: string; hash: string };
-type CompactIntentBindings = { ledger: { real: string; parent: string }; options: object; manifest?: string };
+type CompactIntentBindings = { ledger: { real: string; parent: string }; options: object; manifest?: string; mode?: "body-evidence" };
 export type CompactIntentChange = { id: string; label: string; why: "changed" | "gone" | "added" };
 
 const HEX16 = /^[0-9a-f]{16}$/;
@@ -45,13 +45,39 @@ function canonicalIntent(intent: CompactIntent): string {
 }
 
 function checksum(date: string, payload: string, bindings: CompactIntentBindings): string {
-  return manifestPlanToken({ version: 3, mode: "compact", date, payload, ledger: bindings.ledger,
+  return manifestPlanToken({ version: 3, mode: bindings.mode ?? "compact", date, payload, ledger: bindings.ledger,
     options: bindings.options, manifest: bindings.manifest ?? null }).slice(3);
 }
 
 export function encodeCompactIntent(date: string, intent: CompactIntent, bindings: CompactIntentBindings): string {
   const payload = Buffer.from(canonicalIntent(intent), "utf8").toString("base64url");
   return `v3:${date}:${payload}:${checksum(date, payload, bindings)}`;
+}
+
+/** Stop at the wire budget before building an oversized token. Only the bounded payload is encoded. */
+export function boundedCompactIntent(date: string, intent: CompactIntent, bindings: CompactIntentBindings): string | undefined {
+  const limit = Math.floor((MAX_COMPACT_INTENT_TOKEN - 79) * 3 / 4);
+  const prefix = `{"snapshot":${JSON.stringify(intent.snapshot)},"items":[`;
+  let size = Buffer.byteLength(prefix) + 2;
+  const items: string[] = [];
+  for (const item of intent.items) {
+    // Cheap lower bound: stop before serializing one giant run. Quoting,
+    // escaping and UTF-8 can only make the eventual representation larger.
+    let lower = size + 3 * item.labels.length + 20 * item.pointers.length - 1;
+    if (lower > limit) return undefined;
+    for (const label of item.labels) if ((lower += label.length) > limit) return undefined;
+    const canonical = JSON.stringify(canonicalItem(item));
+    size += Buffer.byteLength(canonical) + (items.length === 0 ? 0 : 1);
+    if (size > limit) return undefined;
+    items.push(canonical);
+  }
+  const payload = Buffer.from(`${prefix}${items.join(",")}]}`, "utf8").toString("base64url");
+  return `v3:${date}:${payload}:${checksum(date, payload, bindings)}`;
+}
+
+export function moveConflictSummary(changed: readonly CompactIntentChange[]): string {
+  const summary = changed.slice(0, 5).map(({ id, label, why }) => `${id.startsWith("#") ? id : `#${id}`} ${label}: ${why}`).join("; ");
+  return summary + (changed.length > 5 ? `; ${changed.length - 5} more` : "");
 }
 
 export function decodeCompactIntent(token: string): DecodedCompactIntent | undefined {

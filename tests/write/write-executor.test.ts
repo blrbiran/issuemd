@@ -175,7 +175,33 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   return JSON.parse(out);
 }
 
-const tokenOf = (stderr: string) => /add (?:--confirm )?--if-unchanged (\S+)\)/.exec(stderr)?.[1];
+const tokenOf = (stderr: string) => /add (?:--confirm )?--if-unchanged (\S+)\)/.exec(stderr)?.[1] ??
+  /^exact same-day alternative: --if-unchanged (\S+)$/m.exec(stderr)?.[1];
+
+/** Frozen round 73 did not print the intent transport. Compare the still-supported exact gate and all effects. */
+function comparableEvidencePreview(result: CliResult, args: string[]): CliResult {
+  if (args[0] !== "body" || !args.includes("--to-archive")) return result;
+  if (result.code === 2 && result.stderr.includes("--if-plan expects the v3 or v2 token")) {
+    const legacy = (text: string) => text.replace("--if-plan expects the v3 or v2 token from the preview", "--to-archive is its own mode; do not combine it with --if-plan");
+    return { ...result, stdout: legacy(result.stdout), stderr: legacy(result.stderr) };
+  }
+  if (!args.includes("--dry-run") || result.code !== 0) return result;
+  const view = <T extends { plan?: string; ifUnchanged?: string; report?: string; nextCommand?: string }>(object: T) => {
+    const { plan, ...rest } = object;
+    if (!plan) return object;
+    expect(plan).toMatch(/^v[23]:/);
+    expect(rest.ifUnchanged).toMatch(/^[a-f0-9]{16}-[a-f0-9]{48}$/);
+    if (rest.report) rest.report = rest.report.replace(`plan: ${plan}\n`, "").replace(`exact same-day alternative: --if-unchanged ${rest.ifUnchanged}\n`, "");
+    if (rest.nextCommand) rest.nextCommand = rest.nextCommand.replace(`--if-plan ${plan}`, `--if-unchanged ${rest.ifUnchanged}`);
+    return rest;
+  };
+  if (args.includes("--json")) return { ...result, stdout: JSON.stringify(view(JSON.parse(result.stdout))) + "\n" };
+  const exact = tokenOf(result.stderr), plan = result.meta?.plan;
+  if (!plan || !exact) return result;
+  return { ...result, stderr: result.stderr.replace(`plan: ${plan}\n`, "").replace(`exact same-day alternative: --if-unchanged ${exact}\n`, "")
+    .replace(`(apply exactly this preview: add --if-plan ${plan})`, "(apply this reviewed operation: add --if-unchanged " + exact + ")")
+    .replace(`--if-plan ${plan}`, `--if-unchanged ${exact}`), meta: view(result.meta!) };
+}
 
 function comparableBodyPreview(result: CliResult, args: string[]): CliResult {
   if (result.code !== 0 || args[0] !== "body" || !args.includes("--body-file") || !args.includes("--dry-run")) return result;
@@ -283,6 +309,14 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
   // Assert that addition and compare every remaining byte to the old engine.
   const candidate: Run = async (args) => {
     const result = await run(args);
+    if (args[0] === "body" && args.includes("--to-archive")) return comparableEvidencePreview(result, args);
+    if (args[0] === "sync" && args.includes("--archive-lost") && result.code === 2 && result.stderr.includes("a matching companion may still be available")) {
+      // Frozen replay keeps the refusal and persistence assertions, not the obsolete header-edit recipe.
+      expect(result.stderr).toContain("issuemd archive");
+      const oldAdvice = (text: string) => text.replace(/a matching companion may still be available; 'x\.old\.archive\.md'.*?(?= \(see 'issuemd check' W278\))/u,
+        "'x.old.archive.md' beside the ledger holds every frame it points to, so nothing is lost: copy 'x.old.archive.md' to 'x.archive.md' and edit its first two lines to `# x.md 归档` and `<!-- issuemd:archive-file:v1 ledger=x.md -->`");
+      return { ...result, stdout: oldAdvice(result.stdout), stderr: oldAdvice(result.stderr) };
+    }
     if (args[0] !== "sync" || !args.includes("--expunged") || !args.includes("--dry-run")) return result;
     const jsonOutput = args.includes("--json") ? JSON.parse(result.stdout) : undefined;
     const retirement = result.meta?.extra?.retirement ?? jsonOutput?.retirement;
@@ -1131,10 +1165,14 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
     const presentation = (result: CliResult) => {
       const reviewed = reviewedPresentation(result);
       if (!bodySelection) return reviewed;
-      // Only the checksum changed. Still compare the date, full intent payload,
-      // receipts and all refusal paths.
+      // Compare all original intent fields for every kind, plus the receipts.
+      // The new evidence placement witness is pinned in plan-token-pin.test.ts.
       return JSON.parse(JSON.stringify(reviewed).replace(
-        /(v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:)[0-9a-f]{64}/g, "$1<CHECK>"));
+        /(v3:\d{4}-\d{2}-\d{2}:)([A-Za-z0-9_-]+):[0-9a-f]{64}/g, (_, prefix: string, payload: string) => {
+          const intent = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+          for (const item of intent.items) if (item.kind === "evidence") delete item.layout;
+          return prefix + Buffer.from(JSON.stringify(intent)).toString("base64url") + ":<CHECK>";
+        }));
     };
     expect((await previews(run)).map(presentation)).toEqual(expected.map(presentation));
     const planFrom = (text: CliResult, json: CliResult) => planOf(text.stderr) ?? (JSON.parse(json.stdout) as { plan?: string }).plan;

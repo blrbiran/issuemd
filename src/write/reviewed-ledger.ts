@@ -2,14 +2,24 @@ import { archiveFileFor, readArchiveFor } from "../archive-file.js";
 import { applyToken, readSetContent, readSetIdentity, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { rebasedAppendToken, retryPreview, reviewedLedgerToken, twoSiteReviewToken } from "../cli-token.js";
-import type { LocalAppendEffect } from "./local-append-effect.js";
-import type { Loaded } from "../edit-plan.js";
+import { appendByteProof, localAppendEffect, type LocalAppendEffect, type TailAppendScope } from "./local-append-effect.js";
+import type { EditSource, Loaded } from "../edit-plan.js";
+import type { Diagnostic } from "../ledger.js";
 import type { CommitOptions } from "../cli-commit.js";
 import { readBytesNoFollow, sha256Hex, testStage } from "../io.js";
 import { isCalendarDate } from "../body-manifest.js";
 
 export const reviewedEffectChanged = (context: RunContext) => retryPreview(context,
   "issuemd: E132 the reviewed write effect does not match; re-run --dry-run\n", "plan-changed");
+
+export function proveReviewedInsertion(context: RunContext, source: EditSource,
+  gated: { content: string; parsed: EditSource["ledger"]; warnings: Diagnostic[] }, scope: TailAppendScope | undefined, warn: boolean) {
+  if (!scope || warn && scope.status === undefined) return undefined;
+  const proof = appendByteProof(source, gated.content, scope);
+  if (scope.status !== undefined && !proof) return context.gate?.reviewedEffect ? reviewedEffectChanged(context)
+    : err("issuemd narrow: cannot prove only the requested status and review bytes would change; nothing written\n", 3);
+  return proof && !warn ? localAppendEffect(source, gated, scope, proof, context.gate?.reviewedEffect) : undefined;
+}
 
 /** Compare the bytes already finalized by the gate, or make the token for those bytes. */
 export function reviewLedgerEffect(context: RunContext, loaded: Loaded, content: string, dryRun: boolean, unchanged: boolean, date?: string, localEffect?: LocalAppendEffect): string | CliResult | undefined {

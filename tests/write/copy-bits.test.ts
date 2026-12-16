@@ -18,13 +18,14 @@ const fresh = () => {
   return path;
 };
 
-test.skipIf(!archiveWrites)("G8: W278 copy hint names both header lines; W277 rename wording keeps line 2", async () => {
+test.skipIf(!archiveWrites)("G8: W278 points to reviewed adoption; W277 existing target names its owner", async () => {
   const path = fresh();
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   const copy = join(path, "..", "y.md");
   copyFileSync(path, copy);
   const checked = await run(["check", copy]);
-  expect(checked.stdout).toContain("edit its first two lines to `# y.md 归档` and `<!-- issuemd:archive-file:v1 ledger=y.md -->`");
+  expect(checked.stdout).toContain("preview recovery: issuemd archive");
+  expect(checked.stdout).toContain("x.archive.md' --dry-run");
   // W277 rename scenario keeps its line-2 wording.
   const renamed = join(path, "..", "z.md");
   copyFileSync(path, renamed);

@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { dirname, join, relative } from "node:path";
 import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
-import { archiveWrites, canonical, tempDir } from "../kit.js";
+import { archiveWrites, canonical, tempDir, printedToken, skipOnWin32, WIN32 } from "../kit.js";
+import { built } from "../built.js";
 
 const root = tempDir("issuemd-archive-adopt-");
 let sequence = 0;
@@ -49,6 +51,67 @@ test.skipIf(!archiveWrites)("adopts a renamed ledger's archive and rewrites only
   expect(readFileSync(source)).toEqual(sourceBytes);
   expect((await run(["check", ledger, "--strict"])).code).toBe(0);
   expect((await run([...argv, "--dry-run"])).code).toBe(3);
+});
+
+test.skipIf(!archiveWrites || skipOnWin32(WIN32.binSh))("missing companion advice runs from a different directory through a quoted symlink", async () => {
+  const dir = join(root, "owner's dir");
+  mkdirSync(dir);
+  const original = join(dir, "author's ledger.md");
+  const ledger = join(dir, "copied ledger.md");
+  const source = join(dir, "author's ledger.archive.md");
+  const destination = join(dir, "copied ledger.archive.md");
+  const alias = join(root, "ledger alias.md");
+  writeFileSync(original, canonical);
+  expect((await run(["close", original, "2"])).code).toBe(0);
+  renameSync(original, ledger);
+  symlinkSync(ledger, alias);
+  const originalBytes = readFileSync(ledger);
+  const sourceBytes = readFileSync(source);
+  for (const input of [alias, relative(process.cwd(), ledger)]) {
+    const check = await run(["check", input, "--strict"]);
+    expect(check.code).toBe(3);
+    const command = /preview recovery: (issuemd archive .*? --dry-run)(?=;|$)/mu.exec(check.stdout)?.[1];
+    expect(command).toBeDefined();
+    const shell = spawnSync("/bin/sh", ["-c", `bin=$1; issuemd() { node "$bin" "$@"; }; ${command!}`, "advice", built("bin/issuemd.js")], { cwd: root, encoding: "utf8" });
+    expect(shell.status).toBe(0);
+  }
+  expect(existsSync(destination)).toBe(false);
+  const preview = await run(["archive", ledger, "--adopt", source, "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect((await run(["archive", ledger, "--adopt", source, "--if-plan", JSON.parse(preview.stdout).plan])).code).toBe(0);
+  expect((await run(["check", alias, "--strict"])).code).toBe(0);
+  expect(readFileSync(ledger)).toEqual(originalBytes);
+  expect(readFileSync(source)).toEqual(sourceBytes);
+  expect(readFileSync(destination, "utf8").split("\n").slice(2)).toEqual(sourceBytes.toString("utf8").split("\n").slice(2));
+});
+
+test.skipIf(!archiveWrites)("a BOM companion blocks loss but is not offered as a runnable adoption preview", async () => {
+  const { ledger, source } = await copiedLedger();
+  writeFileSync(source, "﻿" + readFileSync(source, "utf8"));
+  const check = await run(["check", ledger, "--strict"]);
+  expect(check.code).toBe(3);
+  expect(check.stdout).toContain("'old.archive.md' beside it holds every frame");
+  expect(check.stdout).not.toContain("preview recovery:");
+  expect((await run(["sync", ledger, "--archive-lost", "--dry-run"])).code).toBe(2);
+});
+
+test.skipIf(!archiveWrites)("recording loss refuses a companion published after planning", async () => {
+  const { ledger, source, destination } = await copiedLedger();
+  const companion = readFileSync(source, "utf8").replaceAll("old.md", "copied ledger.md");
+  renameSync(source, join(dirname(source), "saved.md"));
+  const argv = ["sync", ledger, "--archive-lost"];
+  const baseline = readFileSync(ledger);
+  const preview = await run([...argv, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  __setTestHook((stage) => {
+    if (stage === "ledger-only-before-replace") writeFileSync(destination, companion, { flag: "wx" });
+  });
+  const applied = await run([...argv, "--if-unchanged", printedToken(preview.stderr), "--json"]);
+  expect(applied.code).toBe(4);
+  expect(JSON.parse(applied.stdout).reason).toBe("plan-changed");
+  expect(readFileSync(ledger)).toEqual(baseline);
+  expect(readFileSync(destination, "utf8")).toBe(companion);
 });
 
 test.skipIf(!archiveWrites)("refuses an unverifiable owner, missing frame, damaged tail, and duplicate frame", async () => {

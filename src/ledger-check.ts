@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, frameIdentityKey, indexFrameLookup, missingArchiveHint, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
+import { FRAME_KINDS, frameIdentityKey, indexFrameLookup, missingArchiveRecovery, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { catalogFrameDomain, catalogProjection, isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, unknownCatalogKind, type CatalogProjection, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-archive-claims.js";
@@ -1079,10 +1079,12 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   // A missing archive is usually a copied or renamed ledger (#258): say so,
   // and name a sibling archive that holds the frames. Text `check` folds the
   // per-pointer lines into one; --json keeps them.
-  const missingAdvice = archive.missing
-    ? missingArchiveHint(archive.ledgerName ?? "<ledger>", name, archive.siblings ?? [],
-      [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))])
-    : "";
+  const missingAdvice = archive.missing ? (() => {
+    const catalog = closedIssueCatalogSource(ledger);
+    if (catalog.section || catalog.witness || catalog.problems.length) return "restore the matching ledger and companion together (for example from git); this build does not adopt catalog companions";
+    return missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName }, archive.siblings ?? [],
+      [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))]).hint;
+  })() : "";
   const missing = `${name}, which is missing; ${missingAdvice}`;
   const missingFlag = { [MISSING_ARCHIVE_ADVICE]: missingAdvice };
   for (const own of byKindId.values()) {

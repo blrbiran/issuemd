@@ -1,3 +1,5 @@
+import { lstatSync } from "node:fs";
+import type { CommitOptions } from "../cli-commit.js";
 import { prepareArchiveForSelection, readArchiveFor, type ArchiveRead } from "../archive-file.js";
 import { foldClaims } from "../archive-check-facts.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
@@ -22,6 +24,16 @@ export function readCapturedArchive(context: RunContext, ledgerPath: string): Ar
   } catch (error) {
     return { problem: `cannot read the archive file: ${(error as Error).message}` };
   }
+}
+
+export function absentArchiveGuard(context: RunContext, path: string): NonNullable<CommitOptions["beforeReplace"]> {
+  const recheck = () => {
+    try {
+      if (lstatSync(path, { throwIfNoEntry: false }) === undefined) return undefined;
+    } catch { /* An inaccessible destination cannot prove absence. */ }
+    return retryPreview(context, "issuemd sync --archive-lost: the companion appeared or cannot be verified; nothing written. Re-run --dry-run\n", "plan-changed");
+  };
+  return { verify: recheck, recheck };
 }
 
 /** The early reusable-frame census; final prepare still validates relied-on pointers. */

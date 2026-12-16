@@ -2,7 +2,11 @@
  * `body`: append, replace, relabel, drop a block, manifests, and the evidence/close-note archive moves.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
-import { executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
+import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
+import { decodeCompactIntent, intentDateCurrent } from "../compact-intent.js";
+import { parsePlanToken } from "../body-manifest.js";
+import { localDate } from "../local-date.js";
+import { retryPreview } from "../cli-token.js";
 import {
   planBodyDropBlock, planBodyFromArchive, planBodyMoveEvidence, planBodyRelabel, planBodyReplace, planBodyToArchive,
   type FromArchiveInput, type RelabelInput, type ToArchiveInput,
@@ -28,7 +32,7 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
     ["body-file", v["body-file"] != null], ["append", !!v.append], ["before", v.before != null],
     ["move-evidence", v["move-evidence"] != null], ["drop-block", v["drop-block"] != null],
     ["from-manifest", v["from-manifest"] != null], ["drop-criteria", !!v["drop-criteria"]], ["allow-archived-drop", !!v["allow-archived-drop"]],
-    ["if-plan", v["if-plan"] != null],
+    ["if-plan", fromArchive && v["if-plan"] != null],
   ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
   if (mixed.length > 0) return err(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
   if (fromArchive) {
@@ -39,16 +43,25 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   // As for --from-archive: "" only reaches the guard; the usage refusal comes before the open.
   const file = rest[0] ?? "";
   const verb = "issuemd body";
-  // A reviewed move binds both the logical round selection and pointer layout.
-  context.operation = operationDigest("body", rest.slice(1), { ...v, pointerLayout: "2", selection: String(EVIDENCE_SELECTION_VERSION) });
+  const given = v["if-plan"];
+  if (given != null && v["if-unchanged"] != null) return err(`${verb}: use only one preview token\n`, 2);
+  const intent = given?.startsWith("v3:") ? decodeCompactIntent(given) : undefined;
+  if (given != null && !intent && parsePlanToken(given)?.version !== 2) return err(`${verb}: --if-plan expects the v3 or v2 token from the preview\n`, 2);
+  const today = localDate();
+  if (intent && !intentDateCurrent(intent.date, today)) return retryPreview(context, `${verb}: preview date is outside the accepted window; re-run --dry-run\n`, "plan-changed");
+  // The secondary exact gate is day-specific: old or cross-day gates re-preview.
+  context.operation = operationDigest("body", rest.slice(1), { ...v, pointerLayout: "3", selection: String(EVIDENCE_SELECTION_VERSION), reviewDate: today });
+  const planMode = given != null || !!v["dry-run"];
   return executeWrite(context, file, !!v["dry-run"], {
-    ...previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move")),
-    readSet: () => archiveReadSet(file),
-  }, planBodyToArchive, toArchiveInput(rest, v));
+    ...(planMode ? { guard: dryRunOrIfPlan(`${verb} ${mode}`), planToken: { ...(given == null ? {} : { given }), gatesApply: true } }
+      : previewRequired(needsPreview(`${verb}: ${mode}`), needsFullToken(verb, "move"))),
+    readSet: () => archiveReadSet(file, true),
+    ...(given != null ? { stalePlanning: `${verb}: reviewed evidence move no longer applies; re-run --dry-run\n` } : {}),
+  }, planBodyToArchive, toArchiveInput(rest, v, given, intent));
 }
 
 /** `--to-archive`'s argv after the guard, in today's order. */
-function toArchiveInput(rest: string[], v: Values): ToArchiveInput | CliResult {
+function toArchiveInput(rest: string[], v: Values, given?: string, intent?: ToArchiveInput["intent"]): ToArchiveInput | CliResult {
   const file = rest[0];
   if (file == null) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
   const occurrence = parseOccurrence(v, "body");
@@ -76,7 +89,7 @@ function toArchiveInput(rest: string[], v: Values): ToArchiveInput | CliResult {
   } else {
     select = { block, ...(occurrence != null ? { occurrence } : {}) };
   }
-  return { idText: allOpen ? undefined : rest[1]!, select, json: !!v.json };
+  return { idText: allOpen ? undefined : rest[1]!, select, json: !!v.json, given, intent };
 }
 
 /** `--from-archive`'s argv after the guard, in today's order. */
@@ -96,7 +109,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
     return cmdBodyArchive(context, rest, v);
   }
   if (v["from-manifest"] != null) return cmdBodyFromManifest(context, rest, v);
-  if (v["if-plan"] != null) return err("issuemd body: --if-plan applies only to --from-manifest; use the --if-unchanged token from --dry-run\n", 2);
+  if (v["if-plan"] != null) return err("issuemd body: --if-plan applies only to --from-manifest or --to-archive; use the --if-unchanged token from --dry-run\n", 2);
   if (v.relabel != null || v.to != null) return bodyRelabel(context, rest, v);
   if (rest.length > 2) return extraArguments("body", rest.slice(2));
   const file = rest[0];

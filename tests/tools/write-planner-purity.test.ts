@@ -50,7 +50,7 @@ function walk(dir: string): string[] {
 const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process|module)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
 /** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
 const PURE_EXPORTS: [RegExp, Set<string>][] = [
-  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveHolders", "archiveCopyFix", "framesAfterAppend",
+  [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveFrameHeading", "framesAfterAppend",
     "archiveAfterAppend", "compatibilityFrameIdentities", "frameIdentityKey", "materializedFrameIdentities"])],
   [/(?:^|\/)io\.js$/, new Set(["joinDocument"])],
 ];

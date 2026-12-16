@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { STATUS_CLASSES } from "../../src/ledger-check.js";
@@ -124,8 +124,8 @@ test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W
   expect(checked.stdout).toContain("warning W278 x2");
   expect(w278[0]).toContain("copied or renamed");
   expect(w278[0]).toContain("'x.archive.md'");
-  expect(w278[0]).toContain("ledger=y.md");
-  expect(w278[0]).toContain("edit its first two lines to");
+  expect(w278[0]).toContain("preview recovery: issuemd archive");
+  expect(w278[0]).toMatch(/--adopt '[^']+\/x\.archive\.md' --dry-run/u);
   // --json keeps one entry per pointer.
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   const entries = json.warnings.filter((warning: { code: string }) => warning.code === "W278");
@@ -143,13 +143,15 @@ test.skipIf(!archiveWrites)("#258: the rollup flag stays internal: --json W278 e
   }
 });
 
-test.skipIf(!archiveWrites)("#258: the named fix works: copy the archive and edit its line 2", async () => {
+test.skipIf(!archiveWrites)("#258: several viable companions require choosing the original", async () => {
   const { path, copy } = await copiedBeside();
-  const archive = readFileSync(join(path, "..", "x.archive.md"), "utf8").replace("ledger=x.md -->", "ledger=y.md -->");
-  writeFileSync(join(path, "..", "y.archive.md"), archive);
-  const checked = await run(["check", copy]);
-  expect(checked.code).toBe(0);
-  expect(checked.stdout).not.toContain("W278");
+  const archive = readFileSync(join(path, "..", "x.archive.md"), "utf8").replace("ledger=x.md -->", "ledger=other.md -->");
+  writeFileSync(join(path, "..", "other.archive.md"), archive);
+  const checked = await run(["check", copy, "--strict"]);
+  expect(checked.code).toBe(3);
+  expect(checked.stdout).toContain("'other.archive.md', 'x.archive.md'");
+  expect(checked.stdout).toContain("choose the original matching companion");
+  expect(checked.stdout).not.toContain("preview recovery:");
 });
 
 test.skipIf(!archiveWrites)("#258: with no matching sibling the hint still says how to handle a copy", async () => {
@@ -161,8 +163,8 @@ test.skipIf(!archiveWrites)("#258: with no matching sibling the hint still says 
   expect(w278).toHaveLength(1);
   expect(w278[0]).toContain("copied or renamed");
   expect(w278[0]).toContain("restore it (for example from git)");
-  expect(w278[0]).toContain("<old>.archive.md");
-  expect(w278[0]).toContain("ledger=z.md");
+  expect(w278[0]).toContain(`issuemd archive '${realpathSync(elsewhere)}' --adopt SOURCE --dry-run`);
+  expect(w278[0]).not.toContain("preview recovery:");
 });
 
 test.skipIf(!archiveWrites)("#258: a sibling archive that lacks a pointed-to frame is not named", async () => {

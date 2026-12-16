@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
@@ -215,10 +215,11 @@ test.skipIf(!archiveWrites)("refusals: archive present exit 3, a sibling copy ex
   unlinkSync(archive);
   const sibling = await run(["sync", path, "--archive-lost", "--dry-run"]);
   expect(sibling.code).toBe(2);
-  expect(sibling.stderr).toContain("copy 'old.archive.md'");
-  // Final review Minor 1: the same first-two-lines wording as W278's hint.
-  expect(sibling.stderr).toContain("copy 'old.archive.md' to 'ledger.archive.md' and edit its first two lines to `# ledger.md 归档` and `<!-- issuemd:archive-file:v1 ledger=ledger.md -->`");
-  expect(sibling.stderr).not.toContain("line 2");
+  expect(sibling.stderr).toContain("'old.archive.md' beside it holds every frame");
+  // Its header names ledger.md, not old.md: still block loss, but don't
+  // offer that specific file as an eligible adoption source.
+  expect(sibling.stderr).not.toContain("preview recovery:");
+  expect(sibling.stderr).not.toContain("edit its first two lines");
 
   const bare = join(root, "bare.md");
   writeFileSync(bare, template);
@@ -232,11 +233,11 @@ test.skipIf(!archiveWrites)("refusals: archive present exit 3, a sibling copy ex
 test.skipIf(!archiveWrites)("W278 and compaction.blocked name the --archive-lost exit", async () => {
   const { path } = await lostFixture();
   const text = (await run(["check", path])).stdout;
-  expect(text).toContain("issuemd sync FILE --archive-lost --dry-run");
+  expect(text).toContain(`issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(json.warnings.filter(({ code }: { code: string }) => code === "W278").every(({ message }: { message: string }) =>
-    message.includes("issuemd sync FILE --archive-lost --dry-run"))).toBe(true);
-  expect(json.compaction.blocked).toContain("issuemd sync FILE --archive-lost --dry-run");
+    message.includes(`issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`))).toBe(true);
+  expect(json.compaction.blocked).toContain(`issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`);
   expect(json.compaction.blocked).toContain("6 frame(s)");
 });
 
@@ -255,10 +256,10 @@ test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --ar
   await applied(["sync", path, "--archive-lost"]);
   const text = (await run(["check", path])).stdout;
   const w278 = text.split("\n").find((line) => line.includes("which is missing"))!;
-  expect(w278).toContain("issuemd reopen FILE 6");
+  expect(w278).toContain(`issuemd reopen '${realpathSync(path)}' 6`);
   expect(w278).not.toContain("--archive-lost");
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.compaction.blocked).toContain("issuemd reopen FILE 6");
+  expect(json.compaction.blocked).toContain(`issuemd reopen '${realpathSync(path)}' 6`);
   expect(json.compaction.blocked).not.toContain("--archive-lost");
   const dry = JSON.parse((await run(["sync", path, "--archive-lost", "--dry-run", "--json"])).stdout);
   expect(dry.noChanges).toBe(true);

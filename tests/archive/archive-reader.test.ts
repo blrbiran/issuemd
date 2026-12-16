@@ -162,9 +162,11 @@ test("missing own archives carry verified sibling identities without retaining p
   expect(read.missing).toBe(true);
   expect(read.siblings).toEqual([{ name: "previous.archive.md", parsed: { frames: [{
     kind: "body", key: "2", sha256: archive.payloadSha(["recover"]),
-  }] } }]);
-  const matching = archive.archiveHolders(read.siblings!, [{ kind: "body", id: "2", sha16: archive.payloadSha(["recover"]).slice(0, 16) }]);
-  expect(matching.map(({ name }) => name)).toEqual(["previous.archive.md"]);
+  }] }, adoptionCandidate: false }]);
+  const matching = archive.missingArchiveRecovery({}, read.siblings!, [{ kind: "body", id: "2", sha16: archive.payloadSha(["recover"]).slice(0, 16) }]);
+  expect(matching.available).toBe(true);
+  expect(matching.hint).toContain("'previous.archive.md'");
+  expect(matching.hint).not.toContain("preview recovery:");
 });
 
 const sectionKey = "s-0123456789ab";
@@ -181,12 +183,13 @@ test("section restore and sibling hints distinguish ambiguity from absence", () 
     const pointer = { key: sectionKey, label: 10, marker: 11, sha16: "", k: 1 };
     const swap = sectionPointerSwaps([pointer], manifest.frames, "issuemd read --archived");
     const named = { name: "previous.archive.md", parsed: manifest };
-    const holders = archive.archiveHolders([named], [{ kind: "section", id: sectionKey, sha16: "" }]).map(({ name }) => name);
-    return { swap, holders };
+    const recovery = archive.missingArchiveRecovery({}, [named], [{ kind: "section", id: sectionKey, sha16: "" }]);
+    expect(recovery.hint).not.toContain("preview recovery:");
+    return { swap, available: recovery.available };
   });
   expect(result).toEqual({ name: "x.archive.md", value: {
     swap: { error: `issuemd read --archived: 2 archive frames for section ${sectionKey} sha256= (L12); see 'issuemd check' W278`, code: 3 },
-    holders: ["previous.archive.md"],
+    available: true,
   } });
 });
 

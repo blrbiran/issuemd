@@ -23,7 +23,7 @@ import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-n
 import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
-import { readCapturedArchive, reuseSnapshot } from "./archive-reads.js";
+import { absentArchiveGuard, readCapturedArchive, reuseSnapshot } from "./archive-reads.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
   captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
@@ -84,6 +84,7 @@ export interface ArchiveView {
   prunableArchive(ledger: Ledger, id: string): ReturnType<typeof prunableArchive>;
   /** The archive file prepared for these pointers, or why it cannot take frames; throws as the read does (`sync --archive-lost`). */
   prepareArchive(pointers: ArchivePointers): ReturnType<typeof prepareArchive>;
+  absentGuard(path: string): NonNullable<CommitOptions["beforeReplace"]>;
 }
 /** How an input file is read: the flag that names it and the verb that reports problems. */
 interface InputPolicy { flag: InputFlag; verb: string }
@@ -223,6 +224,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     writesSupported: () => archiveWritesSupported(),
     prunableArchive: (ledger, id) => prunableArchive(ledger, id),
     prepareArchive: (pointers) => prepareArchive(source.loaded.path, { pointers }),
+    absentGuard: (path) => absentArchiveGuard(context, path),
   };
   function input(path: string, policy: InputPolicy): InputFile;
   function input(path: string, policy: ManifestInput): CapturedManifest;

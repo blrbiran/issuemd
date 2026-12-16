@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { archiveNameOf, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { compactConservation, planCriteriaBatch, planSectionCandidate, type CompactStep } from "./archive-edit-plans.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
-import { planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
+import { evidenceMoveIntent, planAllOpenEvidence, planEvidenceCandidate } from "./evidence-workflow.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.js";
 import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration, type SkippedCloseNote } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
-import { inPlaceMarkers, parseArchivedMarker, structuralView } from "./ledger.js";
+import { parseArchivedMarker, structuralView } from "./ledger.js";
 import type { ArchiveView } from "./write/snapshot.js";
 
 type Refusal = { line: string; code: number };
@@ -66,7 +66,7 @@ export function planCompactCandidate(input: {
   const refusals: Refusal[] = [];
   const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
   const selected = (kind: CompactIntentItem["kind"]) => intent && new Set(intent.items.filter(item => item.kind === kind).map(item => item.selector));
-  const sectionTargets = selected("section"), evidenceTargets = selected("evidence"), criteriaTargets = selected("criteria"), notesTargets = selected("close-note");
+  const sectionTargets = selected("section"), criteriaTargets = selected("criteria"), notesTargets = selected("close-note");
   const selectedNotes = notesTargets && [...new Set([...notesTargets].map(key => key.split(".")[0]!))];
   if (criteriaTargets) items = items.filter(item => criteriaTargets.has(item.id));
   const logical: CompactIntentItem[] = [];
@@ -145,16 +145,10 @@ export function planCompactCandidate(input: {
 
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, evidenceTargets, () => archive.reservations().archive?.frames ?? []);
+    // The options select all open issues, including owners that had no moves at preview.
+    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, () => archive.reservations().archive?.frames ?? []);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
-      const markers = inPlaceMarkers(ledger);
-      for (const plan of all.plans) {
-        if (!plan.runs.length) continue;
-        const pointers = markers.filter(marker => marker.kind === "evidence" && marker.id === plan.id && !marker.inKeptBody)
-          .map(({ id, sha16 }) => ({ key: id, sha16 }));
-        for (const run of plan.runs) logical.push({ kind: "evidence", selector: plan.id, labels: run.blocks.map(block => block.label), sha256: run.sha256, pointers });
-      }
       const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
       if ("error" in evidence) refusals.push({ line: evidence.error, code: evidence.code });
       else {
@@ -164,11 +158,7 @@ export function planCompactCandidate(input: {
           if (evidence.report) report.push(evidence.report.trimEnd());
           for (const item of evidence.items) jsonItems.push({ kind: "evidence", ...item });
           if (evidence.frames.length > 0) {
-            const layouts = extensionLayouts(evidence.candidate, evidence.restored);
-            for (const item of logical) {
-              const layout = item.kind === "evidence" ? layouts.get(item.selector) : undefined;
-              if (layout !== undefined) item.layout = layout;
-            }
+            for (const item of evidenceMoveIntent(ledger, all.plans, evidence, snapshot)) logical.push(item);
             steps.push({ kind: "evidence", before: lines, restored: evidence.restored });
             for (const frame of evidence.frames) frames.push(frame);
             lines = evidence.candidate;

@@ -7,16 +7,17 @@ import { bodyBlocksFor } from "../document-index.js";
 import type { EditSource } from "../edit-plan.js";
 import { parseId, spanCovers, type IdSpan } from "../issue-id.js";
 import { archivedPointers, archiveMasks, inPlaceMarkers, lostRecordLines, lostRecordOwner, type Diagnostic } from "../ledger.js";
-import { bodyLabels, labelName, padBlock } from "../ledger-edit.js";
+import { bodyLabels, labelName, padBlock, replaceCell } from "../ledger-edit.js";
 import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
 import { isCalendarDate } from "../body-manifest.js";
 import { maxStampSeq, stampLine, stripSeqStamp, visibleStamp } from "../round-stamps.js";
 import { reviewBoundaryVisibility } from "./review-note.js";
 
 /** The planner proposes the lines after this 1-based source line. Not proof. */
-export type TailAppendScope = { id: string; at: number; lines: readonly string[]; site?: "review-note"; exactOnly?: true };
+export type TailAppendScope = { id: string; at: number; lines: readonly string[]; site?: "review-note"; exactOnly?: true;
+  status?: string; wholeOnly?: true };
 type Ledger = EditSource["ledger"];
-type Final = { content: string; parsed: Ledger; warnings: Diagnostic[] };
+type Final = { parsed: Ledger; warnings: Diagnostic[] };
 
 function owner(ledger: Ledger, id: string) {
   const wanted = parseId(id);
@@ -28,10 +29,13 @@ function owner(ledger: Ledger, id: string) {
     if (row || open.ids.length !== 1 || open.ids[0]!.start !== open.ids[0]!.end) return undefined;
     row = open;
   }
-  if (!row || ledger.statuses.classOf.get(row.status) !== "open" || ledger.rows.closed.some(owns) || ledger.unreadable.some(owns)) return undefined;
+  if (!row || ledger.rows.closed.some(owns) || ledger.unreadable.some(owns)) return undefined;
   const bodies = bodyBlocksFor(ledger, id);
-  const body = bodies[0];
-  return bodies.length === 1 && body?.title === row.summary ? { row, body } : undefined;
+  return bodies.length === 1 ? { row, body: bodies[0]! } : undefined;
+}
+
+function localOwner(ledger: Ledger, candidate: NonNullable<ReturnType<typeof owner>>): boolean {
+  return ledger.statuses.classOf.get(candidate.row.status) === "open" && candidate.body.title === candidate.row.summary;
 }
 
 // Deliberately a small subset, not another Markdown parser. In particular,
@@ -216,14 +220,50 @@ function twoSiteEffect(ledger: Ledger, id: string, body: { line: number; end: nu
     effect: JSON.stringify([site ? "before-criteria" : "tail", id, row, format, projected, [pending.stripped, ...draft.slice(1)], pending.stamp.date]) };
 }
 
-/** Prove a single insertion against the finished, serialized ledger. */
-export function localAppendEffect(source: EditSource, final: Final, { id, at, lines, site, exactOnly }: TailAppendScope, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
-  const { loaded, ledger, warnings } = source;
+type AppendByteProof = { before: NonNullable<ReturnType<typeof owner>>; prefixBytes: number; insertion: string; row: string; nextRow: string };
+
+/** Prove the serialized changes without copying the whole ledger into another candidate. */
+export function appendByteProof(source: EditSource, content: string, { id, at, lines, status }: TailAppendScope): AppendByteProof | undefined {
+  const { loaded, ledger } = source;
   const oldText = loaded.serialized?.content;
-  if (oldText == null || !lines.length || !visibleInsertion(final.parsed, at, lines)) return undefined;
   const before = owner(ledger, id);
+  if (!before || oldText == null || !lines.length || at < before.body.line || at > before.body.end) return;
+  const { doc } = loaded;
+  // The insertion starts before the pre-existing separator after line `at`.
+  let offset = doc.bom ? 1 : 0, end = 0, rowAt = 0, heading = 0;
+  for (let line = 1; line <= Math.max(at, before.row.line); line++) {
+    if (line === before.body.line) heading = offset;
+    if (line === before.row.line) rowAt = offset;
+    offset += loaded.lines[line - 1]!.length;
+    if (line === at) end = offset;
+    offset += doc.eol.length;
+  }
+  const row = loaded.lines[before.row.line - 1]!;
+  const nextRow = status == null || status === before.row.status ? row : replaceCell(row, 1, status);
+  const insertion = doc.eol + lines.join(doc.eol);
+  const edits = [{ start: end, end, text: insertion }];
+  if (row !== nextRow) edits.push({ start: rowAt, end: rowAt + row.length, text: nextRow });
+  edits.sort((a, b) => a.start - b.start);
+  let read = 0, written = 0;
+  for (const edit of edits) {
+    if (edit.start < read || !content.startsWith(oldText.slice(read, edit.start), written)) return;
+    written += edit.start - read;
+    if (!content.startsWith(edit.text, written)) return;
+    written += edit.text.length;
+    read = edit.end;
+  }
+  if (content.length - written !== oldText.length - read || !content.startsWith(oldText.slice(read), written)) return;
+  return { before, prefixBytes: Buffer.byteLength(oldText.slice(heading, end)), insertion, row, nextRow };
+}
+
+/** Prove that an exact reviewed splice is eligible to survive unrelated edits. */
+export function localAppendEffect(source: EditSource, final: Final, { id, at, lines, site, exactOnly, wholeOnly }: TailAppendScope,
+  proof: AppendByteProof, reviewed?: ParsedIfUnchanged["reviewedEffect"]): LocalAppendEffect | undefined {
+  const { loaded, ledger, warnings } = source;
+  if (wholeOnly || !visibleInsertion(final.parsed, at, lines)) return undefined;
+  const { before, row, nextRow, prefixBytes, insertion } = proof;
   const after = owner(final.parsed, id);
-  if (!before || !after || at < before.body.line || at > before.body.end ||
+  if (!after || !localOwner(ledger, before) || !localOwner(final.parsed, after) ||
       before.row.line !== after.row.line || before.body.line !== after.body.line || after.body.end !== before.body.end + lines.length) return undefined;
   // A following indented heading could become part of the inserted list,
   // despite retaining its heading identity in the ledger's structural scan.
@@ -238,24 +278,11 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
   })) return undefined;
   if (diagnosticsBeyond(final.warnings, warnings).length > 0) return undefined;
 
-  // The seam is just before the separator after line `at`. For ordinary
-  // interior appends that separator is untouched; at EOF it may be absent.
-  let end = doc.bom ? 1 : 0;
-  let heading = end;
-  for (let i = 0; i < at; i++) {
-    if (i === before.body.line - 1) heading = end;
-    end += loaded.lines[i]!.length + (i + 1 < at ? doc.eol.length : 0);
-  }
-  const insertion = doc.eol + lines.join(doc.eol);
-  if (final.content.length !== oldText.length + insertion.length ||
-      !final.content.startsWith(oldText.slice(0, end)) || !final.content.startsWith(insertion, end) ||
-      !final.content.endsWith(oldText.slice(end))) return undefined;
-  const row = loaded.lines[before.row.line - 1]!;
   const bodyLines = loaded.lines.slice(before.body.line - 1, before.body.end);
   const format = [doc.bom, doc.eol, doc.finalNewline];
   let hasDetachedHistory: boolean | undefined;
   const detached = () => hasDetachedHistory ??= detachedHistory(ledger, id);
-  const canRebase = !exactOnly && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
+  const canRebase = row === nextRow && !exactOnly && !final.warnings.some((warning) => warning.code === "W201" && warning.id === id);
   const paired = canRebase && tailSeamSafe && (!reviewed || reviewed.version === "r4") &&
     explicitHead(lines[lines[0] === "" ? 1 : 0] ?? "") != null;
   const criteria = site || paired ? [...bodyLabels(bodyLines, 1, bodyLines.length)].filter(({ label }) => isCanonicalCriteriaLabel(label)) : [];
@@ -276,7 +303,7 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
   const left = loaded.lines.slice(before.body.line - 1, at);
   const right = loaded.lines.slice(at, before.body.end);
   const oldBytes = reviewed?.version === "r3" ? reviewed.prefixBytes : undefined;
-  const exact = JSON.stringify([id, ...format, row, bodyLines.join(doc.eol), Buffer.byteLength(oldText.slice(heading, end)), insertion]);
+  const exact = JSON.stringify([id, ...format, row, bodyLines.join(doc.eol), prefixBytes, insertion, ...(row === nextRow ? [] : [nextRow])]);
   const tail = () => single && tailSeamSafe && !detached() ? rebasableEffect(ledger, id, before.body.line, left, right, lines, row, format, doc.eol, oldBytes) : undefined;
   if (site === "review-note") {
     if (detached()) return;

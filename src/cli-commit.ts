@@ -460,8 +460,8 @@ export type CommitWithArchiveOptions = CommitOptions & {
   beforePublish?: (lockedLines: string[], finalLines: string[]) => string | StalePlan | undefined;
   /** Prove the final gated bytes without extending the duration of the lock. */
   beforeLock?: (finalLines: string[]) => string | undefined;
-  /** For a compact v3 attempt, detect an inode-only change before publishing. */
-  allowPrePublishReplan?: true;
+  allowPrePublishReplan?: true; // Retry only an inode/byte change before publishing.
+  archiveMoveReview?: { exactGate?: string }; // Recheck publication; exactGate is the same-day body alternative.
   /**
    * `--dry-run` shows each new frame's heading and size instead of the
    * archive payload diff (round 37 spec §5.5): the payload is already the

@@ -83,9 +83,10 @@ export function insertNarrowReviewNote(
   }
   // The exact proof can bind a generated or renamed label. Only an unchanged
   // author label may participate in the independently identifiable round proof.
-  const reviewSplice = reviewOnly && !copiedStamp && !stamped.note
+  const reviewSplice = reviewOnly
     ? { at: at - 1, lines: stamped.lines.slice(at - 1, at - 1 + grown), site: "review-note" as const,
-      ...(authorLabel !== label ? { exactOnly: true as const } : {}) } : undefined;
+      ...(authorLabel !== label ? { exactOnly: true as const } : {}),
+      ...(copiedStamp || stamped.note ? { wholeOnly: true as const } : {}) } : undefined;
   return { lines: stamped.lines, label, at, stampNote: stamped.note, reviewSplice };
 }
 

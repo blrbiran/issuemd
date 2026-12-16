@@ -252,7 +252,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     token.kind === "option" && token.value != null && parseIfUnchanged(token.value.toLowerCase())?.reviewedEffect != null);
   const narrowReview = head === "narrow" && (values.note != null || values["note-file"] != null) &&
     (gate?.reviewedEffect?.version === "r1" || (isLocalReview(gate) &&
-      values.criteria == null && values["criteria-file"] == null && values.status == null));
+      values.criteria == null && values["criteria-file"] == null));
   if (hasReviewed && (gates.length !== 1 || (!narrowReview && !(head === "close" && gate?.reviewedEffect?.version === "r1") && (head !== "body" || values["body-file"] == null)) ||
       values["if-plan"] != null || values["dry-run"] || values.confirm)) {
     const refusal = retryResult("issuemd: a reviewed body token applies only to its ordinary body write; re-run --dry-run\n", { reason: "plan-changed", snapshot: null });

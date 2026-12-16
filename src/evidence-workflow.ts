@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
+import type { CompactIntentItem } from "./compact-intent.js";
 import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from "./archive-edit-plans.js";
-import { serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
+import { archiveFrameHeading, frameIdentityKey, payloadSha, serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
 import { clip, shellQuote } from "./cli-text.js";
 import {
   applyEvidencePlans, applyPointerRuns, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
@@ -8,7 +10,7 @@ import {
 } from "./compaction.js";
 import { freedIdList, movesFreeNothing } from "./drop.js";
 import { idText, spanCovers } from "./issue-id.js";
-import { bodyBlocks, inPlaceMarkers, inPlacePointerLabels, parseLedger, POINTER_LABEL_LINE, structuralView } from "./ledger.js";
+import { bodyBlocks, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE, structuralView } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
 import { testStage } from "./io.js";
 
@@ -213,7 +215,7 @@ type ArchivedFrames = () => ParsedArchive["frames"];
  * reads the archive's frames for that check, only when it needs them (a
  * write planner passes its snapshot's reader, `check` the archive file's).
  */
-export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[], selected: ReadonlySet<string> | undefined,
+export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[],
   archived: ArchivedFrames):
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
@@ -224,7 +226,6 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
   for (const row of ledger.rows.open) {
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     if (!single) {
-      if (selected) continue;
       // Only a row with rounds to move has anything to skip (parked item 3).
       const hasRounds = bodies
         .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
@@ -233,7 +234,6 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
       continue;
     }
     const id = spanText(row.ids[0]!);
-    if (selected && !selected.has(id)) continue;
     if (!bodyIds.has(id)) continue;
     const planned = planEvidenceMove(ledger, id, { keepLatest, keep }, true);
     if ("error" in planned) return planned;
@@ -255,9 +255,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     if (planned.runs.length > 0 || planned.skipped.length > 0 || planned.kept.some(({ label, reason }) =>
       reason !== "stop label" && reason !== "structural label" || keep.includes(label))) plans.push(planned);
   }
-  // A reviewed compact intent can replay only its selected IDs; a protection
-  // originally satisfied by a retained-only body need not appear in that set.
-  if (!selected && unmatched.size > 0) {
+  if (unmatched.size > 0) {
     return { error: `issuemd body --to-archive: --keep matches no visible open label: ${[...unmatched].map((label) => `**${label}**`).join(", ")}`, code: 2 };
   }
   for (const [index, freed] of freeingPlans(ledger, plans, pending, archived)) {
@@ -311,6 +309,54 @@ function freeingPlans(ledger: ReturnType<typeof parseLedger>, plans: EvidencePla
     }
     accepted.push(index);
     current = next;
+  }
+  return result;
+}
+
+/** A move witness is issue-relative and includes both the chosen ranges and the actual pointer edits. */
+export function evidenceMoveIntent(ledger: ReturnType<typeof parseLedger>, plans: readonly EvidencePlan[], evidence: EvidenceCandidate, snapshot?: ReuseSnapshot): CompactIntentItem[] {
+  if (!evidence.frames.length) return [];
+  const moving = new Set(plans.filter(({ runs }) => runs.length > 0).map(({ id }) => id));
+  const bodies = new Map(bodyBlocks(ledger).filter(({ id }) => moving.has(idText(id))).map((body) => [idText(body.id), body]));
+  const pointers = new Map<string, CompactIntentItem["pointers"]>();
+  for (const { kind, id, sha16, inKeptBody } of inPlaceMarkers(ledger)) {
+    if (kind !== "evidence" || inKeptBody || !moving.has(id)) continue;
+    const list = pointers.get(id) ?? [];
+    list.push({ key: id, sha16 });
+    pointers.set(id, list);
+  }
+  const layouts = new Map<string, ReturnType<typeof createHash>>();
+  for (const { pointerLine, extension } of evidence.restored) {
+    const marker = evidence.candidate[pointerLine - 1]!;
+    const { id } = parseArchivedMarker(marker)!;
+    const hash = layouts.get(id) ?? createHash("sha256");
+    const start = extension?.start ?? pointerLine - 2;
+    hash.update(JSON.stringify([extension?.prefix ?? [], evidence.candidate.slice(start, pointerLine)]));
+    layouts.set(id, hash);
+  }
+  const priorFrames = new Map(snapshot?.frames.filter(({ kind }) => kind === "evidence").map((frame) => [frameIdentityKey(frame), frame]));
+  for (const frame of evidence.frames) {
+    const identity = { ...frame, sha256: payloadSha(frame.payload) };
+    const prior = priorFrames.get(frameIdentityKey(identity));
+    layouts.get(frame.key)!.update(JSON.stringify([prior?.date ?? frame.date,
+      prior?.heading ?? archiveFrameHeading(frame.kind, frame.key, frame)]));
+  }
+  const result: CompactIntentItem[] = [];
+  for (const { id, runs } of plans) {
+    if (!runs.length) continue;
+    const body = bodies.get(id)!;
+    const layout = layouts.get(id)!;
+    for (const { from, to } of runs) {
+      let left = from - 1, right = to;
+      while (left > body.line - 1 && !ledger.lines[left]!.trim()) left--;
+      while (right < body.end && !ledger.lines[right]!.trim()) right++;
+      layout.update(JSON.stringify([from - body.line, to - body.line, ledger.lines[left], right < body.end ? ledger.lines[right] : null]));
+    }
+    const witness = layout.digest("hex");
+    for (const [index, run] of runs.entries()) result.push({
+      kind: "evidence", selector: id, labels: run.blocks.map(({ label }) => label), sha256: run.sha256,
+      pointers: index === 0 ? pointers.get(id) ?? [] : [], ...(index === 0 ? { layout: witness } : {}),
+    });
   }
   return result;
 }

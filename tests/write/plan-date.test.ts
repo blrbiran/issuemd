@@ -78,7 +78,7 @@ test("close --note token from 12-01 applies on 12-02 (already closed issue)", as
   expect(read(f.path)).not.toContain("2026-12-02");
 });
 
-test.skipIf(!archiveWrites)("compact accepts a v1 token bound to the current selection", async () => {
+test.skipIf(!archiveWrites)("compact refuses a v1 token from before full evidence selection without writing", async () => {
   const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
   on("2026-12-01");
   const args = ["compact", f.path, "--bodies", "keep-latest=1"];
@@ -89,7 +89,9 @@ test.skipIf(!archiveWrites)("compact accepts a v1 token bound to the current sel
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
   expect(planOf(preview.stderr)).toMatch(/^v3:2026-12-01:/);
   const applied = await run([...args, "--if-plan", v1]);
-  expect(applied.code).toBe(0);
+  expect(applied.code).toBe(4);
+  expect(applied.stderr).toContain("re-run --dry-run");
+  expect((await run([...args, "--if-plan", planOf(preview.stderr)])).code).toBe(0);
   expect(read(f.archive)).toContain("date=2026-12-01");
   // A JSON preview carries the v2 token too.
   const json = fresh();
