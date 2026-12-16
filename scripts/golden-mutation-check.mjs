@@ -84,6 +84,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, RESIDENT, RETIRED_REACH } from "./golden-mutants.mjs";
 import { APPROVAL_KIND, APPROVAL_VERSION, corpusSha256, isParameterized, isTestPath, judgeEvidence, junitCases, sameFile, SNAPSHOT_PARTS, snapshotSymlinks, treeDigest, unescapeName } from "./golden-approval.mjs";
+import { defaultCorpusPath, loadCorpus } from "./golden-corpus.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -185,7 +186,11 @@ async function failingTests(dir, files) {
 function snapshot(dir, rev) {
   const parts = SNAPSHOT_PARTS;
   if (rev) {
-    const archive = spawnSync("git", ["archive", "--format=tar", rev, ...parts.filter((part) => spawnSync("git", ["cat-file", "-e", `${rev}:${part}`], { cwd: root }).status === 0)], { cwd: root, maxBuffer: 1 << 30 });
+    const has = part => spawnSync("git", ["cat-file", "-e", `${rev}:${part}`], { cwd: root }).status === 0;
+    const present = parts.filter(has);
+    // The snapshot runs the revision's own verifier and can predate text storage.
+    if (!has("golden/corpus") && has("golden/corpus.json.gz")) present.push("golden/corpus.json.gz");
+    const archive = spawnSync("git", ["archive", "--format=tar", rev, ...present], { cwd: root, maxBuffer: 1 << 30 });
     if (archive.status !== 0) throw new Error(`git archive ${rev} failed: ${archive.stderr}`);
     const untar = spawnSync("tar", ["-x", "-C", dir], { input: archive.stdout });
     if (untar.status !== 0) throw new Error(`tar failed: ${untar.stderr}`);
@@ -255,11 +260,11 @@ async function main() {
   const fullBuild = flag("--full-build");
   const approvePath = option("--approve-out", undefined);
   const jsonOutPath = option("--json-out", undefined);
-  const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz")));
+  const corpusPath = resolve(option("--corpus", defaultCorpusPath));
   // Retirement approval is bound to the default corpus only: the re-proof on
-  // apply replays golden/corpus.json.gz, and two corpora would be two proofs.
-  const approveCorpusProblem = approvePath && corpusPath !== resolve(join(root, "golden/corpus.json.gz"))
-    ? ["--approve-out approves against the default golden/corpus.json.gz only"] : [];
+  // Approval and apply must use the same default corpus.
+  const approveCorpusProblem = approvePath && corpusPath !== defaultCorpusPath
+    ? ["--approve-out approves against the default golden corpus only"] : [];
   const [listArg] = args;
   const approveProblems = !approvePath ? (jsonOutPath ? ["--json-out needs --approve-out"] : []) : [
     ...(auto ? [] : ["--approve-out needs --auto (a subset generates no evidence of a full run)"]),
@@ -279,6 +284,10 @@ async function main() {
   const retirable = JSON.parse(readFileSync(resolve(listArg), "utf8"));
   if (approvePath && (!Array.isArray(retirable) || !retirable.length || retirable.some((test) => !isTestPath(test?.file)))) {
     console.error("golden-mutation-check: approval requires a nonempty list of repository test files");
+    process.exit(2);
+  }
+  if (approvePath && loadCorpus(corpusPath).curated) {
+    console.error("golden-mutation-check: a curated replay cannot authorize test deletion");
     process.exit(2);
   }
   // The approval binds the exact bytes of the snapshot the proof runs on

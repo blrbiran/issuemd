@@ -22,7 +22,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { defaultCorpusPath, loadCorpus } from "./golden-corpus.mjs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -93,10 +93,10 @@ if (mode === "from-junit" && rest.length === 2) {
   // Round 72: a test retired to the golden corpus is covered when every case
   // it recorded is still in the corpus with recorded outputs. Its `old` is
   // the rendered name, where a test.each pattern (`%s`) matches any row.
-  const corpusFile = new URL("../golden/corpus.json.gz", import.meta.url);
+  const corpusFile = defaultCorpusPath;
   const recorded = new Set();
   if (existsSync(corpusFile)) {
-    for (const item of JSON.parse(gunzipSync(readFileSync(corpusFile)).toString("utf8")).cases) if (item.expected) recorded.add(item.id);
+    for (const item of loadCorpus(corpusFile).cases) if (item.expected) recorded.add(item.id);
   }
   // Bun's JUnit sometimes leaves describe names out of the key, and a `%s`
   // row may hold a newline (written `&#10;`): match with and without the

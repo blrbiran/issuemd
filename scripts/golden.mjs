@@ -5,18 +5,17 @@
  * the exact exit code, stdout, stderr and resulting files, and replayed
  * against a candidate build to verify them byte for byte.
  *
- *   node scripts/golden.mjs harvest            run the suite with harvesting on; merge the calls into golden/corpus.json.gz: the tests seen take their
- *                                              fresh line numbers, retired tests' cases (scripts/retirements.json) stay, other unseen cases are pruned
- *                                              (a non-default --tests subset prunes nothing, and cases it did not see keep their old `sources`
- *                                              line numbers until the next full harvest, so `sources` can list a file:line that no longer
- *                                              holds a test; golden-retire only judges tests found in the files, so it ignores those)
- *   node scripts/golden.mjs record BUILD       replay each unrecorded case (all with --all) twice with BUILD; keep the deterministic ones with their outputs.
- *                                              An intended behavior change is accepted by re-recording the affected cases (--only/--source) with the new build.
+ *   node scripts/golden.mjs harvest --out DIR  run the suite and emit a candidate in a new directory. A curated input refreshes known cases and keeps
+ *                                              unseen cases. Use --discover to include new calls for review. --tests marks partial harvests stale.
+ *   node scripts/golden.mjs record BUILD --out DIR --only ID[,ID…]
+ *                                              replay affected cases with BUILD and emit candidate expectations; retired oracles are only checked.
+ *                                              --source FILE:LINE,… and explicit --all are other selections. Neither command writes the input.
  *   node scripts/golden.mjs verify [BUILD]     replay with BUILD (default .dist-test); exit 1 on any difference
  *                                              (outputs are stored as SHA-256; replay the frozen build with --only ID to see the expected text)
  *   node scripts/golden.mjs sources            print each test (file:line) and its case count
  *
- * Options: --jobs N (default: CPU count), --only ID[,ID…], --source FILE:LINE[,…], --corpus PATH, --report FILE (verify: failing ids and sources as JSON).
+ * Options: --jobs N (default: CPU count), --only ID[,ID…], --source FILE:LINE[,…], --corpus PATH
+ * (default golden/corpus; explicitly named historical .json.gz is also readable), --report FILE (verify: failing ids and sources).
  *
  * Each case is also recorded as a platform without archive writes
  * (ISSUEMD_TEST_PLATFORM=win32 → expectedWin32, verified too), marked
@@ -43,12 +42,12 @@
  * in no captured directory (spec §13 I5).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync, gzipSync } from "node:zlib";
-import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, partialHarvest, same, TEST_ROOT, settleRecord } from "./golden-lib.mjs";
+import { defaultCorpusPath, loadCorpus as readCorpus, saveCorpus as writeCorpus } from "./golden-corpus.mjs";
+import { chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, partialHarvest, same, TEST_ROOT, settleRecord, verifiedCase } from "./golden-lib.mjs";
 import { testRanges } from "./test-ranges.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,7 +56,9 @@ const option = (name, fallback) => {
   const at = args.indexOf(name);
   return at >= 0 ? args.splice(at, 2)[1] : fallback;
 };
-const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz")));
+const corpusPath = resolve(option("--corpus", defaultCorpusPath));
+const outPath = option("--out", undefined);
+const discover = args.includes("--discover");
 const jobs = Number(option("--jobs", String(availableParallelism())));
 const only = option("--only", undefined)?.split(",");
 const sourceFilter = option("--source", undefined)?.split(",");
@@ -66,11 +67,25 @@ const testPaths = (testsOption ?? TEST_ROOT).split(" ");
 const reportPath = option("--report", undefined);
 const [mode, buildArg] = args;
 
-const loadCorpus = () => JSON.parse(gunzipSync(readFileSync(corpusPath)).toString("utf8"));
-const saveCorpus = (corpus) => {
-  mkdirSync(dirname(corpusPath), { recursive: true });
-  writeFileSync(corpusPath, gzipSync(JSON.stringify(corpus), { level: 9 }));
+const writing = mode === "harvest" || mode === "record";
+if (writing && (!outPath || existsSync(outPath))) {
+  console.error("golden: harvest and record require --out NEW_DIRECTORY; the input and default corpus are read-only");
+  process.exit(2);
+}
+if (mode === "record" && !only?.length && !sourceFilter?.length && !args.includes("--all")) {
+  console.error("golden record: select reviewed cases with --only, --source, or explicitly --all");
+  process.exit(2);
+}
+const loadCorpus = () => {
+  const corpus = readCorpus(corpusPath);
+  if (corpusPath === defaultCorpusPath) {
+    const available = new Set(corpus.cases.filter(item => verifiedCase(item, false)).map(item => item.id));
+    const missing = [...retiredIds()].filter(id => !available.has(id));
+    if (missing.length) throw new Error(`default golden corpus is missing verified retired cases: ${missing.slice(0, 5).join(", ")}`);
+  }
+  return corpus;
 };
+const saveCorpus = (corpus) => writeCorpus(resolve(outPath), corpus);
 
 // ---------------------------------------------------------------- tests ----
 /**
@@ -93,6 +108,7 @@ function sourceOf(frames) {
 
 // -------------------------------------------------------------- harvest ----
 function harvest() {
+  const previous = loadCorpus();
   const dir = mkdtempSync(join(tmpdir(), "issuemd-golden-harvest-"));
   const build = spawnSync(process.execPath, [join(root, "scripts/build.mjs"), "--out", ".dist-test"], { cwd: root, stdio: "inherit" });
   if (build.status !== 0) process.exit(1);
@@ -110,7 +126,8 @@ function harvest() {
   // stay; every other case this run did not see is pruned, unless `--tests`
   // ran a subset (then they all stay). A case keeps its recorded outputs;
   // new cases need `record`.
-  const previous = existsSync(corpusPath) ? loadCorpus() : { version: 2, blobs: {}, cases: [] };
+  const selected = previous.curated && !discover ? new Set(previous.cases.map(row => row.id)) : undefined;
+  const omit = new Set(previous.excludedSourceFiles ?? []);
   const skips = {};
   const skippedSources = {};
   const entries = [];
@@ -130,14 +147,21 @@ function harvest() {
         continue;
       }
       const { id, volatile } = harvestId(entry, normalized, blobs);
+      if (selected && !selected.has(id)) {
+        if (source) {
+          skippedSources[source] = (skippedSources[source] ?? 0) + 1;
+          omit.add(source.replace(/:\d+$/u, ""));
+        }
+        continue;
+      }
       entries.push({ normalized, id, volatile, source, site, observed: entry.observed, blobs });
     }
   }
   rmSync(dir, { recursive: true, force: true });
   const partial = partialHarvest(testsOption);
   if (partial) console.error(`harvest: --tests ${testsOption} is a subset; cases it did not see are kept (the default harvest prunes them)`);
-  const { corpus: merged, stats } = mergeHarvest(previous, entries, retiredIds(), liveSources(), { partial });
-  const corpus = { ...merged, version: 2, skippedSources };
+  const { corpus: merged, stats } = mergeHarvest(previous, entries, retiredIds(), liveSources(), { partial, retainUnseen: previous.curated });
+  const corpus = { ...merged, version: 2, skippedSources, ...(omit.size ? { excludedSourceFiles: [...omit].sort() } : {}) };
   saveCorpus(corpus);
   const added = corpus.cases.length - stats.kept - stats.unseen;
   console.log(JSON.stringify({ calls, cases: corpus.cases.length, added, ...stats, unrecorded: corpus.cases.filter((c) => !c.expected && !c.nondeterministic).length, skips, unattributed: corpus.cases.filter((c) => c.sources.length === 0).length, tokenFrom: corpus.cases.filter((c) => c.tokenFrom).length }));
@@ -216,14 +240,27 @@ async function pool(items, worker) {
 }
 
 function selected(corpus) {
-  return corpus.cases.filter((item) => (!only || only.includes(item.id)) &&
-    (!sourceFilter || item.sources.some((source) => sourceFilter.includes(source))));
+  const ids = only && new Set(only);
+  return corpus.cases.filter(item => (!ids || ids.has(item.id)) &&
+    (!sourceFilter || item.sources.some(source => sourceFilter.includes(source))));
+}
+
+function requireRequested(items) {
+  if (only) {
+    const found = new Set(items.map(item => item.id));
+    const missing = only.filter(id => !found.has(id));
+    if (missing.length) {
+      console.error(`golden: requested IDs are absent or not replayable: ${missing.join(", ")}`);
+      process.exit(2);
+    }
+  }
 }
 
 
 async function record(build) {
   const corpus = loadCorpus();
-  const items = selected(corpus).filter((item) => args.includes("--all") || only || sourceFilter || (!item.expected && !item.nondeterministic));
+  const items = selected(corpus);
+  requireRequested(items);
   const retired = retiredIds();
   const reasons = {};
   const alarms = [];
@@ -231,10 +268,15 @@ async function record(build) {
   const lanes = workers(build);
   const strip = ({ excerpt, legacy, ...rest }) => { void excerpt; void legacy; return rest; };
   await pool(items, async (item, index) => {
-    // A retired case's expectation is its only oracle (spec §13 B1): the
-    // worker also reports its outputs normalized as before (`legacy`), so a
-    // re-normalized expectation is told apart from a changed one.
-    const views = retired.has(item.id) ? { legacy: true } : {};
+    // A retired case is the only oracle for a deleted test. Recording a
+    // candidate never re-blesses it, even when its old mode or observation differs.
+    if (retired.has(item.id)) {
+      const base = await lanes.replay(corpus, item, index);
+      const alternate = item.expectedWin32 && await lanes.replay(corpus, item, index + 1, { ISSUEMD_TEST_PLATFORM: "win32" });
+      if (!same(base, item.expected) || (alternate && !same(alternate, item.expectedWin32))) alarms.push({ id: item.id, alarm: "differs", sources: item.sources });
+      return;
+    }
+    const views = {};
     // The two replays run in different workers (fresh module state each).
     // A token apply replays bound to its preview, or the round-72 way when
     // only that is faithful (chooseTokenMode); the choice is kept on the case.
@@ -244,12 +286,16 @@ async function record(build) {
     });
     if (mode === "unbound") item.tokenMode = "unbound";
     else delete item.tokenMode;
-    const outcome = settleRecord(item, first, second, retired.has(item.id));
+    const outcome = settleRecord(item, first, second, false);
     if (outcome.keep) {
       alarms.push({ id: item.id, alarm: outcome.alarm, sources: item.sources });
       return;
     }
     if (outcome.nondeterministic) {
+      if (corpus.curated && item.expected) {
+        alarms.push({ id: item.id, alarm: "nondeterministic recorded case", sources: item.sources });
+        return;
+      }
       item.nondeterministic = true;
       delete item.expected;
       const reason = ["code", "stdout", "stderr", "meta", "files"].find((key) => !same(first[key], second[key]));
@@ -272,15 +318,12 @@ async function record(build) {
     // contract for every case too.
     if (!item.env?.ISSUEMD_TEST_PLATFORM) {
       const win32 = await lanes.replay(corpus, item, index + 3, { ISSUEMD_TEST_PLATFORM: "win32" }, views);
-      if (retired.has(item.id) && item.expectedWin32 && !same(win32, item.expectedWin32) && !(win32.legacy && same(win32.legacy, item.expectedWin32))) {
-        alarms.push({ id: `${item.id} (win32)`, alarm: "differs", sources: item.sources });
-      } else item.expectedWin32 = strip(win32);
+      item.expectedWin32 = strip(win32);
     }
   });
   lanes.close();
-  saveCorpus(corpus);
   for (const { id, alarm, sources } of alarms) {
-    console.error(`RETIRED ${id}: ${alarm === "differs" ? "the frozen build's replay differs from the recorded oracle" : "the replay is nondeterministic"}; kept the old expectation (${sources.join(", ")})`);
+    console.error(`GOLDEN ${id}: ${alarm === "differs" ? "a retired replay differs from its recorded oracle" : "a recorded replay is nondeterministic"}; no candidate written (${sources.join(", ")})`);
   }
   console.log(JSON.stringify({
     recorded: items.filter((item) => item.expected).length, nondeterministic: reasons,
@@ -293,17 +336,19 @@ async function record(build) {
     tokenUnfaithful: items.filter((item) => item.tokenFrom && item.expected && !item.faithful).length,
     producerFailed: items.filter((item) => item.tokenFrom && item.expected?.code === "producer-failed").length,
   }));
-  // A retired case whose frozen-build replay differs deterministically from
-  // its oracle must be investigated (it never is overwritten).
-  if (alarms.some((entry) => entry.alarm === "differs")) process.exit(1);
+  if (alarms.length) process.exit(1);
+  saveCorpus(corpus);
 }
 
 async function verify(build) {
   const corpus = loadCorpus();
-  // Only faithful cases: an unfaithful replay is a scenario no test saw, and
-  // often a machine-dependent one (a captured manifest naming the harvest
-  // machine's temp paths), so it pins nothing worth keeping.
-  const items = selected(corpus).filter((item) => item.expected && item.faithful);
+  // Curated expected rows remain mandatory even if a fresh harvest observed
+  // a regression. Historic/scratch harvests still require faithful replays.
+  if (corpusPath === defaultCorpusPath && corpus.curated && corpus.cases.some(item => !verifiedCase(item, true))) {
+    throw new Error("default curated corpus contains an unrecorded or nondeterministic case; review the candidate before installing it");
+  }
+  const items = selected(corpus).filter(item => verifiedCase(item, corpus.curated));
+  requireRequested(items);
   const failures = [];
   const lanes = workers(build);
   await pool(items, async (item, index) => {
@@ -337,6 +382,6 @@ else if (mode === "sources") {
   for (const item of loadCorpus().cases) for (const source of item.sources) counts.set(source, (counts.get(source) ?? 0) + 1);
   for (const [source, count] of [...counts].sort()) console.log(`${count}\t${source}`);
 } else {
-  console.error("usage: golden.mjs harvest | record BUILD | verify [BUILD] | sources  [--jobs N] [--only ID,…] [--source FILE:LINE,…] [--corpus PATH]");
+  console.error("usage: golden.mjs harvest --out DIR [--discover] | record BUILD --out DIR (--only ID,… | --source FILE:LINE,… | --all) | verify [BUILD] | sources [--jobs N] [--corpus PATH]");
   process.exit(2);
 }

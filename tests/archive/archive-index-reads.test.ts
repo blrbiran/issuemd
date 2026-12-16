@@ -32,8 +32,25 @@ async function fixture(name: string) {
   }
   closeSync(fd);
   expect((await run(["close", file, "2", "--note", "second", "--supersedes", "2.1", "--json"])).code).toBe(0);
+  const sourceBefore = readFileSync(file), archiveBefore = readFileSync(archive);
   const preview = JSON.parse((await run(["close", file, "2", "--notes-to-archive", "--keep-latest", "1", "--dry-run", "--json"])).stdout);
   expect(preview.ifUnchanged).toBeDefined();
+  expect(readFileSync(file)).toEqual(sourceBefore);
+  expect(readFileSync(archive)).toEqual(archiveBefore);
+  if (name === "sparse") {
+    const oldPolicy = process.env.ISSUEMD_TEST_PLATFORM;
+    try {
+      process.env.ISSUEMD_TEST_PLATFORM = "win32";
+      const refused = await run(["close", file, "2", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain("not supported on this platform");
+      expect(readFileSync(file)).toEqual(sourceBefore);
+      expect(readFileSync(archive)).toEqual(archiveBefore);
+    } finally {
+      if (oldPolicy === undefined) delete process.env.ISSUEMD_TEST_PLATFORM;
+      else process.env.ISSUEMD_TEST_PLATFORM = oldPolicy;
+    }
+  }
   expect((await run(["close", file, "2", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", preview.ifUnchanged, "--json"])).code).toBe(0);
   expect(statSync(archive).size).toBeGreaterThan(500_000);
   return { file, archive };

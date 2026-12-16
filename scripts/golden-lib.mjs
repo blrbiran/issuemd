@@ -211,6 +211,9 @@ export async function chooseTokenMode(item, pair) {
  */
 export const faithfulTo = (item, result) => !!item.observed && !item.observedConflict && (item.volatile ? sameMasked : same)(item.observed, result);
 
+/** Observations measure faithfulness; they cannot deactivate a checked-in curated oracle. */
+export const verifiedCase = (item, curated) => !!item.expected && !item.nondeterministic && (!!curated || !!item.faithful);
+
 /**
  * Merge one harvest into the previous corpus (spec §13 B1).
  *
@@ -238,7 +241,7 @@ export const faithfulTo = (item, result) => !!item.observed && !item.observedCon
  * Blobs no kept case references are dropped. The previous corpus is not
  * modified.
  */
-export function mergeHarvest(previous, entries, retired, allLiveSources, { partial = false } = {}) {
+export function mergeHarvest(previous, entries, retired, allLiveSources, { partial = false, retainUnseen = false } = {}) {
   const ran = new Set(entries.flatMap((entry) => [entry.source, entry.site].filter(Boolean).map(fileOf)));
   const liveSources = partial ? new Set([...allLiveSources].filter((source) => ran.has(fileOf(source)))) : allLiveSources;
   const liveFiles = new Set([...liveSources].map(fileOf));
@@ -310,7 +313,7 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
     if (retired.has(id)) {
       kept++;
       cases.push(item);
-    } else if (partial) {
+    } else if (partial || retainUnseen) {
       unseen++;
       cases.push(item);
     } else pruned++;

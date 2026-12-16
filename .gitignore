@@ -17,3 +17,6 @@ issuemd_dogfooding
 # from the archive on the next publishing write).
 *.archive.md.idx
 *.archive.md.idx.tmp
+
+# Historical bundle may remain as a local backup; the oracle is golden/corpus/.
+/golden/corpus.json.gz

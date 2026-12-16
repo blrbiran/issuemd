@@ -6,7 +6,9 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
+// @ts-ignore: a plain .mjs tooling module without declarations
+import { loadCorpus } from "../../scripts/golden-corpus.mjs";
 import ts from "typescript";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, partialHarvest, settleRecord, staleToken } from "../../scripts/golden-lib.mjs";
@@ -312,8 +314,8 @@ test("laterDate replays a pinned date a year later and anything else on another 
 
 // Spec §13 B1: a retired test's cases are its only oracle.
 test("every retired case is still recorded", () => {
-  const corpus = JSON.parse(gunzipSync(readFileSync(join(import.meta.dir, "../../golden/corpus.json.gz"))).toString("utf8"));
-  const recordedIds = new Set(corpus.cases.filter((item: { expected?: unknown }) => item.expected).map((item: { id: string }) => item.id));
+  const corpus = loadCorpus();
+  const recordedIds = new Set(corpus.cases.filter((item: { expected?: unknown; faithful?: boolean; nondeterministic?: boolean }) => item.expected && item.faithful && !item.nondeterministic).map((item: { id: string }) => item.id));
   const retirements = JSON.parse(readFileSync(join(import.meta.dir, "../../scripts/retirements.json"), "utf8")) as { cases?: string[] }[];
   const missing = retirements.flatMap((entry) => entry.cases ?? []).filter((id) => !recordedIds.has(id));
   expect(missing).toEqual([]);
@@ -1209,7 +1211,7 @@ describe.skipIf(skipOnWin32(WIN32.golden))("per-mutant fast build (round 74)", (
 // The default and --all include every domain; --files alone filters them.
 test("golden-retire --all enumerates nested test files, a --files filter does not", () => {
   const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-  const run = (argv: string[]) => spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(import.meta.dir, "../../golden/corpus.json.gz"), ...argv], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
+  const run = (argv: string[]) => spawnSync("node", ["scripts/golden-retire.mjs", ...argv], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
   const all = run(["--all"]);
   expect(all.status).toBe(0);
   const allFiles = JSON.parse(all.stdout.slice(0, all.stdout.lastIndexOf("}") + 1)).files;

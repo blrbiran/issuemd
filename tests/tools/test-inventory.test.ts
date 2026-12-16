@@ -12,7 +12,9 @@ const ran = { assertions: 3, count: 2 };
 
 function compare(base: object, candidate: object, registry: readonly object[], fileMoves = {}) {
   const dir = tempDir("issuemd-inventory-test-");
-  copyFileSync(new URL("../../scripts/test-inventory.mjs", import.meta.url), join(dir, "test-inventory.mjs"));
+  for (const module of ["test-inventory.mjs", "golden-corpus.mjs"]) {
+    copyFileSync(new URL(`../../scripts/${module}`, import.meta.url), join(dir, module));
+  }
   for (const [name, data] of Object.entries({ base, candidate, retirements: registry, "test-layout-moves": fileMoves })) {
     writeFileSync(join(dir, `${name}.json`), JSON.stringify(data));
   }

@@ -85,7 +85,7 @@ The closed list now shows issue `1` with status `Fixed` and acceptance criterion
 
 ## Development
 
-Install [Bun](https://bun.sh/docs/installation) to run the tests. The tests use `bun:test`, not Vitest. Run `npm test` for the full suite, or build with `node scripts/build.mjs --out .dist-test` and run `bun test tests/close` for a focused suite. Run `npm run golden` after a test build to verify the recorded CLI contracts. Use `npm run build` to refresh the CLI in `dist/`. [Specification](docs/spec.md) · [Architecture decision records](docs/adr/)
+Install [Bun](https://bun.sh/docs/installation) to run the tests. The tests use `bun:test`, not Vitest. Run `npm test` for the full suite, or build with `node scripts/build.mjs --out .dist-test` and run `bun test tests/close` for a focused suite. Run `npm run golden` after a test build to verify the recorded CLI contracts in `golden/corpus/`. To update intentional differences, use `node scripts/golden.mjs record .dist-test --only ID[,ID…] --out NEW_DIRECTORY`, verify the entire candidate with `node scripts/golden.mjs verify .dist-test --corpus NEW_DIRECTORY`, then review and apply its text diff (including the stream digests in `meta.json`). The recorder does not overwrite the default or re-record retired oracles. Use `npm run build` to refresh the CLI in `dist/`. [Specification](docs/spec.md) · [Architecture decision records](docs/adr/)
 
 ## Contributing
 

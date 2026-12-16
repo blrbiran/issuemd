@@ -30,6 +30,7 @@ import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTok
 
 export const PINNED_DATE = "2026-12-08";
 const CASE_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
+export const replayEnvironment = (env, extraEnv) => ({ ISSUEMD_TEST_DATE: PINNED_DATE, ISSUEMD_TEST_HOOKS: "1", ...env, ...extraEnv });
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 function walk(dir, base = dir, out = {}) {
@@ -79,9 +80,10 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
       const real = realpathSync(caseRoot);
       const digests = Object.entries(item.identities).map(([rel, original]) => [original, ledgerIdentityDigest(join(caseRoot, rel))]);
       const fill = (token) => {
-        let value = token.replaceAll("$CASE", caseRoot);
+        let value = token;
         for (const [original, current] of digests) value = value.replaceAll(original, current);
-        return value;
+        // A generated directory prefix is not a captured identity placeholder.
+        return value.replaceAll("$CASE", caseRoot);
       };
       const argv = item.argv.map(fill);
       // Round 73 (spec §13 I5): a relative argv runs where its test ran it.
@@ -90,7 +92,7 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
       // Round 73 I4: a case records ISSUEMD_TEST_HOOKS when its test set it;
       // otherwise (and for every round-72 case) the hooks are on, so the pinned
       // date holds.
-      Object.assign(process.env, { ISSUEMD_TEST_DATE: PINNED_DATE, ISSUEMD_TEST_HOOKS: "1" }, item.env, extraEnv);
+      Object.assign(process.env, replayEnvironment(item.env, extraEnv));
       let result;
       // Controller ruling on Task 4: a case `record` found faithful only the
       // round-72 way (`tokenMode: "unbound"`) replays without its producer.

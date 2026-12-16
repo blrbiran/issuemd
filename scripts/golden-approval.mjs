@@ -8,7 +8,7 @@
  *
  *  - the exact bytes of the tree the proof ran on (`treeDigest` over the same
  *    parts the mutation snapshot copies), not a commit name;
- *  - the exact bytes of `golden/corpus.json.gz`;
+ *  - the exact bytes of the default `golden/corpus/` streams;
  *  - for every test: file, source line, describe chain, rendered name and
  *    every corpus case id, plus the run evidence -- the test's exact JUnit
  *    instance executed and passed under the unmutated control, and at least
@@ -38,10 +38,12 @@ import { lstatSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSy
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { applyMutant, BLIND_SPOTS, locateMutant, RESIDENT, RETIRED_REACH } from "./golden-mutants.mjs";
 import { describeRanges, testRanges } from "./test-ranges.mjs";
+import { DEFAULT_CORPUS_DIR, corpusSha256 } from "./golden-corpus.mjs";
+export { corpusSha256 };
 
 /** The tree parts the mutation snapshot copies, in digest order. */
 export const SNAPSHOT_PARTS = Object.freeze([
-  "src", "tests", "bin", "scripts", "fixtures", "golden",
+  "src", "tests", "bin", "scripts", "fixtures", DEFAULT_CORPUS_DIR,
   "TEMPLATE.md", "package.json", "package-lock.json", "tsconfig.json", "tsconfig.test.json", "bunfig.toml",
 ]);
 
@@ -53,8 +55,6 @@ export const unescapeName = (name) => String(name).replace(/\\(.)/g, (_, char) =
 
 /** A parameterized name cannot identify one executed JUnit instance. */
 export const isParameterized = (name) => /%[sdjoip#]|\$\{[^}]*\}/.test(name);
-
-const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const walk = (directory, root, records) => {
   let entries;
@@ -146,8 +146,6 @@ const walkLinks = (directory, root, records) => {
   }
 };
 
-/** The sha256 of the corpus file exactly as replayed. */
-export const corpusSha256 = (path) => sha256(readFileSync(path));
 
 /** A repository-relative test file path; no `..`, no absolute names. */
 export function isTestPath(file) {
@@ -331,6 +329,7 @@ export function validateApproval(approval, context) {
   if (approval.kind !== APPROVAL_KIND) errors.push(`approval kind is not ${APPROVAL_KIND}`);
   if (approval.version !== APPROVAL_VERSION) errors.push(`approval version is not ${APPROVAL_VERSION}`);
   if (approval.fullRun !== true) errors.push("approval was not written by a full run");
+  if (context.corpus?.curated) errors.push("a curated replay is not a complete test harvest; it cannot authorize test deletion");
   if (approval.treeDigest !== context.treeDigest) errors.push("the tree changed since the proof (treeDigest differs)");
   if (approval.corpusSha256 !== context.corpusSha256) errors.push("the corpus changed since the proof (corpusSha256 differs)");
   if (!isStringArray(approval.snapshotParts) || !sameArray(approval.snapshotParts, SNAPSHOT_PARTS)) {

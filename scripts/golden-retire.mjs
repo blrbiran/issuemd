@@ -45,7 +45,7 @@ import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gunzipSync } from "node:zlib";
+import { defaultCorpusPath, loadCorpus } from "./golden-corpus.mjs";
 import { applyApproved, junitCases, locateEvidence, snapshotSymlinks, validateApproval, corpusSha256, SNAPSHOT_PARTS, treeDigest } from "./golden-approval.mjs";
 import { dateKeepers, dateReasons, staleToken } from "./golden-lib.mjs";
 import { describeRanges, testRanges } from "./test-ranges.mjs";
@@ -61,7 +61,7 @@ if (args.includes("--apply")) {
   console.error("golden-retire: --apply is disabled (round 78): it deleted tests without an executed-control and mutation proof. Run `golden-mutation-check.mjs RETIRABLE.json --auto --approve-out APPROVAL.json` and then `golden-retire.mjs --apply-approved APPROVAL.json`.");
   process.exit(2);
 }
-const corpusPath = resolve(option("--corpus", join(root, "golden/corpus.json.gz")));
+const corpusPath = resolve(option("--corpus", defaultCorpusPath));
 // Both the default and --all discover suites recursively. An explicit
 // --files may select a synthetic fixture for diagnostics, never for approval.
 const filesPattern = new RegExp(option("--files", "^tests/.+\\.test\\.[cm]?[tj]s$"));
@@ -81,7 +81,8 @@ const FORBIDDEN = /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork|Work
 /** The name as the test runner prints it: JS string escapes resolved. */
 const unescape = (name) => name.replace(/\\(.)/g, (_, char) => ({ n: "\n", t: "\t" })[char] ?? char);
 
-const corpus = JSON.parse(gunzipSync(readFileSync(corpusPath)).toString("utf8"));
+const corpus = loadCorpus(corpusPath);
+const excluded = new Set(corpus.excludedSourceFiles ?? []);
 // Round 74 (Task 6 ruling): after a `harvest --tests` subset the sources of
 // the tests it did not run may name lines that moved.
 if (corpus.sourcesStale && (approvalPath || listPath || all)) {
@@ -149,6 +150,7 @@ function judge(file) {
   for (const range of testRanges(file)) {
     const source = `${rel}:${range.start}`;
     const reasons = [];
+    if (excluded.has(rel)) reasons.push("curated corpus omits calls from this file");
     // Only statements at describe level: a test inside a loop or a function
     // is generated, and deleting it would leave its scaffolding behind.
     const enclosing = describes.filter((d) => d.offset < range.offset && range.endOffset <= d.endOffset).length;
@@ -268,8 +270,8 @@ if (approvalPath) {
   // to check; it is not evidence by itself.
   const approval = JSON.parse(readFileSync(resolve(approvalPath), "utf8"));
   const { context } = proofContext();
-  if (corpusPath !== resolve(join(root, "golden/corpus.json.gz"))) {
-    console.error("golden-retire: --apply-approved verifies golden/corpus.json.gz only; --corpus is not accepted here");
+  if (corpusPath !== defaultCorpusPath) {
+    console.error("golden-retire: --apply-approved verifies the default golden corpus only; --corpus is not accepted here");
     process.exit(2);
   }
   const { errors } = validateApproval(approval, context);

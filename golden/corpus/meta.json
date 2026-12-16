@@ -1,0 +1,597 @@
+{
+  "format": 3,
+  "streams": {
+    "inputs.jsonl": "3c7a8fd27ba3cad3018a4f03259852a962814f74f0aebcaf3bbe1d8d1e3d9e63",
+    "cases.jsonl": "a9e1a993e854b8c84d664f363c1bbbc1f9e88f8239bd28839aa7ae5a43c6f198",
+    "expectations.jsonl": "71f90ce54a1d02c4d4aeb02077b4c603036bb0250f6617afa2d704633ac6dad0"
+  },
+  "corpus": {
+    "version": 2,
+    "skippedSources": {
+      "tests/archive/reservation.test.ts:91": 1,
+      "tests/cli/dogfood.test.ts:675": 1,
+      "tests/cli/dogfood.test.ts:1146": 1,
+      "tests/cli/dogfood.test.ts:1155": 1,
+      "tests/cli/dogfood.test.ts:1251": 2,
+      "tests/cli/adopt.test.ts:27": 1,
+      "tests/archive/body-archive-cli.test.ts:300": 2,
+      "tests/close/close.test.ts:33": 6,
+      "tests/close/close.test.ts:54": 2,
+      "tests/close/close.test.ts:62": 1,
+      "tests/close/close.test.ts:71": 2,
+      "tests/close/close.test.ts:76": 2,
+      "tests/close/close.test.ts:82": 4,
+      "tests/close/close.test.ts:90": 2,
+      "tests/close/close.test.ts:96": 3,
+      "tests/close/close.test.ts:103": 1,
+      "tests/close/close.test.ts:108": 2,
+      "tests/close/close.test.ts:117": 3,
+      "tests/close/close.test.ts:126": 2,
+      "tests/close/close.test.ts:134": 2,
+      "tests/close/close-batch.test.ts:297": 2,
+      "tests/lock/write-lock-pid-namespace.test.ts:42": 1,
+      "tests/lock/write-lock-pid-namespace.test.ts:52": 2,
+      "tests/lock/write-lock-pid-namespace.test.ts:69": 1,
+      "tests/lock/write-lock-pid-namespace.test.ts:81": 3,
+      "tests/lock/write-lock-pid-namespace.test.ts:102": 1,
+      "tests/lock/write-lock-pid-namespace.test.ts:111": 1,
+      "tests/lock/write-lock-pid-namespace.test.ts:130": 1,
+      "tests/lock/write-lock-pid-namespace.test.ts:142": 2,
+      "tests/body/relabel.test.ts:87": 1,
+      "tests/lock/write-lock-reclaim.test.ts:26": 1,
+      "tests/lock/write-lock-reclaim.test.ts:37": 1,
+      "tests/lock/write-lock-reclaim.test.ts:49": 3,
+      "tests/lock/write-lock-reclaim.test.ts:65": 2,
+      "tests/lock/write-lock-reclaim.test.ts:93": 1,
+      "tests/lock/write-lock-reclaim.test.ts:106": 1,
+      "tests/lock/write-lock-reclaim.test.ts:120": 1,
+      "tests/lock/write-lock-reclaim.test.ts:134": 1,
+      "tests/lock/write-lock-reclaim.test.ts:158": 2,
+      "tests/lock/write-lock-reclaim.test.ts:178": 2,
+      "tests/lock/write-lock-reclaim.test.ts:207": 3,
+      "tests/lock/write-lock-reclaim.test.ts:219": 1,
+      "tests/lock/write-lock-reclaim.test.ts:232": 2,
+      "tests/lock/write-lock-reclaim.test.ts:251": 1,
+      "tests/lock/write-lock-reclaim.test.ts:263": 1,
+      "tests/lock/unlock-legacy.test.ts:26": 1,
+      "tests/lock/unlock-legacy.test.ts:37": 3,
+      "tests/lock/unlock-legacy.test.ts:51": 2,
+      "tests/lock/unlock-legacy.test.ts:60": 1,
+      "tests/lock/unlock-legacy.test.ts:68": 1,
+      "tests/lock/unlock-legacy.test.ts:84": 1,
+      "tests/lock/lock.test.ts:22": 1,
+      "tests/lock/lock.test.ts:35": 3,
+      "tests/lock/lock.test.ts:47": 4,
+      "tests/lock/lock.test.ts:64": 2,
+      "tests/lock/lock.test.ts:71": 2,
+      "tests/lock/lock.test.ts:86": 1,
+      "tests/lock/lock-manifest.test.ts:30": 1,
+      "tests/lock/lock-manifest.test.ts:40": 1,
+      "tests/lock/lock-manifest.test.ts:48": 1,
+      "tests/lock/lock-manifest.test.ts:71": 2,
+      "tests/lock/lock-manifest.test.ts:81": 2,
+      "tests/close/close-note-cli.test.ts:11": 1,
+      "tests/check/verify-commits.test.ts:10": 1,
+      "tests/archive/close-note-archive.test.ts:66": 1,
+      "tests/archive/close-note-archive.test.ts:80": 1,
+      "tests/archive/close-note-archive.test.ts:117": 1,
+      "tests/archive/close-note-archive.test.ts:136": 1,
+      "tests/archive/close-note-archive.test.ts:147": 1,
+      "tests/archive/close-note-archive.test.ts:173": 1,
+      "tests/archive/close-note-archive.test.ts:182": 1,
+      "tests/archive/close-note-archive.test.ts:207": 1,
+      "tests/archive/close-note-archive.test.ts:221": 1,
+      "tests/archive/close-note-archive.test.ts:236": 2,
+      "tests/archive/close-note-archive.test.ts:262": 1,
+      "tests/archive/close-note-archive.test.ts:280": 2,
+      "tests/archive/close-note-archive.test.ts:298": 1,
+      "tests/archive/close-note-archive.test.ts:304": 1,
+      "tests/archive/close-note-archive.test.ts:340": 1,
+      "tests/archive/close-note-archive.test.ts:357": 1,
+      "tests/archive/close-note-archive.test.ts:367": 1,
+      "tests/archive/close-note-archive.test.ts:385": 1,
+      "tests/archive/close-note-archive.test.ts:393": 1,
+      "tests/archive/close-note-archive.test.ts:406": 1,
+      "tests/close/close-override-line.test.ts:11": 1,
+      "tests/lock/write-lock-durability.test.ts:63": 1,
+      "tests/write/receipts.test.ts:14": 2,
+      "tests/body/appendix-intro.test.ts:72": 2,
+      "tests/body/appendix-intro.test.ts:97": 1,
+      "tests/write/retry.test.ts:210": 2,
+      "tests/write/retry.test.ts:240": 4,
+      "tests/compact/advice.test.ts:104": 1,
+      "tests/check/limits-markers.test.ts:78": 1,
+      "tests/check/limits-markers.test.ts:139": 1,
+      "tests/archive/stray-count.test.ts:28": 1,
+      "tests/check/closing-criteria.test.ts:162": 1,
+      "tests/write/token-identity.test.ts:37": 2,
+      "tests/archive/stray-appendix.test.ts:42": 1,
+      "tests/archive/stray-appendix.test.ts:59": 1,
+      "tests/archive/stray-appendix.test.ts:73": 2,
+      "tests/archive/stray-appendix.test.ts:93": 1,
+      "tests/archive/stray-appendix.test.ts:135": 1,
+      "tests/archive/stray-appendix.test.ts:143": 1,
+      "tests/write/plan-path.test.ts:136": 4,
+      "tests/cli/ledger-verbs.test.ts:72": 1,
+      "tests/archive/archive-reader.test.ts:227": 1,
+      "tests/archive/archive-edge.test.ts:80": 1,
+      "tests/archive/expunge.test.ts:102": 2,
+      "tests/archive/expunge.test.ts:114": 1,
+      "tests/archive/expunge.test.ts:168": 1,
+      "tests/archive/expunge.test.ts:300": 1,
+      "tests/archive/expunge.test.ts:327": 1,
+      "tests/read/list-multi.test.ts:76": 1,
+      "tests/read/list-multi.test.ts:86": 1,
+      "tests/check/open-criteria.test.ts:36": 1,
+      "tests/cli/api.test.ts:110": 1,
+      "tests/cli/api.test.ts:124": 1,
+      "tests/archive/w250-prune-pointer.test.ts:87": 1,
+      "tests/archive/w250-prune-pointer.test.ts:99": 2,
+      "src/write/executor.test.ts:392": 36,
+      "src/write/executor.test.ts:1204": 4,
+      "src/write/executor.test.ts:1208": 2,
+      "src/write/executor.test.ts:1289": 4,
+      "src/write/executor.test.ts:1423": 4,
+      "src/write/executor.test.ts:1471": 4,
+      "src/write/executor.test.ts:1517": 3
+    },
+    "retiredLive": {
+      "e8d55921c1052752": {
+        "sources": [
+          "tests/write/plan-date.test.ts:48",
+          "tests/write/plan-path.test.ts:76",
+          "tests/write/plan-path.test.ts:123",
+          "tests/write/plan-path.test.ts:136"
+        ],
+        "sites": [
+          "tests/write/plan-date.test.ts:52",
+          "tests/write/plan-path.test.ts:79",
+          "tests/write/plan-path.test.ts:128",
+          "tests/write/plan-path.test.ts:152"
+        ]
+      },
+      "53c605e7aec9796e": {
+        "sources": [
+          "tests/archive/archive-volume.test.ts:24",
+          "tests/archive/drop-section.test.ts:16"
+        ],
+        "sites": [
+          "tests/archive/archive-volume.test.ts:15",
+          "tests/archive/drop-section.test.ts:33"
+        ]
+      },
+      "585c3313c0253899": {
+        "sources": [
+          "tests/body/append-before.test.ts:16",
+          "tests/body/criteria-input.test.ts:21",
+          "tests/body/criteria-input.test.ts:31"
+        ],
+        "sites": [
+          "tests/body/append-before.test.ts:9",
+          "tests/body/criteria-input.test.ts:14"
+        ]
+      },
+      "58e8b4f34bcd4f10": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23",
+          "tests/write/snapshot-before.test.ts:127"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:26",
+          "tests/write/snapshot-before.test.ts:133"
+        ]
+      },
+      "71eba718d0696d2f": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:35",
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:15"
+        ]
+      },
+      "934b86ae93993563": {
+        "sources": [
+          "tests/close/supersedes.test.ts:35",
+          "tests/close/supersedes.test.ts:50",
+          "tests/close/supersedes.test.ts:73",
+          "tests/close/supersedes.test.ts:89",
+          "tests/close/supersedes.test.ts:125",
+          "tests/close/supersedes.test.ts:135"
+        ],
+        "sites": [
+          "tests/close/supersedes.test.ts:31"
+        ]
+      },
+      "b78c1ea5365ef3cd": {
+        "sources": [
+          "tests/close/supersedes.test.ts:50",
+          "tests/close/supersedes.test.ts:125",
+          "tests/close/supersedes.test.ts:135"
+        ],
+        "sites": [
+          "tests/close/supersedes.test.ts:52",
+          "tests/close/supersedes.test.ts:127",
+          "tests/close/supersedes.test.ts:137"
+        ]
+      },
+      "c1958ff8f772c250": {
+        "sources": [
+          "tests/close/close-batch.test.ts:43",
+          "tests/close/close-batch.test.ts:297"
+        ],
+        "sites": [
+          "tests/close/close-batch.test.ts:45",
+          "tests/close/close-batch.test.ts:300"
+        ]
+      },
+      "f552a220e5dbc7b9": {
+        "sources": [
+          "tests/body/relabel.test.ts:42",
+          "tests/body/relabel.test.ts:61",
+          "tests/body/relabel.test.ts:87"
+        ],
+        "sites": [
+          "tests/body/relabel.test.ts:27"
+        ]
+      },
+      "797c175cb1b460ec": {
+        "sources": [
+          "tests/archive/archive-read.test.ts:40",
+          "tests/archive/archive-read.test.ts:49",
+          "tests/archive/archive-read.test.ts:74",
+          "tests/archive/archive-read.test.ts:90",
+          "tests/archive/archive-read.test.ts:101",
+          "tests/archive/archive-read.test.ts:122",
+          "tests/write/copy-bits.test.ts:21",
+          "tests/archive/archive-edge.test.ts:45",
+          "tests/archive/archive-edge.test.ts:56",
+          "tests/archive/archive-edge.test.ts:66",
+          "tests/archive/archive-edge.test.ts:80",
+          "tests/archive/archive-edge.test.ts:92",
+          "tests/archive/archive-edge.test.ts:111",
+          "tests/close/close-keep-body-guard.test.ts:67",
+          "tests/check/docs-text.test.ts:117",
+          "tests/check/docs-text.test.ts:135",
+          "tests/check/docs-text.test.ts:145",
+          "tests/check/docs-text.test.ts:154",
+          "tests/check/docs-text.test.ts:167",
+          "tests/check/docs-text.test.ts:176",
+          "tests/check/docs-text.test.ts:186",
+          "tests/check/docs-text.test.ts:196",
+          "tests/compact/preview-hashes.test.ts:46"
+        ],
+        "sites": [
+          "tests/archive/archive-read.test.ts:25",
+          "tests/write/copy-bits.test.ts:23",
+          "tests/archive/archive-edge.test.ts:23",
+          "tests/close/close-keep-body-guard.test.ts:72",
+          "tests/check/docs-text.test.ts:110",
+          "tests/compact/preview-hashes.test.ts:48"
+        ]
+      },
+      "0e57f3560c9a0ffb": {
+        "sources": [
+          "tests/archive/archive-read.test.ts:40",
+          "tests/archive/archive-read.test.ts:49",
+          "tests/archive/archive-read.test.ts:74",
+          "tests/archive/archive-read.test.ts:90",
+          "tests/archive/archive-read.test.ts:101",
+          "tests/archive/archive-read.test.ts:122",
+          "tests/archive/reopen-archive.test.ts:81",
+          "tests/archive/reopen-archive.test.ts:110"
+        ],
+        "sites": [
+          "tests/archive/archive-read.test.ts:26",
+          "tests/archive/reopen-archive.test.ts:66",
+          "tests/archive/reopen-archive.test.ts:112"
+        ]
+      },
+      "91dcf5cfd6aad7d4": {
+        "sources": [
+          "tests/write/refusal-copy.test.ts:28",
+          "tests/write/refusal-copy.test.ts:41"
+        ],
+        "sites": [
+          "tests/write/refusal-copy.test.ts:21"
+        ]
+      },
+      "ad88db1f0d3cb467": {
+        "sources": [
+          "tests/close/close-override-line.test.ts:11",
+          "tests/close/closed-note.test.ts:13"
+        ],
+        "sites": [
+          "tests/close/close-override-line.test.ts:13",
+          "tests/close/closed-note.test.ts:11"
+        ]
+      },
+      "b88f60925602c28d": {
+        "sources": [
+          "tests/write/preview-operation.test.ts:32"
+        ],
+        "sites": [
+          "tests/write/preview-operation.test.ts:21"
+        ]
+      },
+      "007fe46e1d9fc195": {
+        "sources": [
+          "tests/cli/ledger-verbs.test.ts:99"
+        ],
+        "sites": [
+          "tests/cli/ledger-verbs.test.ts:29"
+        ]
+      },
+      "3b1e0c98d1bed1ae": {
+        "sources": [
+          "tests/cli/ledger-verbs.test.ts:112"
+        ],
+        "sites": [
+          "tests/cli/ledger-verbs.test.ts:29"
+        ]
+      },
+      "ecb320d3b3206e66": {
+        "sources": [
+          "tests/cli/ledger-verbs.test.ts:112"
+        ],
+        "sites": [
+          "tests/cli/ledger-verbs.test.ts:93"
+        ]
+      },
+      "7fbda232d885977f": {
+        "sources": [
+          "tests/cli/ledger-verbs.test.ts:112"
+        ],
+        "sites": [
+          "tests/cli/ledger-verbs.test.ts:23"
+        ]
+      },
+      "a5d10f7e1b376dfa": {
+        "sources": [
+          "tests/archive/reopen-archive.test.ts:81",
+          "tests/archive/reopen-archive.test.ts:99",
+          "tests/archive/reopen-archive.test.ts:122",
+          "tests/archive/reopen-archive.test.ts:132",
+          "tests/archive/reopen-archive.test.ts:159"
+        ],
+        "sites": [
+          "tests/archive/reopen-archive.test.ts:68",
+          "tests/archive/reopen-archive.test.ts:101",
+          "tests/archive/reopen-archive.test.ts:124",
+          "tests/archive/reopen-archive.test.ts:134",
+          "tests/archive/reopen-archive.test.ts:151",
+          "tests/archive/reopen-archive.test.ts:161",
+          "tests/archive/reopen-archive.test.ts:165"
+        ]
+      },
+      "13b9669137bfa484": {
+        "sources": [
+          "tests/archive/expunge.test.ts:358"
+        ],
+        "sites": [
+          "tests/archive/expunge.test.ts:360"
+        ]
+      },
+      "209b0f507a3347a8": {
+        "sources": [
+          "tests/write/snapshot-before.test.ts:38",
+          "tests/write/snapshot-before.test.ts:57"
+        ],
+        "sites": [
+          "tests/write/snapshot-before.test.ts:43",
+          "tests/write/snapshot-before.test.ts:59"
+        ]
+      },
+      "7102ed3092116336": {
+        "sources": [
+          "tests/write/write-executor.test.ts:385"
+        ],
+        "sites": [
+          "tests/write/write-executor.test.ts:126",
+          "tests/write/write-executor.test.ts:135"
+        ]
+      },
+      "2d04b2c58328c697": {
+        "sources": [
+          "tests/write/write-executor.test.ts:422"
+        ],
+        "sites": [
+          "tests/write/write-executor.test.ts:126"
+        ]
+      },
+      "97a0607db4077118": {
+        "sources": [
+          "tests/write/write-executor.test.ts:422"
+        ],
+        "sites": [
+          "tests/write/write-executor.test.ts:128"
+        ]
+      },
+      "2be0107d6538045d": {
+        "sources": [
+          "tests/close/close-note-protection.test.ts:16"
+        ],
+        "sites": [
+          "tests/close/close-note-protection.test.ts:18"
+        ]
+      },
+      "76fcf83bd00a10e9": {
+        "sources": [
+          "tests/close/close-note-protection.test.ts:16"
+        ],
+        "sites": [
+          "tests/close/close-note-protection.test.ts:18"
+        ]
+      },
+      "1c5b850078c356a7": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:19"
+        ]
+      },
+      "6b484df4cb5ff934": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:36"
+        ]
+      },
+      "a01fd60ff185239d": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:33",
+          "tests/body/criteria-roundtrip.test.ts:45"
+        ]
+      },
+      "c023c38826558904": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:28",
+          "tests/body/criteria-roundtrip.test.ts:43"
+        ]
+      },
+      "f6f5f1a648ab7b7c": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:19"
+        ]
+      },
+      "f82eb4f7919ed482": {
+        "sources": [
+          "tests/body/criteria-roundtrip.test.ts:23"
+        ],
+        "sites": [
+          "tests/body/criteria-roundtrip.test.ts:19"
+        ]
+      },
+      "d1d530bfc9e472a8": {
+        "sources": [
+          "tests/close/review-fixes.test.ts:15"
+        ],
+        "sites": [
+          "tests/close/review-fixes.test.ts:18"
+        ]
+      },
+      "7a9f840b92961b0f": {
+        "sources": [
+          "tests/write/damaged-history-write.test.ts:28"
+        ],
+        "sites": [
+          "tests/write/damaged-history-write.test.ts:30"
+        ]
+      },
+      "a77b70f6605968c7": {
+        "sources": [
+          "tests/write/damaged-history-write.test.ts:28"
+        ],
+        "sites": [
+          "tests/write/damaged-history-write.test.ts:26"
+        ]
+      },
+      "0d684cfcdbb111de": {
+        "sources": [
+          "tests/compact/compact-no-options.test.ts:237"
+        ],
+        "sites": [
+          "tests/compact/compact-no-options.test.ts:51"
+        ]
+      },
+      "9606fbfd55b485c2": {
+        "sources": [
+          "tests/compact/compact-no-options.test.ts:237"
+        ],
+        "sites": [
+          "tests/compact/compact-no-options.test.ts:53"
+        ]
+      }
+    },
+    "curated": true,
+    "excludedSourceFiles": [
+      "src/find-dash.test.ts",
+      "src/round17.test.ts",
+      "src/round21.test.ts",
+      "src/round22.test.ts",
+      "src/round36-close-archive.test.ts",
+      "src/round36-small.test.ts",
+      "src/round37-archive-views.test.ts",
+      "src/round39-docs-text.test.ts",
+      "src/round39-small-fixes.test.ts",
+      "src/round40-close-batch.test.ts",
+      "src/round40-close-note-archive.test.ts",
+      "src/round40-expunge.test.ts",
+      "src/round40-plan-path.test.ts",
+      "src/round41-closing-criteria.test.ts",
+      "src/round41-tails.test.ts",
+      "src/round42-retry.test.ts",
+      "src/round43-preview-operation.test.ts",
+      "src/write/executor.test.ts",
+      "tests/archive/archive-index-reads.test.ts",
+      "tests/archive/archive-lost.test.ts",
+      "tests/archive/archive-reader.test.ts",
+      "tests/archive/archive-views.test.ts",
+      "tests/archive/body-archive-cli.test.ts",
+      "tests/archive/check-archive.test.ts",
+      "tests/archive/close-archive.test.ts",
+      "tests/archive/close-note-archive.test.ts",
+      "tests/archive/close-note-frame-editing.test.ts",
+      "tests/archive/criteria-archive.test.ts",
+      "tests/archive/criteria-pointer.test.ts",
+      "tests/archive/expunge-merge.test.ts",
+      "tests/archive/expunge-target-binding.test.ts",
+      "tests/archive/expunge-to.test.ts",
+      "tests/archive/expunge.test.ts",
+      "tests/archive/find-archive.test.ts",
+      "tests/archive/pointer-kinds.test.ts",
+      "tests/archive/section-archive.test.ts",
+      "tests/archive/stray-appendix.test.ts",
+      "tests/body/appendix-intro.test.ts",
+      "tests/body/blank-lines.test.ts",
+      "tests/body/criteria-input.test.ts",
+      "tests/body/relabel.test.ts",
+      "tests/check/closed-hash-tokens.test.ts",
+      "tests/check/closing-criteria.test.ts",
+      "tests/check/criteria-continuation.test.ts",
+      "tests/check/criteria-record.test.ts",
+      "tests/check/docs-text.test.ts",
+      "tests/check/id-allocation-and-cli-guards.test.ts",
+      "tests/check/ledger-check.test.ts",
+      "tests/check/limits-markers.test.ts",
+      "tests/cli/dogfood.test.ts",
+      "tests/close/close-and-body-contracts.test.ts",
+      "tests/close/close-batch.test.ts",
+      "tests/close/close-keep-body-guard.test.ts",
+      "tests/close/close-tails.test.ts",
+      "tests/close/reopen-criteria.test.ts",
+      "tests/close/reopen-notes.test.ts",
+      "tests/compact/advice.test.ts",
+      "tests/compact/budget.test.ts",
+      "tests/compact/compact-no-options.test.ts",
+      "tests/compact/compact-plan.test.ts",
+      "tests/compact/frame-reuse.test.ts",
+      "tests/compact/preview-hashes.test.ts",
+      "tests/compact/stamp-writes.test.ts",
+      "tests/lock/write-lock-durability.test.ts",
+      "tests/read/find-dash.test.ts",
+      "tests/read/output-envelope.test.ts",
+      "tests/read/with-body-ranges.test.ts",
+      "tests/tools/growth.test.ts",
+      "tests/write/plan-date.test.ts",
+      "tests/write/plan-path.test.ts",
+      "tests/write/preview-operation.test.ts",
+      "tests/write/retry.test.ts",
+      "tests/write/snapshot-before.test.ts",
+      "tests/write/status-vocabulary.test.ts",
+      "tests/write/token-identity.test.ts",
+      "tests/write/write-executor.test.ts"
+    ]
+  }
+}
