@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-16，见「精简黄金与文本迁移」；旧轮分诊保留作历史记录。
+最近更新：2026-12-17，见「证据外移效果与黄金安装门禁」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,7 +37,17 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## 精简黄金与文本迁移（2026-12-16，最新）
+## 证据外移效果与黄金安装门禁（2026-12-17，最新）
+
+- **接手位置。** 实现在 `session/evidence-effect-20261217`；先查 `git status -sb`、`git log --oneline -6` 和 `git rev-list --left-right --count origin/main...main`。默认黄金安装被自动审批阻止，未合入、未推送，不能把新候选或主线旧 CI 当成最终 CI。上次确认本地/远端 `main` 对齐，同提交 Linux、默认黄金和原生 Windows 已过。
+- **#308 有界收口。** `e1` 供单条/全开 `body --to-archive` 及纯 `compact --bodies`，同规则校验选中载荷、相对位置、指针布局与相关归档帧。无关关单或状态修改不作废预演，批量超出明细预算仍使用同一效果判定。选区变化、被扩展指针关联帧的日期变化、短摘要歧义和相关物理重复保守拒绝。每轮绑定实际选择读到的伴档（包括证实缺席），发布前和最终源替换复核名称及实际文件。保留旧 v3、v2、精确同日 S-I，混合 `compact` 仍走原门禁。独立规格和实现评审已做；见[设计](../superpowers/specs/2026-12-17-evidence-effect-design.md)与[计划](../superpowers/plans/2026-12-17-evidence-effect.md)。
+- **#349 提示。** W264 的解释性散文修复提示在 `check FILE` 文本和 JSON 中使用实际路径，按 Bash 语法引用（Windows 使用 Git Bash）；stdin 仍给 `FILE`。含空格和单引号路径已用 `/bin/sh` 实际执行预演。保留通用重命名语义、W264 advisory 和判据内容。
+- **默认黄金阻塞，不能绕过。** 默认树保持 SHA `3a524f08047c48730f43aae7bdc00469f45f27c41f03473ea26a7a7d39be1307`。独立候选 `.superpowers/sdd/2026-12-17-evidence-effect/golden-candidate` SHA `1a557bea5cf46dc440d96ad7b4aa09a5d5abfeb3aeae0e89b3f3a5bb23f7e7c1`；逐例报告 `golden-audit-ship.json`。159 例／194 平台差分（body 120、compact 62、check 12），其中 20 例属于退役判据。对被冻结的旧构建逐例复验原预期，候选双跑一致，所有差分退出码、持久文件效果、输入流和用例流不变；2,557 条退役判据都保留。审批拒绝替换 `golden/corpus/expectations.jsonl` 与 `golden/corpus/meta.json`；未尝试从其他路径绕过。获明确针对这两文件的批准后，先逐字备份并核验两份摘要，只安装这两文件（`meta.json` 最后），对隔离构建运行默认 `node scripts/golden.mjs verify BUILD`，**不带 `--corpus`**；默认绿后再合入，并按届时推送许可查同提交原生 Windows/Linux。不要恢复旧 `.gz`。
+- **最终验证与性能。** 类型检查通过；macOS 冻结全量 **3,590 过 / 3 跳过 / 0 失败**；Windows 策略模拟定向 **185 过 / 123 跳过 / 0 失败**，不是原生 CI；独立候选黄金 **9,346/9,346**。四类四档增长与冻结基线回退门禁通过，17,600 项 `check` / `list` / `close-dry` / `body-all-open` 中位 922 / 797 / 2,117 / 922 ms。单条外移＋10,141,909 B 合成伴档（8,000 帧、五次交替采样）预演中位 434→315 ms，应用 541→455 ms，应用最大 RSS 的样本中位 252.1→207.8 MB，双方落盘逐字一致，伴档各增 330 B。尚未更换整档发布器，不宣称实际磁盘流量同比下降。测量脚本在本轮 SDD 目录 `bench-evidence.mjs`。
+- **构建定位。** `node .dist-evidence-effect-commit-20261217/bin/issuemd.js` 由本轮代码提交重建，`--version` 显示 `dirty` 是当时只有本文未提交；标准夹具 `check --strict` 0/0。接手可用 `node scripts/build.mjs --out .dist-evidence-effect-resume` 另建可验版本；PATH 仍是旧全局构建。
+- **后续。** 测试者台账仍只读，只有测试者在其环境更新状态。#308 蒸馏后的证据外移验收可交测试者，通用计划制品不做。#385/#328 仍等真实伴档及旧写者隔离，未启用生产迁移。未重建全局 CLI。共享 Git 历史未改写。
+
+## 精简黄金与文本迁移（2026-12-16，历史）
 
 - **接手位置。** 经用户确认，`session/curated-golden-20261216` 已无冲突快进合入本地 `main`，包含上轮受审写入与本轮精简文本语料。用 `git status -sb`、`git log --oneline -5`、`git rev-list --left-right --count origin/main...main` 现查状态。旧 `.gz` 已停止跟踪；切换分支时 Git 移除了工作副本，随后从 `.superpowers/sdd/golden-before-text-ePJFZz/original-corpus.json.gz` 无覆盖地恢复为忽略文件，已核对字节一致。未改测试者台账及全局 `dist`，未推送或重写共享历史。
 - **黄金真相只在 `golden/corpus/`。** 三份有序 UTF-8 流，`meta.json` 绑定摘要；输入、场景与预期分离，等值 Windows 预期省一份存储但仍独立回放。`verify` 不写入；`harvest` / `record` 必须指定全新 `--out`，新案例需 `--discover` 后审阅，默认不回灌全量调用。见 README 和[设计](../superpowers/specs/2026-12-16-curated-golden-design.md)。精简库不授权自动删除测试；保留既有退役判据、变异诊断与冻结对拍。
