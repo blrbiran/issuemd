@@ -49,6 +49,17 @@
 - **本地集成与待推送。** 已快进到 `main`，无冲突。合入后从干净源码重建 `.dist-diagnostics-main-20261217`，类型检查、macOS 冻结全量 3,627 过 / 3 跳过 / 0 失败和默认黄金 9,346/9,346 再次通过；随后仅补本条交接记录。尝试推送 `origin main` 时 auto mode 按手动推送边界拦截，未重试也未绕过。远端仍为上一轮；由用户手动推送或在后续明确通过当前审批后再推，CI 还没为本轮开始。
 - **分诊。** 测试者真实台账只读，不主动调整状态。#385 仍部分解决；缺精确配套档及旧写者隔离，不开迁移、不继续调布局。#308/#349 无新写入行为；沿用已有证据交测试者验收，不扩 v4。
 
+## 用户反馈指引与批量错误修复（2026-12-18，最新）
+
+- **接手入口。** 本轮代码从本地 `main` 分支开发并已快进集成；先现查 `git status -sb`、`git log --oneline -8`、`git rev-list --left-right --count origin/main...main`。手推/npm 发布无关，本轮用户临时授权推送；不等待 CI，后续按 `origin/main` 实际 SHA 查询。版本仍 `0.2.0`，全局 `dist`、PATH 链接和 npm 包未更新。复测构建可用 `.dist-repair-guidance-main-20261218/bin/issuemd.js`。
+- **#387。** W250 和 W272 在一次 `check` 的归档/所有权/已读伴档事实下共用每个 kept body 的下一步判断。单条成功 `close --keep-body` 的 report 和 JSON warnings 只确认正文仍在附录，不建议立即再写；独立 `check` 仍可给预演。独占正文/判据/证据/复核的预约号可阻止必然失败的搬移；同一完整预约键有 ledger 内其他来源则保留搬移预演，未知伴档来源交给完整预演。归属批索引每 ID 仅保留计数、独主或最多三条冲突位置；不展开 ID 区间，不按每个 kept body 重扫全表或伴档。
+- **#389/#390。** W285 的 check 与 close 拒绝指向实际 canonical 标签和真实路径，并优先让用户读回整篇正文、保留历史；混合或有歧义时要求先梳理。保持原 W285 历史/当前比较与拒绝优先级。W261、body 丢判据和 closed criteria/narrow 提示明确预演并使用实际路径。英文读取示例包含 `Acceptance criteria`；持久化指针和 guide 继续用路径无关的 `FILE` 占位，由 skill 说明替换，不迁移历史文本。
+- **#392。** 单条与批量共用正文结构校验，但错误在入口层构造；批量空/空白正文只报一次 `nothing written`，指引补充正文文件或省略该项 `file` 生成骨架。裸 CR 和未闭合围栏用批量 `file` 语境；单条 `--allow-empty-body`、退出码和零写语义不变。
+- **实现取舍。** 不改变 W285 比较、写入 token、归档格式/语料输入或对外 API。W250/W272 只对从已有读证据可证明的阻断下结论；完整候选和并发检查仍由 `prune --to-archive --dry-run` 负责。
+- **测试与增长。** 最终本地 main 构建的 typecheck 通过；macOS 冻结全量 **3,633 过 / 3 跳过 / 0 失败**，Windows 策略模拟全量 **2,952 过 / 674 跳过 / 0 失败**（不是原生 CI）。四项增长门禁相对冻结基线通过；17,600 项 `check/list/close-dry/body-all-open` 中位 **920/735/2,056/830 ms**。另一个闭项密集夹具在 500/2,000/8,000 块上，基线中位 **152/337/1,967 ms**，候选 **142/262/843 ms**；仅为合成对照，不外推生产总 I/O。
+- **黄金迁移。** 保留 **9,346** 个 case 及全部输入；审计 **930 case / 1,710 个 macOS+Win32 输出视图变化**，294 个退役 case 仍保留。候选逐例复现旧预期，候选重复运行一致；全部差异只在 stdout/stderr/meta，无 exit code 或持久文件变化，unexpected=0。默认不带 `--corpus` 回放 **9,346/9,346**。`cases.jsonl` 与 `inputs.jsonl` 字节未变。旧 corpus SHA `d7b6812e79232a705f497ce56df546528800242a9ad69e3850571176d9dd880f`；新 corpus SHA `259b3994a194132a04f33423e5207cd394aed5705b4fcb53359a05cbb301f756`。只替换 `expectations.jsonl` 与 `meta.json`，原字节备份在本轮忽略工作目录；Git 历史亦可恢复。
+- **测试者分诊。** #387/#389/#390/#392 可用当前隔离构建复测并由测试者更新状态；#385 仍等精确配套账/伴档及旧写者隔离，不迁移、不再细调目录编码。#308/#349 不扩范围；前轮 #304/#308/#386/#388/#391 已由测试者关闭，本轮不代改状态。三个 sibling dogfood ledger 均未由本轮执行写命令。issuemd 台账 SHA 保持 `75c913c2…`；Orca 镜像由初核 `0eff2e1c…` 变为末核 `a1b14906…`，Cafe 镜像由 `0cadd697…` 变为 `4a804571…`。变化来源未确认，交测试者核对并决定台账状态。
+
 ## W264 指定条目修复与联合黄金门禁（2026-12-17，历史）
 
 - **接手先查状态。** 本轮产出从 `session/evidence-effect-20261217` 集成；以 `git status -sb`、`git log --oneline -8` 和 `git rev-list --left-right --count origin/main...main` 为准。通过 `gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"` 定位实际推送提交的 CI，不沿用旧主线运行。产品构建在 `.dist-nearby-integration-1797475705`（干净实现提交），PATH 上的全局 CLI 仍旧，未发包。
