@@ -113,3 +113,29 @@ test("criteria diagnostics and reviewed alias repair use the same canonical spel
   expect(wipe.diff).toMatch(/^\+\*\*Acceptance criteria\*\*$/m);
   expect(wipe.diff).not.toContain("+**验收判据**");
 });
+
+test("W285 describes the actual canonical label and reads both historical blocks without deleting them", async () => {
+  const file = fixture();
+  const id = await fileIssue(file, "historical-mismatch", "**Acceptance criteria**: current\n\n**关闭时判据**：earlier\n\n**关闭时判据**：last\n");
+  const empty = await fileIssue(file, "empty-criteria", "Description only.\n");
+  const before = readFileSync(file);
+  const { diagnostics } = await json("check", file);
+  const finding = diagnostics.warnings.find((item: any) => item.code === "W285");
+  const refused = await json("close", file, id, "--dry-run");
+  expect(refused.rc).toBe(2);
+  for (const message of [finding.message, refused.error]) {
+    expect(message).toContain("**关闭时判据** differs from **Acceptance criteria**");
+    expect(message).not.toContain("验收判据");
+    expect(message).not.toContain("--drop-block");
+    const command = /issuemd show .* --body-only/u.exec(message)?.[0];
+    expect(command).toBe(`issuemd show ${shellQuote(file)} ${id} --body-only`);
+    if (process.platform !== "win32") {
+      const actual = spawnSync("/bin/sh", ["-c", command!.replace(/^issuemd /u, `node ${shellQuote(built("bin/issuemd.js"))} `)], { encoding: "utf8" });
+      expect(actual.status).toBe(0);
+      expect(actual.stdout).toContain("**关闭时判据**：earlier\n\n**关闭时判据**：last");
+    }
+  }
+  const skeleton = diagnostics.warnings.find((item: any) => item.code === "W261" && item.id === empty);
+  expect(skeleton.message).toContain(`issuemd criteria ${shellQuote(file)} ${empty} --criteria-file PATH --dry-run`);
+  expect(readFileSync(file)).toEqual(before);
+});

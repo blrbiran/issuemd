@@ -112,17 +112,17 @@ test("closingCriteriaMismatch compares the last non-empty **关闭时判据** wi
   expect(closingCriteriaMismatch(body("**验收判据**：", "1. fixed a1b2c3d4", "2. b", "", "**关闭时判据**：1. fixed ` a1b2c3d4 `；2. b"), 0)).toBeUndefined();
 });
 
-test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 with the three ways out; check --strict still passes", async () => {
+test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 points to reviewed choices; check --strict still passes", async () => {
   const path = await deferredReopened();
   const warnings = await w285(path);
   expect(warnings).toHaveLength(1);
   const line = read(path).split("\n").findIndex((text) => text.startsWith("**关闭时判据**")) + 1;
   expect(warnings[0]!.id).toBe("2");
   expect(warnings[0]!.line).toBe(line);
-  expect(warnings[0]!.message).toBe(
-    `L${line}: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 ` +
-      "(issuemd criteria FILE ID --criteria-file F), preview dropping the old line (issuemd body FILE ID --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT",
-  );
+  expect(warnings[0]!.message).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
+  expect(warnings[0]!.message).toContain(`issuemd show '${path}' 2 --body-only`);
+  expect(warnings[0]!.message).toContain(`issuemd criteria '${path}' 2 --criteria-file PATH --dry-run`);
+  expect(warnings[0]!.message).not.toContain("--drop-block");
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(0);
   expect(strict.stdout).toContain("other 1");
@@ -146,24 +146,15 @@ test.skipIf(!archiveWrites)("close refuses while 关闭时判据 differs: defaul
     expect({ args: args.slice(2), code: result.code }).toEqual({ args: args.slice(2), code: 2 });
     expect(result.stderr).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
     // Final review Minor 4: the refusal names the real file and id.
-    expect(result.stderr).toContain(`issuemd criteria '${path}' 2 --criteria-file F`);
-    expect(result.stderr).toContain(`issuemd body '${path}' 2 --drop-block 关闭时判据 --dry-run`);
+    expect(result.stderr).toContain(`issuemd criteria '${path}' 2 --criteria-file PATH --dry-run`);
+    expect(result.stderr).toContain(`issuemd show '${path}' 2 --body-only`);
     expect(result.stderr).not.toContain("FILE ID");
-    expect(result.stderr).toContain("--criteria TEXT");
+    expect(result.stderr).not.toContain("--drop-block");
+    expect(result.stderr).toContain("--criteria");
     expect(result.stderr).not.toContain("use --keep-body");
     expect(sha(path)).toBe(before);
   }
 });
-
-test.each(["docs/spec.md", "skills/issuemd/references/check-codes.md", "skills/issuemd/references/writing.md"])(
-  "%s documents the W285 preview command, not a bare drop",
-  (file) => {
-    const docs = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8");
-    const commands = docs.match(/--drop-block 关闭时判据[^)`]*/g) ?? [];
-    expect(commands.length).toBeGreaterThan(0);
-    for (const command of commands) expect(command).toBe("--drop-block 关闭时判据 --dry-run");
-  },
-);
 
 test("the compaction reference documents the drop-block gate", () => {
   const docs = readFileSync(new URL("../../skills/issuemd/references/compaction.md", import.meta.url), "utf8");

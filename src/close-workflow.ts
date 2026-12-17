@@ -14,7 +14,7 @@ import { joinDocument } from "./io.js";
 import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
 import { malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
-  bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
+  bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaReplacementPreview, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, escapeCell, formatRow,
   insertBlock, insertLines, labelBlocksIn, missingCriteriaHint,
   removeArchivedPointer, removeLines, serializeKeptBodyV3, setArchivedPointer, tableRange, unescapeCell,
@@ -23,7 +23,7 @@ import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { reopenSkeletonBody, sameReopenPayload } from "./reopen-skeleton.js";
-import { shellQuote, shortenNote } from "./cli-text.js";
+import { shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
 import type { WriteSnapshot } from "./write/snapshot.js";
 
@@ -276,7 +276,7 @@ export function planOpenClose(input: {
       `issuemd close: #${idText} is open; to close it with supplied criteria, pass a closed status explicitly ` +
         `(for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT; a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
         `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
-        `To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.\n`,
+        `To edit its criteria without closing, preview with ${criteriaReplacementPreview(file, idText)}.\n`,
       2,
     );
   }
@@ -341,7 +341,7 @@ export function planOpenClose(input: {
     : undefined;
   if (closingMismatch) {
     const advice = fromBody
-      ? closingCriteriaAdvice(shellQuote(file), idText)
+      ? closingCriteriaAdvice(file, idText, activeCriteriaLabel)
       : `**关闭时判据** is historical, not current **${activeCriteriaLabel}**. Add current criteria or use reviewed --criteria TEXT or --no-criteria`;
     return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${advice}; nothing written\n`, 2);
   }

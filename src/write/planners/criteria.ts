@@ -14,6 +14,10 @@ import type { TailAppendScope } from "../local-append-effect.js";
 import { malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { findRow, viewIssue } from "../../ledger-read.js";
+import { ledgerArgument } from "../../cli-text.js";
+
+const closedCriteriaPreview = (file: string, id: string) =>
+  `issuemd close ${ledgerArgument(file)} ${id} --criteria-file PATH --dry-run (replace PATH with the reviewed criteria file)`;
 
 function withBackslashPipeNote<T extends { report?: string }>(id: string, items: string[], result: T, first = 1): T {
   const notes = items.flatMap((item, index) => unescapeCell(escapeCell(item)) === item ? [] : [
@@ -31,7 +35,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
   const found = perIdRow("criteria", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
-    return err(`issuemd criteria: #${idText} is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell\n`, 2);
+    return err(`issuemd criteria: #${idText} is closed; preview correcting its table cell with ${closedCriteriaPreview(snap.file, idText)}\n`, 2);
   }
   const bodies = bodyBlocksFor(ledger, idText);
   const owners = [...ledger.rows.open, ...ledger.rows.closed].filter(({ ids }) => ids.some((span) =>
@@ -98,7 +102,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   const found = perIdRow("narrow", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
-    return err(`issuemd narrow: #${idText} is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell\n`, 2);
+    return err(`issuemd narrow: #${idText} is closed; preview correcting its table cell with ${closedCriteriaPreview(file, idText)}\n`, 2);
   }
   const malformed = status == null ? undefined : malformedStatusMessage(ledger.statuses);
   if (malformed) return err(`issuemd narrow: ${malformed}\n`, 3);

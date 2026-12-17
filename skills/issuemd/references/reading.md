@@ -82,8 +82,9 @@ Use `list` to find the row and `show` to read its criteria. Use `list --with-bod
 ```bash
 issuemd show FILE 65                 # read with table row, line range and heading
 issuemd show FILE 65 --body-only     # extract editable body text
-issuemd show FILE 65 --label 验收判据  # just that labelled block (closed issue: the table criteria;
-                                      # add --archived to read the archived pre-close body)
+issuemd show FILE 65 --label 'Acceptance criteria'  # English starter, if this is the body's actual label
+issuemd show FILE 65 --label 验收判据                # Chinese canonical label
+# For either label, a closed issue reads the table criteria; add --archived for the archived pre-close body.
 issuemd show FILE 65 --json          # id/status/priority/summary/line/end + body.text (heading-inclusive) + body.content (body-only) + labels/labelBlocks + criteria/criteriaItems/criteriaBlocks
 issuemd show FILE 65 --archived      # the body with moved-out evidence (**外移记录** pointers) expanded in place
 ```

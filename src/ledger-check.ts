@@ -30,7 +30,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, criteriaDiagnosticView, labelBlocksIn, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaReplacementPreview, criteriaDiagnosticView, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { scanFences } from "./scan.js";
 import { testStage } from "./io.js";
@@ -210,7 +210,7 @@ function checkBodySize(
   if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile?: string): { id: string; warning: Diagnostic }[] {
+function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile?: string): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   let criteriaOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
   const { lines, visible, errors, warnings } = ledger;
@@ -326,7 +326,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
           message: `Open issue has no non-empty **${label}**; \`close --criteria-from-body\` will refuse it` +
-            (hint ? `. ${hint.message}` : `. Write one criterion per line with issuemd criteria FILE ${id} --criteria-file -`),
+            (hint ? `. ${hint.message}` : `. Write one criterion per line in a file, then preview with ${criteriaReplacementPreview(file, id)}`),
         });
       } else if (ids.open.has(span)) {
         const uncovered = criteriaSupplements(occurrences);
@@ -343,7 +343,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
       // Round 41 H1/I1: reopen's **关闭时判据** says something else than
       // 验收判据, which a close from the body would silently use (#237).
       const closing = ids.open.has(span) && criteria ? closingCriteriaMismatch(bodyLines, line - 1) : undefined;
-      if (closing) warnings.push({ code: "W285", line: closing.line, id, message: `L${closing.line}: ${CLOSING_CRITERIA_ADVICE}` });
+      if (closing) warnings.push({ code: "W285", line: closing.line, id, message: `L${closing.line}: ${closingCriteriaAdvice(file, id, label)}` });
       // errors-scope: end
     }
   }
@@ -1574,7 +1574,7 @@ function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits, file: st
 }
 /** The table/body checks under the E120 guard; returns the effective limits the full block reuses. */
 function checkTablesAndBodies(
-  ledger: Ledger, { open, closed }: { open: RowId[]; closed: RowId[] }, ids: { open: IdSet; closed: IdSet }, errors: Diagnostic[],
+  ledger: Ledger, file: string, { open, closed }: { open: RowId[]; closed: RowId[] }, ids: { open: IdSet; closed: IdSet }, errors: Diagnostic[],
   pendingAdvice: { id: string; warning: Diagnostic }[], options: ParsedCheckOptions, scanBody: ReadBodyScan | undefined,
   full: boolean, scope: CheckScope,
 ): EffectiveLimits {
@@ -1588,7 +1588,7 @@ function checkTablesAndBodies(
       errors.push({ code: "E104", line: row.line, id: idText({ ...span, start: overlap }), message: "ID appears in both tables" });
     }
   }
-  for (const advice of checkBodies(ledger, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null,
+  for (const advice of checkBodies(ledger, file, open, ids, limits, options.bodySizeAdvice != null || options.bodySizeAdviceWithBaseline != null,
     scanBody, full, typeof scope === "object" ? scope.criteriaFor : undefined, options.proseRepairFile)) pendingAdvice.push(advice);
   checkRows(ledger, ids);
   return limits;
@@ -1687,7 +1687,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
 
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   if (!errors.some(({ code }) => code === "E120")) {
-    const limits = checkTablesAndBodies(ledger, { open, closed }, ids, errors, pendingAdvice, options, scanBody, full, scope);
+    const limits = checkTablesAndBodies(ledger, file, { open, closed }, ids, errors, pendingAdvice, options, scanBody, full, scope);
     if (full) {
       // errors-scope: skip
       const companion = archiveInspection(parsed, options.archive, checkSource);

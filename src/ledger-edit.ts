@@ -1126,14 +1126,16 @@ export function closingHistoryItems(block: LabelBlock): string[] {
     : criteriaItemsFromBlock(block.lines).map(normalizedCriteriaAtom).filter(Boolean);
 }
 
-/** W285's text after `L<n>: `, shared by `check` and the close refusal (round 41 I4). */
-/** The W285 advice; close's refusal passes the shell-quoted file and the id (final review Minor 4), check keeps FILE ID. */
-export function closingCriteriaAdvice(file = "FILE", id = "ID"): string {
-  return "**关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — " +
-    `update 验收判据 (issuemd criteria ${file} ${id} --criteria-file F), preview dropping the old line (issuemd body ${file} ${id} --drop-block 关闭时判据 --dry-run), ` +
-    "or close with reviewed --criteria TEXT";
+export const criteriaReplacementPreview = (file: string, id: string) =>
+  `issuemd criteria ${ledgerArgument(file)} ${id} --criteria-file PATH --dry-run (replace PATH with the reviewed criteria file${file === "-" ? " and FILE with the ledger path" : ""})`;
+
+/** Render W285 and the close refusal from the same actual current label. */
+export function closingCriteriaAdvice(file: string, id: string, label: string): string {
+  const read = file === "-" ? "Read the issue body from the named ledger" : `Read both with issuemd show ${ledgerArgument(file)} ${id} --body-only`;
+  return `**关闭时判据** differs from **${label}**; ${read}. Keep the history. ` +
+    `If the current block is unambiguous and needs correction, preview it with ${criteriaReplacementPreview(file, id)}; ` +
+    "otherwise reconcile competing blocks or preview close with an explicit closed --status and reviewed --criteria text";
 }
-export const CLOSING_CRITERIA_ADVICE = closingCriteriaAdvice();
 
 /**
  * Round 41 H1/I2/I3: the last non-empty `**关闭时判据**` of a body (fenced

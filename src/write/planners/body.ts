@@ -23,7 +23,8 @@ import {
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";
-import { shellQuote } from "../../cli-text.js";
+import { ledgerArgument, shellQuote } from "../../cli-text.js";
+import { criteriaReplacementPreview } from "../../ledger-edit.js";
 import { criteriaCutNote, receiptIds } from "../../cli-format.js";
 import { reconcileStamps, visibleStamp, type StampCounts, stampCountsLine } from "../../round-stamps.js";
 import {
@@ -463,8 +464,8 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       if (lost.length > 0 && before.length > 0 && after.length === 0 && !dropCriteria) {
         return err(
           `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shownItems(lost)}. ` +
-            `To keep them, include the original **${originalCriteria()}** block in the new body (issuemd show FILE ID --body-only prints it), ` +
-            "or edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT'; to delete them on purpose, pass --drop-criteria\n",
+            `To keep them, include the original **${originalCriteria()}** block in the new body (issuemd show ${ledgerArgument(file)} ${idText} --body-only prints it), ` +
+            `or preview editing only the criteria with ${criteriaReplacementPreview(file, idText)}; to delete them on purpose, pass --drop-criteria\n`,
           2,
         );
       }
