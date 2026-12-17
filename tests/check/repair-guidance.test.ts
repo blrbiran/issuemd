@@ -139,3 +139,19 @@ test("W285 describes the actual canonical label and reads both historical blocks
   expect(skeleton.message).toContain(`issuemd criteria ${shellQuote(file)} ${empty} --criteria-file PATH --dry-run`);
   expect(readFileSync(file)).toEqual(before);
 });
+
+test("W285 does not mistake an empty mixed-language block for current criteria", async () => {
+  const clean = fixture();
+  const id = await fileIssue(clean, "mixed", "**Acceptance criteria**: current\n\n**关闭时判据**：historical\n");
+  const file = fixture(readFileSync(clean, "utf8").replace("**Acceptance criteria**: current", "**验收判据**：\n\n**Acceptance criteria**: current"));
+  const before = readFileSync(file);
+  const checked = await json("check", file);
+  const warning = checked.diagnostics.warnings.find((item: any) => item.code === "W285");
+  expect(warning.message).toContain("differs from the current criteria");
+  expect(warning.message).toContain("reconcile");
+  expect(warning.message).not.toContain("issuemd criteria");
+  const refused = await json("close", file, id, "--dry-run");
+  expect(refused.rc).toBe(2);
+  expect(refused.error).toContain("mixed acceptance-criteria labels");
+  expect(readFileSync(file)).toEqual(before);
+});

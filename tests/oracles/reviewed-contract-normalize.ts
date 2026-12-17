@@ -36,12 +36,23 @@ export function normalizePreviewReceipt(receipt: string, diff: unknown, noChange
 }
 
 export function legacyKeptBodyAdvice(text: string): string {
-  return text.replace(/; (?:after applying this close, )?(?:preview moving the kept body: issuemd prune [^\n]+? --to-archive --dry-run|this platform cannot write archive files; keep the body here or use a platform that supports archive writes)/gu,
-    "; remove with 'issuemd prune FILE ID' when reopen is no longer needed");
+  return text
+    .replace(/W250: (?:would keep|kept) the body of #(\d+[a-z]?) in 附录/gu,
+      "W250: kept the body of #$1 by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed")
+    .replace(/(Issue body kept in 附录 by close --keep-body \(closed row L\d+\)); [^\n]*/gu,
+      "$1; remove with 'issuemd prune FILE ID' when reopen is no longer needed")
+    .replace(/^(Issue body kept in 附录 by close --keep-body \(closed row L\d+\))$/gmu,
+      "$1; remove with 'issuemd prune FILE ID' when reopen is no longer needed")
+    .replace(/; (?:after applying this close, )?(?:preview moving the kept body: issuemd prune [^\n]+? --to-archive --dry-run|this platform cannot write archive files; keep the body here or use a platform that supports archive writes)/gu,
+      "; remove with 'issuemd prune FILE ID' when reopen is no longer needed");
 }
 
+const legacyW261Advice = (text: string) => text.replace(/\. Write criteria as a Markdown list such as '- item' in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/gu, "");
+
 export function legacyDiagnosticText(text: string): string {
-  return legacyKeptBodyAdvice(text)
+  return legacyKeptBodyAdvice(legacyW261Advice(text))
+    .replace(/L(\d+): \*\*关闭时判据\*\* differs from .*$/gmu,
+      (_line, line: string) => `L${line}: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria FILE ID --criteria-file F), preview dropping the old line (issuemd body FILE ID --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT`)
     .replace(/outside the canonical criteria \(W290\)/gu, "outside 验收判据 (W290)")
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/gu, "")
     .replaceAll("or choose a closed status and pass reviewed criteria with --criteria", "or close with --status S and reviewed --criteria TEXT")

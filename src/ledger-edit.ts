@@ -1126,15 +1126,17 @@ export function closingHistoryItems(block: LabelBlock): string[] {
     : criteriaItemsFromBlock(block.lines).map(normalizedCriteriaAtom).filter(Boolean);
 }
 
-export const criteriaReplacementPreview = (file: string, id: string) =>
-  `issuemd criteria ${ledgerArgument(file)} ${id} --criteria-file PATH --dry-run (replace PATH with the reviewed criteria file${file === "-" ? " and FILE with the ledger path" : ""})`;
+export const criteriaReplacementPreview = (file: string, id: string, closed = false) =>
+  `issuemd ${closed ? "close" : "criteria"} ${ledgerArgument(file)} ${id} --criteria-file PATH --dry-run (${closed ? "use a one-line file: close stores one table cell" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
 
 /** Render W285 and the close refusal from the same actual current label. */
-export function closingCriteriaAdvice(file: string, id: string, label: string): string {
+export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous = false): string {
+  const current = ambiguous ? "the current criteria blocks" : `**${label}**`;
   const read = file === "-" ? "Read the issue body from the named ledger" : `Read both with issuemd show ${ledgerArgument(file)} ${id} --body-only`;
-  return `**关闭时判据** differs from **${label}**; ${read}. Keep the history. ` +
-    `If the current block is unambiguous and needs correction, preview it with ${criteriaReplacementPreview(file, id)}; ` +
-    "otherwise reconcile competing blocks or preview close with an explicit closed --status and reviewed --criteria text";
+  const reconcile = ambiguous
+    ? "reconcile the competing labels or boundaries before editing; alternatively preview close with an explicit closed --status and reviewed --criteria text"
+    : `If ${current} is unambiguous and needs correction, preview it with ${criteriaReplacementPreview(file, id)}; otherwise reconcile competing blocks or preview close with an explicit closed --status and reviewed --criteria text`;
+  return `**关闭时判据** differs from ${current}; ${read}. Keep the history. ${reconcile}`;
 }
 
 /**

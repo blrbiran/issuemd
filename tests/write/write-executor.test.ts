@@ -107,6 +107,17 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     .replace("to close it with supplied criteria pass --status S explicitly (e.g. --status 已修); ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace("to close it with supplied criteria, pass a closed status explicitly (for example --status 已修) together with --criteria TEXT; ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/g, "")
+    .replace(/\. Write criteria as a Markdown list such as '- item' in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/g, "")
+    .replace(/issuemd criteria: #(\d+) is closed; preview correcting its table cell with issuemd close .*? --criteria-file PATH --dry-run \(use a one-line file: close stores one table cell\)/g,
+      "issuemd criteria: #$1 is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell")
+    .replace(/issuemd narrow: #(\d+) is closed; preview correcting its table cell with issuemd close .*? --criteria-file PATH --dry-run \(use a one-line file: close stores one table cell\)/g,
+      "issuemd narrow: #$1 is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell")
+    .replace(/To keep them, include the original \*\*(.*?)\*\* block in the new body \(issuemd show .*? --body-only prints it\), or preview editing only the criteria with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\); to delete them on purpose, pass --drop-criteria/g,
+      "To keep them, include the original **$1** block in the new body (issuemd show FILE ID --body-only prints it), or edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT'; to delete them on purpose, pass --drop-criteria")
+    .replace(/To edit its criteria without closing, preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)\./g,
+      "To edit its criteria without closing, use 'issuemd criteria FILE ID --criteria TEXT'.")
+    .replace(/L(\d+): \*\*关闭时判据\*\* differs from .*?; Read both with issuemd show (.*?) (\d+[a-z]?) --body-only\. Keep the history\..*?(?=; nothing written)/g,
+      (_match, line: string, file: string, id: string) => `L${line}: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria ${file} ${id} --criteria-file F), preview dropping the old line (issuemd body ${file} ${id} --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT`)
     .replace(/^(  to only record a review: )(?:printf .* \| issuemd body .* --append --body-file -|issuemd narrow .* --dry-run)$/gm, "$1<REVIEW-PREVIEW>")
     .replace(/^(usage: issuemd prune .*--if-unchanged) S-I(?=\))/gm, "$1 SNAPSHOT")
     .replace(/^(usage: issuemd expunge .*--if-unchanged) S-I\) \[--json\] \(records PATH relative to the resolved ledger\)/gm, "$1 S) [--json] (records ledger-relative PATH)");

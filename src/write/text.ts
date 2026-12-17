@@ -30,8 +30,8 @@ export const needsFullToken = (verb: string, action = "delete") =>
 type NormalisedBody = { lines: string[]; firstInputLine: number };
 type BodySyntaxProblem = { problem: "invalid"; message: string };
 
-export function inspectBodyInput(bytes: Buffer, allowEmpty = false): NormalisedBody | BodySyntaxProblem | { problem: "empty"; bytes: number } {
-  const body = normaliseBodyText(bytes.toString("utf8"), "--body-file");
+export function inspectBodyInput(bytes: Buffer, allowEmpty = false, input = "--body-file"): NormalisedBody | BodySyntaxProblem | { problem: "empty"; bytes: number } {
+  const body = normaliseBodyText(bytes.toString("utf8"), input);
   return !("problem" in body) && body.lines.length === 0 && !allowEmpty ? { problem: "empty", bytes: bytes.length } : body;
 }
 

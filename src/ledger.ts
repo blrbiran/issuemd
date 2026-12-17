@@ -1741,17 +1741,18 @@ export type ArchivePruneTarget = {
 };
 
 type PruneOwner = { table: TableKind | "unreadable"; line: number; exact: boolean };
-type PruneSpan = PruneOwner & { span: IdSpan; order: number };
+type PruneSpan = PruneOwner & { span: IdSpan };
 
 function* pruneOwnerSpans(ledger: ReturnType<typeof parseLedger>): Generator<PruneSpan> {
-  let order = 0;
   for (const table of ["open", "closed"] as const) for (const row of ledger.rows[table]) {
-    for (const span of row.ids) yield { table, line: row.line, exact: span.start === span.end && row.ids.length === 1, span, order: order++ };
+    for (const span of row.ids) yield { table, line: row.line, exact: span.start === span.end && row.ids.length === 1, span };
   }
   for (const row of ledger.unreadable) for (const span of row.ids ?? []) {
-    yield { table: "unreadable", line: row.line, exact: false, span, order: order++ };
+    yield { table: "unreadable", line: row.line, exact: false, span };
   }
 }
+
+type PruneOwnerFacts = { count: number; sole?: PruneOwner; conflictLines: number[] };
 
 /** Batch the same ownership query as prune, without expanding number ranges. */
 export function archivePruneFacts(ledger: ReturnType<typeof parseLedger>, inventory: ArchiveInventory) {
@@ -1787,7 +1788,7 @@ export function archivePruneFacts(ledger: ReturnType<typeof parseLedger>, invent
     group.push(entry);
     bySuffix.set(suffix, group);
   }
-  const owners = new Map<string, PruneOwner[]>();
+  const owners = new Map<string, PruneOwnerFacts>();
   const overlaps = new Set<number>();
   for (const [suffix, group] of bySuffix) {
     group.sort((a, b) => a.span.start - b.span.start);
@@ -1797,7 +1798,17 @@ export function archivePruneFacts(ledger: ReturnType<typeof parseLedger>, invent
     for (const point of [...points.get(suffix) ?? []].sort((a, b) => a - b)) {
       while (hi < group.length && group[hi]!.span.start <= point) active.add(group[hi++]!);
       while (lo < ends.length && ends[lo]!.span.end < point) active.delete(ends[lo++]!);
-      owners.set(`${point}${suffix}`, [...active].sort((a, b) => a.order - b.order));
+      const key = `${point}${suffix}`;
+      const count = active.size;
+      const facts: PruneOwnerFacts = { count, conflictLines: [] };
+      if (count === 1) facts.sole = active.values().next().value;
+      else if (count > 1) {
+        for (const owner of active) {
+          if (!facts.conflictLines.includes(owner.line)) facts.conflictLines.push(owner.line);
+          if (facts.conflictLines.length === 3) break;
+        }
+      }
+      owners.set(key, facts);
     }
     for (let start = 0; start < group.length;) {
       let end = start + 1, max = group[start]!.span.end;
@@ -1827,13 +1838,16 @@ export function prunableArchive(
 ): { target: ArchivePruneTarget; refusal?: undefined } | { refusal: ArchivePruneRefusal; target?: undefined } {
   const span = parseId(id);
   if (!span) return { refusal: { code: 2, reason: `${id} is not an issue id`, lines: [] } };
-  const owners = facts ? facts.owners.get(idText(span)) ?? [] : [...pruneOwnerSpans(ledger)].filter(({ span: candidate }) =>
+  const owners = facts ? facts.owners.get(idText(span)) : undefined;
+  const scannedOwners = facts ? undefined : [...pruneOwnerSpans(ledger)].filter(({ span: candidate }) =>
     candidate.suffix === span.suffix && candidate.start <= span.start && span.start <= candidate.end);
-  if (owners.length === 0) return { refusal: { code: 1, reason: `no issue with id ${id}`, lines: [] } };
-  if (owners.length !== 1) {
-    return { refusal: { code: 2, reason: `id ${id} has conflicting owners`, lines: owners.map((owner) => owner.line) } };
+  const ownerCount = facts ? owners?.count ?? 0 : scannedOwners!.length;
+  if (ownerCount === 0) return { refusal: { code: 1, reason: `no issue with id ${id}`, lines: [] } };
+  if (ownerCount !== 1) {
+    const lines = facts ? owners!.conflictLines : scannedOwners!.map(({ line }) => line);
+    return { refusal: { code: 2, reason: `id ${id} has conflicting owners`, lines } };
   }
-  const owner = owners[0]!;
+  const owner = facts ? owners!.sole! : scannedOwners![0]!;
   if (owner.table === "unreadable") {
     return { refusal: { code: 2, reason: `id ${id} also appears in an unreadable row`, lines: [owner.line] } };
   }

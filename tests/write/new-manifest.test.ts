@@ -114,6 +114,23 @@ test.skipIf(nativeWindows).each(["", " \t\n"])("a supplied blank manifest body (
   expect(read(file)).toEqual(before);
 });
 
+test.skipIf(nativeWindows).each([
+  ["bare carriage return", "first\rsecond", "file contains a bare CR"],
+  ["unclosed code fence", "```\ntext\n", "file ends inside an unclosed code fence"],
+] as const)("a %s in the supplied manifest body uses batch terminology and writes nothing", async (_name, body, expected) => {
+  const file = fixture();
+  const before = read(file);
+  input(file, "invalid-body.md", body);
+  const args = batch(file, [{ title: "First" }, { title: "Second", file: "invalid-body.md" }]);
+  const result = await runJson(...args, "--dry-run");
+  expect(result.rc).toBe(2);
+  expect(result.view.error).toContain(`item 2: ${expected}`);
+  expect(result.view.error).not.toContain("issuemd new:");
+  expect(result.view.error.match(/nothing written/gu)).toHaveLength(1);
+  expect(read(file)).toEqual(before);
+  expect(existsSync(file.replace(/\.md$/u, ".archive.md"))).toBe(false);
+});
+
 test.skipIf(nativeWindows)("unknown close-note ownership blocks both single and batch allocation", async () => {
   const file = fixture(starter + "\n### 关闭复核记录（日期丢失）\n\n无法确认归属。\n");
   const original = read(file);

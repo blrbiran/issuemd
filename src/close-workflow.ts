@@ -323,7 +323,7 @@ export function planOpenClose(input: {
     ? currentCriteriaOccurrences(bodyCriteria)
     : bodyCriteria;
   const fromBody = criteriaViewText(promotedCriteria);
-  const activeCriteriaLabel = bodyCriteria.find(({ kind }) => kind === "canonical")?.label ?? bodyVocabulary(ledger.statuses).criteria;
+  const activeCriteriaLabel = bodyCriteria.find(({ kind, text }) => kind === "canonical" && text.trim() !== "")?.label ?? bodyVocabulary(ledger.statuses).criteria;
   const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText, label: activeCriteriaLabel }) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
   const canonical = bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "");

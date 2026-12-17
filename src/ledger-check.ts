@@ -326,7 +326,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
           message: `Open issue has no non-empty **${label}**; \`close --criteria-from-body\` will refuse it` +
-            (hint ? `. ${hint.message}` : `. Write one criterion per line in a file, then preview with ${criteriaReplacementPreview(file, id)}`),
+            (hint ? `. ${hint.message}` : `. Write criteria as a Markdown list such as '- item' in a file, then preview with ${criteriaReplacementPreview(file, id)}`),
         });
       } else if (ids.open.has(span)) {
         const uncovered = criteriaSupplements(occurrences);
@@ -343,7 +343,11 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       // Round 41 H1/I1: reopen's **关闭时判据** says something else than
       // 验收判据, which a close from the body would silently use (#237).
       const closing = ids.open.has(span) && criteria ? closingCriteriaMismatch(bodyLines, line - 1) : undefined;
-      if (closing) warnings.push({ code: "W285", line: closing.line, id, message: `L${closing.line}: ${closingCriteriaAdvice(file, id, label)}` });
+      const currentCanonical = occurrences.filter(({ kind, text }) => kind === "canonical" && text.trim() !== "");
+      const adviceLabel = currentCanonical[0]?.label ?? label;
+      const adviceAmbiguous = !!mixed || currentCanonical.length !== 1 || hints.length > 0 || criteriaSupplements(occurrences).length > 0;
+      if (closing) warnings.push({ code: "W285", line: closing.line, id,
+        message: `L${closing.line}: ${closingCriteriaAdvice(file, id, adviceLabel, adviceAmbiguous)}` });
       // errors-scope: end
     }
   }
@@ -455,7 +459,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
     if (cached) return cached;
     const plan = prunableArchive(ledger, id, true, pruneFacts);
     const target = plan.target;
-    const ownerLine = target?.closedRowLine ?? pruneFacts?.owners.get(id)?.find(({ table }) => table === "closed")?.line;
+    const ownerLine = target?.closedRowLine ?? pruneFacts?.owners.get(id)?.sole?.line;
     const blocked = companion.keptBlocker?.(id);
     const overlap = target?.needsSplit && pruneFacts?.overlaps.has(target.closedRowLine);
     const reservation = target && !target.needsSplit && !blocked && companion.absentReservation &&
@@ -1459,9 +1463,8 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: 
   if (!archive && !source) return { scope: "ledger-only" };
   const claims = reliedPointers(ledger);
   const missing = !source && archive?.missing;
-  const broken = source?.problem ?? (missing ? undefined : archive?.problem) ?? (source?.tornTail !== undefined ? `incomplete archive frame at L${source.tornTail}` : undefined) ??
-    (source?.encoding != null && source.encoding !== "ok" ? "the archive lacks clean LF UTF-8 (W277)" : undefined) ??
-    (source?.foreign || archive?.foreign ? "the companion belongs to another ledger (W277)" : undefined);
+  const broken = source?.problem ?? (source?.foreign || archive?.foreign ? "the companion belongs to a different ledger (W277)" : undefined) ?? (missing ? undefined : archive?.problem) ?? (source?.tornTail !== undefined ? `incomplete archive frame at L${source.tornTail}` : undefined) ??
+    (source?.encoding != null && source.encoding !== "ok" ? "the archive lacks clean LF UTF-8 (W277)" : undefined);
   const mismatch = source && unmatchedArchiveClaim(claims, source.identities);
   const scope = missing ? claims.length || hasRetirementSyntax(ledger) ? "archive-incomplete" : "archive-absent"
     : !source || broken || mismatch || source.problems.length ? "archive-incomplete" : "archive-checked";

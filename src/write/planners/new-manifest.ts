@@ -165,10 +165,10 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     const parsedId = parseId(id)!;
     let body = bodySkeleton(id, title, "", words);
     if (item.body) {
-      const normalized = inspectBodyInput(item.body.captured.bytes);
+      const normalized = inspectBodyInput(item.body.captured.bytes, false, "file");
       if ("problem" in normalized) return fail(normalized.problem === "empty"
         ? `file is empty (${normalized.bytes} bytes); supply non-blank Markdown or omit this item's file for a skeleton`
-        : `issuemd new: ${normalized.message}`);
+        : normalized.message);
       body = [`### Issue ${id}: ${title}`, "", ...reconcileStamps([], normalized.lines).lines];
     }
     const block = trimBlank(body);
