@@ -28,21 +28,32 @@ export const needsFullToken = (verb: string, action = "delete") =>
 
 /** Unlike an absent body input (skeleton), an explicit empty input is usually a failed generator. */
 type NormalisedBody = { lines: string[]; firstInputLine: number };
+type BodySyntaxProblem = { problem: "invalid"; message: string };
+
+export function inspectBodyInput(bytes: Buffer, allowEmpty = false): NormalisedBody | BodySyntaxProblem | { problem: "empty"; bytes: number } {
+  const body = normaliseBodyText(bytes.toString("utf8"), "--body-file");
+  return !("problem" in body) && body.lines.length === 0 && !allowEmpty ? { problem: "empty", bytes: bytes.length } : body;
+}
 
 export function normaliseBodyInput(bytes: Buffer, verb: "new" | "body", allowEmpty = false): NormalisedBody | CliResult {
-  const body = normaliseBody(bytes.toString("utf8"), verb);
-  if (!("code" in body) && body.lines.length === 0 && !allowEmpty) {
-    const hint = verb === "new" ? "; omit --body-file for a skeleton or pass --allow-empty-body intentionally" : "; supply non-blank Markdown";
-    return err(`issuemd ${verb}: --body-file is empty (${bytes.length} bytes)${hint}; nothing written\n`, 2);
-  }
-  return body;
+  const body = inspectBodyInput(bytes, allowEmpty);
+  if (!("problem" in body)) return body;
+  if (body.problem === "invalid") return err(`issuemd ${verb}: ${body.message}\n`, 2);
+  const hint = verb === "new" ? "; omit --body-file for a skeleton or pass --allow-empty-body intentionally" : "; supply non-blank Markdown";
+  return err(`issuemd ${verb}: --body-file is empty (${body.bytes} bytes)${hint}; nothing written\n`, 2);
 }
 
 export function normaliseBody(raw: string, verb: string, where = "--body-file"): NormalisedBody | CliResult {
+  const body = normaliseBodyText(raw, where);
+  return "problem" in body ? err(`issuemd ${verb}: ${body.message}\n`, 2) : body;
+}
+
+function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyntaxProblem {
+  const invalid = (message: string): BodySyntaxProblem => ({ problem: "invalid", message });
   // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
   // up mid-document and breaks label matching on the first line.
   const src = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
-  if (/\r(?!\n)/.test(src)) return err(`issuemd ${verb}: ${where} contains a bare CR\n`, 2);
+  if (/\r(?!\n)/.test(src)) return invalid(`${where} contains a bare CR`);
   const sourceLines = src.replaceAll("\r\n", "\n").split("\n");
   if (sourceLines.at(-1) === "") sourceLines.pop();
   // Find the first content in one pass; repeated shifts are quadratic.
@@ -52,17 +63,14 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   // `## 附录` — and `check` would still pass, so refuse it up front when a
   // heading written after the body would be fenced (either fence reading).
   if (fencedAfter(lines, "## 附录")) {
-    return err(`issuemd ${verb}: ${where} ends inside an unclosed code fence\n`, 2);
+    return invalid(`${where} ends inside an unclosed code fence`);
   }
   // The most common slip: piping `show --json` body.text (which includes the
   // heading) straight back. The gate would only say E105/E106.
   if (lines.length > 0 && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(lines[0]!)) {
-    return err(
-      `issuemd ${verb}: ${where} starts with an issue heading ('${lines[0]!.trim()}'); ` +
-        "the body is the text below the heading, which issuemd writes itself. " +
-        "Use show --body-only or extract body.content from show --json (body.text includes the heading)\n",
-      2,
-    );
+    return invalid(`${where} starts with an issue heading ('${lines[0]!.trim()}'); ` +
+      "the body is the text below the heading, which issuemd writes itself. " +
+      "Use show --body-only or extract body.content from show --json (body.text includes the heading)");
   }
   // A top-level heading inside a body ends the issue block early: `show` stops
   // at it and `close` leaves it behind as orphaned content, all while `check`
@@ -70,18 +78,15 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   const fenced = fencedLines(lines, true);
   const heading = lines.findIndex((line, index) => !fenced[index] && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line));
   if (heading !== -1) {
-    return err(
-      `issuemd ${verb}: ${where} may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
-        "Use **bold labels** inside an issue body.\n",
-      2,
-    );
+    return invalid(`${where} may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
+      "Use **bold labels** inside an issue body.");
   }
   // An issue heading further down would start another issue's block; the
   // ledger gate then reports E101 or a byte-outside-body refusal that does
   // not say why (dogfood #209).
   const inner = lines.findIndex((line, index) => index > 0 && !fenced[index] && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(line));
   if (inner !== -1) {
-    return err(`issuemd ${verb}: ${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue\n`, 2);
+    return invalid(`${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue`);
   }
   return { lines, firstInputLine: first + 1 };
 }

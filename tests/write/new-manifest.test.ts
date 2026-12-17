@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { __setTestHook } from "../../src/io.js";
 import { basename, dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
@@ -88,6 +88,29 @@ test.skipIf(nativeWindows).each([
   expect(refused.view.error).toMatch(/item 2/i);
   expect(refused.view.error).toMatch(message);
   expect(refused.view.nextCommand).toBeUndefined();
+  expect(read(file)).toEqual(before);
+});
+
+test.skipIf(nativeWindows).each(["", " \t\n"])("a supplied blank manifest body (%j) names the batch recovery once and writes nothing", async (blank) => {
+  const file = fixture();
+  const before = read(file);
+  input(file, "blank.md", blank);
+  const args = batch(file, [{ title: "First" }, { title: "Second", file: "blank.md" }]);
+  const plain = await run([...args, "--dry-run"]);
+  const { rc, view } = await runJson(...args, "--dry-run");
+  expect(plain.code).toBe(2);
+  expect(rc).toBe(2);
+  for (const message of [plain.stderr, view.error]) {
+    expect(message).toContain(`item 2: file is empty (${Buffer.byteLength(blank)} bytes)`);
+    expect(message).toContain("omit this item's file for a skeleton");
+    expect(message).not.toContain("--allow-empty-body");
+    expect(message.match(/nothing written/gu)).toHaveLength(1);
+  }
+  expect(view.nextCommand).toBeUndefined();
+  expect(read(file)).toEqual(before);
+  expect(existsSync(file.replace(/\.md$/u, ".archive.md"))).toBe(false);
+  const skeleton = await runJson(...batch(file, [{ title: "First" }, { title: "Second" }]), "--dry-run");
+  expect(skeleton).toMatchObject({ rc: 0, view: { ids: ["1", "2"], diff: expect.stringContaining("Acceptance criteria") } });
   expect(read(file)).toEqual(before);
 });
 

@@ -21,7 +21,7 @@ import { malformedStatusMessage } from "../../statuses.js";
 import { statusCategory } from "../../cli-shared.js";
 import { normalizeNewTitle, titleProblem } from "../refusals.js";
 import { retirementDependencyOf } from "../retirement-dependency.js";
-import { normaliseBodyInput } from "../text.js";
+import { inspectBodyInput } from "../text.js";
 import type { Planner, WriteSnapshot } from "../types.js";
 import { writeHighWaterMark } from "./issue.js";
 
@@ -165,8 +165,10 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     const parsedId = parseId(id)!;
     let body = bodySkeleton(id, title, "", words);
     if (item.body) {
-      const normalized = normaliseBodyInput(item.body.captured.bytes, "new");
-      if ("code" in normalized) return fail(normalized.stderr, normalized.code);
+      const normalized = inspectBodyInput(item.body.captured.bytes);
+      if ("problem" in normalized) return fail(normalized.problem === "empty"
+        ? `file is empty (${normalized.bytes} bytes); supply non-blank Markdown or omit this item's file for a skeleton`
+        : `issuemd new: ${normalized.message}`);
       body = [`### Issue ${id}: ${title}`, "", ...reconcileStamps([], normalized.lines).lines];
     }
     const block = trimBlank(body);
