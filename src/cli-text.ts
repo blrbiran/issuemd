@@ -1,6 +1,9 @@
 /** Shell-state safety: wrap an argument in single quotes so it pastes back as one word. */
 export const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
+/** Writable file argument in a suggested command, not a replay of stdin. */
+export const ledgerArgument = (file: string) => file === "-" ? "FILE" : shellQuote(file.startsWith("-") ? `./${file}` : file);
+
 export function clip(text: string, max = 100): string {
   const chars = [...text];
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : text;

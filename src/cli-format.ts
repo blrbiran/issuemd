@@ -6,7 +6,7 @@
  * Keeping them out of `cli.ts` gives the per-verb adapters one place to look
  * for "how does this diagnostic print".
  */
-import { parseLedger, type Diagnostic } from "./ledger.js";
+import { MISSING_ARCHIVE_ADVICE, parseLedger, type Diagnostic } from "./ledger.js";
 import { isAdvisoryWarning } from "./ledger-check.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
@@ -17,22 +17,11 @@ export function formatDiagnostics(diagnostics: Diagnostic[]): string {
     .join("\n");
 }
 
-function diagnosticJson(diagnostic: Diagnostic): Record<string, unknown> {
-  const { code, line, id, message, expected, actual, lines, candidates } = diagnostic;
-  return {
-    code, line, ...(id !== undefined ? { id } : {}), message,
-    ...(expected !== undefined ? { expected, actual } : {}),
-    ...(typeof lines === "number" ? { lines } : {}),
-    ...(candidates ? { candidates } : {}),
-  };
+function diagnosticJson({ [MISSING_ARCHIVE_ADVICE]: _textRollup, ...diagnostic }: Diagnostic) {
+  return diagnostic;
 }
 
-/** Preserve each consumer's original projection, then classify by the same policy as check. */
-export function advisoryWarningJson<T extends { code: string }>(warning: T): T & { advisory: boolean } {
-  return { ...warning, advisory: isAdvisoryWarning(warning.code) };
-}
-
-/** Stable machine-readable diagnostics for JSON read views. */
+/** The same machine-readable findings, regardless of the scope a view inspects. */
 export function diagnosticsField(errors: Diagnostic[], warnings: Diagnostic[]) {
   return {
     diagnostics: {

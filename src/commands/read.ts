@@ -27,7 +27,7 @@ import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysic
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedCatalogEvidence, archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, catalogOwnerReader, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
-import { advisoryWarningJson, citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
+import { citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
 import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS, LIST_BODY_FIELDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
@@ -204,14 +204,14 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       : undefined);
     const strictWarnings = report.warnings.filter(({ code }) => !isAdvisoryWarning(code));
     if (v.json) {
-      const warnings = report.warnings.map(advisoryWarningJson);
+      const { diagnostics } = diagnosticsField(report.errors, report.warnings);
       const failures = strictWarnings.map(({ code, id, line }) => ({ code, line, ...(id != null ? { id } : {}) }));
       const strict = { ok: report.errors.length === 0 && failures.length === 0, failures };
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
       const compaction = compactionReport(ledger, file, probe);
       return {
         code,
-        stdout: jsonPayload({ ...report, warnings, strict, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), diagnostics: { errors: report.errors, warnings } }, "pretty"),
+        stdout: jsonPayload({ ...report, ...diagnostics, strict, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.textSnapshot(), compaction, ...(notes.length ? { notes } : {}), diagnostics }, "pretty"),
         stderr: "",
       };
     }
@@ -423,7 +423,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     }
   }
   const { errors, warnings } = v.json ? checkParsedLedger(ledger, file, { catalog }) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
-  const output = { file, snapshot: loaded.textSnapshot(), diagnostics: { errors, warnings: v.json ? warnings.map(advisoryWarningJson) : warnings }, scope, matches };
+  const output = { file, snapshot: loaded.textSnapshot(), ...(v.json ? diagnosticsField(errors, warnings) : { diagnostics: { errors, warnings } }), scope, matches };
   let stderr = structureNote(errors);
   if (!v.json) {
     if (exportHits) {

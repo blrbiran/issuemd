@@ -13,6 +13,8 @@ import { catalogFrameDomain, catalogProjection, isStreamingSource, materializedS
 import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-archive-claims.js";
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
+import { ledgerArgument } from "./cli-text.js";
+import { compactSortedIdRanges, type GapScope } from "./ledger.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
@@ -1263,7 +1265,7 @@ export function checkLedger(src: string, file: string, options: Options = {}) {
   return checkParsedLedger(parseLedger(src), file, options);
 }
 
-const MISSING_IDS_SHOWN = 20;
+const GAP_TEXT_BUDGET = 320;
 const MISSING_IDS_BOUND_LIMIT = 100_000;
 
 /**
@@ -1430,7 +1432,7 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
  * allocation upper bound that nothing holds. Full scope only, as before the
  * round-75 extraction; the order inside the step is unchanged.
  */
-function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[]) {
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], file: string, options: ParsedCheckOptions, source?: CheckFrameSource) {
 // Round 40 §11 S3: say why a number is taken. Expunged ids are not
 // reported; skipped ids and ids registered earlier (at or under the
 // allocation upper bound, no row) each get their own wording.
@@ -1461,14 +1463,33 @@ for (const { id, line, start } of proseReferences) {
 }
 // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
 // below the upper bound that no table, marker, citation or note holds.
-const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
+const reserved = new Set(proseReferences.map(({ id }) => Number(id)));
+// The frame header proves the note's ID even if no current pointer claims it.
+// The write proof still independently checks the inputs, nesting and relations.
+if (source && !source.foreign && !source.problem) for (const { kind, key } of source.frames) {
+  if (kind !== "close-note") continue;
+  const owner = frameIssueId(kind, key);
+  if (owner) reserved.add(owner.base);
+}
+const missing = missingTableIds(parsed, reserved, framed);
 if (missing.length > 0) {
-  const shown = missing.slice(0, MISSING_IDS_SHOWN).join(", ") + (missing.length > MISSING_IDS_SHOWN ? `, … ${missing.length - MISSING_IDS_SHOWN} more` : "");
+  const looked = options.archive;
+  const gapScope: GapScope = source
+    ? source.problem || source.foreign || source.tornTail !== undefined || source.problems.length > 0 || source.encoding != null && source.encoding !== "ok"
+      ? "archive-incomplete" : "archive-checked"
+    : looked?.missing && !(archivedPointers(parsed).length || inPlaceMarkers(parsed).length || inventoryCloseNotes(parsed).pointers.length || closedIssueCatalogSource(parsed).roots.length)
+      ? "archive-absent" : looked ? "archive-incomplete" : "ledger-only";
+  const path = ledgerArgument(file);
+  const ranges = compactSortedIdRanges(missing, GAP_TEXT_BUDGET);
+  const fullList = `issuemd check ${path} --json → diagnostics.warnings[].missingIds (W282)`;
+  const incomplete = gapScope === "ledger-only" || gapScope === "archive-incomplete";
   warnings.push({
-    code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing,
+    code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing, gapScope,
     ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
-    message: `ids missing from the tables: ${shown} (not expunged); leave uncertain gaps advisory or restore deleted rows. ` +
-      `For confirmed unused IDs, run 'issuemd sync FILE --skipped --ids LIST --dry-run'; --expunged retires the ids for good`,
+    message: `ids missing from the tables: ${ranges ?? `${missing.length} gaps; full list: ${fullList}`} (not expunged); ` +
+      (incomplete ? `companion not verified; use ${ranges ? `${fullList}; ` : "a named ledger and its companion; "}` : "") +
+      "leave uncertain gaps advisory or restore deleted rows. " +
+      `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`,
   });
 }
 }
@@ -1639,7 +1660,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       const framed = (checkSource
         ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame), ledger.statuses.classOf)
         : archivedCitations(options.archive?.parsed, ledger.statuses.classOf)).flatMap(({ ids }) => ids);
-      checkProseReferences(parsed, framed, warnings);
+      checkProseReferences(parsed, framed, warnings, file, options, checkSource);
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);

@@ -62,6 +62,8 @@ export type TableKind = "open" | "closed";
  */
 export const MISSING_ARCHIVE_ADVICE: unique symbol = Symbol("missingArchiveAdvice");
 
+export type GapScope = "ledger-only" | "archive-absent" | "archive-checked" | "archive-incomplete";
+
 export type Diagnostic = {
   [MISSING_ARCHIVE_ADVICE]?: string;
   code: string;
@@ -72,8 +74,9 @@ export type Diagnostic = {
   id?: string;
   /** W290: possible criteria outside the canonical block. */
   candidates?: { line: number; firstItemLine: number; reason: "prose" | "short-label" }[];
-  /** W282: every id missing from the tables (the message lists the first few). */
+  /** W282: every gap in the sources actually inspected. */
   missingIds?: number[];
+  gapScope?: GapScope;
   expected?: string;
   actual?: string;
   /** W276 (write receipts only): the criteria items a write removed, and the counts. */
@@ -757,12 +760,20 @@ function compareRetirementIds(a: RetirementId, b: RetirementId): number {
 
 /** Format ids ascending and deduplicated, consecutive runs as `a-b`: `[9,3,5,6,7,8]` → `3,5-9`. */
 export function formatIdRanges(ids: number[]): string {
-  const sorted = [...new Set(ids)].sort((a, b) => a - b);
+  return compactSortedIdRanges([...new Set(ids)].sort((a, b) => a - b), Infinity)!;
+}
+
+/** A sorted unique sequence needs no sort or copy. Stop after the text budget. */
+export function compactSortedIdRanges(sorted: readonly number[], limit: number): string | undefined {
   const parts: string[] = [];
+  let size = 0;
   for (let index = 0; index < sorted.length;) {
     let end = index;
     while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end++;
-    parts.push(end === index ? String(sorted[index]) : `${sorted[index]}-${sorted[end]}`);
+    const part = end === index ? String(sorted[index]) : `${sorted[index]}-${sorted[end]}`;
+    size += part.length + (parts.length ? 1 : 0);
+    if (size > limit) return undefined;
+    parts.push(part);
     index = end + 1;
   }
   return parts.join(",");
