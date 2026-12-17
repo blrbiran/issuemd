@@ -14,9 +14,10 @@ import { err, type CliResult, missingIssue } from "../../cli-result.js";
 import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
+import { preservesProseRelabel } from "../../criteria-repair.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
-  bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaOccurrences,
+  bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
   criteriaAliasRepair, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, historicalCriteriaLabel, insertBlock, insertLines, isProseCriteriaSupplement, isSentenceLikeLabel, labelName, padBlock, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
@@ -681,18 +682,8 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   if (JSON.stringify([...bodyLabels(after, 1, after.length)]) !== JSON.stringify(expected)) {
     return err(`issuemd body --relabel: **${next}** would not read back as a label on ${at(chosen.line)}; nothing written\n`, 2);
   }
-  if (safeDemotion && originalBlocks) {
-    // Merely recognizing the new heading is not enough: a different label
-    // grammar can give surrounding prose to a different block.
-    const actual = labelBlocksIn(after);
-    const wantedBlocks = originalBlocks.map(({ label, line, inline, lines }) =>
-      ({ label: line === chosen.line ? next : label, line, inline, payload: lines.slice(1) }));
-    const actualBlocks = actual.map(({ label, line, inline, lines }) => ({ label, line, inline, payload: lines.slice(1) }));
-    const boundaryFacts = (body: string[]) => [criteriaContinuation(body), criteriaBoundaryHints(body), criteriaCandidates(body)];
-    if (JSON.stringify(wantedBlocks) !== JSON.stringify(actualBlocks) ||
-        JSON.stringify(boundaryFacts(currentBody)) !== JSON.stringify(boundaryFacts(after))) {
-      return err(`issuemd body --relabel: the change would alter a criteria or body boundary at ${at(chosen.line)}; nothing written\n`, 2);
-    }
+  if (safeDemotion && originalBlocks && !preservesProseRelabel(currentBody, after, originalBlocks, chosen.line, next)) {
+    return err(`issuemd body --relabel: the change would alter a criteria or body boundary at ${at(chosen.line)}; nothing written\n`, 2);
   }
   return {
     change: { edits: [{ line: index + 1, text: changed }] },

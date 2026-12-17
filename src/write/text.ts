@@ -12,10 +12,11 @@ import { clip, shortenNote } from "../cli-text.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";
-import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, isProseCriteriaSupplement, proseSupplementAdvice, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
+import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
 import { err, type CliResult } from "../cli-result.js";
 import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
+import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "../criteria-repair.js";
 
 /** The guard wording of a verb whose apply needs a reviewed preview: `SUBJECT needs --dry-run …`. */
 export const needsPreview = (subject: string) => `${subject} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
@@ -101,7 +102,8 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
   // Share the checker's verdict: same code set, same id, same line. A
   // duplicate/pointer block that `check` calls covered must be silent here
   // too (dogfood #178).
-  const occurrences = criteriaOccurrences(bodyLines, block.line - 1);
+  const blocks = labelBlocksIn(bodyLines);
+  const occurrences = criteriaOccurrencesFromLabelBlocks(blocks, block.line - 1);
   const promoted = criteriaTextFromOccurrences(occurrences);
   if (promoted == null) {
     if (bare) return `W261: #${id} has no non-empty **验收判据** at L${bare.line}: ${bareText}\n`;
@@ -131,20 +133,12 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
     }
     return `${base}. ${timing}${pending ? "preview" : "Preview"} the repair with ${criteriaLabelRepairCommand(file, id)}${also}\n`;
   }
-  const uncovered = criteriaOccurrencesFromLabelBlocks(
-    labelBlocksIn(bodyLines, 1, bodyLines.length), block.line - 1,
-  ).filter((occurrence) => occurrence.kind === "supplement" && !occurrence.alreadyCovered);
+  const uncovered = criteriaSupplements(occurrences);
   if (uncovered.length === 0) return "";
   const locations = uncovered.map(({ label, line }) => `L${line} **${label}**`).join(", ");
-  const prose = uncovered.filter(isProseCriteriaSupplement);
-  if (prose.length > 0) {
-    const first = prose[0]!;
-    return `W264: #${id} has nearby criteria labels at ${locations}; ${pending ? "after applying this preview: " : ""}` +
-      proseSupplementAdvice(file, id, first.label) + "\n";
-  }
-  return `W264: #${id} has nearby criteria labels at ${locations}; ` +
-    "闭表判据列只从正文 **验收判据** 标签提升; merge it with 'issuemd sync FILE --merge-nearby', " +
-    "close with --keep-body, or pass reviewed --criteria TEXT\n";
+  const repair = nearbyCriteriaRepair(bodyLines, block.line - 1, criteriaRepairOwners(candidate)(id), blocks, uncovered);
+  return `W264: #${id} has nearby criteria labels at ${locations}; ${pending ? "after applying this preview: " : ""}` +
+    formatNearbyCriteriaRepair(repair, file, id) + "\n";
 }
 
 export const planBound = (file: string) =>

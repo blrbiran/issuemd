@@ -25,7 +25,7 @@ type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
 
 export function inspectLedger(document: LedgerDocument, file: string, input: CheckInput): LedgerInspection {
   const ledger = document.parsed();
-  const common = { strict: input.strict, verifyCommits: input.verifyCommits, proseRepairFile: file === "-" ? undefined : file };
+  const common = { strict: input.strict, verifyCommits: input.verifyCommits, proseRepairFile: file };
   if (file !== "-" && input.withSource) {
     const read = input.withSource((source) => checkParsedLedger(ledger, file, {
       ...common,

@@ -765,6 +765,8 @@ issuemd counts FILE [--json | --markdown]
 
 `--fix-hashes` 只处理能证明是普通正文文本的位置。一个 W202 命中若在表格、链接目标、raw HTML 属性、不完整的 inline-code 行、受管理标题或归档区，修复命令会保留原字节并在 stderr 说明位置；摘要/标题应通过 `rename` 或人工编辑处理。给正文加反引号可能增加文件体积，检查 W201 与 size 指标确认影响。
 
+`check` 与关单拒绝从同一正文修复判断生成 W264 建议。列表可无损并入且不会丢掉其它判据边界时，预演 `sync FILE --merge-nearby --ids ID --dry-run`；能无损改名的解释性散文给带空闲标签和必要 `--occurrence` 的 `body --relabel` 预演。只有作者能确认那段文字是否是解释。命名文件的路径按 POSIX shell 引用，`check -` 用 `FILE` 占位。显式 `--ids` 绑定完整 S-I，要求唯一开放行及其正文；任一选中项不安全则整批拒绝。无 `--ids` 保留批量跳过语义。
+
 `sync` 不移行、不改状态；只有 `--merge-nearby` 会删除被折入 `验收判据` 的补充判据块（文本已并入 canonical，或指针/重复块）。这条边界让 agent 敢无人值守跑 `sync --dry-run`。`--titles` 跳过的多号行（摘要与某个正文标题不一致）在 stderr 逐条列出，提示先拆行。
 
 **选择护栏**：`--prefer` 只能配 `--titles`。变更摘要时必须显式选一侧；`--prefer body` 还必须配 `--move-progress` 或 `--drop-progress`，保证摘要文本得到保留或由用户明确舍弃。命中 W260 时同样要求 move/drop，`--prefer table` 命中 W260 则拒绝，因为它会把进展写入正文标题。每项变更在 stderr 输出 `updated #N summary/body title: "旧值" → "新值"`，dry-run 与真实运行一致。无事可做的 `--titles --dry-run` 仍输出 `(no changes)` 并在 stderr 给 `snapshot`。
@@ -918,7 +920,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd split   FILE ID [--dry-run | --if-unchanged S-I] [--json]
   issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]
   issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)
-  issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]
+  issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]
                 or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]

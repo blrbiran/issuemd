@@ -63,7 +63,7 @@ export const COMMANDS = {
   split: { mode: "write", tagId: true, usage: `issuemd split   FILE ID ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "relocate", "dry-run", "if-unchanged", "json"] },
-  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
+  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --criteria-items [--drop-record ID | --accept-flat ID] [--confirm] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]", options: ["skipped", "statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "appendix-strays", "titles", "criteria-labels", "force", "merge-nearby", "criteria-items", "drop-record", "accept-flat", "confirm", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
@@ -277,7 +277,8 @@ const OPTION_HELP: Record<string, string> = {
   "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue (--ids ID… limits it)",
   "merge-nearby":
     "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
-    "                            blocks are removed, new items appended; prose blocks are refused)",
+    "                            blocks are removed, new items appended; prose blocks are refused).\n" +
+    "                            With --ids, preview and apply the exact selection with S-I; a blocked issue refuses the batch.",
   "criteria-items":
     "--criteria-items          sync: preview the item boundaries a flattened closed cell would be\n" +
     "                            recorded with. Apply with --confirm --if-unchanged S-I from the preview.",
@@ -295,7 +296,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            still fileable with new --id. History unknown? Leave the advisory or restore the missing row.",
   ids: "--ids <LIST>              sync --expunged/--skipped: select ids (a comma list and ranges, repeatable),\n" +
     "                            e.g. --ids '1-10,15'; the rest stay reported by W282.\n" +
-    "                            sync --criteria-labels: preview only these open issues, e.g. --ids '2,4a'.",
+    "                            sync --criteria-labels/--merge-nearby: preview only these open issues, e.g. --ids '2,4a'.",
   adopt: "--adopt SOURCE            archive: verify the source archive's owner and the ledger's pointers, then\n" +
     "                            create the missing <stem>.archive.md with the same frame bytes. Preview first,\n" +
     "                            then run its next command. Archive writes are unavailable on Windows.",

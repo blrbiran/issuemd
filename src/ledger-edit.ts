@@ -878,7 +878,18 @@ export function blockHasListItems(block: Pick<LabelBlock, "lines"> | undefined):
 /** The `**验收判据**` block of a body as one line; undefined when absent or empty. */
 /** `；`-join, but a part that already ends in a clause mark keeps its own. */
 export function joinClauses(parts: string[]): string {
-  return parts.reduce((out, part, at) => (at === 0 ? part : /[；;]\s*$/.test(out) ? out + part : `${out}；${part}`), "");
+  const output: string[] = [];
+  let separated = false;
+  parts.forEach((part, index) => {
+    if (index > 0 && !separated) {
+      output.push("；");
+      separated = true;
+    }
+    output.push(part);
+    const tail = part.trimEnd().at(-1);
+    if (tail !== undefined) separated = tail === "；" || tail === ";";
+  });
+  return output.join("");
 }
 
 /**
@@ -1709,6 +1720,22 @@ export type NearbyMerge = {
   canonical?: { line: number; count: number; lines: string[] };
 };
 
+/** Assemble disjoint removals from right to left; only a removal's left separator can collapse. */
+export function applyNearbyMerge(before: string[], edit: NearbyMerge, collapse = true): string[] {
+  const reversed: string[] = [];
+  let cursor = before.length;
+  for (const { line, count } of [...edit.removals].sort((a, b) => b.line - a.line)) {
+    const start = line - 1;
+    while (cursor > start + count) reversed.push(before[--cursor]!);
+    cursor = start;
+    if (collapse && before[cursor - 1]?.trim() === "" && reversed.at(-1)?.trim() === "") cursor--;
+  }
+  while (cursor > 0) reversed.push(before[--cursor]!);
+  const body = reversed.reverse();
+  if (edit.canonical) spliceLines(body, edit.canonical.line - 1, edit.canonical.count, edit.canonical.lines);
+  return body;
+}
+
 /**
  * Fold every recognized criteria supplement block into the canonical
  * `**验收判据**` block. A pointer or an identical block is dropped; a block
@@ -1734,16 +1761,8 @@ export function isProseCriteriaSupplement(occurrence: CriteriaOccurrence): boole
     !supplementHasList(occurrence.inline, occurrence) && !LIST_ITEM.test(supplementInline(occurrence.lines[0] ?? ""));
 }
 
-export function proseSupplementAdvice(file: string, id: string, label: string): string {
-  return "This candidate is prose; --merge-nearby cannot merge it. If it is explanatory, choose an unused ordinary label and preview: " +
-    `issuemd body ${criteriaFileArgument(file)} ${id} --relabel ${shellQuote(label)} --to 'Explanation' --dry-run (use --occurrence for a repeated label). ` +
-    "If it is criteria, write the intended list items under **验收判据**. If relabel refuses an ambiguous boundary, review a body copy or close with --keep-body to preserve the source.";
-}
-
-export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: NearbyMerge } | { error: string; line?: number } {
-  const fenced = fencedLines(body, true);
-  const visibility = bodyVisibility(body, fenced);
-  const blocks = labelBlocksIn(body, 1, body.length, fenced, visibility);
+export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBlocksIn(body), proveApplied = false):
+  { edit?: NearbyMerge; applied?: { body: string[]; blocks: LabelBlock[] } } | { error: string; line?: number } {
   const mixed = mixedCriteriaLines(blocks, offset);
   if (mixed) return { line: mixed[0]!, error: `has mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; review which block holds the criteria` };
   const canonicalBlocks = blocks.filter(({ label, text }) => isCanonicalCriteriaLabel(label) && text !== "");
@@ -1763,6 +1782,12 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   // (inline text, prose, markup) may be a competing version of the criteria,
   // and choosing between them is the author's call.
   const extraCanonicals = canonicalBlocks.slice(1);
+  const kind = (line: string) => /^(?:([-*+])|\d{1,9}([.)]))[ \t]/u.exec(line)?.slice(1).find((part) => part != null);
+  let canonicalKind: string | undefined;
+  for (let i = extraCanonicals.length ? canonical.lines.length - 1 : 0; i > 0; i--) {
+    const line = canonical.lines[i]!;
+    if (LIST_ITEM.test(line) && !/^\s/.test(line)) { canonicalKind = kind(line); break; }
+  }
   for (const extra of extraCanonicals) {
     const rest = (parseLabelLine(extra.lines[0] ?? "")?.rest ?? "").trim();
     const below = extra.lines.slice(1).filter((line) => line.trim() !== "");
@@ -1778,8 +1803,6 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     }
     // A different bullet character or ordered delimiter starts a second
     // Markdown list under the one label; that is the author's call.
-    const kind = (line: string) => /^(?:([-*+])|\d{1,9}([.)]))[ \t]/u.exec(line)?.slice(1).find((part) => part != null);
-    const canonicalKind = canonical.lines.slice(1).filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line)).map(kind).at(-1);
     if (canonicalKind != null && items.some((line) => kind(line) !== canonicalKind)) {
       return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** list markers differ; merge by hand` };
     }
@@ -1806,23 +1829,48 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   // drop exact duplicates, and continue an ordered list's numbering so the
   // flat cell does not read `1. A；2. B；1. C` (#123).
   const ORDERED = /^(\d{1,9})([.)])([ \t]+)(.*)$/u;
-  const itemText = (line: string) => line.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim();
+  const rawItem = (line: string) => line.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "");
+  const itemText = (line: string) => rawItem(line).trim();
+  const textOf = (item: string) => item.replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim();
+  const canonicalBody = canonical.lines.slice(1);
+  const rawHave = new Set<string>();
+  const lineTexts = new Set<string>();
+  const exact = new Set(expectedItems);
+  const have = new Set(expectedItems.map(textOf));
+  const byLine = new Map(blocks.map((block) => [block.line, block]));
+  let lastTop: string | undefined;
+  const rememberLine = (line: string) => {
+    if (!LIST_ITEM.test(line)) return;
+    const raw = rawItem(line);
+    rawHave.add(raw);
+    lineTexts.add(raw.trim());
+    if (!/^\s/.test(line)) lastTop = line;
+  };
+  for (const line of canonicalBody) rememberLine(line);
+  const rememberItem = (item: string) => {
+    if (exact.has(item)) return;
+    exact.add(item);
+    have.add(textOf(item));
+    expectedItems.push(item);
+  };
+  const append = (lines: readonly string[]) => {
+    const last = ORDERED.exec(lastTop ?? "");
+    let next = last ? Number(last[1]) + 1 : undefined;
+    for (const line of lines) {
+      const ordered = ORDERED.exec(line);
+      const rendered = ordered && last && next != null && ordered[2] === last[2]
+        ? `${next++}${ordered[2]}${ordered[3]}${ordered[4]}` : line;
+      additions.push(rendered);
+      rememberLine(rendered);
+    }
+  };
   for (const extra of extraCanonicals) {
-    const have = new Set([...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line)).map(itemText));
-    const fresh = extra.lines.slice(1).filter((line) => line.trim() !== "" && !have.has(itemText(line)));
+    const fresh = extra.lines.slice(1).filter((line) => line.trim() !== "" && !lineTexts.has(itemText(line)));
     if (fresh.length > 0) {
-      const listed = [...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line));
-      const last = ORDERED.exec(listed.at(-1) ?? "");
-      let next = last ? Number(last[1]) + 1 : undefined;
+      append(fresh);
       for (const line of fresh) {
-        const ordered = ORDERED.exec(line);
-        if (ordered && last && next != null && ordered[2] === last[2]) {
-          additions.push(`${next++}${ordered[2]}${ordered[3]}${ordered[4]}`);
-        } else {
-          additions.push(line);
-        }
         const item = criteriaItemsFromBlock(["**验收判据**", line])[0];
-        if (item != null && !expectedItems.includes(item)) expectedItems.push(item);
+        if (item != null) rememberItem(item);
       }
     }
     removals.push({ line: extra.line, count: extra.lines.length, reason: fresh.length > 0 ? "merged" : "duplicate", label: "验收判据" });
@@ -1830,6 +1878,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
   // Items continuing the canonical list join it without a blank line; a
   // supplement merge below keeps its separate paragraph as before.
   const tightAdditions = additions.length;
+  const canonicalHasContent = canonicalBody.some((line) => line.trim() !== "") || (parseLabelLine(canonical.lines[0] ?? "")?.rest ?? "").trim() !== "";
   for (const occurrence of supplements) {
     const labelLine = occurrence.lines[0] ?? "";
     const afterLabel = supplementInline(labelLine);
@@ -1837,7 +1886,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     const below = rawBelow.filter((line) => line.trim() !== "");
     const at = occurrence.line - offset;
     const pointerLabel = isCriteriaPointerLabel(occurrence.label);
-    const sourceBlock = blocks.find((block) => block.line === at);
+    const sourceBlock = byLine.get(at);
     const listFree = !supplementHasList(afterLabel, sourceBlock);
     // Visibility and flattened criteria omit comments and fence markers. Never
     // delete an entire source block based only on those projections.
@@ -1881,10 +1930,6 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     // Compare against what the merged block will hold (canonical + additions
     // so far): a second supplement repeating an earlier addition must not be
     // appended twice (review #2).
-    const textOf = (item: string) => item.replace(/^(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim();
-    const have = new Set([...expectedItems.map(textOf)]);
-    const rawItem = (line: string) => line.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "");
-    const rawHave = new Set([...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line)).map(rawItem));
     const covered = below.length > 0 && below.every((line) => LIST_ITEM.test(line) && rawHave.has(rawItem(line)));
     const duplicate = !listFree && covered;
     const firstItem = rawBelow.findIndex((line) => LIST_ITEM.test(line));
@@ -1901,8 +1946,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     // block is reported for review instead (orca #523).
     // With an empty canonical there is nothing for "unchanged" to contradict:
     // the list under the pointer label is the criteria (dogfood #176).
-    const canonicalEmpty = have.size === 0 && additions.length === 0 &&
-      !canonical.lines.slice(1).some((line) => line.trim() !== "") && (parseLabelLine(canonical.lines[0] ?? "")?.rest ?? "").trim() === "";
+    const canonicalEmpty = have.size === 0 && additions.length === 0 && !canonicalHasContent;
     if (pointerLabel && !listFree && !covered && !canonicalEmpty) {
       const added = items.filter((item) => !have.has(textOf(item)));
       return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** is labelled as unchanged but adds items: ${added.join("；")}; review it by hand` };
@@ -1914,20 +1958,11 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
     if (below.length === 0 || !below.every((line) => LIST_ITEM.test(line))) {
       return { line: occurrence.line, error: `L${occurrence.line}: **${occurrence.label}** is prose, not a list; rewrite it as list items or close with --keep-body` };
     }
-    for (const item of criteriaItemsFromBlock(occurrence.lines)) {
-      if (!expectedItems.includes(item)) expectedItems.push(item);
-    }
-    // Continue an ordered list's numbering like an extra canonical copy does,
-    // and drop the label's own leading blanks: the merge adds one separator
-    // already, so keeping them left a double blank line (#123, round 38).
-    const listed = [...canonical.lines.slice(1), ...additions].filter((line) => LIST_ITEM.test(line) && !/^\s/.test(line));
-    const last = ORDERED.exec(listed.at(-1) ?? "");
-    let next = last ? Number(last[1]) + 1 : undefined;
+    for (const item of items) rememberItem(item);
+    // Continue the ordered list and leave the merge, not the source label,
+    // in charge of the separator before the first added item.
     const firstContent = rawBelow.findIndex((line) => line.trim() !== "");
-    for (const line of rawBelow.slice(firstContent)) {
-      const ordered = ORDERED.exec(line);
-      additions.push(ordered && last && next != null && ordered[2] === last[2] ? `${next++}${ordered[2]}${ordered[3]}${ordered[4]}` : line);
-    }
+    append(rawBelow.slice(firstContent));
     removals.push({ line: at, count: occurrence.lines.length, reason: "merged", label: occurrence.label });
   }
 
@@ -1942,23 +1977,16 @@ export function mergeNearbyCriteria(body: string[], offset = 0): { edit?: Nearby
       lines.push(...(tight ? [] : [""]), ...additions);
       return lines;
     })();
-  if (canonicalLines) {
-    // Verify the merged block reads the same items, and the supplement blocks
-    // are gone, before promising to write anything. A removal *above* the
-    // canonical block shifts its line, so recompute where it will land.
-    const candidate = [...body];
-    for (const { line, count } of [...removals].sort((a, b) => b.line - a.line)) candidate.splice(line - 1, count);
-    spliceLines(candidate, canonicalAt - 1, canonical.lines.length, canonicalLines);
-    const after = labelBlocksIn(candidate, 1, candidate.length, fencedLines(candidate, true), bodyVisibility(candidate, fencedLines(candidate, true)));
-    const merged = after.find(({ label }) => isCanonicalCriteriaLabel(label));
-    const actual = merged ? criteriaItemsFromBlock(merged.lines) : [];
-    if (!expectedItems.every((item) => actual.includes(item))) {
-      return { line: canonicalAt + offset, error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
-    }
+  const edit = { removals, ...(canonicalLines ? { canonical: { line: canonicalAt, count: canonical.lines.length, lines: canonicalLines } } : {}) };
+  if (!canonicalLines && !proveApplied) return { edit };
+  const candidate = applyNearbyMerge(body, edit, proveApplied);
+  const after = labelBlocksIn(candidate);
+  const merged = after.find(({ label, line }) => isCanonicalCriteriaLabel(label) && (!proveApplied || line === canonicalAt));
+  const actual = new Set(merged ? criteriaItemsFromBlock(merged.lines) : []);
+  if (!expectedItems.every((item) => actual.has(item))) {
+    return { line: canonicalAt + offset, error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
   }
-  return {
-    edit: { removals, ...(canonicalLines ? { canonical: { line: canonicalAt, count: canonical.lines.length, lines: canonicalLines } } : {}) },
-  };
+  return { edit, ...(proveApplied ? { applied: { body: candidate, blocks: after } } : {}) };
 }
 
 /**

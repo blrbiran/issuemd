@@ -20,7 +20,7 @@ test("check emits the same copyable W264 preview in text and JSON for a named fi
   const checked = await run(["check", file]);
   const json = await run(["check", file, "--json"]);
   const { message } = JSON.parse(json.stdout).warnings.find(({ code }: { code: string }) => code === "W264");
-  const command = /preview: (issuemd .*? --dry-run) \(use --occurrence/.exec(message)?.[1];
+  const command = /preview: (issuemd .*? --dry-run)(?:\.| \()/.exec(message)?.[1];
   expect(command).toContain(`issuemd body ${shellQuote(file)} 3 --relabel`);
   expect(checked.stdout).toContain(command!);
   if (process.platform !== "win32") {

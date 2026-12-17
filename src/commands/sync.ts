@@ -98,7 +98,8 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);
   }
-  if (v.ids != null && !v.expunged && !v["criteria-labels"]) return err("issuemd sync: --ids applies to --expunged or --criteria-labels\n", 2);
+  const selectingCriteria = !!(v["criteria-labels"] || v["merge-nearby"]);
+  if (v.ids != null && !v.expunged && !selectingCriteria) return err("issuemd sync: --ids applies to --expunged, --criteria-labels, or --merge-nearby\n", 2);
   if (!v.statuses && (v.add != null || v.class != null)) return err("issuemd sync: --add and --class require --statuses\n", 2);
   const modes = [!!v.statuses, !!v.guide, !!v["fix-tables"], !!v.titles, !!v["criteria-labels"], !!v["merge-nearby"], !!v["criteria-items"], !!v["fix-hashes"], !!v.expunged, !!v["archive-lost"], !!v["blank-lines"]].filter(Boolean).length;
   if (modes === 0) return err("issuemd sync: choose --guide, --fix-tables, --titles, --criteria-labels, --merge-nearby, --criteria-items, --fix-hashes, --expunged or --archive-lost\n" +
@@ -160,17 +161,20 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   if (v["blank-lines"]) return sync(planSyncBlankLines, {});
   if (v.guide) return sync(planSyncGuide, {});
   if (v["fix-tables"]) return sync(planSyncFixTables, {});
-  if (v["criteria-labels"]) {
-    if (!v.ids) return sync(planSyncCriteriaLabels, { force: !!v.force });
+  if (selectingCriteria && v.ids) {
+    const verb = v["merge-nearby"] ? "issuemd sync --merge-nearby" : "issuemd sync --criteria-labels";
     const selected = selectedLabelIds(v.ids);
-    const verb = "issuemd sync --criteria-labels";
     if (!selected) return err(`${verb}: --ids expects a bounded list such as 3,5-7,9a\n`, 2);
+    if (v["merge-nearby"] && Object.keys(v).some((option) => !["merge-nearby", "ids", "dry-run", "if-unchanged", "json"].includes(option))) {
+      return err(`${verb}: run the selected repair on its own\n`, 2);
+    }
+    if (v["merge-nearby"] && dry && context.gate) return err(`${verb}: choose --dry-run or --if-unchanged\n`, 2);
     context.operation = operationDigest("sync", [], { ...v, ids: [...selected].sort() });
-    return executeWrite(context, file, dry, previewRequired(
-      `${verb}: preview the selected repairs with --dry-run, then run the preview's next command\n`,
-      needsFullToken(verb, "repair"),
-    ), planSyncCriteriaLabels, { force: !!v.force, selected });
+    const policy = previewRequired(`${verb}: preview the selected repairs with --dry-run, then run the preview's next command\n`, needsFullToken(verb, "repair"));
+    return v["merge-nearby"] ? executeWrite(context, file, dry, policy, planSyncMergeNearby, { selected })
+      : executeWrite(context, file, dry, policy, planSyncCriteriaLabels, { force: !!v.force, selected });
   }
+  if (v["criteria-labels"]) return sync(planSyncCriteriaLabels, { force: !!v.force });
   if (v["merge-nearby"]) return sync(planSyncMergeNearby, {});
   return sync(planSyncTitles, { prefer, preferGiven: v.prefer, moveProgress: !!v["move-progress"], dropProgress: !!v["drop-progress"] });
 }

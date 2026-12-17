@@ -18,14 +18,15 @@ import {
 } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
-  labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
+  applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
 } from "../../ledger-edit.js";
 import { spliceLines } from "../../splice-lines.js";
+import { criteriaRepairOwners, planScopedNearbyMerge } from "../../criteria-repair.js";
 import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
 import { shellQuote } from "../../cli-text.js";
-import { idText as idTextOf, IdSet, parseId } from "../../issue-id.js";
+import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
@@ -249,24 +250,28 @@ const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
 /** `notes` follow every result the commit makes. */
 const withNotes = (notes: string) => (result: CliResult): CliResult => notes ? { ...result, stderr: result.stderr + notes } : result;
 
-export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
+export const planSyncMergeNearby: Planner<{ selected?: Set<string> }> = (snap, { selected }) => {
   const { loaded, ledger } = snap.source;
-  const edits: { block: ReturnType<typeof bodyBlocks>[number]; edit: NearbyMerge }[] = [];
+  const verb = "issuemd sync --merge-nearby";
+  const invalid = selected && criteriaSelectionError(verb, ledger, selected);
+  if (invalid) return invalid;
+  const edits: { block: ReturnType<typeof bodyBlocks>[number]; edit: NearbyMerge; body: string[] }[] = [];
   const skipped: { id: string; line: number; reason: string }[] = [];
-  for (const row of ledger.rows.open) {
-    if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
-    const id = spanText(row.ids[0]!);
+  const ids = selected ?? new Set(ledger.rows.open.flatMap(({ ids }) =>
+    ids.length === 1 && ids[0]!.start === ids[0]!.end ? [spanText(ids[0]!)] : []));
+  for (const id of ids) {
     const block = bodyBlocksFor(ledger, id)[0];
     if (!block) continue;
     const bodyLines = loaded.lines.slice(block.line - 1, block.end);
-    const merged = mergeNearbyCriteria(bodyLines, block.line - 1);
-    // One prose-shaped supplement must not block every other issue in the
-    // ledger; name it and keep going, like `--criteria-labels` does.
+    const merged: ReturnType<typeof planScopedNearbyMerge> = selected ? planScopedNearbyMerge(bodyLines, block.line - 1) : mergeNearbyCriteria(bodyLines, block.line - 1);
     if ("error" in merged) {
+      if (selected) return err(`${verb}: #${id}: ${merged.error}; nothing written\n`, 2);
       skipped.push({ id, line: merged.line ?? block.line, reason: merged.error });
       continue;
     }
-    if (merged.edit && (merged.edit.removals.length > 0 || merged.edit.canonical)) edits.push({ block, edit: merged.edit });
+    if (merged.edit && (merged.edit.removals.length > 0 || merged.edit.canonical)) {
+      edits.push({ block, edit: merged.edit, body: merged.candidate ?? applyNearbyMerge(bodyLines, merged.edit) });
+    }
   }
   const finish = (result: CliResult) => {
     if (skipped.length === 0) return result;
@@ -279,20 +284,17 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
   };
   if (edits.length === 0) return { change: { candidate: loaded.lines }, gate: {}, finish };
 
-  let lines = [...loaded.lines];
+  edits.sort((a, b) => a.block.line - b.block.line);
+  const lines: string[] = [];
+  let cursor = 0;
+  for (const { block, body } of edits) {
+    while (cursor < block.line - 1) lines.push(loaded.lines[cursor++]!);
+    for (const line of body) lines.push(line);
+    cursor = block.end;
+  }
+  while (cursor < loaded.lines.length) lines.push(loaded.lines[cursor++]!);
   const receipts: string[] = [];
-  // Apply from the bottom up so earlier line numbers stay valid.
-  for (const { block, edit } of edits.sort((a, b) => b.block.line - a.block.line)) {
-    const body = lines.slice(block.line - 1, block.end);
-    // Remove from the bottom up first, then replace the canonical block, so
-    // the canonical line numbers (computed before removal) stay valid.
-    for (const { line, count } of [...edit.removals].sort((a, b) => b.line - a.line)) {
-      body.splice(line - 1, count);
-      // Collapse the separator the removed block left behind.
-      if (body[line - 2]?.trim() === "" && body[line - 1]?.trim() === "") body.splice(line - 2, 1);
-    }
-    if (edit.canonical) spliceLines(body, edit.canonical.line - 1, edit.canonical.count, edit.canonical.lines);
-    lines = [...lines.slice(0, block.line - 1), ...body, ...lines.slice(block.end)];
+  for (const { block, edit } of edits.reverse()) {
     const id = idTextOf(block.id);
     for (const { line, label, reason } of edit.removals) {
       const verb = reason === "merged" ? "merged" : reason === "pointer" ? "dropped pointer" : "dropped duplicate";
@@ -307,6 +309,16 @@ export const planSyncMergeNearby: Planner<NoInput> = (snap) => {
   };
 };
 
+function criteriaSelectionError(verb: string, ledger: ReturnType<typeof parseLedger>, selected: Set<string>): CliResult | undefined {
+  const isOwner = criteriaRepairOwners(ledger);
+  for (const id of selected) {
+    if (isOwner(id)) continue;
+    const row = findRow(ledger, id);
+    const why = row?.table === "closed" ? "is closed" : !row ? "is missing" : "needs one open row and one body";
+    return err(`${verb}: #${id} ${why}; nothing written\n`, 2);
+  }
+}
+
 type SyncCriteriaLabelsInput = { force: boolean; selected?: Set<string> };
 
 export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, { force, selected }) => {
@@ -316,29 +328,8 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
   const bodies = bodyIdsOf(ledger);
   const changes: { id: string; line: number; oldLabel: string; newLine: string }[] = [];
   const skipped: string[] = [];
-  if (selected) {
-    const ownership = new Map<string, number>();
-    const shared = [];
-    for (const row of ledger.rows.open) {
-      if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
-        for (const span of row.ids) shared.push(span);
-        continue;
-      }
-      const id = spanText(row.ids[0]!);
-      ownership.set(id, (ownership.get(id) ?? 0) + 1);
-    }
-    const otherOwners = new IdSet([
-      ...shared,
-      ...ledger.rows.closed.flatMap(({ ids }) => ids),
-      ...ledger.unreadable.flatMap(({ ids }) => ids ?? []),
-    ]);
-    for (const id of selected) {
-      if (ownership.get(id) === 1 && bodies.get(id)?.length === 1 && !otherOwners.has(parseId(id)!)) continue;
-      const row = findRow(ledger, id);
-      const why = row?.table === "closed" ? "is closed" : !row ? "is missing" : "needs one open row and one body";
-      return err(`issuemd sync --criteria-labels: #${id} ${why}; nothing written\n`, 2);
-    }
-  }
+  const invalid = selected && criteriaSelectionError("issuemd sync --criteria-labels", ledger, selected);
+  if (invalid) return invalid;
   for (const row of ledger.rows.open) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = spanText(row.ids[0]!);

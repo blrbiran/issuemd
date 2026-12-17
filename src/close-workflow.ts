@@ -8,6 +8,7 @@ import { criteriaRecordLanded } from "./write/criteria-record.js";
 import type { MarkerAllowance } from "./marker-guard.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
+import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
 import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
@@ -27,6 +28,17 @@ import { freedIdsNote } from "./drop.js";
 import type { WriteSnapshot } from "./write/snapshot.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
+
+function nearbyCloseAdvice(ledger: Ledger, file: string): (id: string) => string {
+  let isOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
+  return (id) => {
+    const block = bodyBlocksFor(ledger, id)[0];
+    const allowed = !!block && (isOwner ??= criteriaRepairOwners(ledger))(id);
+    const body = block ? ledger.lines.slice(block.line - 1, block.end) : [];
+    return formatNearbyCriteriaRepair(nearbyCriteriaRepair(body, (block?.line ?? 1) - 1, allowed), file, id);
+  };
+}
+
 type ParsedText = ReturnType<typeof finalizeCandidate>;
 type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;
 const err = (stderr: string, code: number): CliResult => ({ code, stdout: "", stderr });
@@ -244,6 +256,7 @@ export function planOpenClose(input: {
   ledger: ReturnType<typeof parseLedger>;
   loaded: Loaded;
   baselineWarnings: Diagnostic[];
+  nearbyAdvice?: (id: string) => string;
   note: { lines: string[]; digest: string } | undefined;
   cellCriteria: string | undefined;
   closeDate: string;
@@ -343,11 +356,13 @@ export function planOpenClose(input: {
     // help; the embedded W268 and W264 must not recommend it too (round 41
     // A12, final review Minor 3).
     const details = [...new Set(criteriaRisks.map(({ code, message }) =>
-      `${code} ${continuation ? message.replace(/, or use --keep-body$/, "").replace(/, close with --keep-body,/, ",") : message}`))].join("; ");
+      `${code} ${continuation ? message.replace(/, or use --keep-body$/, "") : message}`))].join("; ");
+    const advice = criteriaRisks.some(({ code }) => code === "W264")
+      ? (input.nearbyAdvice?.(idText) ?? nearbyCloseAdvice(ledger, file)(idText)) + " " : "";
     const extracted = criteriaRisks.some(({ code }) => code === "W290")
       ? `the closed cell would use only ${criteriaItemsFromOccurrences(bodyCriteria)?.length ?? 0} extracted item(s); ` : "";
     return err(
-      `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ${extracted}` +
+      `issuemd close: #${idText} has ambiguous criteria boundaries (${details}); ${advice}${extracted}` +
         (continuation
           ? `fix the body first, or close with reviewed criteria: choose a closed status (for example --status ${ledger.statuses.defaults.fixed}) and pass --criteria TEXT, or use --no-criteria (--keep-body does not help: the cell would still miss the item)\n`
           : `review and merge with chosen criteria: choose a closed status (for example --status ${ledger.statuses.defaults.fixed}) and pass --criteria TEXT, use --no-criteria intentionally, or preserve the body with --keep-body ` +
@@ -740,6 +755,7 @@ export function planCloseBatchSteps(input: {
 }) {
   const { opened, ids, file, v, noteFor, closeDate, services, find, gate } = input;
   const { loaded, warnings: baselineWarnings } = opened;
+  const nearbyAdvice = nearbyCloseAdvice(opened.ledger, file);
   const steps: BatchStep[] = [];
   const refused: { idText: string; result: CliResult }[] = [];
   // Each step starts from the previous step's gated candidate, as the next
@@ -756,7 +772,7 @@ export function planCloseBatchSteps(input: {
       continue;
     }
     const plan = planOpenClose({ ...services, batchStatus: input.batchStatus,
-      file, v, idText, found, ledger: current.ledger, loaded: current.loaded, baselineWarnings,
+      file, v, idText, found, ledger: current.ledger, loaded: current.loaded, baselineWarnings, nearbyAdvice,
       note: noteFor(idText), cellCriteria: undefined, closeDate, supersedes: undefined, withPlan: false,
     });
     if ("code" in plan) { refuse(plan); continue; }

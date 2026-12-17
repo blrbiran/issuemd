@@ -11,6 +11,7 @@ import { FRAME_KINDS, frameIdentityKey, indexFrameLookup, missingArchiveRecovery
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { catalogFrameDomain, catalogProjection, isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, unknownCatalogKind, type CatalogProjection, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-archive-claims.js";
+import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
@@ -23,7 +24,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, criteriaDiagnosticView, labelBlocksIn, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, isProseCriteriaSupplement, missingCriteriaHint, proseSupplementAdvice, unescapeCell } from "./ledger-edit.js";
+import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, criteriaDiagnosticView, labelBlocksIn, CLOSING_CRITERIA_ADVICE, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { scanFences } from "./scan.js";
 import { testStage } from "./io.js";
@@ -203,8 +204,9 @@ function checkBodySize(
   if (pending && id != null) pending.push({ id, warning });
 }
 
-function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile = "FILE"): { id: string; warning: Diagnostic }[] {
+function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile?: string): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
+  let criteriaOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
   const { lines, visible, errors, warnings } = ledger;
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
@@ -321,13 +323,14 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
             (hint ? `. ${hint.message}` : `. Write one criterion per line with issuemd criteria FILE ${id} --criteria-file -`),
         });
       } else if (ids.open.has(span)) {
-        for (const occurrence of occurrences) {
-          if (occurrence.kind !== "supplement" || occurrence.alreadyCovered) continue;
+        const uncovered = criteriaSupplements(occurrences);
+        const recovery = proseRepairFile != null && uncovered.length > 0
+          ? formatNearbyCriteriaRepair(nearbyCriteriaRepair(bodyLines, line - 1, (criteriaOwner ??= criteriaRepairOwners(ledger))(id), sourceBlocks, uncovered), proseRepairFile, id) : undefined;
+        for (const [index, occurrence] of uncovered.entries()) {
           warnings.push({
             code: "W264", line: occurrence.line, id,
-            message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**. ` +
-              (isProseCriteriaSupplement(occurrence) ? proseSupplementAdvice(proseRepairFile, id, occurrence.label) :
-                "Merge it with 'issuemd sync FILE --merge-nearby', close with --keep-body, or pass reviewed --criteria TEXT (renaming it would create a duplicate label)"),
+            message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**.` +
+              (index === 0 && recovery ? ` ${recovery}` : ""),
           });
         }
       }
