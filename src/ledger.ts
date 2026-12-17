@@ -1804,7 +1804,7 @@ export function archivePruneFacts(ledger: ReturnType<typeof parseLedger>, invent
       if (count === 1) facts.sole = active.values().next().value;
       else if (count > 1) {
         for (const owner of active) {
-          if (!facts.conflictLines.includes(owner.line)) facts.conflictLines.push(owner.line);
+          facts.conflictLines.push(owner.line);
           if (facts.conflictLines.length === 3) break;
         }
       }
