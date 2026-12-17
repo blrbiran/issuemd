@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-17，见「W264 指定条目修复与联合黄金门禁」；旧轮分诊保留作历史记录。
+最近更新：2026-12-17，见「诊断证据、恢复指引与批量登记」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,13 +37,25 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## W264 指定条目修复与联合黄金门禁（2026-12-17，最新）
+## 诊断证据、恢复指引与批量登记（2026-12-17，最新）
+
+- **接手入口。** 核对 `git status -sb`、`git log --oneline -8`、`git rev-list --left-right --count origin/main...main`。本轮从 `session/diagnostic-batch-new-20261217` 开发并集成到本地 `main`；见[独审规格](../superpowers/specs/2026-12-17-diagnostics-and-batch-new-design.md)与[实施计划](../superpowers/plans/2026-12-17-diagnostics-and-batch-new.md)。默认 PATH 上的链接 CLI 本轮未覆盖；要复测使用本轮隔离构建 `.dist-diagnostics-final/bin/issuemd.js`，或从当前提交新建构建并用 `--version` 核认。未发 npm 包。每次推送不用等待 CI；下一会话用 `gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"` 查实际推送 SHA。
+- **#304/#386。** `check/list/counts/show/find` 共用明确的 JSON 诊断投影；`check` 顶层数组仍是等值兼容别名，脚本读 `diagnostics`。W282 带 `missingIds` 和 `gapScope`，紧凑号段超预算时给完整 JSON 出口；轻量读不增伴档扫描，`snapshot` 只代表台账字节。归档复核占号统一排除于 W271、W282 和退休候选；历史是否可重用仍需明确确认，仅登记选择号。
+- **#387/#389/#390/#391。** W250/W272 和关单回执优先推荐保留历史的受审搬移；已知缺档/失配、平台阻断时不给必败命令。W271/W279/W282/W284 的相关运行时路径采用真实路径及引用；历史指针和 guide 保持路径无关、无迁移。英文判据诊断、标签修复、清空后的骨架沿用实际 canonical 或 starter 词表。Skill 把普通 Markdown 的带备份恢复和受管历史分开；W274 用现有 `--drop-record`，不猜孤帧归属。
+- **#388。** `new FILE --from-manifest PATH --dry-run` 一次给完整 diff、顺序 `ids`，`--if-plan` 一次原子应用。自动编号使用单条分配规则、固定单项前缀上界，处理前项引用及号段；不支持批内命名别名与显式取号，原生 Windows 受现有安全捕获限制（单条不变）。清单及正文、档案占号、台账身份与内容、归档声明及最终替换重验均受门禁。已验证多条落盘、输入/伴档变动和未知复核属主零写、BOM/CRLF/EOF 保真。
+- **批量实测。** macOS / Node 24，同一 1,500 条、177,123 B 夹具及 40 个证据帧，三轮交替，逐条方式与批量方式都执行受审预演及应用，最终落盘逐字一致。1 / 5 / 100 条逐条中位 453 / 2,151 / 45,458 ms，批量 435 / 405 / 464 ms；批量源 `read-raw` 事件始终 2 次、目录同步 1 次，逐条分别 2N/N。解析计数含小正文和归档载荷片段，不能当整账扫描数；批量的共同台账与伴档见证不随条目数重复。脚本在当轮 `.superpowers/sdd/2026-12-17-diagnostics-and-batch-new/bench-intake.mjs`。合成数据不外推生产端延迟。
+- **测试与默认黄金。** 类型检查通过，最终 macOS 冻结全量 **3,627 过 / 3 跳过 / 0 失败**；Windows 策略定向 **43 过 / 7 跳过 / 0 失败**（不是原生 CI）。独审四项重要发现全部回归验证：错配伴档、活复核占号退休、未知归属及必败搬移指引；另补末尾空行及私有诊断字段投影。原默认与最终候选逐项双跑并保留 9,346 用例、全部输入及退出/文件效果；983 例、1,819 平台期望变化，含 432 个保留的退役用例。安装只替换 `expectations.jsonl` 和 `meta.json`，最终 corpus SHA `d7b6812e79232a705f497ce56df546528800242a9ad69e3850571176d9dd880f`；不带 `--corpus` 回放 **9,346/9,346**。原件备份及前后审计见 `.superpowers/sdd/2026-12-17-diagnostics-and-batch-new/`，备份标记 `before-install.paTtkJ`。
+- **增长门禁。** 更新前后对照 `.dist-nearby-integration-1797475705`，macOS / Node 24 三轮，`check`、`list`、`close-dry`、`body-all-open` 的四档增长及回退门禁全过。17,600 项的候选中位分别为 944 / 835 / 2,207 / 905 ms。批量基准和增长门禁分开运行。
+- **分诊。** 测试者真实台账只读，不主动调整状态。#385 仍部分解决；缺精确配套档及旧写者隔离，不开迁移、不继续调布局。#308/#349 无新写入行为；沿用已有证据交测试者验收，不扩 v4。
+
+## W264 指定条目修复与联合黄金门禁（2026-12-17，历史）
 
 - **接手先查状态。** 本轮产出从 `session/evidence-effect-20261217` 集成；以 `git status -sb`、`git log --oneline -8` 和 `git rev-list --left-right --count origin/main...main` 为准。通过 `gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"` 定位实际推送提交的 CI，不沿用旧主线运行。产品构建在 `.dist-nearby-integration-1797475705`（干净实现提交），PATH 上的全局 CLI 仍旧，未发包。
 - **#349。** `check` 和关单 W264 拒绝共用同一条修复建议：能证明合并时给带实际引用路径与 `--ids ID --dry-run` 的命令；散文只在可无损改名时给空闲标签和准确 occurrence，作者仍决定是否是解释。前导连字符的路径和标签可安全传参。明确选择用完整 S-I，任一选中项不能修复时零写，不会改无关 issue；原无选择批量保留跳过语义。现存/新增判据续项、未解 W264、HTML 示例、带限定语等不拿机械修复碰运气。W261 的旧提示没扩围。见 [独审规格](../superpowers/specs/2026-12-17-nearby-criteria-repair-design.md) 和[计划](../superpowers/plans/2026-12-17-nearby-criteria-repair.md)。
-- **算法与验证。** 合并用增量条目集合、按行定位和单次候选组装；`joinClauses` 不再对已拼文本重复扫尾。最终构建在 macOS / Node 24 的 2,048 块合成样本中，旧合并 557 ms、兼容合并 26 ms、带新版范围证明 18 ms；另一方面，2,048 个各有 W264 的独立 issue 做 `check`，逐项证明使约 82 → 138 ms（均为每臂五次交替的中位数，本机内存测试，无 CLI 或 I/O）。诊断与写端同源，不能把额外验证说成无开销。规格与代码独审；HTML、前导连字符、空 canonical 与 W281 优先级的发现各自复现后修复。类型检查、定向 47/47、干净实现构建的 macOS 冻结全量 **3,608 过 / 3 跳过 / 0 失败**；同构建 Windows 策略定向 **55 过 / 37 跳过 / 0 失败**，未运行本轮原生 CI。
+- **算法与验证。** 合并用增量条目集合、按行定位和单次候选组装；`joinClauses` 不再对已拼文本重复扫尾。最终构建在 macOS / Node 24 的 2,048 块合成样本中，旧合并 557 ms、兼容合并 26 ms、带新版范围证明 18 ms；另一方面，2,048 个各有 W264 的独立 issue 做 `check`，逐项证明使约 82 → 138 ms（均为每臂五次交替的中位数，本机内存测试，无 CLI 或 I/O）。诊断与写端同源，不能把额外验证说成无开销。规格与代码独审；HTML、前导连字符、空 canonical 与 W281 优先级的发现各自复现后修复。类型检查、定向 47/47、干净实现构建的 macOS 冻结全量 **3,608 过 / 3 跳过 / 0 失败**；同构建 Windows 策略定向 **55 过 / 37 跳过 / 0 失败**（本地策略模拟；原生 CI 见「推送与 CI」）。
 - **联合黄金。** `.superpowers/sdd/nearby-golden-uxsRX7Ya/candidate`，SHA `b8606bfad011ba79eb592a25f84e5a4cdfe2b39a0061a08e844ecab81788161d`，已包含上一节的 e1 候选。相对上轮已审候选，#349 新增 142 例／284 平台期望差分（含 109 个保留的退役用例）；旧期望同冻结构建复现、新期望逐例双跑一致。相对默认共 466 平台差分，保留 9,346 用例及全部用例/输入流，退出码与落盘文件不变。增量审计 `audit.json` 与 `diffs.json` 在同目录，旧 e1 审计见下一节；审查修补后的联合候选再次回放 **9,346/9,346**。
-- **默认黄金安装。** 获得针对两个目标的明确批准后，核对原默认 SHA `3a524f08047c48730f43aae7bdc00469f45f27c41f03473ea26a7a7d39be1307`、候选 SHA、备份及 `cases.jsonl` / `inputs.jsonl` 原字节。仅替换 `golden/corpus/expectations.jsonl` 与 `golden/corpus/meta.json`（后者最后），默认树现与联合候选同 SHA。原两文件的逐字备份在 `.superpowers/sdd/2026-12-17-evidence-effect/default-before-install.t2GSgHBO`。干净实现构建的默认入口（不带 `--corpus`）回放 **9,346/9,346**，同时复跑类型检查及 macOS 冻结全量 **3,608 过 / 3 跳过 / 0 失败**。按实际推送提交检查 Linux 和原生 Windows，不把策略模拟当原生绿色。
+- **默认黄金安装。** 获得针对两个目标的明确批准后，核对原默认 SHA `3a524f08047c48730f43aae7bdc00469f45f27c41f03473ea26a7a7d39be1307`、候选 SHA、备份及 `cases.jsonl` / `inputs.jsonl` 原字节。仅替换 `golden/corpus/expectations.jsonl` 与 `golden/corpus/meta.json`（后者最后），默认树现与联合候选同 SHA。原两文件的逐字备份在 `.superpowers/sdd/2026-12-17-evidence-effect/default-before-install.t2GSgHBO`。干净实现构建的默认入口（不带 `--corpus`）回放 **9,346/9,346**，同时复跑类型检查及 macOS 冻结全量 **3,608 过 / 3 跳过 / 0 失败**。
+- **推送与 CI。** 2026-12-17 推送 `main` 的提交 `274c8f1`（包含本轮代码、交接及已审黄金）触发了 [ci.yml run 49968921752](https://github.com/blrbiran/issuemd/actions/runs/49968921752)：`test`（Linux，含 typecheck、全量测试、`npm run golden`、Windows 策略模拟和 growth gate）与 `windows`（原生 Windows）均为 **success**。此结果仅对应本次推送提交；后续接手仍按实际 `origin/main` 提交查询 CI。
 - **测试者分诊。** #308 的三条证据外移路径可交测试者核验：无关写可并行，选区变化零写，保留近两日的作用域证明。暂不扩通用 v4 与任意位置合并。#385 重复指针确认存在，旧写者仍能绕过格式识别，缺三份真实配套侧档及写者隔离，不迁移、不调 Packed16。今后先证明部署写入边界及完整 I/O，才定布局。测试者台账保持只读，缺配套文件不判数据丢失。
 
 ## 证据外移效果与黄金安装门禁（2026-12-17，历史）
