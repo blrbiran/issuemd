@@ -32,7 +32,7 @@ import {
   LIMITS_MARKER, limitsRecords,
 } from "../../ledger.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
-import { nextIssueAllocation } from "../../issue-allocation.js";
+import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
@@ -208,7 +208,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     return err(`issuemd new: E133 at L${badMarker.line}: ${badMarker.message}; repair it before allocating another id\n`, 3);
   }
   const noteInventory = inventoryCloseNotes(ledger);
-  const unknownNote = noteInventory.problems.find((problem) => !problem.id);
+  const unknownNote = unknownCloseNoteOwner(noteInventory);
   if (unknownNote) return err(`issuemd new: W273 at L${unknownNote.line} has an unknown close note owner; repair it before allocating an id\n`, 3);
   const noteReservations = new Set(noteInventory.reservedIds);
   const max = allocatedMax(ledger);

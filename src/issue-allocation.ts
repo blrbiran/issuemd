@@ -1,5 +1,10 @@
 import type { IdSpan } from "./issue-id.js";
 import type { ProseReference } from "./ledger-search.js";
+import type { CloseNoteInventory } from "./close-notes.js";
+
+export function unknownCloseNoteOwner(inventory: CloseNoteInventory) {
+  return inventory.problems.find(({ id }) => !id);
+}
 
 export type AllocationCitation = { ids?: readonly IdSpan[]; archived?: { kind: string; key: string } };
 export type SkippedAllocation = { id: string; line?: number; cited?: true; archived?: { kind: string; key: string } };

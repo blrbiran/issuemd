@@ -3,7 +3,6 @@ import {
   type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
-import { inventoryCloseNotes } from "./close-notes.js";
 import {
   applyPointerRuns, closeNoteMoveProblem, conservationProblem,
   planSectionMove, reuseSectionRun, sectionSwaps, sectionTransferProblem, type PointerRestoration,
@@ -12,19 +11,9 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { uniqueSectionHeading } from "./drop.js";
 import { joinDocument, type Document } from "./io.js";
-import { archivedPointers, inPlaceMarkers, parseLedger } from "./ledger.js";
-
-/**
- * Every pointer and marker that relies on the archive file, in the shape
- * the archive preparation takes: 附录 body/criteria pointers, in-place markers (kept
- * bodies included) and moved close notes (keyed `ID.N`).
- */
-export function reliedPointers(ledger: ReturnType<typeof parseLedger>): { kind: string; id: string; sha16: string }[] {
-  const notePointers = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
-    ? inventoryCloseNotes(ledger).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))
-    : [];
-  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notePointers];
-}
+import { parseLedger } from "./ledger.js";
+import { reliedPointers } from "./archive-claims.js";
+export { reliedPointers } from "./archive-claims.js";
 
 /** The archive as read early for choosing frames to reuse (read by WriteSnapshot.archive().reuseSnapshot). */
 export type ReuseSnapshot = { prepared: PreparedArchive; frames: ParsedArchive["frames"]; claimed: Set<string>;

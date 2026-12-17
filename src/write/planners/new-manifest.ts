@@ -1,4 +1,6 @@
 import { allocationCitations } from "../../allocation-citations.js";
+import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
+import { resolveBodyEvidence } from "../../archived-body-claims.js";
 import { createHash } from "node:crypto";
 import { manifestPlanToken } from "../../body-manifest.js";
 import { bodyVocabulary } from "../../body-vocabulary.js";
@@ -6,9 +8,9 @@ import { captureArchiveWitness, readSetDigest } from "../../cli-preview.js";
 import { err } from "../../cli-result.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { joinDocument } from "../../io.js";
-import { nextIssueAllocation } from "../../issue-allocation.js";
+import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { IdSet, idText, parseId } from "../../issue-id.js";
-import { allocatedMax, archivedPointers, bodyBlocks, expungedIds, highWaterRecords, htmlBlockLines, ID_MARKER_LIMIT, inPlaceMarkers, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
+import { allocatedMax, bodyBlocks, expungedIds, highWaterRecords, htmlBlockLines, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
 import { bodyInsertAt, bodySkeleton, bodyVisibility, fencedLines, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
 import { archiveReservationFactsOf, proseReferences, reservesProseAt, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
@@ -31,10 +33,23 @@ function archiveInputs(snap: WriteSnapshot) {
   const { ledger } = snap.source;
   const place = snap.context.readSet?.()[0];
   if (!place || place.state) return err(`${verb}: cannot locate the companion to verify allocation history\n`, 3);
+  const claims = reliedPointers(ledger);
+  if (lostRecordLines(ledger).length) return err(`${verb}: recorded missing archive history cannot prove unused IDs; recover it first\n`, 3);
   const archive = snap.archive().physicalFacts((facts) => {
     const { manifest, witness } = facts;
     if (!witness || witness.path !== place.path || manifest.encoding !== "ok" || manifest.problems.length > 0 || manifest.tornTail !== undefined) {
       return err(`${verb}: the companion cannot establish allocation history; restore a complete matching archive\n`, 3);
+    }
+    const mismatched = unmatchedArchiveClaim(claims, facts);
+    if (mismatched) return err(`${verb}: the companion cannot verify ${mismatched.kind} ${mismatched.id} (${mismatched.sha16}, W278); nothing written\n`, 3);
+    for (const { kind, id, sha16 } of claims) {
+      if (kind !== "body") continue;
+      const payload = facts.loadPayload(facts.prefix(kind, id, sha16)[0]!.meta);
+      const nested = resolveBodyEvidence(id, payload, (key, sha) => {
+        const frames = facts.prefix("evidence", key, sha);
+        return frames.length === 1 && frames[0]!.count === 1 ? frames[0]!.meta : undefined;
+      }, true);
+      if ("problem" in nested) return err(`${verb}: the companion cannot verify archived body evidence: ${nested.problem}\n`, 3);
     }
     const retirement = hasRetirementSyntax(ledger) ? retirementDependencyOf(ledger, facts) : undefined;
     if (retirement && "code" in retirement) return retirement;
@@ -45,8 +60,7 @@ function archiveInputs(snap: WriteSnapshot) {
     captureArchiveWitness(snap.context, place.path, archive.value.witness);
     return { ...archive.value, identity: `${place.path}:${archive.value.witness.stat.dev}:${archive.value.witness.stat.ino}` };
   }
-  if (!archive.missing || archivedPointers(ledger).length || inPlaceMarkers(ledger).length ||
-      inventoryCloseNotes(ledger).pointers.length || hasRetirementSyntax(ledger)) {
+  if (!archive.missing || claims.length || hasRetirementSyntax(ledger)) {
     return err(`${verb}: cannot verify companion allocation history (${archive.problem ?? "matching archive missing"}); nothing written\n`, 3);
   }
   captureArchiveWitness(snap.context, place.path);
@@ -95,13 +109,20 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   let max = allocatedMax(ledger);
   const firstId = parseId(String(max + 1));
   if (!firstId) return err(`${verb}: no supported auto ID remains\n`, 2);
-  const bodyAt = bodyInsertAt(ledger, firstId, section.line_end);
+  const bodyEnd = bodyInsertAt(ledger, firstId, section.line_end);
+  // Single new locates the body after parsing lines joined without a final
+  // delimiter. At EOF that parse consumes a trailing empty line as the
+  // delimiter; keep that line outside the inserted batch as single new does.
+  const bodyAt = bodyEnd === loaded.lines.length + 1 && loaded.lines.at(-1) === "" ? bodyEnd - 1 : bodyEnd;
   const citationPrefix = ledger.cited.filter(({ line }) => line < bodyAt);
   const citationSuffix = ledger.cited.filter(({ line }) => line >= bodyAt);
   const baseProse = proseReferences(ledger);
   let refAt = 0;
   while (refAt < baseProse.length && baseProse[refAt]!.line >= section.line_start && baseProse[refAt]!.line <= section.line_end) refAt++;
   const prosePrefix = baseProse.slice(0, refAt), proseSuffix = baseProse.slice(refAt);
+  const notes = inventoryCloseNotes(ledger);
+  const unknown = unknownCloseNoteOwner(notes);
+  if (unknown) return err(`${verb}: W273 at L${unknown.line} has an unknown close note owner; repair it before allocating IDs\n`, 3);
   const archive = archiveInputs(snap);
   if ("code" in archive) return archive;
   const oldRefs = firstReferences(), ownRefs = firstReferences(), lastRefs = firstReferences();
@@ -114,7 +135,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const titleKeys = new Set(ledger.rows.open.map(({ summary }) => summaryKey(summary)));
   const skippedBefore = skippedIds(ledger).ids;
   const skip = new Set(skippedBefore);
-  const note = new Set(inventoryCloseNotes(ledger).reservedIds);
+  const note = new Set(notes.reservedIds);
   for (const { key } of archive.facts.notes) note.add(key.split(".")[0]!);
   const words = bodyVocabulary(statuses);
   const additions: { id: string; title: string; priority: string; status: string; body: string[] }[] = [];

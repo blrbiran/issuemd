@@ -37,6 +37,7 @@ import { commentOpenAtLineStart } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
+import { archiveCloseNoteSpans } from "../../archive-claims.js";
 import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
 import { STATUS_BEGIN, STATUS_END, malformedStatusMessage, statusBlockLines } from "../../statuses.js";
 import { needsPreview } from "../text.js";
@@ -525,6 +526,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
   // the same helper words them in check, so the two cannot disagree.
   const framed = archivedCitations(archive?.parsed, ledger.statuses.classOf).flatMap(({ ids }) => ids);
+  for (const span of archiveCloseNoteSpans(archive?.parsed?.frames ?? [])) framed.push(span);
   const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed)).sort((a, b) => a - b);
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
   const candidates = new Set([...missing, ...registeredRemoved]);

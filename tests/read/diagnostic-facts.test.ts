@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { run } from "../../src/cli.js";
+import { diagnosticsField } from "../../src/cli-format.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
 import { tempDir, writerInDirs } from "../kit.js";
 
@@ -12,6 +13,13 @@ const ledger = (top = 5) => template.replace("\n", `\n\n<!-- issuemd:high-water:
   .replace("## 附录", "### Issue 1: First\n\n见本台账 #2。\n\n**Acceptance criteria**: done\n\n## 附录");
 const json = async (...argv: string[]) => JSON.parse((await run([...argv, "--json"])).stdout);
 const warning = (view: any, code: string) => view.diagnostics.warnings.find((finding: any) => finding.code === code);
+
+test("read diagnostics do not accidentally export an extra field from an internal fact", () => {
+  const internal = { code: "W271", line: 3, column: 2, id: "5", message: "reserved", internalDetail: "not a public field" };
+  expect(diagnosticsField([], [internal]).diagnostics.warnings).toEqual([
+    { code: "W271", line: 3, column: 2, id: "5", message: "reserved", advisory: true },
+  ]);
+});
 
 test("every full read view keeps code-specific diagnostic fields and cheap views name their scope", async () => {
   const file = fixture(ledger());
@@ -39,6 +47,19 @@ test("an archive-only close-note reserves its ID without widening the cheap read
   const retirement = await json("sync", file, "--expunged", "--dry-run");
   expect(retirement.retirement.missing).toEqual([3, 4]);
   expect(retirement.retirement.ids).not.toContain(5);
+});
+
+test("archived note reservations never become W271 retirement targets", async () => {
+  const file = fixture(ledger().replace("#2。", "#2，#3。"));
+  const frame = serializeArchiveFrame({ kind: "close-note", key: "3.1", date: "2026-12-17", payload: ["history"] });
+  writeFileSync(file.replace(/\.md$/, ".archive.md"), `${ARCHIVE_HEADER(basename(file)).join("\n")}\n\n${frame.join("\n")}\n`);
+  const view = await json("check", file);
+  expect(view.diagnostics.warnings.some(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "3")).toBe(false);
+  expect(warning(view, "W282").missingIds).toEqual([4, 5]);
+  const preview = await json("sync", file, "--expunged", "--dry-run");
+  expect(preview.retirement.ids).not.toContain(3);
+  const explicit = await json("sync", file, "--expunged", "--ids", "3", "--dry-run");
+  expect(explicit.code).toBe(2);
 });
 
 test("a long sparse gap list gives the complete canonical JSON location", async () => {

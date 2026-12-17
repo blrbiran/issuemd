@@ -15,6 +15,7 @@ import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, 
 import { relationDiagnostics } from "./issue-relations.js";
 import { ledgerArgument } from "./cli-text.js";
 import { keptBodyAdvice } from "./kept-body-advice.js";
+import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, type GapScope } from "./ledger.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
@@ -1432,7 +1433,22 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
  * allocation upper bound that nothing holds. Full scope only, as before the
  * round-75 extraction; the order inside the step is unchanged.
  */
-function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], file: string, options: ParsedCheckOptions, source?: CheckFrameSource) {
+function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: CheckFrameSource): { scope: GapScope; blocked?: string } {
+  if (!archive && !source) return { scope: "ledger-only" };
+  const claims = reliedPointers(ledger);
+  if (!source && archive?.missing) {
+    return claims.length || hasRetirementSyntax(ledger)
+      ? { scope: "archive-incomplete", blocked: "the ledger points into a missing archive (W278)" }
+      : { scope: "archive-absent" };
+  }
+  const mismatch = source && unmatchedArchiveClaim(claims, source.identities);
+  const blocked = source?.problem ?? archive?.problem ?? (source?.tornTail !== undefined ? `incomplete archive frame at L${source.tornTail}` : undefined) ??
+    (source?.encoding != null && source.encoding !== "ok" ? "the archive lacks clean LF UTF-8 (W277)" : undefined) ??
+    (mismatch ? `no unique frame for ${mismatch.kind} ${mismatch.id} (W278)` : undefined);
+  return { scope: !source || source.foreign || blocked || source.problems.length ? "archive-incomplete" : "archive-checked", ...(blocked ? { blocked } : {}) };
+}
+
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], file: string, gapScope: GapScope) {
 // Round 40 §11 S3: say why a number is taken. Expunged ids are not
 // reported; skipped ids and ids registered earlier (at or under the
 // allocation upper bound, no row) each get their own wording.
@@ -1463,22 +1479,8 @@ for (const { id, line, start } of proseReferences) {
 }
 // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
 // below the upper bound that no table, marker, citation or note holds.
-const reserved = new Set(proseReferences.map(({ id }) => Number(id)));
-// The frame header proves the note's ID even if no current pointer claims it.
-// The write proof still independently checks the inputs, nesting and relations.
-if (source && !source.foreign && !source.problem) for (const { kind, key } of source.frames) {
-  if (kind !== "close-note") continue;
-  const owner = frameIssueId(kind, key);
-  if (owner) reserved.add(owner.base);
-}
-const missing = missingTableIds(parsed, reserved, framed);
+const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
 if (missing.length > 0) {
-  const looked = options.archive;
-  const gapScope: GapScope = source
-    ? source.problem || source.foreign || source.tornTail !== undefined || source.problems.length > 0 || source.encoding != null && source.encoding !== "ok"
-      ? "archive-incomplete" : "archive-checked"
-    : looked?.missing && !(archivedPointers(parsed).length || inPlaceMarkers(parsed).length || inventoryCloseNotes(parsed).pointers.length || closedIssueCatalogSource(parsed).roots.length)
-      ? "archive-absent" : looked ? "archive-incomplete" : "ledger-only";
   const path = ledgerArgument(file);
   const ranges = compactSortedIdRanges(missing, GAP_TEXT_BUDGET);
   const fullList = `issuemd check ${path} --json → diagnostics.warnings[].missingIds (W282)`;
@@ -1654,14 +1656,17 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     const limits = checkTablesAndBodies(ledger, { open, closed }, ids, errors, pendingAdvice, options, scanBody, full, scope);
     if (full) {
       // errors-scope: skip
-      const archiveBlock = checkSource?.problem ?? (checkSource?.tornTail !== undefined ? `incomplete archive frame at L${checkSource.tornTail}` : undefined) ?? options.archive?.problem;
-      checkAppendixAndGuide(ledger, limits, file, options.archive?.missing ? undefined : archiveBlock);
+      const companion = archiveInspection(parsed, options.archive, checkSource);
+      checkAppendixAndGuide(ledger, limits, file, companion.blocked);
       // Round 39 #248: an id a moved round's table still holds is not untracked
       // (`new --id` refuses it), so W271 must not advise filing it.
       const framed = (checkSource
         ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame), ledger.statuses.classOf)
         : archivedCitations(options.archive?.parsed, ledger.statuses.classOf)).flatMap(({ ids }) => ids);
-      checkProseReferences(parsed, framed, warnings, file, options, checkSource);
+      if (checkSource && !checkSource.foreign && !checkSource.problem) {
+        for (const span of archiveCloseNoteSpans(checkSource.frames)) framed.push(span);
+      }
+      checkProseReferences(parsed, framed, warnings, file, companion.scope);
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);

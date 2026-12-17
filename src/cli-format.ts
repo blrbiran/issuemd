@@ -6,7 +6,7 @@
  * Keeping them out of `cli.ts` gives the per-verb adapters one place to look
  * for "how does this diagnostic print".
  */
-import { MISSING_ARCHIVE_ADVICE, parseLedger, type Diagnostic } from "./ledger.js";
+import { parseLedger, type Diagnostic } from "./ledger.js";
 import { isAdvisoryWarning } from "./ledger-check.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
@@ -17,8 +17,16 @@ export function formatDiagnostics(diagnostics: Diagnostic[]): string {
     .join("\n");
 }
 
-function diagnosticJson({ [MISSING_ARCHIVE_ADVICE]: _textRollup, ...diagnostic }: Diagnostic) {
-  return diagnostic;
+const readFields = [
+  "code", "line", "id", "column", "cue", "message", "expected", "actual", "lines", "candidates", "missingIds", "gapScope",
+] as const satisfies readonly (keyof Diagnostic)[];
+const readDiagnosticKeys: ReadonlySet<string> = new Set(readFields);
+type ReadDiagnostic = Pick<Diagnostic, typeof readFields[number]>;
+
+function diagnosticJson(diagnostic: Diagnostic): ReadDiagnostic {
+  // Keep the writer-only and internal fields outside the read contract.
+  // Preserve the established key order for check and find outputs.
+  return Object.fromEntries(Object.entries(diagnostic).filter(([key]) => readDiagnosticKeys.has(key))) as ReadDiagnostic;
 }
 
 /** The same machine-readable findings, regardless of the scope a view inspects. */

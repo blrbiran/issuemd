@@ -55,6 +55,16 @@ test.skipIf(nativeWindows)("batch allocation tracks logical prefixes, skips rang
   expect(read(file)).toEqual(read(sequential));
 });
 
+test.skipIf(nativeWindows)("batch and sequential new preserve the same trailing blank bytes with a body section at EOF", async () => {
+  const source = starter.slice(0, starter.indexOf("## 附录"));
+  const file = fixture(source), sequential = fixture(source);
+  const args = batch(file, [{ title: "First" }, { title: "Second" }]);
+  const preview = await runJson(...args, "--dry-run");
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(0);
+  for (const title of ["First", "Second"]) expect((await runJson("new", sequential, "--title", title)).rc).toBe(0);
+  expect(read(file).toString()).toBe(read(sequential).toString());
+});
+
 test.skipIf(nativeWindows)("an earlier item's explicit local reference reserves a number for later items", async () => {
   const file = fixture();
   input(file, "first.md", "见本台账 #2。\n\n**Acceptance criteria**: proof\n");
@@ -79,6 +89,15 @@ test.skipIf(nativeWindows).each([
   expect(refused.view.error).toMatch(message);
   expect(refused.view.nextCommand).toBeUndefined();
   expect(read(file)).toEqual(before);
+});
+
+test.skipIf(nativeWindows)("unknown close-note ownership blocks both single and batch allocation", async () => {
+  const file = fixture(starter + "\n### 关闭复核记录（日期丢失）\n\n无法确认归属。\n");
+  const original = read(file);
+  expect((await runJson("new", file, "--title", "Single", "--dry-run")).rc).toBe(3);
+  const preview = await runJson(...batch(file, [{ title: "First" }, { title: "Second" }]), "--dry-run");
+  expect(preview).toMatchObject({ rc: 3, view: { error: expect.stringContaining("unknown close note owner") } });
+  expect(read(file)).toEqual(original);
 });
 
 test.skipIf(nativeWindows)("changed body bytes and a newly appearing companion both expire the original preview", async () => {

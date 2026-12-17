@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { ARCHIVE_HEADER } from "../../src/archive-file.js";
+import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { run } from "../../src/cli.js";
 import { shellQuote } from "../../src/cli-text.js";
@@ -43,6 +44,32 @@ test.skipIf(!archiveWrites)("W250 recommends an executable preservation preview 
   const noArchive = JSON.parse(windows.stdout).warnings.find((w: any) => w.code === "W250");
   expect(noArchive.message).toContain("cannot write archive files");
   expect(noArchive.message).not.toContain("--to-archive --dry-run");
+});
+
+test.skipIf(!archiveWrites)("kept bodies never offer a move through a known missing or incomplete companion, and intake refuses it", async () => {
+  const file = fixture();
+  const id = await fileIssue(file, "reserved", "**Acceptance criteria**: done\n\n**Proof**: 见本台账 #2。\n");
+  const move = ["body", file, id, "--to-archive", "--block", "Proof"];
+  const preview = await json(...move, "--dry-run");
+  expect((await json(...move, "--if-plan", preview.plan)).rc).toBe(0);
+  expect((await json("close", file, id, "--keep-body")).rc).toBe(0);
+  const original = readFileSync(file);
+  const archive = file.replace(/\.md$/, ".archive.md");
+  const manifest = join(dirname(file), "intake.json");
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ title: "next issue" }] }));
+  const intake = ["new", file, "--from-manifest", manifest, "--dry-run"];
+  expect(await json(...intake)).toMatchObject({ rc: 0, ids: ["3"] });
+  renameSync(archive, join(dirname(file), "held.md"));
+  for (const missing of [true, false]) {
+    if (!missing) writeFileSync(archive, ARCHIVE_HEADER(basename(file)).join("\n") + "\n");
+    const checked = await json("check", file);
+    expect(checked.diagnostics.warnings.some((w: any) => w.code === "W278")).toBe(true);
+    const kept = checked.diagnostics.warnings.find((w: any) => w.code === "W250");
+    expect(kept.message).toContain("companion problem");
+    expect(kept.message).not.toContain("--to-archive --dry-run");
+    expect(await json(...intake)).toMatchObject({ rc: 3, error: expect.stringContaining("companion") });
+    expect(readFileSync(file)).toEqual(original);
+  }
 });
 
 test("criteria diagnostics and reviewed alias repair use the same canonical spelling", async () => {
