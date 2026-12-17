@@ -28,21 +28,22 @@ Keep W264 detection, advisory class and diagnostic field shape; no automatic pro
 
 **Files:** `src/ledger-edit.ts`, `src/write/planners/sync.ts`, `src/commands/sync.ts`, `src/cli-help.ts`, `tests/check/criteria-prose-repair.test.ts` (or a new nearby-merge suite).
 
-- [ ] Write RED checks for `sync FILE --merge-nearby --ids 3 --dry-run`: only #3 is previewed, `nextCommand` executes, #2 remains unchanged. Exercise multiple/suffixed IDs, conflicting selection, bare and stale token, mixed safe and blocked IDs, both W281 directions, and valid no-op.
-- [ ] Reuse the bounded `--ids` parser and unique owner validation; bind the sorted selection into operation digest and require complete S-I. Reuse `mergeNearbyCriteria` and actual body assembly in `planScopedNearbyMerge(body, offset, parsedBlocks?)`; reject remaining W264 or unsafe criteria boundaries. Update lookup sets incrementally and assemble disjoint ranges once; keep unscoped output order and byte semantics.
-- [ ] Run scoped tests, existing merge tests, and typecheck. Check dense-input growth and confirm legacy golden fixture effects are unchanged.
+- [x] Write RED checks for `sync FILE --merge-nearby --ids 3 --dry-run`: only #3 is previewed, `nextCommand` executes, #2 remains unchanged. Exercise multiple/suffixed IDs, conflicting selection, bare and stale token, mixed safe and blocked IDs, both W281 directions, and valid no-op.
+- [x] Reuse the bounded `--ids` parser and unique owner validation; bind the sorted selection into operation digest and require complete S-I. Reuse `mergeNearbyCriteria` and actual body assembly in `planScopedNearbyMerge(body, offset, parsedBlocks?)`; reject remaining W264 or unsafe criteria boundaries. Update lookup sets incrementally and assemble disjoint ranges once; keep unscoped output order and byte semantics.
+- [x] Run scoped tests, existing merge tests, and typecheck. Check dense-input growth and confirm legacy golden fixture effects are unchanged.
 
 ### Task 2: Derive W264 recovery from proved body edits
 
 **Files:** `src/criteria-repair.ts`, `src/ledger-check.ts`, `src/ledger-read-use-cases.ts`, `src/close-workflow.ts`, `src/write/text.ts`, `src/write/planners/body.ts`, `src/ledger-edit.ts`, `tests/check/criteria-prose-repair.test.ts`, `docs/spec.md`, `skills/issuemd/references/check-codes.md` and relevant help/reference entries.
 
-- [ ] Write RED CLI tests for `check`/`close` offering the same quoted scoped preview, no merge when list+prose blocks it, unused target, exact `--occurrence`, qualifier preservation, and no executable command to an ambiguous owner. Test POSIX execution and stdin fallback.
-- [ ] Extract the current pure relabel proof from the writer. At the presentation boundary build one issue recovery using `planScopedNearbyMerge` or the existing prose proof. Keep path-independent warnings for guard comparisons; render known blocking facts rather than unverified commands. Exercise write-side pending advice as well. Keep W261-specific suggestion work explicitly outside this change.
-- [ ] Run targeted regression, typecheck and independent code review. Document scoped behavior and blocking cases. Review diff before a phase commit.
+- [x] Write RED CLI tests for `check`/`close` offering the same quoted scoped preview, no merge when list+prose blocks it, unused target, exact `--occurrence`, qualifier preservation, and no executable command to an ambiguous owner. Test POSIX execution and stdin fallback.
+- [x] Extract the current pure relabel proof from the writer. At the presentation boundary build one issue recovery using `planScopedNearbyMerge` or the existing prose proof. Keep path-independent warnings for guard comparisons; render known blocking facts rather than unverified commands. Exercise write-side pending advice as well. Keep W261-specific suggestion work explicitly outside this change.
+- [x] Run targeted regression, typecheck and independent code review. Document scoped behavior and blocking cases. Review diff before a phase commit.
 
 ### Task 3: Audit, install, verify and integrate
 
 **Files:** `golden/corpus/expectations.jsonl`, `golden/corpus/meta.json`, `docs/handoff/handoff.md`.
 
-- [ ] Build from the work under test into a new ignored build dir. Run full frozen tests and candidate golden verify. Compare each new discrepancy against the frozen previous branch build, replay changed views twice, admit only intended W264/criteria guidance and help deltas with unchanged exit and persistent file effects. Retain every input/case/retirement; update only the two expectation metadata files after a verified backup. Run full verification on the default corpus with no override.
+- [x] Build into a new ignored directory. Run the full frozen suite and candidate golden verify. Compare each discrepancy against the frozen previous branch build and replay changed views twice, admitting only the W264/criteria guidance and help deltas with unchanged exit and persistent effects. Preserve every input, case and retirement; create and compare the default backup.
+- [ ] After explicit confirmation for `golden/corpus/expectations.jsonl` and `golden/corpus/meta.json`, install only those two files from the audited candidate and run the default golden verification with no override. The overwrite was blocked by automatic approval; see the current handoff section for paths and exact digests.
 - [ ] Commit the audited files, document verified state, verify clean and integrate to `main`, resolve conflicts if needed, then push per this round’s permission. Verify Linux and native Windows by the actual pushed commit; record result or blocker without hard-coding the moving handoff HEAD. Do not activate #385 or write the tester ledger.
