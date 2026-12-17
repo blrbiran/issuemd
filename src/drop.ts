@@ -17,10 +17,11 @@ import {
 } from "./ledger-edit.js";
 import { spanText } from "./ledger-read.js";
 import { rowHolder } from "./row-holder.js";
+import { lowerBound } from "./sections.js";
 import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar, orderedItemStarts } from "./scan.js";
-import { IdSet, parseId, parseIds, type IdSpan } from "./issue-id.js";
+import { IdSet, parseId, parseIds } from "./issue-id.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -32,10 +33,8 @@ const H1_H2 = /^ {0,3}(#{1,2})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 /** Where a reservation comes from: a ledger line (a cited table row when `table`), or an archive frame. */
 type Reservation = { line?: number; table?: string; frame?: { kind: string; key: string } };
 
-/** The ids `new` would refuse or step over, minus the ones already filed. */
-function allocation(ledger: Ledger, archives: readonly ArchiveReservationFacts[]): { max: number; reserved: Map<string, Reservation> } {
-  const reserved = new Map<string, Reservation>();
-  const add = (key: string, source: Reservation) => { if (!reserved.has(key)) reserved.set(key, source); };
+/** All contributors to exact reservation keys, in the write proof's order. */
+function visitReservations(ledger: Ledger, archives: readonly ArchiveReservationFacts[], add: (key: string, source: Reservation) => void): void {
   for (const row of ledger.cited) for (const span of row.ids ?? []) add(`cited:${spanText(span)}`, { line: row.line, table: row.reason });
   // Moved evidence tables and close notes continue to hold their respective IDs.
   for (const { cited } of archives) {
@@ -54,7 +53,56 @@ function allocation(ledger: Ledger, archives: readonly ArchiveReservationFacts[]
   for (const { prose } of archives) {
     for (const reference of prose) if (reservesProseAt(reference, ceiling)) addProse(reference);
   }
+}
+
+function allocation(ledger: Ledger, archives: readonly ArchiveReservationFacts[]) {
+  const reserved = new Map<string, Reservation>();
+  visitReservations(ledger, archives, (key, source) => { if (!reserved.has(key)) reserved.set(key, source); });
   return { max: allocatedMax(ledger), reserved };
+}
+
+const reservationId = (key: string) => key.replace(/^(?:cited|note):/, "#");
+const retirementIds = (ledger: Ledger) => {
+  const { ids, problems } = expungedIds(ledger);
+  return new IdSet(problems.length ? [] : [...ids].map((id) => parseId(String(id))!));
+};
+
+/** A first uncovered part suffices; never expand a cited range. */
+function unretiredReservation(id: string, retired: () => IdSet): string | undefined {
+  const span = parseIds(id.slice(1))?.[0];
+  if (!span) return id;
+  let { start, end } = span;
+  for (const covered of retired().overlaps(span)) {
+    if (start < covered.start) { end = covered.start - 1; break; }
+    start = covered.end + 1;
+  }
+  return start <= end ? `#${spanText({ ...span, start, end })}` : undefined;
+}
+
+/** Necessarily lost ledger contributors, given known absence of matching companion sources.
+ * The real candidate proof still owns seam effects and final publication. */
+export function keptReservationLosses(ledger: Ledger, absentInArchive: (key: string) => boolean) {
+  const extents = new Map<string, { first: number; last: number }>();
+  visitReservations(ledger, [], (key, { line }) => {
+    if (!absentInArchive(key)) return;
+    const at = line ?? 0; // Non-line reservations (close notes) survive this removal.
+    const extent = extents.get(key);
+    if (extent === undefined) extents.set(key, { first: at, last: at });
+    else { extent.first = Math.min(extent.first, at); extent.last = Math.max(extent.last, at); }
+  });
+  let retired: IdSet | undefined;
+  const retirement = () => retired ??= retirementIds(ledger);
+  const ordered = [...extents].filter(([, { first }]) => first > 0).sort((a, b) => a[1].first - b[1].first);
+  return (start: number, end: number) => {
+    for (let i = lowerBound(ordered, start, ([, { first }]) => first); i < ordered.length; i++) {
+      const [key, { first, last }] = ordered[i]!;
+      if (first > end) break;
+      if (last > end) continue;
+      const id = unretiredReservation(reservationId(key), retirement);
+      if (id !== undefined) return { id, line: first };
+    }
+    return undefined;
+  };
 }
 
 function freedEntriesOf(before: Ledger, after: Ledger, archive: readonly ArchiveReservationFacts[], archiveAfter: readonly ArchiveReservationFacts[]): { id: string; source?: Reservation }[] {
@@ -62,30 +110,11 @@ function freedEntriesOf(before: Ledger, after: Ledger, archive: readonly Archive
   const right = allocation(after, archiveAfter);
   const freed = new Map<string, Reservation>();
   let retired: IdSet | undefined;
-  const retirement = () => {
-    if (retired) return retired;
-    const facts = expungedIds(after);
-    return retired = new IdSet(facts.problems.length ? [] : [...facts.ids].map((id) => parseId(String(id))!));
-  };
+  const retirement = () => retired ??= retirementIds(after);
   for (const [key, source] of left.reserved) {
     if (right.reserved.has(key)) continue;
-    const id = key.replace(/^(?:cited|note):/, "#");
-    const add = (literal: string) => { if (!freed.has(literal)) freed.set(literal, source); };
-    const span = parseIds(id.slice(1))?.[0];
-    if (!span) { add(id); continue; }
-    // A valid retirement record guards the exact id even when its last source
-    // of reservation by reference goes away. Never expand a cited number range.
-    const addSpan = (start: number, end: number) => add(`#${spanText({ start, end, suffix: span.suffix } satisfies IdSpan)}`);
-    let start = span.start;
-    let end = span.end;
-    for (const covered of retirement().overlaps(span)) {
-      if (start < covered.start) {
-        end = covered.start - 1;
-        break; // A single uncovered interval already disproves conservation.
-      }
-      start = covered.end + 1;
-    }
-    if (start <= end) addSpan(start, end);
+    const id = unretiredReservation(reservationId(key), retirement);
+    if (id !== undefined && !freed.has(id)) freed.set(id, source);
   }
   const entries: { id: string; source?: Reservation }[] = [...freed].map(([id, source]) => ({ id, source }));
   if (right.max < left.max) entries.push({ id: `the highest id ${left.max}` });

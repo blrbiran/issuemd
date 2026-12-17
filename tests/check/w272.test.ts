@@ -45,9 +45,25 @@ test("W272 does not suggest moving an archive that holds a forward reference", a
   await archive(path, "2", 510);
   const withRef = fixture(readFileSync(path, "utf8").replace("证据行 0", "见 #21。"));
   const result = await run(["check", withRef, "--json"]);
-  const message: string = JSON.parse(result.stdout).warnings.find((w: { code: string }) => w.code === "W272").message;
-  expect(message).not.toContain("2 --to-archive");
-  expect(message).toContain("#21");
+  const { warnings } = JSON.parse(result.stdout);
+  for (const code of ["W250", "W272"]) {
+    const message: string = warnings.find((w: { code: string }) => w.code === code).message;
+    expect(message).not.toContain("2 --to-archive");
+    if (archiveWrites) expect(message).toContain("#21");
+  }
+});
+
+test.skipIf(!archiveWrites)("a second kept body preserves the same reference after the first moves", async () => {
+  const path = fixture(canonical);
+  await archive(path, "2", 510);
+  await archive(path, "3", 10);
+  const both = fixture(readFileSync(path, "utf8").replaceAll("证据行 0", "见本台账 #21。"));
+  const before = readFileSync(both);
+  const actual = await run(["prune", both, "2", "--to-archive", "--dry-run"]);
+  expect(actual.code).toBe(0);
+  expect(readFileSync(both)).toEqual(before);
+  const checked = await run(["check", both, "--json"]);
+  expect(JSON.parse(checked.stdout).warnings.find((w: { code: string }) => w.code === "W272").message).toContain("2 --to-archive --dry-run");
 });
 
 test("W272 does not suggest splitting a row with an overlapping member", async () => {

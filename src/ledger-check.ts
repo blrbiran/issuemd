@@ -14,10 +14,12 @@ import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-arch
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
 import { ledgerArgument } from "./cli-text.js";
-import { keptBodyAdvice } from "./kept-body-advice.js";
+import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
+import { archivePruneFacts } from "./ledger.js";
+import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, type GapScope } from "./ledger.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
@@ -420,7 +422,7 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
  * heading is the only way `check` can tell a kept body apart from prose, so it
  * is what W250 keys on. Fenced lookalikes are not data.
  */
-function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, blocked?: string) {
+function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, companion: ArchiveInspection) {
   const { lines, warnings, rows } = ledger;
   const inventory = archiveInventory(ledger);
   const { appendices, archives, hiddenArchives, masks } = inventory;
@@ -441,8 +443,31 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, bl
     message: `${hiddenAppendixReason(ledger, line)}; archive writes refuse until it is moved out or removed`,
   });
   const archiveByLine = new Map(archives.map((archive) => [archive.section.line_start, archive] as const));
-  const single = (kind: TableKind, id: string) =>
-    rows[kind].find((row) => row.ids.length === 1 && idText(row.ids[0]) === id);
+  const pruneFacts = archives.length > 0 ? archivePruneFacts(ledger, inventory) : undefined;
+  const locate = (section: (typeof archives)[number]["section"]) => pruneFacts!.locate(section);
+  const single = (kind: TableKind, id: string) => pruneFacts
+    ? (kind === "open" ? pruneFacts.singleOpen : pruneFacts.singleClosed).get(id)
+    : rows[kind].find((row) => row.ids.length === 1 && idText(row.ids[0]) === id);
+  let reservedInRange: ReturnType<typeof keptReservationLosses> | undefined;
+  const assessments = new Map<string, { command: string; ownerLine?: number; multi?: boolean }>();
+  const assess = (id: string) => {
+    const cached = assessments.get(id);
+    if (cached) return cached;
+    const plan = prunableArchive(ledger, id, true, pruneFacts);
+    const target = plan.target;
+    const ownerLine = target?.closedRowLine ?? pruneFacts?.owners.get(id)?.find(({ table }) => table === "closed")?.line;
+    const blocked = companion.keptBlocker?.(id);
+    const overlap = target?.needsSplit && pruneFacts?.overlaps.has(target.closedRowLine);
+    const reservation = target && !target.needsSplit && !blocked && companion.absentReservation &&
+      (reservedInRange ??= keptReservationLosses(ledger, companion.absentReservation))(target.start, target.end);
+    const result = { ownerLine, multi: target?.needsSplit,
+      command: plan.refusal ? `cannot prune: ${plan.refusal.reason}`
+        : overlap ? "review the overlapping row ownership before splitting"
+        : reservation ? `review the reserved reference ${reservation.id} at L${reservation.line} before moving`
+        : keptBodyAdvice(file, id, { needsSplit: target?.needsSplit, blocked }) };
+    assessments.set(id, result);
+    return result;
+  };
   const seen = new Map<string, number>();
   const duplicate = (line: number, id: string, archive: boolean) => {
     const copies = (seen.get(id) ?? 0) + 1;
@@ -456,7 +481,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, bl
     const appendixLines = lines.slice(appendix.line_start, appendix.line_end);
     const ignored = ignoredFenceLines(lines, masks, appendix.line_start + 1, appendixLines.length);
     for (const { section } of archives.filter(({ appendix: owner }) => owner.line_start === appendix.line_start)) {
-      const located = locateArchivePayload(ledger, section, masks);
+      const located = locate(section);
       if (!located.range || located.range.version === "legacy") continue;
       for (let line = section.line_start; line <= located.range.framingEnd; line++) {
         ignored[line - appendix.line_start - 1] = true;
@@ -483,15 +508,14 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, bl
       // prune needs a closed *singleton* row; on a row that holds several ids
       // (a list or a `7–9` range) the default advice is a guaranteed failure,
       // so point at split first (dogfood #193).
-      const ownership = prunableArchive(ledger, id, true);
+      const { command, ownerLine, multi } = assess(id);
       const closedRow = single("closed", id);
       const at = closedRow ? ` (closed row L${closedRow.line})` : "";
-      warnings.push({ code: "W250", line, id, message: ownership.target?.needsSplit
-        ? `Issue body kept in 附录; the closed row L${ownership.target.closedRowLine} holds several ids — ${keptBodyAdvice(file, id, { needsSplit: true, blocked })}`
-        : ownership.refusal
-          ? `Issue body kept in 附录${at}; cannot prune: ${ownership.refusal.reason}`
-          : `Issue body kept in 附录 by close --keep-body${at}; ${keptBodyAdvice(file, id, { blocked })}` });
-      const located = locateArchivePayload(ledger, archive.section, masks);
+      const fact = multi ? `Issue body kept in 附录; the closed row L${ownerLine} holds several ids`
+        : `Issue body kept in 附录${command.startsWith("cannot prune:") ? "" : " by close --keep-body"}${at}`;
+      const warning = { code: "W250", line, id, message: `${fact}${multi ? " — " : "; "}${command}`, [KEPT_BODY_FACT]: fact };
+      warnings.push(warning);
+      const located = locate(archive.section);
       if (located.refusal?.recognized) warnings.push({
         code: "W269", line: located.refusal.line, id,
         message: `Malformed kept-body archive: ${located.refusal.reason}`,
@@ -517,7 +541,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, bl
   let archivedLines = 0;
   const blocks: { id: string; lines: number; bytes: number; archiveLine: number }[] = [];
   for (const { section, id } of archives) {
-    const located = locateArchivePayload(ledger, section, masks);
+    const located = locate(section);
     if (!located.range) continue;
     const count = located.range.end - located.range.start + 1;
     archivedLines += count;
@@ -531,26 +555,18 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, bl
     // left the reader to find them by hand.
     const top = 5;
     const largest = [...blocks].sort((left, right) => right.lines - left.lines || right.bytes - left.bytes);
-    const unresolvedRefs = missingProseReferences(ledger);
     const listed = largest.slice(0, top).map(({ id, lines: count, bytes, archiveLine }) => {
-      const plan = prunableArchive(ledger, id, true);
-      const owner = rowHolding(rows.closed, id);
-      const location = `${owner == null ? "no closed row" : `closed row L${owner.line}`}, archive L${archiveLine}`;
-      const overlap = plan.target?.needsSplit && owner && [...rows.closed, ...rows.open, ...ledger.unreadable].some((row) =>
-        row.line !== owner.line && row.ids?.some((left) => owner.ids.some((right) =>
-          left.suffix === right.suffix && left.start <= right.end && right.start <= left.end)));
-      const reservation = plan.target && unresolvedRefs.find(({ line }) => line >= plan.target.start && line <= plan.target.end);
-      const action = plan.refusal ? `cannot prune: ${plan.refusal.reason}`
-        : overlap ? "review the overlapping row ownership before splitting"
-        : reservation && !plan.target.needsSplit ? `review the forward reference #${reservation.id} at L${reservation.line} before moving`
-        : keptBodyAdvice(file, id, { needsSplit: plan.target.needsSplit, blocked });
-      return `#${id} (${count} lines, ${bytes} bytes; ${location}): ${action}`;
-    }).join("; ");
-    const rest = largest.length > top ? ` and ${largest.length - top} more` : "";
-    warnings.push({
-      code: "W272", line: first ?? 1,
-      message: `Archived bodies hold ${detail}; largest: ${listed}${rest}`,
+      const { command, ownerLine } = assess(id);
+      const location = `${ownerLine == null ? "no closed row" : `closed row L${ownerLine}`}, archive L${archiveLine}`;
+      return { fact: `#${id} (${count} lines, ${bytes} bytes; ${location})`, command };
     });
+    const rest = largest.length > top ? ` and ${largest.length - top} more` : "";
+    const head = `Archived bodies hold ${detail}; largest: `;
+    const warning = { code: "W272", line: first ?? 1,
+      message: `${head}${listed.map(({ fact, command }) => `${fact}: ${command}`).join("; ")}${rest}`,
+      [KEPT_BODY_FACT]: `${head}${listed.map(({ fact }) => fact).join("; ")}${rest}`,
+    };
+    warnings.push(warning);
   }
 }
 
@@ -1433,19 +1449,37 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
  * allocation upper bound that nothing holds. Full scope only, as before the
  * round-75 extraction; the order inside the step is unchanged.
  */
-function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: CheckFrameSource): { scope: GapScope; blocked?: string } {
+type ArchiveInspection = {
+  scope: GapScope;
+  keptBlocker?: (id: string) => string | undefined;
+  absentReservation?: (key: string) => boolean;
+};
+
+function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: CheckFrameSource): ArchiveInspection {
   if (!archive && !source) return { scope: "ledger-only" };
   const claims = reliedPointers(ledger);
-  if (!source && archive?.missing) {
-    return claims.length || hasRetirementSyntax(ledger)
-      ? { scope: "archive-incomplete", blocked: "the ledger points into a missing archive (W278)" }
-      : { scope: "archive-absent" };
-  }
-  const mismatch = source && unmatchedArchiveClaim(claims, source.identities);
-  const blocked = source?.problem ?? archive?.problem ?? (source?.tornTail !== undefined ? `incomplete archive frame at L${source.tornTail}` : undefined) ??
+  const missing = !source && archive?.missing;
+  const broken = source?.problem ?? (missing ? undefined : archive?.problem) ?? (source?.tornTail !== undefined ? `incomplete archive frame at L${source.tornTail}` : undefined) ??
     (source?.encoding != null && source.encoding !== "ok" ? "the archive lacks clean LF UTF-8 (W277)" : undefined) ??
-    (mismatch ? `no unique frame for ${mismatch.kind} ${mismatch.id} (W278)` : undefined);
-  return { scope: !source || source.foreign || blocked || source.problems.length ? "archive-incomplete" : "archive-checked", ...(blocked ? { blocked } : {}) };
+    (source?.foreign || archive?.foreign ? "the companion belongs to another ledger (W277)" : undefined);
+  const mismatch = source && unmatchedArchiveClaim(claims, source.identities);
+  const scope = missing ? claims.length || hasRetirementSyntax(ledger) ? "archive-incomplete" : "archive-absent"
+    : !source || broken || mismatch || source.problems.length ? "archive-incomplete" : "archive-checked";
+  let unrepairable: { kind: string; id: string }[] | undefined;
+  const keptBlocker = (id: string) => {
+    if (broken) return broken;
+    // Prune appends a body frame, replacing only its own body slot. Exact
+    // duplicate physical frames do not make the writer's digest lookup ambiguous.
+    unrepairable ??= claims.filter((claim) => missing || source && source.identities.prefix(claim.kind, claim.id, claim.sha16).length !== 1);
+    const problem = unrepairable.find((claim) => claim.kind !== "body" || claim.id !== id);
+    return problem && (missing ? "the ledger points into a missing archive (W278)" : `no unique frame for ${problem.kind} ${problem.id} (W278)`);
+  };
+  // We have frame headers, not a full reservation census. Unknown is not an
+  // empty archive; a body frame alone cannot contribute a reservation.
+  const kinds = source && !broken && !source.problems.length ? new Set(source.frames.map(({ kind }) => kind)) : undefined;
+  const absentReservation = missing ? () => true : kinds ? (key: string) => key.startsWith("cited:") ? !kinds.has("evidence")
+    : key.startsWith("#") ? !kinds.has("evidence") && !kinds.has("section") && !kinds.has("criteria") : !kinds.has("close-note") : undefined;
+  return { scope, keptBlocker, absentReservation };
 }
 
 function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], file: string, gapScope: GapScope) {
@@ -1533,9 +1567,9 @@ function applyDeferredAdvice(
   }
 }
 /** Full-scope table/appendix/guide checks, in the order they always ran. */
-function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits, file: string, blocked?: string) {
+function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits, file: string, companion: ArchiveInspection) {
   checkDuplicateSummaries(ledger);
-  checkAppendix(ledger, limits, file, blocked);
+  checkAppendix(ledger, limits, file, companion);
   checkGuide(ledger);
 }
 /** The table/body checks under the E120 guard; returns the effective limits the full block reuses. */
@@ -1657,7 +1691,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     if (full) {
       // errors-scope: skip
       const companion = archiveInspection(parsed, options.archive, checkSource);
-      checkAppendixAndGuide(ledger, limits, file, companion.blocked);
+      checkAppendixAndGuide(ledger, limits, file, companion);
       // Round 39 #248: an id a moved round's table still holds is not untracked
       // (`new --id` refuses it), so W271 must not advise filing it.
       const framed = (checkSource

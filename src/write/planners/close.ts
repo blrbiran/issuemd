@@ -32,7 +32,7 @@ import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { shellQuote, shortenNote } from "../../cli-text.js";
-import { keptBodyNotice } from "../../kept-body-advice.js";
+import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
 import {
   planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
@@ -211,9 +211,9 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
         const overLimit = overLimitOf();
         const hint = overLimit ? `W201: #${idText} ${overLimit.message}\n` : "";
         return {
-          ...result,
+          ...keptBodyReceipt(result),
           code: 0, stdout: result.stdout,
-          stderr: result.stderr + keptBodyNotice(file, idText, snap.dryRun) + escapedNote + hint,
+          stderr: result.stderr + keptBodyNotice(idText, snap.dryRun) + escapedNote + hint,
         };
       }
       return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
@@ -532,7 +532,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
   };
   const keptNotes = (): string => kept.map(({ idText }) =>
-    keptBodyNotice(file, idText, snap.dryRun)).join("") +
+    keptBodyNotice(idText, snap.dryRun)).join("") +
     overLimit.map(({ id, message }) => `W201: #${id} ${message}\n`).join("");
   const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
   // #308: any step that deletes a body or rewrites a criteria cell makes the
@@ -544,7 +544,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   if (frames.length === 0) {
     return {
       change, gate: options, ...guard,
-      finish: (result) => withIds(result.code === 0 && kept.length > 0 ? { ...result, stderr: result.stderr + keptNotes() } : result),
+      finish: (result) => withIds(result.code === 0 && kept.length > 0 ? { ...keptBodyReceipt(result), stderr: result.stderr + keptNotes() } : result),
     };
   }
   const backedUp = steps.filter(({ plan }) => plan.backup);
@@ -567,14 +567,13 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     gate: { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] },
     finish(result, { archive: written, preview }) {
       if (result.code !== 0 || !result.meta) return withIds(result);
-      if (preview) {
-        return withIds({ ...result, meta: { ...result.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(preview.name, preview.created, preview.frames) } } });
-      }
-      if (!written) return withIds(result);
+      const receipt = kept.length > 0 ? keptBodyReceipt(result) : result;
+      const publication = preview ?? written;
+      if (!publication) return withIds(receipt);
       return withIds({
-        ...result,
-        stderr: result.stderr + createdNote(written) + keptNotes(),
-        meta: { ...result.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(written.name, written.created, written.frames) } },
+        ...receipt,
+        stderr: result.stderr + (written ? createdNote(written) + keptNotes() : ""),
+        meta: { ...receipt.meta, extra: { ...result.meta.extra, ...options.extra, archive: shape(publication.name, publication.created, publication.frames) } },
       });
     },
   };

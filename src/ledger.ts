@@ -1740,31 +1740,95 @@ export type ArchivePruneTarget = {
   needsSplit: boolean;
 };
 
+type PruneOwner = { table: TableKind | "unreadable"; line: number; exact: boolean };
+type PruneSpan = PruneOwner & { span: IdSpan; order: number };
+
+function* pruneOwnerSpans(ledger: ReturnType<typeof parseLedger>): Generator<PruneSpan> {
+  let order = 0;
+  for (const table of ["open", "closed"] as const) for (const row of ledger.rows[table]) {
+    for (const span of row.ids) yield { table, line: row.line, exact: span.start === span.end && row.ids.length === 1, span, order: order++ };
+  }
+  for (const row of ledger.unreadable) for (const span of row.ids ?? []) {
+    yield { table: "unreadable", line: row.line, exact: false, span, order: order++ };
+  }
+}
+
+/** Batch the same ownership query as prune, without expanding number ranges. */
+export function archivePruneFacts(ledger: ReturnType<typeof parseLedger>, inventory: ArchiveInventory) {
+  const archived = new Map<string, ArchiveInventory["archives"]>();
+  const points = new Map<string, Set<number>>();
+  for (const item of inventory.archives) {
+    const span = parseId(item.id);
+    if (!span) continue;
+    if (item.appendix.line_start === inventory.appendices[0]?.line_start) {
+      const group = archived.get(item.id) ?? [];
+      group.push(item);
+      archived.set(item.id, group);
+    }
+    const group = points.get(span.suffix) ?? new Set<number>();
+    group.add(span.start);
+    points.set(span.suffix, group);
+  }
+  const bySuffix = new Map<string, PruneSpan[]>();
+  const singleOpen = new Map<string, LedgerRow>(), singleClosed = new Map<string, LedgerRow>();
+  for (const [table, singles] of [["open", singleOpen], ["closed", singleClosed]] as const) {
+    for (const row of ledger.rows[table]) if (row.ids.length === 1) {
+      const id = idText(row.ids[0]!);
+      if (!singles.has(id)) singles.set(id, row);
+    }
+  }
+  const closedByLine = new Map(ledger.rows.closed.map((row) => [row.line, row]));
+  // A merged owner can overlap a member of another suffix from the queried ID.
+  const merged = ledger.rows.closed.some(({ ids }) => ids.length > 1);
+  for (const entry of pruneOwnerSpans(ledger)) {
+    const suffix = entry.span.suffix;
+    if (!merged && !points.has(suffix)) continue;
+    const group = bySuffix.get(suffix) ?? [];
+    group.push(entry);
+    bySuffix.set(suffix, group);
+  }
+  const owners = new Map<string, PruneOwner[]>();
+  const overlaps = new Set<number>();
+  for (const [suffix, group] of bySuffix) {
+    group.sort((a, b) => a.span.start - b.span.start);
+    const ends = [...group].sort((a, b) => a.span.end - b.span.end);
+    const active = new Set<PruneSpan>();
+    let lo = 0, hi = 0;
+    for (const point of [...points.get(suffix) ?? []].sort((a, b) => a - b)) {
+      while (hi < group.length && group[hi]!.span.start <= point) active.add(group[hi++]!);
+      while (lo < ends.length && ends[lo]!.span.end < point) active.delete(ends[lo++]!);
+      owners.set(`${point}${suffix}`, [...active].sort((a, b) => a.order - b.order));
+    }
+    for (let start = 0; start < group.length;) {
+      let end = start + 1, max = group[start]!.span.end;
+      while (end < group.length && group[end]!.span.start <= max) max = Math.max(max, group[end++]!.span.end);
+      if (end > start + 1) for (let i = start; i < end; i++) overlaps.add(group[i]!.line);
+      start = end;
+    }
+  }
+  const hidden = [...inventory.hiddenArchives].sort((a, b) => a.line - b.line);
+  const payloads = new Map<Section, ArchivePayloadResult>();
+  const locate = (section: Section) => {
+    const cached = payloads.get(section);
+    if (cached) return cached;
+    const result = locateArchivePayload(ledger, section, inventory.masks);
+    payloads.set(section, result);
+    return result;
+  };
+  return { inventory, owners, archived, singleOpen, singleClosed, closedByLine, overlaps, hidden, locate };
+}
+
 /** Locate one uniquely-owned, visible archive; diagnostics may inspect a splittable owner. */
 export function prunableArchive(
   ledger: ReturnType<typeof parseLedger>,
   id: string,
   afterSplit = false,
+  facts?: ReturnType<typeof archivePruneFacts>,
 ): { target: ArchivePruneTarget; refusal?: undefined } | { refusal: ArchivePruneRefusal; target?: undefined } {
   const span = parseId(id);
   if (!span) return { refusal: { code: 2, reason: `${id} is not an issue id`, lines: [] } };
-  const owners: { table: TableKind | "unreadable"; line: number; exact: boolean }[] = [];
-  for (const table of ["open", "closed"] as const) {
-    for (const row of ledger.rows[table]) {
-      for (const candidate of row.ids) {
-        if (candidate.suffix === span.suffix && candidate.start <= span.start && span.start <= candidate.end) {
-          owners.push({ table, line: row.line, exact: candidate.start === candidate.end && row.ids.length === 1 });
-        }
-      }
-    }
-  }
-  for (const row of ledger.unreadable) {
-    for (const candidate of row.ids ?? []) {
-      if (candidate.suffix === span.suffix && candidate.start <= span.start && span.start <= candidate.end) {
-        owners.push({ table: "unreadable", line: row.line, exact: false });
-      }
-    }
-  }
+  const owners = facts ? facts.owners.get(idText(span)) ?? [] : [...pruneOwnerSpans(ledger)].filter(({ span: candidate }) =>
+    candidate.suffix === span.suffix && candidate.start <= span.start && span.start <= candidate.end);
   if (owners.length === 0) return { refusal: { code: 1, reason: `no issue with id ${id}`, lines: [] } };
   if (owners.length !== 1) {
     return { refusal: { code: 2, reason: `id ${id} has conflicting owners`, lines: owners.map((owner) => owner.line) } };
@@ -1780,7 +1844,7 @@ export function prunableArchive(
     return { refusal: { code: 2, reason: `#${id} is open, not a closed row; only a closed issue can have a kept-body archive`, lines: [owner.line] } };
   }
   if (!owner.exact) {
-    const row = ledger.rows.closed.find((candidate) => candidate.line === owner.line)!;
+    const row = (facts?.closedByLine.get(owner.line) ?? ledger.rows.closed.find((candidate) => candidate.line === owner.line))!;
     const total = row.ids.reduce((sum, entry) => sum + (entry.end - entry.start + 1), 0);
     if (total > SPLIT_ID_LIMIT) return { refusal: { code: 2, reason: `closed row L${owner.line} exceeds the ${SPLIT_ID_LIMIT}-id split limit; review and split it by hand`, lines: [owner.line] } };
     if (!afterSplit) {
@@ -1793,14 +1857,14 @@ export function prunableArchive(
     }
   }
 
-  const inventory = archiveInventory(ledger);
+  const inventory = facts?.inventory ?? archiveInventory(ledger);
   const appendices = inventory.appendices;
   if (appendices.length > 1) {
     return { refusal: { code: 2, reason: "multiple ## 附录 sections (W266)", lines: appendices.map((section) => section.line_start) } };
   }
   if (appendices.length === 0) return { refusal: { code: 1, reason: `no kept-body archive for #${id}`, lines: [] } };
 
-  const candidates = inventory.archives.filter((archive) => archive.appendix.line_start === appendices[0]!.line_start && archive.id === id);
+  const candidates = facts ? facts.archived.get(id) ?? [] : inventory.archives.filter((archive) => archive.appendix.line_start === appendices[0]!.line_start && archive.id === id);
   if (candidates.length === 0) return { refusal: hiddenArchiveRefusal(inventory, id) ?? {
     code: 1, reason: `no kept-body archive for #${id}`, lines: [],
   } };
@@ -1809,7 +1873,7 @@ export function prunableArchive(
   }
 
   const { section } = candidates[0]!;
-  const located = locateArchivePayload(ledger, section, inventory.masks);
+  const located = facts?.locate(section) ?? locateArchivePayload(ledger, section, inventory.masks);
   if (!located.range) {
     return { refusal: {
       code: 2,
@@ -1825,7 +1889,9 @@ export function prunableArchive(
     // "hidden"), then refuse on any kept-body marker text inside the payload.
     // `range.end` is endMarker-1 when a visible end marker exists, so the
     // archive's own end marker never trips the marker gate.
-    const overlap = inventory.hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
+    const overlap = facts ? facts.hidden.slice(lowerBound(facts.hidden, range.start, ({ line }) => line),
+      lowerBound(facts.hidden, range.framingEnd + 1, ({ line }) => line)) :
+      inventory.hiddenArchives.filter(({ line }) => line >= range.start && line <= range.framingEnd);
     if (overlap.length > 0) {
       const locations = overlap.map(({ id, line }) => `#${id} at L${line}`).join(", ");
       return { refusal: { code: 2, reason: `legacy archive boundary would swallow a hidden kept-body archive (${locations})`, lines: overlap.map(({ line }) => line) } };
