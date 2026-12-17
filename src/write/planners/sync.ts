@@ -25,7 +25,8 @@ import { criteriaRepairOwners, planScopedNearbyMerge } from "../../criteria-repa
 import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
-import { shellQuote } from "../../cli-text.js";
+import { ledgerArgument, shellQuote } from "../../cli-text.js";
+import { bodyVocabulary } from "../../body-vocabulary.js";
 import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
@@ -253,6 +254,7 @@ const withNotes = (notes: string) => (result: CliResult): CliResult => notes ? {
 export const planSyncMergeNearby: Planner<{ selected?: Set<string> }> = (snap, { selected }) => {
   const { loaded, ledger } = snap.source;
   const verb = "issuemd sync --merge-nearby";
+  const label = bodyVocabulary(ledger.statuses).criteria;
   const invalid = selected && criteriaSelectionError(verb, ledger, selected);
   if (invalid) return invalid;
   const edits: { block: ReturnType<typeof bodyBlocks>[number]; edit: NearbyMerge; body: string[] }[] = [];
@@ -263,7 +265,7 @@ export const planSyncMergeNearby: Planner<{ selected?: Set<string> }> = (snap, {
     const block = bodyBlocksFor(ledger, id)[0];
     if (!block) continue;
     const bodyLines = loaded.lines.slice(block.line - 1, block.end);
-    const merged: ReturnType<typeof planScopedNearbyMerge> = selected ? planScopedNearbyMerge(bodyLines, block.line - 1) : mergeNearbyCriteria(bodyLines, block.line - 1);
+    const merged: ReturnType<typeof planScopedNearbyMerge> = selected ? planScopedNearbyMerge(bodyLines, block.line - 1, undefined, label) : mergeNearbyCriteria(bodyLines, block.line - 1, undefined, false, label);
     if ("error" in merged) {
       if (selected) return err(`${verb}: #${id}: ${merged.error}; nothing written\n`, 2);
       skipped.push({ id, line: merged.line ?? block.line, reason: merged.error });
@@ -327,6 +329,7 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
   // The unscoped mode preserves its existing last-body behavior for repeated ids.
   const bodies = bodyIdsOf(ledger);
   const changes: { id: string; line: number; oldLabel: string; newLine: string }[] = [];
+  const words = bodyVocabulary(ledger.statuses);
   const skipped: string[] = [];
   const invalid = selected && criteriaSelectionError("issuemd sync --criteria-labels", ledger, selected);
   if (invalid) return invalid;
@@ -341,8 +344,8 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
     if (!repair) continue;
     if (!repair.eligible) {
       // With a canonical label present, the nearby block is merged, not renamed (dogfood #104).
-      const merge = repair.reason?.startsWith("a canonical") ? `; merge it with issuemd sync ${shellQuote(file)} --merge-nearby` : "";
-      const relabel = repair.qualified ? `; ${relabelAdvice(file, id, repair.qualified.label)}` : "";
+      const merge = repair.canonical ? `; review whether to merge it with issuemd sync ${ledgerArgument(file)} --merge-nearby --ids ${id} --dry-run` : "";
+      const relabel = repair.qualified ? `; ${relabelAdvice(file, id, repair.qualified.label, words.criteria)}` : "";
       skipped.push(`#${id}: ${repair.reason ?? "nearby criteria labels need review"}${merge}${relabel}`);
       continue;
     }
@@ -358,8 +361,8 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
     const source = loaded.lines[candidate.line - 1]!;
     const parsed = /^([ \t]{0,3})\*\*([^*]+)\*\*(.*)$/.exec(source);
     if (!parsed) continue;
-    const colonInside = /[:：]\s*$/.test(parsed[2]!);
-    const newLine = `${parsed[1]}**验收判据${colonInside ? "：" : ""}**${parsed[3]}`;
+    const colonInside = /[:：]\s*$/u.exec(parsed[2]!)?.[0] ?? "";
+    const newLine = `${parsed[1]}**${words.criteria}${colonInside}**${parsed[3]}`;
     changes.push({ id, line: candidate.line, oldLabel: candidate.label, newLine });
   }
   const skippedNote = skipped.length ? `issuemd sync --criteria-labels: skipped ${skipped.join("; ")}\n` : "";
@@ -372,7 +375,7 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
     finish(result) {
       if (result.code !== 0) return result;
       const receipt = changes.map(({ id, line, oldLabel }) =>
-        `updated #${id} criteria label at L${line}: ${JSON.stringify(oldLabel)} → "验收判据"`).join("\n");
+        `updated #${id} criteria label at L${line}: ${JSON.stringify(oldLabel)} → ${JSON.stringify(words.criteria)}`).join("\n");
       return { ...result, stderr: `${result.stderr}${receipt}\n${skippedNote}` };
     },
   };

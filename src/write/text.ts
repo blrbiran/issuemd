@@ -9,6 +9,7 @@ import { shellWord } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "../round-stamps.js";
 import { clip, shortenNote } from "../cli-text.js";
+import { bodyVocabulary, criteriaLabelName } from "../body-vocabulary.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";
@@ -106,12 +107,13 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
   const occurrences = criteriaOccurrencesFromLabelBlocks(blocks, block.line - 1);
   const promoted = criteriaTextFromOccurrences(occurrences);
   if (promoted == null) {
-    if (bare) return `W261: #${id} has no non-empty **验收判据** at L${bare.line}: ${bareText}\n`;
-    const hint = missingCriteriaHint(bodyLines, block.line - 1, undefined, undefined, { file, id });
+    const label = criteriaLabelName(blocks, bodyVocabulary(candidate.statuses).criteria);
+    if (bare) return `W261: #${id} has no non-empty **${label}** at L${bare.line}: ${bareText}\n`;
+    const hint = missingCriteriaHint(bodyLines, block.line - 1, undefined, undefined, { file, id, label });
     if (!hint) return "";
     const repair = criteriaAliasRepair(bodyLines, block.line - 1);
-    const mapping = "闭表判据列只从正文 **验收判据** 标签提升";
-    const base = `W261: #${id} has no non-empty **验收判据** at L${hint.line}; ${mapping}`;
+    const mapping = `闭表判据列只从正文 **${label}** 标签提升`;
+    const base = `W261: #${id} has no non-empty **${label}** at L${hint.line}; ${mapping}`;
     const timing = pending ? "After applying this preview: " : "";
     // Same line and same unreadable-line hint as `check` (round 39 #239).
     const also = hint.unreadable ? `; also ${hint.unreadable.message}` : "";

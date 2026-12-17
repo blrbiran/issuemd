@@ -1,5 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { bodyVocabulary, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./body-vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./body-vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -18,7 +18,7 @@ import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
-import { shellQuote } from "./cli-text.js";
+import { ledgerArgument, shellQuote } from "./cli-text.js";
 import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
@@ -379,15 +379,16 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
 }
 
 /** Suggest a correction without treating a loosely named block as criteria. */
-function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], repair: CriteriaAliasRepair | undefined, target: { file: string; id: string }) {
+function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], repair: CriteriaAliasRepair | undefined, target: { file: string; id: string; label?: string }) {
   const blocks = labelBlocksIn(lines, 1, lines.length, fenced);
+  const canonical = criteriaLabelName(blocks, target.label);
   const emptyCanonical = blocks.find(({ label, text }) => isCanonicalCriteriaLabel(label) && text === "");
   if (emptyCanonical && blocks.some(({ label, line, text }) => line > emptyCanonical.line && isCriteriaSupplement(label) && text !== "")) {
     const merged = mergeNearbyCriteria(lines, offset);
     const usable = "edit" in merged && merged.edit?.canonical ? merged.edit.removals.find(({ reason }) => reason === "merged") : undefined;
     if (usable) {
       const at = usable.line + offset;
-      return { line: at, message: `L${at}: merge **${usable.label}** into the empty **验收判据** with 'issuemd sync FILE --merge-nearby'` };
+      return { line: at, message: `L${at}: merge **${usable.label}** into the empty **${canonical}**; preview with issuemd sync ${criteriaFileArgument(target.file)} --merge-nearby --ids ${target.id} --dry-run` };
     }
   }
   const eligible = repair?.eligible;
@@ -395,7 +396,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     const block = blocks.find(({ line }) => line + offset === eligible.line);
     if (block && blockHasListItems(block)) return {
       line: eligible.line,
-      message: `L${eligible.line}: rename **${eligible.label}** to **验收判据** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.file, target.id)})`,
+      message: `L${eligible.line}: rename **${eligible.label}** to **${canonical}** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.file, target.id)})`,
     };
   }
   if (repair && repair.reason === "multiple nearby criteria labels need review") {
@@ -407,12 +408,12 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
   if (likely) {
     const at = likely.line + offset;
-    return { line: at, message: `L${at}: review **${likely.label}** and write current **验收判据** explicitly; no automatic rename was proven` };
+    return { line: at, message: `L${at}: review **${likely.label}** and write current **${canonical}** explicitly; no automatic rename was proven` };
   }
   const historical = blocks.find(({ label, text }) => historicalCriteriaLabel(label) && text !== "");
   if (historical) {
     const at = historical.line + offset;
-    return { line: at, message: `L${at}: **${historical.label}** is historical; add current **验收判据** without renaming the history` };
+    return { line: at, message: `L${at}: **${historical.label}** is historical; add current **${canonical}** without renaming the history` };
   }
 }
 
@@ -479,7 +480,7 @@ export function missingCriteriaHint(
   offset = 0,
   fenced = fencedLines(lines, true),
   visibility = bodyVisibility(lines, fenced),
-  target: { file: string; id: string } = { file: "FILE", id: "ID" },
+  target: { file: string; id: string; label?: string } = { file: "FILE", id: "ID" },
 ): { line: number; message: string; unreadable?: { line: number; message: string } } | undefined {
   const unreadable = unreadableCriteriaLabelHint(lines, offset, fenced, visibility);
   // Reuse the alias repair's eligibility rather than offering a command
@@ -487,7 +488,7 @@ export function missingCriteriaHint(
   const repair = criteriaAliasRepair(lines, offset, fenced);
   let label = criteriaLabelHint(lines, offset, fenced, repair, target);
   if (repair?.qualified) {
-    label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.file, target.id, repair.qualified.label)}` };
+    label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.file, target.id, repair.qualified.label, target.label)}` };
   }
   if (!unreadable) return label;
   if (label && (repair?.eligible || repair?.qualified)) {
@@ -497,7 +498,7 @@ export function missingCriteriaHint(
 }
 
 function criteriaFileArgument(file: string): string {
-  return file === "FILE" ? file : shellQuote(file.startsWith("-") ? `./${file}` : file);
+  return file === "FILE" ? file : ledgerArgument(file);
 }
 
 /** Preview the repair on the issue that needs it. */
@@ -506,14 +507,14 @@ export function criteriaLabelRepairCommand(file: string, id: string): string {
 }
 
 /** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
-function relabelCommand(file: string, id: string, label: string): string {
-  return `issuemd body ${criteriaFileArgument(file)} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to 验收判据`;
+function relabelCommand(file: string, id: string, label: string, to: string): string {
+  return `issuemd body ${criteriaFileArgument(file)} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${to === "验收判据" ? to : shellQuote(to)}`;
 }
 
 /** The one sentence `check`, the write receipts and `sync --criteria-labels` share for a qualified criteria label. */
-export function relabelAdvice(file: string, id: string, label: string): string {
+export function relabelAdvice(file: string, id: string, label: string, to = "验收判据"): string {
   const qualifier = label.slice(label.search(/[（(]/));
-  return `preview with ${relabelCommand(file, id, label)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
+  return `preview with ${relabelCommand(file, id, label, to)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
 }
 
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
@@ -530,6 +531,7 @@ type CriteriaAliasRepair = {
   candidates: { label: string; line: number }[];
   eligible?: { label: string; line: number };
   reason?: string;
+  canonical?: string;
   /** The only blocker is a qualifier outside the bold label; `body --relabel` renames it. */
   qualified?: { label: string; line: number };
 };
@@ -548,7 +550,7 @@ export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fenced
     });
   if (relevant.length === 0) return undefined;
   const candidates = relevant.map(({ label, line }) => ({ label, line: line + offset }));
-  if (canonical) return { candidates, reason: "a canonical **验收判据** label already exists" };
+  if (canonical) return { candidates, canonical: canonical.label, reason: `a canonical **${canonical.label}** label already exists` };
   const nonEmpty = relevant.filter(({ label, line }) => {
     const block = labelBlock(lines, line, lines.length, label, fenced);
     return !!block && blockHasVisibleContent(block.lines) && !!block.text.trim();
@@ -1761,7 +1763,7 @@ export function isProseCriteriaSupplement(occurrence: CriteriaOccurrence): boole
     !supplementHasList(occurrence.inline, occurrence) && !LIST_ITEM.test(supplementInline(occurrence.lines[0] ?? ""));
 }
 
-export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBlocksIn(body), proveApplied = false):
+export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBlocksIn(body), proveApplied = false, fallback?: string):
   { edit?: NearbyMerge; applied?: { body: string[]; blocks: LabelBlock[] } } | { error: string; line?: number } {
   const mixed = mixedCriteriaLines(blocks, offset);
   if (mixed) return { line: mixed[0]!, error: `has mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; review which block holds the criteria` };
@@ -1769,13 +1771,13 @@ export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBl
   const emptyCanonicals = blocks.filter(({ label, text }) => isCanonicalCriteriaLabel(label) && text === "");
   // Two empty `**验收判据**` blocks give no single destination; merging into
   // the first would silently guess (review finding 5).
-  if (emptyCanonicals.length > 1) return { error: "has more than one empty **验收判据** block; review which one should hold the criteria" };
+  if (emptyCanonicals.length > 1) return { error: `has more than one empty **${emptyCanonicals[0]!.label}** block; review which one should hold the criteria` };
   const emptyCanonical = emptyCanonicals[0];
   // An empty `**验收判据**` followed by a supplement list is the shape a
   // `new` skeleton leaves when the author only fills the supplement; close
   // refuses it as "no criteria" (dogfood #176). Folding the list into the
   // empty canonical is the mechanical fix; prose supplements still refuse.
-  if (canonicalBlocks.length === 0 && !emptyCanonical) return { error: "has no non-empty **验收判据** block" };
+  if (canonicalBlocks.length === 0 && !emptyCanonical) return { error: `has no non-empty **${criteriaLabelName([], fallback)}** block` };
   const canonical = canonicalBlocks[0] ?? emptyCanonical!;
   // A repeated canonical block (#123, round 37) folds into the first only
   // when every extra copy is a plain list under a bare label: anything else
@@ -1793,18 +1795,18 @@ export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBl
     const below = extra.lines.slice(1).filter((line) => line.trim() !== "");
     const hidden = extra.lines.some((line, index) => /<!--|-->|<\/?[A-Za-z][\w:-]*(?:\s[^>]*)?\s*\/?\s*>|^[ \t]*(`{3,}|~{3,})/u.test(index === 0 ? stripSeqStamp(line) : line) || (index > 0 && /^(?: {4}|\t)\S/u.test(line)));
     if (rest !== "" || below.length === 0 || hidden || !below.every((line) => LIST_ITEM.test(line) && !/^\s/.test(line))) {
-      return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** is not a plain list (prose, inline text or markup); review which block holds the criteria` };
+      return { line: extra.line + offset, error: `has more than one **${canonical.label}** block; L${extra.line + offset}: **${extra.label}** is not a plain list (prose, inline text or markup); review which block holds the criteria` };
     }
     const items = extra.lines.slice(1).filter((line) => line.trim() !== "");
     const firstItem = extra.lines.findIndex((line, index) => index > 0 && LIST_ITEM.test(line));
     const lastItem = extra.lines.length - 1 - [...extra.lines].reverse().findIndex((line) => LIST_ITEM.test(line));
     if (items.length > 0 && extra.lines.slice(firstItem, lastItem + 1).some((line) => line.trim() === "")) {
-      return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** has list paragraph spacing; review it by hand` };
+      return { line: extra.line + offset, error: `has more than one **${canonical.label}** block; L${extra.line + offset}: **${extra.label}** has list paragraph spacing; review it by hand` };
     }
     // A different bullet character or ordered delimiter starts a second
     // Markdown list under the one label; that is the author's call.
     if (canonicalKind != null && items.some((line) => kind(line) !== canonicalKind)) {
-      return { line: extra.line + offset, error: `has more than one **验收判据** block; L${extra.line + offset}: **验收判据** list markers differ; merge by hand` };
+      return { line: extra.line + offset, error: `has more than one **${canonical.label}** block; L${extra.line + offset}: **${extra.label}** list markers differ; merge by hand` };
     }
   }
   // W264 intentionally ignores empty supplements. A cleanup operation must
@@ -1873,7 +1875,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBl
         if (item != null) rememberItem(item);
       }
     }
-    removals.push({ line: extra.line, count: extra.lines.length, reason: fresh.length > 0 ? "merged" : "duplicate", label: "验收判据" });
+    removals.push({ line: extra.line, count: extra.lines.length, reason: fresh.length > 0 ? "merged" : "duplicate", label: extra.label });
   }
   // Items continuing the canonical list join it without a blank line; a
   // supplement merge below keeps its separate paragraph as before.
@@ -1984,7 +1986,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBl
   const merged = after.find(({ label, line }) => isCanonicalCriteriaLabel(label) && (!proveApplied || line === canonicalAt));
   const actual = new Set(merged ? criteriaItemsFromBlock(merged.lines) : []);
   if (!expectedItems.every((item) => actual.has(item))) {
-    return { line: canonicalAt + offset, error: `merging into **验收判据** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
+    return { line: canonicalAt + offset, error: `merging into **${canonical.label}** would drop a criterion; rewrite the supplement as list items at L${canonicalAt + offset}` };
   }
   return { edit, ...(proveApplied ? { applied: { body: candidate, blocks: after } } : {}) };
 }

@@ -304,7 +304,7 @@ test("W250 points to prune without changing strict behavior", async () => {
   const ledger = await oneArchiveLedger("prune-w250-message");
   const checked = await run(["check", ledger, "--json"]);
   const warning = JSON.parse(checked.stdout).warnings.find((entry: { code: string }) => entry.code === "W250");
-  expect(warning.message).toContain("issuemd prune FILE ID");
+  expect(warning.message).toContain(archiveWrites ? "--to-archive --dry-run" : "cannot write archive files");
   expect((await run(["check", ledger, "--strict"])).code).toBe(0);
 });
 

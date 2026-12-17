@@ -15,6 +15,7 @@ import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { preservesProseRelabel } from "../../criteria-repair.js";
+import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel } from "../../body-vocabulary.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
@@ -447,7 +448,9 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       // criteria without any structural error: W261 is advisory and does not
       // say whether the criteria were deleted or never written (dogfood #182).
       // Refuse a loss unless the caller opts in with --drop-criteria.
-      const loss = criteriaLoss(lines.slice(block.line - 1, block.end), [`### Issue ${idText}: x`, "", ...incoming]);
+      const original = lines.slice(block.line - 1, block.end);
+      const loss = criteriaLoss(original, [`### Issue ${idText}: x`, "", ...incoming]);
+      const originalCriteria = () => criteriaLabelName(criteriaOccurrences(original), bodyVocabulary(ledger.statuses).criteria);
       const { before, after, lost } = loss;
       // Deleting every criterion turns "closed by criteria" into "never had
       // any": W261 is advisory and cannot tell the two apart (dogfood #182),
@@ -460,7 +463,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       if (lost.length > 0 && before.length > 0 && after.length === 0 && !dropCriteria) {
         return err(
           `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shownItems(lost)}. ` +
-            "To keep them, include the original **验收判据** block in the new body (issuemd show FILE ID --body-only prints it), " +
+            `To keep them, include the original **${originalCriteria()}** block in the new body (issuemd show FILE ID --body-only prints it), ` +
             "or edit only the criteria with 'issuemd criteria FILE ID --criteria TEXT'; to delete them on purpose, pass --drop-criteria\n",
           2,
         );
@@ -476,7 +479,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       // Keep an empty current-criteria block so a later criteria edit has a
       // place to write. An explicitly supplied empty block keeps its position.
       if (wiped && dropCriteria && !criteriaOccurrences([heading, "", ...incoming]).some(({ kind }) => kind === "canonical")) {
-        incoming = [...incoming, "", "**验收判据**"];
+        incoming = [...incoming, "", `**${originalCriteria()}**`];
       }
       const report = blockReport(idText, block.line, [heading, "", ...trimBlank(lines.slice(block.line, block.end))], [heading, "", ...incoming],
         { criteriaWiped: wiped });
@@ -665,7 +668,7 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
     return err(`issuemd body --relabel: **${wanted}** → **${next}** would ${isCriteriaLabel(wanted) ? "turn criteria into plain text" : "make plain text criteria"}; ` +
       `changing which block is the criteria goes through issuemd body ${shellQuote(file)} ${idText} --body-file PATH (review it there)\n`, 2);
   }
-  const repair = next === "验收判据" ? criteriaAliasRepair(currentBody, block.line - 1) : undefined;
+  const repair = isCanonicalCriteriaLabel(next) ? criteriaAliasRepair(currentBody, block.line - 1) : undefined;
   if (repair?.reason === "multiple nearby criteria labels need review") {
     const locations = repair.candidates.map(({ line, label }) => `L${line} **${label}**`).join(", ");
     return err(`issuemd body --relabel: competing criteria at ${locations}; review the current criteria first; nothing written\n`, 2);

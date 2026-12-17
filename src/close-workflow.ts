@@ -324,7 +324,7 @@ export function planOpenClose(input: {
     : bodyCriteria;
   const fromBody = criteriaViewText(promotedCriteria);
   const activeCriteriaLabel = bodyCriteria.find(({ kind }) => kind === "canonical")?.label ?? bodyVocabulary(ledger.statuses).criteria;
-  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText }) : undefined;
+  const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText, label: activeCriteriaLabel }) : undefined;
   const hintText = labelHint ? `${labelHint.message}; ` : "";
   const canonical = bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "");
   const duplicateCanonical = canonical.length > 1 ? `Duplicate body label: ${canonical[0]!.label};` : undefined;
@@ -342,7 +342,7 @@ export function planOpenClose(input: {
   if (closingMismatch) {
     const advice = fromBody
       ? closingCriteriaAdvice(shellQuote(file), idText)
-      : "**关闭时判据** is historical, not current **验收判据**. Add current criteria or use reviewed --criteria TEXT or --no-criteria";
+      : `**关闭时判据** is historical, not current **${activeCriteriaLabel}**. Add current criteria or use reviewed --criteria TEXT or --no-criteria`;
     return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${advice}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;

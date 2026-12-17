@@ -102,5 +102,5 @@ test("intro text already displaced below a managed block stays W284 with a revie
   const found = await w284(path);
   expect(found).toHaveLength(1);
   expect(found[0]!.message).toEndWith(
-    "preview safe repairs with issuemd sync FILE --appendix-strays --dry-run; ambiguous ranges stay untouched");
+    `preview safe repairs with issuemd sync '${path}' --appendix-strays --dry-run; ambiguous ranges stay untouched`);
 });

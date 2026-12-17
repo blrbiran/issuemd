@@ -6,7 +6,7 @@ import {
 import type { parseLedger } from "./ledger.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { IdSet, idText, parseId } from "./issue-id.js";
-import { shellQuote } from "./cli-text.js";
+import { ledgerArgument, shellQuote } from "./cli-text.js";
 import { diagnosticVisibilityOf, fencesOf, visibilityOf } from "./body-scope.js";
 
 function protectedHtml(body: string[]): (line: number) => boolean {
@@ -22,14 +22,14 @@ function boundaries(body: string[], offset: number, fenced: boolean[], visibilit
 }
 
 /** A requested repair must fix the issue, not just perform a nonempty edit. */
-export function planScopedNearbyMerge(body: string[], offset: number, existing?: LabelBlock[]):
+export function planScopedNearbyMerge(body: string[], offset: number, existing?: LabelBlock[], fallback?: string):
   { edit?: NearbyMerge; candidate?: string[] } | { line?: number; error: string } {
   const beforeFence = fencesOf(body).fenced;
   const beforeVisibility = visibilityOf(body, beforeFence);
   const blocks = existing ?? labelBlocksIn(body, 1, body.length, beforeFence, beforeVisibility);
   const boundary = boundaries(body, offset, beforeFence, beforeVisibility, blocks);
   if (boundary != null) return { line: boundary, error: `L${boundary}: an existing criteria boundary needs review before merging` };
-  const plan = mergeNearbyCriteria(body, offset, blocks, true);
+  const plan = mergeNearbyCriteria(body, offset, blocks, true, fallback);
   if ("error" in plan) return plan;
   const { edit, applied } = plan;
   if (!edit || !applied || (!edit.canonical && !edit.removals.length)) {
@@ -131,7 +131,7 @@ export function nearbyCriteriaRepair(body: string[], offset: number, allowed: bo
 }
 
 export function formatNearbyCriteriaRepair(repair: CriteriaRepair, file: string, id: string): string {
-  const path = file === "-" ? "FILE" : shellQuote(file.startsWith("-") ? `./${file}` : file);
+  const path = ledgerArgument(file);
   if (repair.kind === "merge") return `Preview the scoped merge: issuemd sync ${path} --merge-nearby --ids ${id} --dry-run (preview only).`;
   if (repair.kind === "relabel") {
     const occurrence = repair.occurrence === undefined ? "" : ` --occurrence ${repair.occurrence}`;

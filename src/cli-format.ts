@@ -74,7 +74,7 @@ export function structureNote(errors: Diagnostic[], known: Set<number> = new Set
 export function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
   return warnings.filter(({ code, id }) => (code === "W268" || code === "W281" || code === "W290") && id != null && ids.has(id))
     .map(({ code, id, line, message }) => {
-      if (code === "W290") return `note: #${id} has possible criteria at L${line} outside 验收判据 (W290); review before closing — see 'issuemd check FILE'\n`;
+      if (code === "W290") return `note: #${id} has possible criteria at L${line} outside the canonical criteria (W290); review before closing — see 'issuemd check FILE'\n`;
       if (code === "W281") {
         return `note: #${id} criteria list continues at L${line} under another label (W281); that item is not criteria — see 'issuemd check FILE'\n`;
       }

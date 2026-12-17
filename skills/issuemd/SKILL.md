@@ -8,7 +8,7 @@ description: |
 
 > **How to load this skill.** Read this file whole; open a `references/` file only when needed.
 
-`issuemd` keeps the status table, the body blocks and the criteria in agreement. The rule that matters: **never hand-edit a ledger**; use the verb that changes every affected place at once, then prove it with `check`.
+`issuemd` keeps the status table, body blocks and criteria in agreement. Use the verb that changes every affected place at once, then prove it with `check`. Hand repair is a recovery procedure, not a way to use the ledger normally.
 
 ## Check the tool first
 
@@ -16,11 +16,11 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 
 ## Non-negotiable rules
 
-1. Write only through issuemd. An external whole-file save can lose writes or reuse IDs; issuemd cannot detect or undo a full rollback (`references/concurrency.md`).
+1. Use issuemd for all normal edits. For a damaged ledger with no suitable verb, use the [recovery procedure](references/check-codes.md#manual-recovery). An external whole-file save can lose writes or reuse IDs; issuemd cannot detect or undo a full rollback.
 2. Check after writing: `issuemd check FILE`; exit `3` = errors; fix them first. `check FILE --strict` — warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288 (advisory) (`references/check-codes.md`).
 3. Read with `list`, `show` or `check` and add `--json` for structured output. Preview writes with `--dry-run`, then run stderr’s final `next:` (stdout is the diff); scripts use `--json.nextCommand`. Keep its complete `--if-unchanged S-I…` or `--if-plan TOKEN`. For exit `4`, use the `reason` in the [recovery table](references/concurrency.md#exit-4-recovery).
 4. Commit the archive file with the ledger, plus any `expunge --to` exports. Default `close` backs prose up to `<stem>.archive.md`; never hand-edit its frames. If the archive is truly lost: `issuemd sync FILE --archive-lost --dry-run` (`references/compaction.md`).
-5. Status lives only in the table; criteria use `**验收判据**`; no headings in a body, no repeated label (`references/format-and-adopt.md`).
+5. Status lives only in the table; retain the ledger's criteria label (`**Acceptance criteria**` in the English starter, `**验收判据**` in the Chinese starter). Do not mix those spellings in one body. No headings in a body, no repeated label (`references/format-and-adopt.md`).
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
 8. `new` prints the id it filed; use it rather than re-listing (`references/new-and-close.md`).
@@ -28,7 +28,7 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 
 ## Quick reference
 
-Use the ledger’s status names. The English starter defaults to `Open` and `Fixed`.
+Use the ledger’s status names. The English starter defaults to `Open` and `Fixed`. In durable guide text and examples, replace `FILE` with the current ledger path and `ID` with the issue number. Quote paths containing spaces in your shell. A runtime preview for a named file can give a concrete command instead.
 
 | Task | Command | Read |
 |---|---|---|

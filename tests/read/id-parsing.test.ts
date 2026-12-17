@@ -30,7 +30,7 @@ test("A9: a cited removed row is retired by sync --expunged; W271 and W282 then 
   const path = fresh(citing("见 #5 的后续。", dropped));
   const [w271] = await warnings(path, "W271");
   expect(w271!.id).toBe("5");
-  expect(w271!.message).toContain("records it as retired");
+  expect(w271!.message).toContain(`issuemd sync '${path}' --expunged --ids 5 --dry-run`);
   expect(w271!.message).toContain("add a source prefix");
   expect(w271!.message).not.toContain("(or expunged)");
   const preview = await run(["sync", path, "--expunged", "--dry-run"]);

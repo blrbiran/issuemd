@@ -129,7 +129,7 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
     `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s) (3 with text), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
-    "preview safe repairs with issuemd sync FILE --appendix-strays --dry-run; ambiguous ranges stay untouched");
+    `preview safe repairs with issuemd sync '${f.path}' --appendix-strays --dry-run; ambiguous ranges stay untouched`);
   expect(code).toBe(0);
   const strict = await run(["check", f.path, "--strict"]);
   expect(strict.code).toBe(3);

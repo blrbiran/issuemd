@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, mixedCriteriaLines } from "./body-vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, mixedCriteriaLines } from "./body-vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -14,6 +14,7 @@ import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-arch
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
 import { ledgerArgument } from "./cli-text.js";
+import { keptBodyAdvice } from "./kept-body-advice.js";
 import { compactSortedIdRanges, type GapScope } from "./ledger.js";
 import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, locateArchivePayload, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
@@ -276,6 +277,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         }
       }
       const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
+      const label = criteriaLabelName(sourceBlocks, bodyVocabulary(ledger.statuses).criteria);
       const mixed = mixedCriteriaLines(sourceBlocks, line - 1);
       if (mixed) warnings.push({ code: "W206", line: mixed[0]!, id,
         message: `Mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; keep one canonical spelling before promoting criteria` });
@@ -299,11 +301,11 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
       if (ids.open.has(span) && candidates.length > 0) warnings.push({
         code: "W290", line: candidates[0]!.firstItemLine, id, candidates,
-        message: `#${id}: possible criteria at ${candidates.map(({ firstItemLine }) => `L${firstItemLine}`).join(", ")} are not included under **验收判据**; review the list and move intended criteria into that block`,
+        message: `#${id}: possible criteria at ${candidates.map(({ firstItemLine }) => `L${firstItemLine}`).join(", ")} are not included under **${label}**; review the list and move intended criteria into that block`,
       });
       if (continuation) warnings.push({
         code: "W281", line: continuation.line, id,
-        message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into 验收判据 (renumbering it only hides it from the criteria)`,
+        message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into ${label} (renumbering it only hides it from the criteria)`,
       });
       checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice ? pendingAdvice : undefined);
       // An open issue whose body has no non-empty 验收判据 can never be closed
@@ -317,8 +319,7 @@ function checkBodies(ledger: Ledger, openEntries: RowId[], ids: Record<TableKind
         const bare = bareLabelHint(bodyLines, line - 1);
         const hint = bare
           ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
-          : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: "FILE", id });
-        const label = occurrences.find(({ kind }) => kind === "canonical")?.label ?? bodyVocabulary(ledger.statuses).criteria;
+          : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: proseRepairFile ?? "FILE", id, label });
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
           message: `Open issue has no non-empty **${label}**; \`close --criteria-from-body\` will refuse it` +
@@ -418,7 +419,7 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
  * heading is the only way `check` can tell a kept body apart from prose, so it
  * is what W250 keys on. Fenced lookalikes are not data.
  */
-function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
+function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, blocked?: string) {
   const { lines, warnings, rows } = ledger;
   const inventory = archiveInventory(ledger);
   const { appendices, archives, hiddenArchives, masks } = inventory;
@@ -485,10 +486,10 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       const closedRow = single("closed", id);
       const at = closedRow ? ` (closed row L${closedRow.line})` : "";
       warnings.push({ code: "W250", line, id, message: ownership.target?.needsSplit
-        ? `Issue body kept in 附录; the closed row L${ownership.target.closedRowLine} holds several ids — run 'issuemd split FILE ID' first, then 'issuemd prune FILE ID'`
+        ? `Issue body kept in 附录; the closed row L${ownership.target.closedRowLine} holds several ids — ${keptBodyAdvice(file, id, { needsSplit: true, blocked })}`
         : ownership.refusal
           ? `Issue body kept in 附录${at}; cannot prune: ${ownership.refusal.reason}`
-          : `Issue body kept in 附录 by close --keep-body${at}; remove with 'issuemd prune FILE ID' when reopen is no longer needed` });
+          : `Issue body kept in 附录 by close --keep-body${at}; ${keptBodyAdvice(file, id, { blocked })}` });
       const located = locateArchivePayload(ledger, archive.section, masks);
       if (located.refusal?.recognized) warnings.push({
         code: "W269", line: located.refusal.line, id,
@@ -540,9 +541,8 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits) {
       const reservation = plan.target && unresolvedRefs.find(({ line }) => line >= plan.target.start && line <= plan.target.end);
       const action = plan.refusal ? `cannot prune: ${plan.refusal.reason}`
         : overlap ? "review the overlapping row ownership before splitting"
-        : plan.target.needsSplit ? `preview split first: issuemd split FILE ${id} --dry-run`
-        : reservation ? `review the forward reference #${reservation.id} at L${reservation.line} before moving`
-        : `preview move: issuemd prune FILE ${id} --to-archive --dry-run`;
+        : reservation && !plan.target.needsSplit ? `review the forward reference #${reservation.id} at L${reservation.line} before moving`
+        : keptBodyAdvice(file, id, { needsSplit: plan.target.needsSplit, blocked });
       return `#${id} (${count} lines, ${bytes} bytes; ${location}): ${action}`;
     }).join("; ");
     const rest = largest.length > top ? ` and ${largest.length - top} more` : "";
@@ -1035,7 +1035,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, catalog?: CatalogProjection): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, catalog?: CatalogProjection, file = "-"): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1180,7 +1180,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       (orphans.length > 8 ? `, … ${orphans.length - 8} more` : "");
     const searchHint = orphans.some(catalogFrameDomain(catalog))
       ? "the text is still there, but 'issuemd find' does not search catalog payloads without a verified claim"
-      : "the text is still there and 'issuemd find FILE TEXT' searches it";
+      : `the text is still there; to search it, replace TEXT in issuemd find ${ledgerArgument(file)} -- TEXT`;
     warnings.push({
       code: "W279", line: anchor,
       message: `${orphans.length} archive frame(s) in ${name} have no marker in the ledger and were not restored (${shown}); ` +
@@ -1307,13 +1307,13 @@ export function missingIdsNotes(parsed: Ledger): string[] {
  * block (W284), and a blank run inside 附录 (W286). Same order as before the
  * round-75 extraction; the caller runs it only in the full scope.
  */
-function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
+function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[], file: string) {
   // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): not advisory — --strict fails on it.
   for (const run of strayAppendixRuns(parsed)) {
     warnings.push({
       code: "W284", line: run.start,
       message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
-        `preview safe repairs with issuemd sync FILE --appendix-strays --dry-run; ` +
+        `preview safe repairs with issuemd sync ${ledgerArgument(file)} --appendix-strays --dry-run; ` +
         "ambiguous ranges stay untouched",
     });
   }
@@ -1451,13 +1451,13 @@ for (const { id, line, start } of proseReferences) {
     });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
-      message: `#${id} was registered and its row was removed; if that was on purpose, 'issuemd sync FILE --expunged --dry-run' records it as retired; ` +
+      message: `#${id} was registered and its row was removed; if that was on purpose, preview retirement with issuemd sync ${ledgerArgument(file)} --expunged --ids ${id} --dry-run; ` +
         `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
     });
   } else {
     warnings.push({ code: "W271", id, line, column,
       message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
-        `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise file it with 'issuemd new FILE --id ${id} --title …'`,
+        `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise preview filing it with issuemd new ${ledgerArgument(file)} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
     });
   }
 }
@@ -1531,9 +1531,9 @@ function applyDeferredAdvice(
   }
 }
 /** Full-scope table/appendix/guide checks, in the order they always ran. */
-function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits) {
+function checkAppendixAndGuide(ledger: Ledger, limits: EffectiveLimits, file: string, blocked?: string) {
   checkDuplicateSummaries(ledger);
-  checkAppendix(ledger, limits);
+  checkAppendix(ledger, limits, file, blocked);
   checkGuide(ledger);
 }
 /** The table/body checks under the E120 guard; returns the effective limits the full block reuses. */
@@ -1644,7 +1644,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     // errors-scope: skip
     catalog = options.catalog ?? (options.archive || options.archiveSource || options.verifyCatalog ? catalogProjection(parsed, checkSource) : undefined);
     closeNotes = readCloseNotes(parsed, checkSource, warnings, catalog);
-    checkAppendixAdvice(parsed, warnings);
+    checkAppendixAdvice(parsed, warnings, file);
     // errors-scope: end
   }
   checkCriteriaItemsRecords(parsed, errors, warnings, full);
@@ -1654,7 +1654,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     const limits = checkTablesAndBodies(ledger, { open, closed }, ids, errors, pendingAdvice, options, scanBody, full, scope);
     if (full) {
       // errors-scope: skip
-      checkAppendixAndGuide(ledger, limits);
+      const archiveBlock = checkSource?.problem ?? (checkSource?.tornTail !== undefined ? `incomplete archive frame at L${checkSource.tornTail}` : undefined) ?? options.archive?.problem;
+      checkAppendixAndGuide(ledger, limits, file, options.archive?.missing ? undefined : archiveBlock);
       // Round 39 #248: an id a moved round's table still holds is not untracked
       // (`new --id` refuses it), so W271 must not advise filing it.
       const framed = (checkSource
@@ -1769,7 +1770,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource || (file === "-" && hasRetirementSyntax(ledger))
-    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, catalog)
+    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, catalog, file)
     : undefined;
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole

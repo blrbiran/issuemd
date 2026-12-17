@@ -9,6 +9,7 @@ import {
   archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
 } from "../../ledger.js";
 import { checkParsedLedger } from "../../ledger-check.js";
+import { keptBodyAdvice } from "../../kept-body-advice.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
@@ -60,7 +61,7 @@ export const planPrune: Planner<PruneInput> = (snap, { idText, toArchive }) => {
         report: `${snap.dryRun ? "would prune" : "pruned"} #${idText} archive at L${start}-L${end}\n`,
         receipt: `#${idText} archive pruned`,
         previewReceipt: `prune archive for #${idText}`,
-        archivedMarkers: { hint: `Move the kept body into a frame instead, pointers included: issuemd prune ${file} ${idText} --to-archive\n` },
+        archivedMarkers: { hint: `To keep its pointers, ${keptBodyAdvice(file, idText)}\n` },
       },
     };
   }

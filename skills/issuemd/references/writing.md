@@ -5,7 +5,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 <a id="limits"></a>
 ## The write verbs
 
-The rule that matters: **never hand-edit a ledger.** A ledger has structure; use the command that changes all affected places at once, then prove it with `check`. That includes body prose: `issuemd body` replaces an open issue's body through the same gate.
+Use the command that changes all affected places at once, then prove it with `check`. That includes ordinary body edits: `issuemd body` replaces an open issue's body through the same gate. If a damaged ledger needs an edit that no verb can make, follow the separate [recovery procedure](check-codes.md#manual-recovery).
 
 The examples use the English starter. On an existing ledger, pass the status names it declares. A legacy Chinese ledger, for example, uses `未决` in place of `Open` and `已修` in place of `Fixed`. Titles passed to `new` or `rename` must be one line; CR or LF causes an exit `2` before any write.
 

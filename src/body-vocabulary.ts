@@ -12,6 +12,11 @@ export function bodyVocabulary(statuses: StatusDeclaration | undefined) {
 export const isEnglishBodyLabel = (label: string) => englishLabels.has(label);
 export const isCanonicalCriteriaLabel = (label: string | undefined) => label === chinese.criteria || label === english.criteria;
 
+/** For guidance; write planners still refuse ambiguous/mixed ownership. */
+export function criteriaLabelName(labels: readonly { label: string }[], fallback: string = chinese.criteria): string {
+  return labels.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? fallback;
+}
+
 /** Mixed spellings can never be merged implicitly, even if empty or identical. */
 export function mixedCriteriaLines(labels: Iterable<{ label: string; line: number }>, offset = 0): number[] | undefined {
   const lines: number[] = [];

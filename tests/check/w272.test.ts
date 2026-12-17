@@ -34,7 +34,7 @@ test("W272 lists the largest archived blocks with lines and bytes, and names --t
   expect(message).toMatch(/#2 \(\d+ lines, \d+ bytes; .*#22 \(\d+ lines, \d+ bytes; .*#4 /);
   expect(message).toContain("and 1 more");
   expect(message).not.toContain("#21 (");
-  expect(message).toContain("issuemd prune FILE 2 --to-archive --dry-run");
+  expect(message).toContain(archiveWrites ? "2 --to-archive --dry-run" : "cannot write archive files");
   const text = (await run(["check", f])).stdout;
   expect(text).toMatch(/artifacts [1-9]/);
   expect(text).not.toMatch(/other \d/);
@@ -46,7 +46,7 @@ test("W272 does not suggest moving an archive that holds a forward reference", a
   const withRef = fixture(readFileSync(path, "utf8").replace("证据行 0", "见 #21。"));
   const result = await run(["check", withRef, "--json"]);
   const message: string = JSON.parse(result.stdout).warnings.find((w: { code: string }) => w.code === "W272").message;
-  expect(message).not.toContain("issuemd prune FILE 2 --to-archive");
+  expect(message).not.toContain("2 --to-archive");
   expect(message).toContain("#21");
 });
 
@@ -68,9 +68,9 @@ const w272 = async (ids: string, splittable: boolean) => {
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
   const message: string = report.warnings.find((w: { code: string }) => w.code === "W272").message;
   expect(message).toMatch(/#2 .*closed row L\d+.*archive L\d+/);
-  expect(message).not.toContain("issuemd prune FILE 2 --to-archive");
+  expect(message).not.toContain("2 --to-archive");
   if (splittable) {
-    expect(message).toContain("issuemd split FILE 2 --dry-run");
+    expect(message).toContain("2 --dry-run");
     expect((await run(["split", path, "2"])).code).toBe(0);
     expect((await run(["prune", path, "2", "--to-archive", "--dry-run"])).code).toBe(0);
   } else {

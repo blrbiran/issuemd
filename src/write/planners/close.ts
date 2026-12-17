@@ -32,6 +32,7 @@ import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { shellQuote, shortenNote } from "../../cli-text.js";
+import { keptBodyNotice } from "../../kept-body-advice.js";
 import {
   planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
@@ -212,7 +213,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
         return {
           ...result,
           code: 0, stdout: result.stdout,
-          stderr: result.stderr + `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n` + escapedNote + hint,
+          stderr: result.stderr + keptBodyNotice(file, idText, snap.dryRun) + escapedNote + hint,
         };
       }
       return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
@@ -531,7 +532,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
   };
   const keptNotes = (): string => kept.map(({ idText }) =>
-    `W250: kept the body of #${idText} by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed\n`).join("") +
+    keptBodyNotice(file, idText, snap.dryRun)).join("") +
     overLimit.map(({ id, message }) => `W201: #${id} ${message}\n`).join("");
   const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
   // #308: any step that deletes a body or rewrites a criteria cell makes the
