@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-17，见「诊断证据、恢复指引与批量登记」；旧轮分诊保留作历史记录。
+最近更新：2026-12-18，见「用户反馈指引与批量错误修复」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -37,7 +37,7 @@
 
 第五十五轮让 `body`、`compact` 和检查建议直接复用证据规划，退役规范化写原稿的 WeakMap。选帧证明在干净前缀上只解析新增尾部，并从精确相等的已选快照复用写准备的解析与摘要。#286 保持开放。
 
-## 诊断证据、恢复指引与批量登记（2026-12-17，最新）
+## 诊断证据、恢复指引与批量登记（2026-12-17，历史）
 
 - **接手入口。** 核对 `git status -sb`、`git log --oneline -8`、`git rev-list --left-right --count origin/main...main`。本轮从 `session/diagnostic-batch-new-20261217` 开发并集成到本地 `main`；见[独审规格](../superpowers/specs/2026-12-17-diagnostics-and-batch-new-design.md)与[实施计划](../superpowers/plans/2026-12-17-diagnostics-and-batch-new.md)。默认 PATH 上的链接 CLI 本轮未覆盖；要复测使用本轮隔离构建 `.dist-diagnostics-final/bin/issuemd.js`，或从当前提交新建构建并用 `--version` 核认。未发 npm 包。每次推送不用等待 CI；下一会话用 `gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"` 查实际推送 SHA。
 - **#304/#386。** `check/list/counts/show/find` 共用明确的 JSON 诊断投影；`check` 顶层数组仍是等值兼容别名，脚本读 `diagnostics`。W282 带 `missingIds` 和 `gapScope`，紧凑号段超预算时给完整 JSON 出口；轻量读不增伴档扫描，`snapshot` 只代表台账字节。归档复核占号统一排除于 W271、W282 和退休候选；历史是否可重用仍需明确确认，仅登记选择号。
