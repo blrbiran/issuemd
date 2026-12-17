@@ -45,5 +45,6 @@ Keep W264 detection, advisory class and diagnostic field shape; no automatic pro
 **Files:** `golden/corpus/expectations.jsonl`, `golden/corpus/meta.json`, `docs/handoff/handoff.md`.
 
 - [x] Build into a new ignored directory. Run the full frozen suite and candidate golden verify. Compare each discrepancy against the frozen previous branch build and replay changed views twice, admitting only the W264/criteria guidance and help deltas with unchanged exit and persistent effects. Preserve every input, case and retirement; create and compare the default backup.
-- [ ] After explicit confirmation for `golden/corpus/expectations.jsonl` and `golden/corpus/meta.json`, install only those two files from the audited candidate and run the default golden verification with no override. The overwrite was blocked by automatic approval; see the current handoff section for paths and exact digests.
+- [x] After explicit confirmation, install only `golden/corpus/expectations.jsonl` and `golden/corpus/meta.json` from the audited candidate, preserving both input streams.
+- [x] Verify the installed default golden corpus without `--corpus` (9,346/9,346), and rerun typecheck and the full frozen suite (3,608 passed, 3 skipped, 0 failed).
 - [ ] Commit the audited files, document verified state, verify clean and integrate to `main`, resolve conflicts if needed, then push per this round’s permission. Verify Linux and native Windows by the actual pushed commit; record result or blocker without hard-coding the moving handoff HEAD. Do not activate #385 or write the tester ledger.
