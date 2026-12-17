@@ -35,7 +35,9 @@ export const COMMANDS = {
   },
   read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]\n" +
     "                or: issuemd read FILE --retired-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "retired-section", "json"] },
-  new: { mode: "write", usage: `issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] ${LEDGER_PREVIEW} [--json]`, options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
+  new: { mode: "write", usage: `issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] ${LEDGER_PREVIEW} [--json]\n` +
+    "                or: issuemd new FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
+  options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
   close: { mode: "write", tagId: true, usage: `issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] ${CLOSE_PREVIEW} [--json]\n` +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]\n" +
@@ -178,7 +180,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            [{\"id\": \"191\", \"summary\": \"TEXT\" | null}] (null = auto), or {\"version\": 1, \"items\": [...]};\n" +
     "                            any bad item writes nothing; preview with --dry-run, apply with --if-plan;\n" +
     "                            compact: the criteria part of a compaction",
-  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body --from-manifest,\n" +
+  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body/new --from-manifest,\n" +
     "                            compact: apply the reviewed intent (v3; unaffected by unrelated edits).\n" +
     "                            Requires the same inputs and ledger file. Compact v3 accepts today or yesterday;\n" +
     "                            changed selections exit 4. Intents over 16 KiB fall back to a v2 whole-file token.\n" +
@@ -195,7 +197,9 @@ const OPTION_HELP: Record<string, string> = {
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
     "                            Pass '-' to read from stdin. Empty or whitespace-only input is rejected; W201 is advisory; the write still applies",
   "from-manifest":
-    "--from-manifest <path>    body: replace several bodies (or append with --append), using {\"version\":1,\"items\":[{id,file}]} in one\n" +
+    "--from-manifest <path>    new: atomically file ordered {title, file?, status?, priority?} items with automatic IDs.\n" +
+    "                            With new or body use {\"version\":1,\"items\":[...]}; preview before applying.\n" +
+    "                            body items {id,file} replace bodies (or append with --append) in one\n" +
     "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview;\n" +
     "                            an item drops **外移记录** pointer blocks only with \"allowRemove\": [\"(archived)\"]",
   append: "--append                  body: add text at the end of the existing issue body",

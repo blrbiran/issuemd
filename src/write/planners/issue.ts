@@ -32,6 +32,7 @@ import {
   LIMITS_MARKER, limitsRecords,
 } from "../../ledger.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
+import { nextIssueAllocation } from "../../issue-allocation.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
@@ -139,7 +140,7 @@ export const planRename: Planner<RenameInput> = (snap, { idText, next, allowDupl
 /** The skipped marker holds at most this many ids (E133); `new --id N` records a jump only within it. */
 const MAX_JUMPED_IDS = 100_000;
 
-function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
+export function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
   const marker = `${HIGH_WATER_MARKER} ${value} -->`;
   const records = highWaterRecords(ledger);
   if (records.length > 0) {
@@ -227,30 +228,17 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // Round 40 §11 S2: moved close-note frames keep their id reserved.
   for (const { kind, key } of reservingArchive?.frames ?? []) if (kind === "close-note") noteReservations.add(key.split(".")[0]!);
   const proseReservations = new Map(reservedProseReferences(ledger, reservingArchive).reverse().map((reference) => [reference.id, reference]));
-  let next = max + 1;
-  // Ids allocation stepped over, for one explanatory note. A prose reference is
-  // named with its line; a cited span is reported once, never per id (dogfood
-  // #171: `new` silently filed #22 over `见本台账 #21`).
-  const skippedIds: { id: string; line?: number; cited?: true; archived?: { kind: string; key: string } }[] = [];
-  // Round 39 #248: a moved round's numbered table still reserves its ids.
   const framedCitations = archivedCitations(reservingArchive, ledger.statuses.classOf);
   const framedHolding = (id: string) => {
     const wanted = parseId(id);
     return wanted ? framedCitations.find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
   };
-  // Round 40 §11 S3: ids an earlier `new` stepped over stay taken even if the
-  // prose that cited them is gone.
-  if (wantedId == null) while (Number.isSafeInteger(next)) {
-    if (skippedMarked.has(next)) { next++; continue; }
-    const cited = unreadableHolding(ledger, String(next), ledger.cited) ?? framedHolding(String(next));
-    const prose = proseReservations.get(String(next));
-    if (!cited && !prose && !noteReservations.has(String(next))) break;
-    if (prose) skippedIds.push({ id: String(next), line: prose.line, ...(prose.archived ? { archived: prose.archived } : {}) });
-    // Step over the whole cited span at once (`1–900000000` must not loop).
-    const span = cited?.ids?.find((s) => s.suffix === "" && s.start <= next && next <= s.end);
-    if (cited && !prose) skippedIds.push({ id: span && span.end > next ? `${next}–${span.end}` : String(next), cited: true, ...("archived" in cited ? { archived: cited.archived } : {}) });
-    next = span ? span.end + 1 : next + 1;
-  }
+  const { next, skipped: skippedIds } = wantedId == null ? nextIssueAllocation(max, {
+    skipped: (id) => skippedMarked.has(id),
+    cited: (id) => unreadableHolding(ledger, String(id), ledger.cited) ?? framedHolding(String(id)),
+    prose: (id) => proseReservations.get(id),
+    note: (id) => noteReservations.has(id),
+  }) : { next: max + 1, skipped: [] };
   let idText = String(next);
   if (wantedId == null && !Number.isSafeInteger(next)) {
     return err(

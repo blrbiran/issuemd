@@ -16,7 +16,7 @@ import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { inventoryExpungeTo } from "../../src/expunge-to.js";
 import { parseLedger } from "../../src/ledger.js";
 import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../kit.js";
-import { normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
+import { legacyKeptBodyAdvice, normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
 import { BASE_PINS } from "../oracles/executor-base-pins-r74.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
@@ -98,7 +98,7 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     (/^\{"ok":true,"code":0,"command":"close",/u.test(result.stdout) && /"dryRun":true/u.test(result.stdout)))
     ? /(\b[0-9a-f]{16}-[0-9a-f]{48})-r1-2026-12-08-[0-9a-f]{64}\b/g : undefined;
   const closeToken = (text: string) => closeDateSuffix ? text.replace(closeDateSuffix, "$1") : text;
-  const message = (text: string) => (criteriaWipe
+  const message = (text: string) => legacyKeptBodyAdvice(criteriaWipe
     ? text.replace(/^warning: #\d+[a-z]? loses text in \*\*验收判据\*\* \(emptied\)\n/gm, "")
       .replace(/(removed \d+ of \d+ criteria items) with \*\*验收判据\*\* \(\d+ lines, \d+ bytes\)/g, "$1") : text)
     .replace("the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)", "the destination relative to the ledger's directory")
@@ -139,7 +139,7 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
       ...(Array.isArray(body.warnings) ? { warnings: body.warnings
         // An explicit wipe is reported once as W276 (#257).
         .filter((warning) => !criteriaWipe || warning.code !== "W280" || warning.label !== "验收判据" || warning.change !== "emptied")
-        .map((warning) => warning.code === "W261" ? { ...warning, message: message(warning.message) } : warning) } : {}),
+        .map((warning) => ["W250", "W261"].includes(warning.code) ? { ...warning, message: message(warning.message) } : warning) } : {}),
     };
   };
   const stdout = result.stdout.startsWith("{") && result.stdout.endsWith("\n")

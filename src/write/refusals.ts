@@ -7,6 +7,10 @@
 import { err, missingIssue, type CliResult } from "../cli-result.js";
 import { countSuffix, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
+import { unescapeCell } from "../ledger-edit.js";
+
+/** The title both single and batch intake render in the row and heading. */
+export const normalizeNewTitle = (title: string) => unescapeCell(title.trim().replace(/\s+/g, " "));
 
 /** The row a per-id write edits, or its refusal: no such issue, or a row it shares (split it first). */
 export function perIdRow(verb: string, ledger: ReturnType<typeof parseLedger>, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {

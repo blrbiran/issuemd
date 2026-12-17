@@ -1,0 +1,131 @@
+import { expect, test } from "bun:test";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { __setTestHook } from "../../src/io.js";
+import { basename, dirname, join } from "node:path";
+import { run } from "../../src/cli.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+import { tempDir, writerInDirs } from "../kit.js";
+
+const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const fixture = writerInDirs(tempDir("issuemd-new-manifest-"), "batch ledger.md", starter);
+const runJson = async (...args: string[]) => {
+  const result = await run([...args, "--json"]);
+  return { rc: result.code, view: JSON.parse(result.stdout) };
+};
+const batch = (file: string, items: unknown[]) => {
+  const manifest = join(dirname(file), "intake.json");
+  writeFileSync(manifest, JSON.stringify({ version: 1, items }));
+  return ["new", file, "--from-manifest", manifest];
+};
+const read = (file: string) => readFileSync(file);
+const input = (file: string, name: string, text: string) => writeFileSync(join(dirname(file), name), text);
+const nativeWindows = process.platform === "win32";
+
+test.skipIf(nativeWindows)("five reviewed issues commit atomically and return ordered IDs", async () => {
+  const file = fixture();
+  input(file, "body.md", "**Acceptance criteria**: proof\n");
+  const args = batch(file, ["First", "Second", "Third", "Fourth", "Fifth"].map((title, index) => ({ title, ...(index === 2 ? { file: "body.md", priority: "P0" } : {}) })));
+  const original = read(file);
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "2", "3", "4", "5"], nextCommand: expect.stringContaining("--if-plan") } });
+  expect(read(file)).toEqual(original);
+  const applied = await runJson(...args, "--if-plan", preview.view.plan);
+  expect(applied).toMatchObject({ rc: 0, view: { ids: ["1", "2", "3", "4", "5"] } });
+  expect(await runJson("show", file, "3")).toMatchObject({ rc: 0, view: { priority: "P0", criteriaItems: ["proof"] } });
+  expect((await runJson("check", file)).view.errors).toEqual([]);
+  const landed = read(file);
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(4);
+  expect(read(file)).toEqual(landed);
+});
+
+test.skipIf(nativeWindows)("batch allocation tracks logical prefixes, skips ranges without raising the current ceiling, and preserves document bytes", async () => {
+  const initial = "\ufeff" + starter.trimEnd().replaceAll("\n", "\r\n");
+  const file = fixture(initial), sequential = fixture(initial);
+  const first = "裸引用 #3。\n\n**Acceptance criteria**: done\n\n| # | Description |\n|---|---|\n| 2 | historical |\n";
+  const second = "**Acceptance criteria**: later\n\n| # | Description |\n|---|---|\n| 1 | earlier |\n";
+  const items = [{ title: "First", file: "first.md" }, { title: "Second", file: "second.md" }];
+  for (const path of [file, sequential]) { input(path, "first.md", first); input(path, "second.md", second); }
+  const args = batch(file, items);
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "3"] } });
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(0);
+  for (const { title, file } of items) {
+    expect((await runJson("new", sequential, "--title", title, "--body-file", join(dirname(sequential), file))).rc).toBe(0);
+  }
+  expect(read(file)).toEqual(read(sequential));
+});
+
+test.skipIf(nativeWindows)("an earlier item's explicit local reference reserves a number for later items", async () => {
+  const file = fixture();
+  input(file, "first.md", "见本台账 #2。\n\n**Acceptance criteria**: proof\n");
+  const args = batch(file, [{ title: "First", file: "first.md" }, { title: "Second" }]);
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "3"] } });
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(0);
+  expect(read(file).toString()).toContain("<!-- issuemd:skipped: 2 -->");
+});
+
+test.skipIf(nativeWindows).each([
+  ["duplicate", "anything", { title: "First" }, /duplicate|already/i],
+  ["unclosed comment", "<!-- keeps reading", { title: "Second", file: "invalid.md" }, /close|boundary|comment/i],
+  ["own ID table citation", "| # | Description |\n|---|---|\n| 2 | not available |\n", { title: "Second", file: "invalid.md" }, /reserv|cited/i],
+] as const)("%s in the second item refuses the whole write", async (_name, text, item, message) => {
+  const file = fixture();
+  input(file, "invalid.md", text);
+  const before = read(file);
+  const refused = await runJson(...batch(file, [{ title: "First" }, item, { title: "Third" }]), "--dry-run");
+  expect([2, 3]).toContain(refused.rc);
+  expect(refused.view.error).toMatch(/item 2/i);
+  expect(refused.view.error).toMatch(message);
+  expect(refused.view.nextCommand).toBeUndefined();
+  expect(read(file)).toEqual(before);
+});
+
+test.skipIf(nativeWindows)("changed body bytes and a newly appearing companion both expire the original preview", async () => {
+  const file = fixture();
+  const original = read(file);
+  input(file, "draft.md", "**Acceptance criteria**: A\n");
+  const args = batch(file, [{ title: "First", file: "draft.md" }, { title: "Second" }]);
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview.rc).toBe(0);
+  input(file, "draft.md", "**Acceptance criteria**: B\n");
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(4);
+  const regenerated = await runJson(...args, "--dry-run");
+  expect(regenerated.rc).toBe(0);
+  const moved = serializeArchiveFrame({ kind: "close-note", key: "2.1", date: "2026-12-17", payload: ["reserved history"] });
+  input(file, "batch ledger.archive.md", `${ARCHIVE_HEADER(basename(file)).join("\n")}\n\n${moved.join("\n")}\n`);
+  expect((await runJson(...args, "--if-plan", regenerated.view.plan)).rc).toBe(4);
+  expect(read(file)).toEqual(original);
+  const withCompanion = await runJson(...args, "--dry-run");
+  expect(withCompanion).toMatchObject({ rc: 0, view: { ids: ["1", "3"] } });
+  expect((await runJson(...args, "--if-plan", withCompanion.view.plan)).rc).toBe(0);
+});
+
+test.skipIf(nativeWindows).each(["input", "archive"] as const)("late %s drift after temporary-file sync refuses without replacing the ledger", async (drift) => {
+  const file = fixture();
+  const original = read(file);
+  input(file, "draft.md", "**Acceptance criteria**: A\n");
+  input(file, "alternate.md", "**Acceptance criteria**: B\n");
+  const args = batch(file, [{ title: "First", file: "draft.md" }]);
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview.rc).toBe(0);
+  const previousEnv = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let fired = false;
+  const hook = __setTestHook((stage) => {
+    if (fired || stage !== "ledger-only-before-replace") return;
+    fired = true;
+    if (drift === "input") renameSync(join(dirname(file), "alternate.md"), join(dirname(file), "draft.md"));
+    else input(file, "batch ledger.archive.md", ARCHIVE_HEADER(basename(file)).join("\n") + "\n");
+  });
+  try {
+    const refused = await runJson(...args, "--if-plan", preview.view.plan);
+    expect(fired).toBe(true);
+    expect(refused).toMatchObject({ rc: 4, view: { ok: false } });
+    expect(read(file)).toEqual(original);
+  } finally {
+    __setTestHook(hook);
+    if (previousEnv === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = previousEnv;
+  }
+});

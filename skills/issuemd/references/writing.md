@@ -290,3 +290,21 @@ A duplicate-label refusal from `body --append --json` adds `conflict.kind: "dupl
 Each open issue must stand alone: environment (`file:line`, command, raw output), reproduction steps, expected behaviour, acceptance criteria. Never pin a commit hash in prose — give the lookup command instead (`git log --oneline -3`). The closed table's 判据 column is the one place a commit belongs.
 
 Don't write status into the body. The table is the only place status exists, which is why the table and the body can never contradict each other on that axis.
+
+<a id="batch-new"></a>
+## File several issues at once
+
+ Use one reviewed manifest, not several independent previews against the same snapshot:
+
+```json
+{"version":1,"items":[{"title":"Document the setup","file":"setup.md","priority":"P3"},{"title":"Verify the default configuration"}]}
+```
+
+```bash
+issuemd new FILE --from-manifest intake.json --dry-run --json
+# Review the diff and ids, then run nextCommand.
+```
+
+`title` is required; `file` is relative to the manifest unless absolute, and may be omitted for a skeleton. `status` defaults to the ledger's open status, `priority` to `P2`. The CLI prints `ids` in input order in both JSON receipts; IDs need not be consecutive. An earlier body's references can reserve numbers for later items. Use single `new` for explicit IDs. There is no manifest-local reference syntax. An invalid item refuses the whole batch. An old preview cannot be applied when the ledger, inputs or companion used to allocate IDs changed.
+
+The manifest must be replayable JSON (1–1,000 items, up to 1 MiB and 32 MiB of body inputs in total). Use regular non-symlink files and independently delimited Markdown bodies. Safe capture is not available on native Windows; use single `new` or run the batch in WSL. Missing or damaged companions needed for allocation must be recovered first.

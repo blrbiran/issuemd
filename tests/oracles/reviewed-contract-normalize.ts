@@ -35,16 +35,34 @@ export function normalizePreviewReceipt(receipt: string, diff: unknown, noChange
   return receipt;
 }
 
+export function legacyKeptBodyAdvice(text: string): string {
+  return text.replace(/; (?:after applying this close, )?(?:preview moving the kept body: issuemd prune [^\n]+? --to-archive --dry-run|this platform cannot write archive files; keep the body here or use a platform that supports archive writes)/gu,
+    "; remove with 'issuemd prune FILE ID' when reopen is no longer needed");
+}
+
 export function legacyDiagnosticText(text: string): string {
-  return text
+  return legacyKeptBodyAdvice(text)
+    .replace(/outside the canonical criteria \(W290\)/gu, "outside 验收判据 (W290)")
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/gu, "")
     .replaceAll("or choose a closed status and pass reviewed criteria with --criteria", "or close with --status S and reviewed --criteria TEXT")
+    .replace(/"gapScope":"(?:ledger-only|archive-absent|archive-checked|archive-incomplete)",/gu, "")
+    .replace(/ids missing from the tables: ([\d,-]+) \(not expunged\); (?:companion not verified; .*?; )?leave uncertain gaps advisory or restore deleted rows\. For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync .*? --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good/gu,
+      (_message, ranges: string) => {
+        const ids: number[] = [];
+        let count = 0;
+        for (const range of ranges.split(",")) {
+          const [start, end = start] = range.split("-").map(Number);
+          count += end! - start! + 1;
+          for (let id = start!; id <= end! && ids.length < 20; id++) ids.push(id);
+        }
+        return `ids missing from the tables: ${ids.join(", ")}${count > ids.length ? `, … ${count - ids.length} more` : ""} (not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good`;
+      })
     .replaceAll("(not expunged); leave uncertain gaps advisory or restore deleted rows. For confirmed unused IDs, run 'issuemd sync FILE --skipped --ids LIST --dry-run'; --expunged retires the ids for good",
       "(not expunged); run 'issuemd sync FILE --expunged --dry-run' to record existing gaps; if a row was deleted by mistake, restore it (for example from git) first — --expunged retires the ids for good");
 }
 
 /** Mask only the added fields, after checking their shape, in a legacy read differential. */
-export function legacyReadJson(stdout: string): string {
+export function legacyReadJson(stdout: string, oldProjectedOrder = false): string {
   if (!stdout.trimStart().startsWith("{")) return stdout;
   const report = JSON.parse(stdout);
   if (!(report.diagnostics?.warnings instanceof Array)) return stdout;
@@ -52,7 +70,16 @@ export function legacyReadJson(stdout: string): string {
     for (const warning of warnings) {
       if (typeof warning.advisory !== "boolean") throw new Error("missing warning classification");
       delete warning.advisory;
-      if (["W261", "W268"].includes(warning.code)) warning.message = legacyDiagnosticText(warning.message);
+      if (warning.code === "W282" && warning.gapScope !== undefined) {
+        if (!["ledger-only", "archive-absent", "archive-checked", "archive-incomplete"].includes(warning.gapScope)) throw new Error("invalid W282 scope");
+        delete warning.gapScope;
+      }
+      if (["W250", "W261", "W268", "W282"].includes(warning.code)) warning.message = legacyDiagnosticText(warning.message);
+      if (oldProjectedOrder && warning.code === "W290") {
+        const { candidates } = warning;
+        delete warning.candidates;
+        warning.candidates = candidates;
+      }
     }
   }
   delete report.strict;

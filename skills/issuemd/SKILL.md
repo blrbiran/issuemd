@@ -8,7 +8,7 @@ description: |
 
 > **How to load this skill.** Read this file whole; open a `references/` file only when needed.
 
-`issuemd` keeps the status table, body blocks and criteria in agreement. Use the verb that changes every affected place at once, then prove it with `check`. Hand repair is a recovery procedure, not a way to use the ledger normally.
+Use the verb that changes all affected places, then run `check`. Hand repair is a recovery procedure.
 
 ## Check the tool first
 
@@ -23,12 +23,12 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 5. Status lives only in the table; retain the ledger's criteria label (`**Acceptance criteria**` in the English starter, `**验收判据**` in the Chinese starter). Do not mix those spellings in one body. No headings in a body, no repeated label (`references/format-and-adopt.md`).
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
-8. `new` prints the id it filed; use it rather than re-listing (`references/new-and-close.md`).
+8. Keep the ID printed by `new` or ordered `ids` from [batch new](references/writing.md#batch-new).
 9. Record a review with `narrow --note`; never edit `issuemd:seq` stamps (`references/writing.md`).
 
 ## Quick reference
 
-Use the ledger’s status names. The English starter defaults to `Open` and `Fixed`. In durable guide text and examples, replace `FILE` with the current ledger path and `ID` with the issue number. Quote paths containing spaces in your shell. A runtime preview for a named file can give a concrete command instead.
+Use the ledger’s status names. In examples replace `FILE` with the current path, quoting it for your shell, and `ID` with the issue number.
 
 | Task | Command | Read |
 |---|---|---|
@@ -53,11 +53,5 @@ Exit codes: `0` ok · `1` no such issue · `2` usage or I/O error · `3` ledger 
 
 ## Reference index
 
-- [references/navigation.md](references/navigation.md) — one row per command and E/W code, with its rule link.
-- [references/reading.md](references/reading.md) — to list, show, find, count, or parse `--json` fields.
-- [references/new-and-close.md](references/new-and-close.md) — file and close an issue.
-- [references/writing.md](references/writing.md) — other writes and receipts.
-- [references/check-codes.md](references/check-codes.md) — when `check` reports an E/W code, `--strict` fails, or you run `sync`.
-- [references/compaction.md](references/compaction.md) — compaction, restoration, pruning, and archive files.
-- [references/concurrency.md](references/concurrency.md) — when agents share a ledger, a write exits `4`, or a lock is held.
-- [references/format-and-adopt.md](references/format-and-adopt.md) — installing; format errors (E1xx), hand-written cells or titles, `adopt`.
+- [references/new-and-close.md](references/new-and-close.md) — short path.
+- [references/navigation.md](references/navigation.md) — commands and diagnostics.

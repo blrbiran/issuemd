@@ -15,8 +15,9 @@ import { findRow } from "../ledger-read.js";
 import { COMMANDS } from "../cli-help.js";
 import { jsonPayload } from "../cli-envelope.js";
 import { badIdText, err, ok, CliResult } from "../cli-result.js";
-import { titleProblem } from "../write/refusals.js";
+import { normalizeNewTitle, titleProblem } from "../write/refusals.js";
 import { extraArguments } from "./write-shared.js";
+import { cmdNewManifest } from "./new-manifest.js";
 
 function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   const conflicting = (["body-bytes", "body-lines", "clear", "dry-run", "if-unchanged"] as const)
@@ -73,12 +74,14 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
+  if (v["from-manifest"] != null) return cmdNewManifest(context, file, v);
+  if (v["if-plan"] != null) return err("issuemd new: --if-plan requires --from-manifest; use --if-unchanged for one issue\n", 2);
   if (v.title != null) {
     const multiline = titleLineRefusal("new", v.title);
     if (multiline) return multiline;
   }
   if (v.title == null || v.title.trim() === "") return err("issuemd new: --title is required\n", 2);
-  const title = unescapeCell(v.title.trim().replace(/\s+/g, " "));
+  const title = normalizeNewTitle(v.title);
   const badTitle = titleProblem(title);
   if (badTitle) return err(`issuemd new: ${badTitle}\n`, 2);
   const priority = v.priority ?? "P2";
