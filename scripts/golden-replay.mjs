@@ -157,6 +157,15 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
         const { text: _, ...legacy } = view(plain);
         extra.legacy = legacy;
       }
+      // `golden.mjs audit`: the whole normalized text, to diff two builds.
+      if (views.full) {
+        const files = {};
+        for (const [rel, bytes] of Object.entries(written)) {
+          const text = bytes.toString("utf8");
+          files[rel] = rel.endsWith(".idx") ? "index" : Buffer.from(text, "utf8").equals(bytes) ? normalize(text) : `<binary sha256 ${sha(bytes)}>`;
+        }
+        extra.full = { code: result.code, stdout: text.stdout, stderr: text.stderr, meta: text.meta, files };
+      }
       return {
         ...outputs, ...extra,
         excerpt: { stdout: text.stdout.slice(0, 400), stderr: text.stderr.slice(0, 400), meta: text.meta?.slice(0, 200) ?? null },

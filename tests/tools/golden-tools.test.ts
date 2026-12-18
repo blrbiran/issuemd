@@ -546,6 +546,26 @@ describe("session replay", () => {
     }
   };
 
+  test("a replay asked for the full view returns the normalized text that the hashes cover", async () => {
+    const [{ item, blobs }] = await session(async (call, _d, f) => {
+      await call(["status", f, "2", "观察"]);
+    }) as unknown as [{ item: Record<string, any>; blobs: Record<string, string> }];
+    const hook = (globalThis as Record<symbol, unknown>)[HOOK];
+    delete (globalThis as Record<symbol, unknown>)[HOOK];
+    try {
+      const result: Record<string, any> = await replay(item, blobs, {}, { full: true });
+      const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+      expect(result.full.code).toBe(result.code);
+      expect(sha(result.full.stderr)).toBe(result.stderr);
+      expect(result.full.stderr).toContain("$CASE/d0/x.md");
+      expect(sha(result.full.files["d0/x.md"])).toBe(result.files["d0/x.md"]);
+      expect(result.full.files["d0/x.md"]).toContain("| 2 | 观察 |");
+      expect((await replay(item, blobs) as Record<string, any>).full).toBeUndefined();
+    } finally {
+      if (hook) (globalThis as Record<symbol, unknown>)[HOOK] = hook;
+    }
+  });
+
   test.skipIf(!archiveWrites)("a close --note-file preview then its --if-plan apply: the apply binds to the preview and replays faithfully", async () => {
     const cases = await session(async (call, d, f) => {
       const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
@@ -1144,6 +1164,23 @@ test.skipIf(skipOnWin32(WIN32.golden))("golden-retire keeps the first pinned dat
   expect(out.status).toBe(0);
   expect(JSON.parse(out.stdout.slice(0, out.stdout.lastIndexOf("}") + 1)).reasons).toEqual({ "kept as the date witness for close": 1 });
   expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, cases }: { name: string; cases: string[] }) => [name, cases])).toEqual([["b closes", ["w2"]]]);
+});
+
+// 2026-12-19: audit replays two builds and writes only what differs; ids may
+// carry verify's " (win32)" suffix, an unknown id is listed as missing.
+test("golden audit compares two builds case by case and writes a summary", () => {
+  const dir = tempDir("issuemd-golden-audit-");
+  const item = { id: "a1", argv: ["show", "$CASE/d0/x.md", "1"], dirs: 1, files: { "d0/x.md": "blob" }, identities: {}, env: {},
+    sources: ["tests/x.test.ts:1"], sites: ["tests/x.test.ts:2"], expected: { code: 0 }, faithful: true };
+  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: { blob: Buffer.from(canonical).toString("base64") }, cases: [item], skippedSources: {} })));
+  writeFileSync(join(dir, "report.json"), JSON.stringify([{ id: "a1 (win32)" }, { id: "gone" }]));
+  const build = join(import.meta.dir, "../../.dist-test");
+  const out = spawnSync("node", ["scripts/golden.mjs", "audit", build, build, "--corpus", join(dir, "corpus.json.gz"),
+    "--report", join(dir, "report.json"), "--out", join(dir, "audit"), "--jobs", "1"], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
+  expect(out.status).toBe(0);
+  expect(JSON.parse(out.stdout)).toEqual({ audited: 1, differing: 0, missing: 1 });
+  expect(JSON.parse(readFileSync(join(dir, "audit", "summary.json"), "utf8"))).toEqual({ audited: 1, differing: [], missing: ["gone"] });
+  expect(readdirSync(join(dir, "audit"))).toEqual(["summary.json"]);
 });
 
 // Round 74: --list gives names as the test runner prints them (escapes

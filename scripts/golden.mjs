@@ -13,6 +13,15 @@
  *   node scripts/golden.mjs verify [BUILD]     replay with BUILD (default .dist-test); exit 1 on any difference
  *                                              (outputs are stored as SHA-256; replay the frozen build with --only ID to see the expected text)
  *   node scripts/golden.mjs sources            print each test (file:line) and its case count
+ *   node scripts/golden.mjs audit OLD NEW --out DIR (--only ID[,ID…] | --report FILE)
+ *                                              replay each case with two builds (and as win32 when it has
+ *                                              expectedWin32), write a full unified diff per differing case and
+ *                                              summary.json. Ids may carry verify's " (win32)" suffix.
+ *
+ * record --rebless-retired: also re-record cases scripts/retirements.json
+ * names (their test is gone, so the new output becomes both the expectation
+ * and the observation). Only for an owner-approved criteria change whose
+ * diffs `audit` showed and the commit message classifies.
  *
  * Options: --jobs N (default: CPU count), --only ID[,ID…], --source FILE:LINE[,…], --corpus PATH
  * (default golden/corpus; explicitly named historical .json.gz is also readable), --report FILE (verify: failing ids and sources).
@@ -42,7 +51,7 @@
  * in no captured directory (spec §13 I5).
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,9 +74,11 @@ const sourceFilter = option("--source", undefined)?.split(",");
 const testsOption = option("--tests", undefined);
 const testPaths = (testsOption ?? TEST_ROOT).split(" ");
 const reportPath = option("--report", undefined);
+const rebless = args.includes("--rebless-retired");
+if (rebless) args.splice(args.indexOf("--rebless-retired"), 1);
 const [mode, buildArg] = args;
 
-const writing = mode === "harvest" || mode === "record";
+const writing = mode === "harvest" || mode === "record" || mode === "audit";
 if (writing && (!outPath || existsSync(outPath))) {
   console.error("golden: harvest and record require --out NEW_DIRECTORY; the input and default corpus are read-only");
   process.exit(2);
@@ -270,7 +281,7 @@ async function record(build) {
   await pool(items, async (item, index) => {
     // A retired case is the only oracle for a deleted test. Recording a
     // candidate never re-blesses it, even when its old mode or observation differs.
-    if (retired.has(item.id)) {
+    if (retired.has(item.id) && !rebless) {
       const base = await lanes.replay(corpus, item, index);
       const alternate = item.expectedWin32 && await lanes.replay(corpus, item, index + 1, { ISSUEMD_TEST_PLATFORM: "win32" });
       if (!same(base, item.expected) || (alternate && !same(alternate, item.expectedWin32))) alarms.push({ id: item.id, alarm: "differs", sources: item.sources });
@@ -309,6 +320,12 @@ async function record(build) {
     // observation made before round 73 normalized tokens compares with the
     // outputs normalized the same way.
     item.faithful = faithfulTo(item, item.expected) || (!!outcome.renormalized && faithfulTo(item, first.legacy));
+    if (rebless && retired.has(item.id)) {
+      // No test can observe it again: the reviewed replay is the observation.
+      item.observed = item.expected;
+      delete item.observedConflict;
+      item.faithful = true;
+    }
     // I2: a case whose outputs change with the date exercised the pinned
     // date here, not the real-date path the test used. Round 73 I4: every
     // case, a test's own pinned date included (replayed a year later).
@@ -374,14 +391,61 @@ async function verify(build) {
   process.exit(failures.length ? 1 : 0);
 }
 
+/**
+ * Replay the selected cases with two builds and write what differs in full:
+ * `DIR/<id>[.win32].diff` (unified diff of code, stdout, stderr, meta and
+ * every file) and `DIR/summary.json`. Reads only; the corpus is unchanged.
+ */
+async function audit(oldBuild, newBuild) {
+  const corpus = loadCorpus();
+  const reported = reportPath ? JSON.parse(readFileSync(reportPath, "utf8")).map(({ id }) => id) : [];
+  const ids = new Set([...(only ?? []), ...reported].map((id) => id.replace(/ \(win32\)$/u, "")));
+  if (!ids.size) {
+    console.error("golden audit: select cases with --only or --report");
+    process.exit(2);
+  }
+  const items = corpus.cases.filter((item) => ids.has(item.id) && item.expected);
+  const before = workers(oldBuild);
+  const after = workers(newBuild);
+  mkdirSync(outPath, { recursive: true });
+  const scratch = mkdtempSync(join(tmpdir(), "issuemd-golden-audit-"));
+  const render = (full) => [
+    `exit ${full.code}`, "--- stdout", full.stdout, "--- stderr", full.stderr, "--- meta", full.meta ?? "(none)",
+    ...Object.keys(full.files).sort().flatMap((rel) => [`--- file ${rel}`, full.files[rel]]),
+  ].join("\n") + "\n";
+  const differing = [];
+  await pool(items, async (item, index) => {
+    const platforms = item.expectedWin32 ? [[{}, ""], [{ ISSUEMD_TEST_PLATFORM: "win32" }, ".win32"]] : [[{}, ""]];
+    for (const [env, suffix] of platforms) {
+      const [old, now] = await Promise.all([before.replay(corpus, item, index, env, { full: true }), after.replay(corpus, item, index, env, { full: true })]);
+      const a = render(old.full);
+      const b = render(now.full);
+      if (a === b) continue;
+      const name = `${item.id}${suffix}`;
+      writeFileSync(join(scratch, `${name}.old`), a);
+      writeFileSync(join(scratch, `${name}.new`), b);
+      const diff = spawnSync("diff", ["-u", "--label", `old ${name}`, "--label", `new ${name}`, join(scratch, `${name}.old`), join(scratch, `${name}.new`)], { encoding: "utf8" });
+      writeFileSync(join(outPath, `${name}.diff`), `# ${item.argv.join(" ")}\n# ${item.sources.join(", ")}\n${diff.stdout}`);
+      differing.push({ id: item.id, platform: suffix ? "win32" : "posix", argv: item.argv, sources: item.sources });
+    }
+  });
+  before.close();
+  after.close();
+  rmSync(scratch, { recursive: true, force: true });
+  const missing = [...ids].filter((id) => !items.some((item) => item.id === id));
+  writeFileSync(join(outPath, "summary.json"), JSON.stringify({ audited: items.length, differing, missing }, null, 2) + "\n");
+  console.log(JSON.stringify({ audited: items.length, differing: differing.length, missing: missing.length }));
+}
+
 if (mode === "harvest") harvest();
 else if (mode === "record" && buildArg) await record(resolve(buildArg));
+else if (mode === "audit" && buildArg && args[2]) await audit(resolve(buildArg), resolve(args[2]));
 else if (mode === "verify") await verify(resolve(buildArg ?? join(root, ".dist-test")));
 else if (mode === "sources") {
   const counts = new Map();
   for (const item of loadCorpus().cases) for (const source of item.sources) counts.set(source, (counts.get(source) ?? 0) + 1);
   for (const [source, count] of [...counts].sort()) console.log(`${count}\t${source}`);
 } else {
-  console.error("usage: golden.mjs harvest --out DIR [--discover] | record BUILD --out DIR (--only ID,… | --source FILE:LINE,… | --all) | verify [BUILD] | sources [--jobs N] [--corpus PATH]");
+  console.error("usage: golden.mjs harvest --out DIR [--discover] | record BUILD --out DIR (--only ID,… | --source FILE:LINE,… | --all) [--rebless-retired] | verify [BUILD] | audit OLD NEW --out DIR (--only ID,… | --report FILE) | sources [--jobs N] [--corpus PATH]");
   process.exit(2);
 }
