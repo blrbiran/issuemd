@@ -5,9 +5,9 @@
 | Distribution | Verified version and source | Contributor documentation |
 |---|---|---|
 | Published npm package | `@blrbiran/issuemd@0.1.0`, tag `v0.1.0`, commit `57ff4a49f50ddb5b6904cfafdb01fa0c9996dbfc` | [npm registry record](https://registry.npmjs.org/@blrbiran%2Fissuemd/0.1.0) · [Tagged README and skill](https://github.com/blrbiran/issuemd/tree/v0.1.0) |
-| Source build used in the homepage demo | Build from the current source checkout and run `issuemd --version` | [Current source quickstart](../../README.md#example-issuesmd) |
+| Source build used in the homepage capture | `0.2.0` on macOS, recorded by `issuemd --version` | [Capture source revision](https://github.com/blrbiran/issuemd/commit/03946116d279ac7c23acb9599c10bd468f4bdfcf) · [Current source quickstart](../../README.md#example-issuesmd) |
 
-The npm install was verified with Node.js 22. Use `npm ls -g @blrbiran/issuemd` for the global `0.1.0` install. Its CLI supports `--help`. The source build supports `--version` and the reviewed close shown on the homepage. The homepage and README use a temporary copy of `fixtures/example-issues.md`. The [JSON response](../assets/example-list.json) and [close preview](../assets/example-close-preview.txt) came from the source CLI. The preview token belongs to that run.
+The npm install was verified with Node.js 22. Use `npm ls -g @blrbiran/issuemd` for the global `0.1.0` install. Its CLI supports `--help`. The source build supports `--version` and the reviewed close shown on the homepage. The homepage and README use a temporary copy of `fixtures/example-issues.md`. The [JSON response](../assets/example-list.json) and [close preview](../assets/example-close-preview.txt) came from the source CLI. The macOS preview shows the closed record in `issues.archive.md` with the prose retained in the ledger appendix. The example also passed under the Windows archive policy, where the criteria record and body stayed in the ledger. Run the `next:` command from your own preview.
 
 ## Preview locally
 

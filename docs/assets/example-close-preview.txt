@@ -12,11 +12,11 @@
  | # | 状态 | P | 摘要 | 判据 |
  |---|---|---|---|---|
  | 1 | Fixed | P3 | Remove the sign-in flicker | The sign-in page renders without flicker. |
-+| 3 | Fixed | P2 | Keep blank rows in CSV exports | A CSV export preserves three consecutive blank rows. |
++| 3 | Fixed | P2 | Keep blank rows in CSV exports | A CSV export preserves three consecutive blank rows. <!-- issuemd:archived kind=record key=3 sha256=42e85da35c01e616 --> |
  
  ## 正文
  
-@@ -55,14 +55,27 @@
+@@ -55,14 +55,20 @@
  
  **验收判据**：Restore the previous sidebar width after restart.
  
@@ -26,13 +26,6 @@
 +**验收判据**：Scroll a list of 2,000 items at an average of at least 55 FPS.
 +
 +## 附录
-+
-+### 关闭判据记录 #3（2026-12-14）
-+<!-- issuemd:criteria-items:v1 id=3 cell=d387104da8e3e96a lines=1 -->
-+~~~
-+A CSV export preserves three consecutive blank rows.
-+~~~
-+<!-- issuemd:criteria-items:end -->
 +
 +### #3 Keep blank rows in CSV exports（已关闭，正文保留）
 +<!-- issuemd:kept-body:v3 -->
@@ -49,7 +42,10 @@
 -
 -## 附录
 +<!-- issuemd:kept-body:end -->
+archive issues.archive.md (new file): append 2 frame(s); review the source text and frame hashes
+  ### #3 外移的判据（issuemd 外置，勿手改） — 8 lines, 262 bytes, sha256 379610891916c808
+  ### #3 关闭记录（issuemd 外置，勿手改） — 1 lines, 69 bytes, sha256 42e85da35c01e616
 kept 5 body line(s), 141 bytes in 附录 at L71
-snapshot: 08fc7103c0955a2d (apply this reviewed operation: add --if-unchanged 08fc7103c0955a2d-d68f2cce3379c1dde3b0c44298fc1c145c9466b43e03ee72)
-W250: kept the body of #3 by moving it into 附录; remove with 'issuemd prune FILE ID' when reopen is no longer needed
-next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged 08fc7103c0955a2d-d68f2cce3379c1dde3b0c44298fc1c145c9466b43e03ee72
+archive: issues.archive.md absent
+snapshot: 08fc7103c0955a2d (apply this reviewed operation: add --if-unchanged 08fc7103c0955a2d-f230f2c004e77ca2e3b0c44298fc1c145c9466b43e03ee72-r1-2026-12-17-0d3b248980431d5574b4d312aadd9bc73f86f1ee532a17909413b6c80b575d8b)
+next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged 08fc7103c0955a2d-f230f2c004e77ca2e3b0c44298fc1c145c9466b43e03ee72-r1-2026-12-17-0d3b248980431d5574b4d312aadd9bc73f86f1ee532a17909413b6c80b575d8b

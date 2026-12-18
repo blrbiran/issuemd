@@ -35,7 +35,7 @@ issuemd() { node "$PWD/dist/bin/issuemd.js" "$@"; }
 issuemd --version
 ```
 
-Copy the repository’s demo ledger to a temporary directory. The preview moves issue `3` from `Partially Resolved` to `Fixed`, promotes the acceptance criterion to the closed table, and retains the body in the appendix.
+Copy the repository’s demo ledger to a temporary directory. The preview shows issue `3` moving from `Partially Resolved` to `Fixed` with its criterion in the closed table and its body in the appendix. On macOS and Linux, this example also previews creating `issues.archive.md` for the closed record.
 
 ```bash
 demo=$(mktemp -d)
@@ -74,7 +74,7 @@ The closed list now shows issue `1` with status `Fixed` and acceptance criterion
 
 - Preview changes with `--dry-run` and apply the printed `next:` command (`nextCommand` in JSON). For one-shot inputs such as process substitution, follow the preview’s instructions to supply the same bytes again. If a preview is stale, the CLI exits `4`. Re-read the ledger and review a fresh preview. [Reviewed writes and concurrency](skills/issuemd/references/concurrency.md)
 - Write commands validate the proposed ledger before replacing it and preserve its UTF-8 byte order mark (BOM), line endings and file mode. Use `check --strict` to fail on blocking warnings as well as errors. [Diagnostics and exit codes](skills/issuemd/references/check-codes.md)
-- By default, `close` backs up an issue’s prose in a neighboring `<stem>.archive.md` so `reopen` can restore it. Track that file alongside the ledger in Git. On Windows, companion archives are read-only. Use `close --keep-body` to retain the body in the ledger’s appendix. [Closing issues](skills/issuemd/references/new-and-close.md) · [Archive and compaction workflows](skills/issuemd/references/compaction.md#the-archive-file)
+- Where archive writes are supported, `close` can store the closed record and its attachments in `<stem>.archive.md`. Track the companion file alongside the ledger when created. `close --keep-body` retains the original body in the appendix and can still write the companion file. On Windows, companion archives are read-only. [Closing issues](skills/issuemd/references/new-and-close.md) · [Closed records](skills/issuemd/references/compaction.md#closed-records)
 
 ## Documentation
 
