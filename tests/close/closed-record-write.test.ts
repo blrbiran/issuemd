@@ -144,16 +144,36 @@ test.skipIf(!archiveWrites)("an explicitly selected id that cannot migrate refus
   expect((await run(["compact", file, "--closed-records", "--ids", "9", "--dry-run"])).code).toBe(2);
 });
 
-test.skipIf(!archiveWrites)("a closed row that lost its pointer gets it back from the migration", async () => {
+test.skipIf(!archiveWrites)("reopen and a later --drop-body close leave the old record as history, not a warning", async () => {
   const file = await ledgerWith(1);
   expect((await run(["close", file, "1"])).code).toBe(0);
-  const pointer = rowOf(file, "1");
-  writeFileSync(file, readFileSync(file, "utf8").replace(/ <!-- issuemd:archived kind=record [^>]+-->/u, ""));
-  expect((await run(["check", file, "--strict"])).code).not.toBe(0);
-  const preview = await json("compact", file, "--closed-records", "--dry-run");
-  expect((await run(["compact", file, "--closed-records", "--if-plan", preview.plan])).code).toBe(0);
-  expect(rowOf(file, "1")).toBe(pointer);
+  expect((await run(["reopen", file, "1"])).code).toBe(0);
+  expect((await run(["close", file, "1", "--criteria", "c2", "--drop-body"])).code).toBe(0);
+  expect(rowOf(file, "1")).not.toContain("kind=record");
   await strictClean(file);
+  expect((await run(["compact", file, "--closed-records", "--dry-run"])).stdout).toContain("(no changes)");
+  expect((await run(["show", file, "1"])).stdout).not.toContain("more 1");
+});
+
+test.skipIf(!archiveWrites)("a legacy criteria move leaves a recorded row (and its pointer) alone", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const before = readFileSync(file);
+  const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).toContain("(no changes)");
+  expect(readFileSync(file)).toEqual(before);
+});
+
+test.skipIf(!archiveWrites)("show says a recorded id's history is unavailable when the archive is gone", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  renameSync(archiveOf(file), join(dirname(file), "held.md"));
+  const text = await run(["show", file, "1"]);
+  expect(text.stderr).toContain("closed record cannot be read (W278)");
+  const shown = await json("show", file, "1");
+  expect(shown.closeNotesComplete).toBe(false);
+  expect(shown.recordUnavailable).toContain("missing");
 });
 
 test.skipIf(!archiveWrites)("sync --archive-lost records a lost record; reopen then rebuilds a skeleton", async () => {

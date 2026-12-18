@@ -23,9 +23,7 @@ issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, 
 # Run that next: command.
 ```
 
-- `close` keeps any body it cannot reconstruct in `<stem>.archive.md` (commit it with the ledger), or inline when that platform cannot write the archive. `reopen` restores it.
-- The closed row then carries one hidden `kind=record` pointer and 附录 holds nothing for that id: the backup, criteria record and later `close --note` reviews live in the archive record. `show` reads them as before.
-- Previews summarize archive frames; `--archive-patch` shows the full diff.
+- `close` files the body backup, criteria record and later notes in `<stem>.archive.md` (commit it with the ledger) behind one hidden row pointer; inline where the archive cannot be written. `show`/`reopen` read them.
 - W290: review the list omitted from criteria before closing; `--keep-body` does not fix the closed row.
 - No criteria in the body: exit `2`. Pass `--criteria TEXT` (the default closed status applies; add `--status` for another), or use `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
 - `--note` on an open issue closes it: choose a closed `--status`. To only record a review, use `body --append`.

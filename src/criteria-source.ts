@@ -228,6 +228,8 @@ export function planCriteriaMove(
   if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
     return { error: `#${id} shares closed row L${row.line} with other ids; split it first (issuemd split ${LEDGER} ${id})`, code: 2 };
   }
+  // #385: a closed record already files the criteria items; the cell keeps its pointer, untouched.
+  if (row.record && !keepCell) return { unchanged: true };
   const moved = archivedCriteriaPointers(ledger).get(id);
   if (moved && moved.length > 1) {
     return { error: `#${id} has ${moved.length} criteria pointers (${moved.map(({ line }) => `L${line}`).join(", ")}); keep the one naming its frame by hand (W278)`, code: 3 };

@@ -85,15 +85,6 @@ test.skipIf(!archiveWrites)("W278: a missing, foreign or non-canonical record an
   expect(missing.code).not.toBe(0);
 });
 
-test.skipIf(!archiveWrites)("W278 when a closed row lost its record pointer while the archive still holds the record", async () => {
-  const file = await closedWithBackup();
-  recordize(file);
-  writeFileSync(file, readFileSync(file, "utf8").replace(/ <!-- issuemd:archived kind=record [^>]+-->/u, ""));
-  const { code, report } = await check(file, "--strict");
-  expect(w278(report).map((w: any) => w.message).join("\n")).toContain("has no record pointer");
-  expect(code).not.toBe(0);
-});
-
 test.skipIf(!archiveWrites)("--verify-commits does not read the record digest as a commit", async () => {
   const file = await closedWithBackup();
   recordize(file);

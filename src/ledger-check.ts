@@ -37,7 +37,7 @@ import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
-import { hasLegacyClosedAttachments, parseRecordPayload, singleRecordRow } from "./closed-record.js";
+import { parseRecordPayload, singleRecordRow } from "./closed-record.js";
 import { maskRecordPointers } from "./record-pointer.js";
 export { STATUS_CLASSES };
 /** Priorities `new` accepts and `check` knows; "" means "not prioritised". */
@@ -1057,16 +1057,9 @@ function checkRecordFrames(
   const { warnings } = ledger;
   const name = archive.name ?? "the archive file";
   const recorded = ledger.rows.closed.filter((row) => row.record && singleRecordRow(row));
-  const newest = new Map<string, FrameHeader>();
-  for (const frame of facts?.frames ?? []) if (frame.kind === "record") newest.set(frame.key, frame);
-  for (const row of ledger.rows.closed) {
-    if (row.record || !singleRecordRow(row)) continue;
-    const id = idText(row.ids[0]!);
-    if (!newest.has(id) || hasLegacyClosedAttachments(ledger, id)) continue;
-    warnings.push({ code: "W278", id, line: row.line,
-      message: `#${id}'s closed row has no record pointer, but ${name} holds a record for it; its archived body, criteria and close notes read as missing. ` +
-        `Restore the pointer with: issuemd compact ${LEDGER} --closed-records --ids ${id} --dry-run` });
-  }
+  // A closed row without a pointer is not flagged even when the archive has
+  // an older record for its id: reopen and a later close leave exactly that
+  // (the record is history of the earlier closure; review 2026-12-18).
   for (const row of recorded) {
     const id = row.record!.id;
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });

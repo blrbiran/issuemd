@@ -81,23 +81,6 @@ export function memberLines(id: string, members: readonly RecordMember[]): { poi
 /** A record belongs to a closed row of exactly one id (ranges and shared rows keep the legacy form). */
 export const singleRecordRow = (row: Pick<LedgerRow, "ids">) => row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
 
-const legacyOwners = new WeakMap<readonly string[], Set<string>>();
-
-/** Whether `id` still has anything in 附录 in the legacy form: pointers, close notes, a kept body or a criteria items record. */
-export function hasLegacyClosedAttachments(ledger: Ledger, id: string): boolean {
-  let owners = legacyOwners.get(ledger.lines);
-  if (!owners) {
-    owners = new Set<string>();
-    for (const pointer of archivedPointers(ledger)) owners.add(pointer.id);
-    const notes = inventoryCloseNotes(ledger);
-    for (const note of notes.notes) owners.add(note.id);
-    for (const pointer of notes.pointers) owners.add(pointer.id);
-    for (const kept of archiveInventory(ledger).archives) owners.add(kept.id);
-    for (const record of inventoryCriteriaItemsRecords(ledger).records) owners.add(record.id);
-    legacyOwners.set(ledger.lines, owners);
-  }
-  return owners.has(id);
-}
 
 // ---- collapse and expand --------------------------------------------------
 

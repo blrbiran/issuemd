@@ -598,16 +598,42 @@ function cmdCounts(rest: string[], v: Values): CliResult {
  * expanded into 附录 pointers in memory, so every reader below stays as it is.
  * The bytes (and the snapshot) remain the file's.
  */
-function withRecordsExpanded(document: LedgerDocument, file: string): LedgerDocument {
+function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, string>): LedgerDocument {
   if (file === "-" || !hasRecords(document.parsed())) return document;
   const ledger = document.parsed();
-  const members = recordMembers(ledger, archiveForCheck(file, false));
+  const read = archiveForCheck(file, false);
+  const members = recordMembers(ledger, read);
+  // A record that cannot be read is never shown as an empty history.
+  for (const row of ledger.rows.closed) {
+    if (!row.record || members.has(row.record.id)) continue;
+    unreadable?.set(row.record.id, read?.problem ?? (read?.parsed ? `its record frame ${row.record.sha16} is missing or damaged` : `'${archiveNameOf(file)}' is missing`));
+  }
   if (members.size === 0) return document;
   const lines = expandRecords(ledger.lines, members);
   return ledgerDocument(document.raw, lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
 }
 
+/**
+ * `show`, saying so when the issue's closed record (#385) cannot be read:
+ * its body backup, criteria record and close notes are then unknown, never
+ * an empty history (stderr warning; JSON `recordUnavailable`, notes incomplete).
+ */
 function cmdShow(rest: string[], v: Values): CliResult {
+  const unreadable = new Map<string, string>();
+  const result = showIssue(rest, v, unreadable);
+  const why = rest[1] === undefined ? undefined : unreadable.get(rest[1]);
+  if (why === undefined || result.code !== 0) return result;
+  const warning = `warning: #${rest[1]}'s closed record cannot be read (W278): ${why}; its body backup, criteria record and close notes are unavailable — restore the archive file (for example from git)\n`;
+  if (!v.json) return { ...result, stderr: warning + result.stderr };
+  try {
+    const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, closeNotesComplete: false, recordUnavailable: why }, "pretty") };
+  } catch {
+    return { ...result, stderr: warning + result.stderr };
+  }
+}
+
+function showIssue(rest: string[], v: Values, unreadable: Map<string, string>): CliResult {
   const file = rest[0];
   const id = rest[1];
   if (file == null || id == null || rest.length !== 2) {
@@ -629,7 +655,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  const loaded = withRecordsExpanded(opened, file);
+  const loaded = withRecordsExpanded(opened, file, unreadable);
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;

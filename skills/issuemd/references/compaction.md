@@ -165,8 +165,8 @@ When order cannot be proven (`may be newer`), the block stays. A mixed stamped/u
 
 A default `close` files everything a closed issue leaves behind (body backup, criteria items record, close notes) as one `kind=record` frame in `<stem>.archive.md`, and the closed row's criteria cell ends with one hidden `<!-- issuemd:archived kind=record key=ID sha256=… -->`. 附录 keeps nothing for that id. `show`, `list --with-body`, `reopen` and `expunge` read through the record; `close FILE ID --note` adds a note and files a new record.
 
-- Older ledgers: `issuemd compact FILE --closed-records --dry-run`, then run its printed `next:`. `--ids LIST` limits it. Ids that cannot take a record (damaged note history, duplicate pointers, a merge-pointer cell, …) are skipped and listed; with `--ids` they refuse the run. Running it again prints `(no changes)`. It also puts back a row pointer that was deleted while the archive still holds the record.
-- Upgrade every writer first: an older issuemd does not see records. `check` reports W278 for a missing, duplicated or unreadable record, or a closed row that lost its pointer.
+- Older ledgers: `issuemd compact FILE --closed-records --dry-run`, then run its printed `next:`. `--ids LIST` limits it. Ids that cannot take a record (damaged note history, duplicate pointers, a merge-pointer cell, …) are skipped and listed; with `--ids` they refuse the run. Running it again prints `(no changes)`.
+- Upgrade every writer first: an older issuemd does not see records, and one that rewrites the criteria cell drops the pointer. `check` reports W278 for a missing, duplicated or unreadable record; `show` warns instead of showing an empty history. `--criteria-to-archive` leaves a recorded row as it is.
 - Windows (no archive writes) expands a record back to the 附录 form when it writes that id.
 - If the archive file is lost for good, `sync FILE --archive-lost` turns the row pointer into a `kind=record` lost-record line.
 
