@@ -12,7 +12,7 @@ import {
 import { hasRecords, recordCriteria, singleRecordRow } from "../../closed-record.js";
 import { idText } from "../../issue-id.js";
 import { planOnLegacyForm } from "../record-source.js";
-import { appendixIntroEnd } from "../../stray-appendix.js";
+import { appendixTopAnchor } from "../../stray-appendix.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import { joinDocument } from "../../io.js";
 import { closedCriteriaEvidence, criteriaEvidenceReader, criteriaRecordLanded } from "../criteria-record.js";
@@ -165,12 +165,12 @@ function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acc
   }
   const fresh = parseLedger(lines.join("\n"));
   const target = archiveInventory(fresh).appendices[0];
-  const at = target ? appendixIntroEnd(fresh) ?? target.line_start : appendix?.line_start;
+  const at = target ? appendixTopAnchor(fresh, target.line_start) : appendix?.line_start;
   if (at != null) {
     lines = insertBlock(lines, at + 1, frames);
   } else {
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
-    lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
+    lines = [...lines, "", "## 附录", APPENDIX_AUTO, "", ...frames];
   }
   return {
     change: { candidate: lines },

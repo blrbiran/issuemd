@@ -16,7 +16,7 @@ import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 export { statusBlockLines } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
-import { appendixIntroEnd } from "./stray-appendix.js";
+import { appendixTopAnchor } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
 import { LEDGER, shellQuote } from "./cli-text.js";
 import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
@@ -248,7 +248,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   // 1-indexed: the block starts after `anchor`, at the first non-blank line.
   // Below the appendix's intro prose (round 40 fix wave): a block put above
   // the intro would leave the intro as stray text after it (W284).
-  const anchor = appendixIntroEnd(ledger) ?? (lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start);
+  const anchor = appendixTopAnchor(ledger, appendix.line_start);
   let first = anchor + 1;
   while (first <= appendix.line_end && lines[first - 1]!.trim() === "") first++;
   const pointerLines = new Set(pointers.map(({ line }) => line));

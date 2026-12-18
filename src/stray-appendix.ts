@@ -151,6 +151,16 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
   return end;
 }
 
+/**
+ * The line a managed block goes after at the top of the one 附录: its intro
+ * prose, else the auto marker right under the heading, else the heading. The
+ * one rule every writer shares, so nothing it writes leaves the marker or the
+ * intro below a block (W284).
+ */
+export function appendixTopAnchor(ledger: ReturnType<typeof parseLedger>, appendixLine: number): number {
+  return appendixIntroEnd(ledger) ?? (ledger.lines[appendixLine] === APPENDIX_AUTO ? appendixLine + 1 : appendixLine);
+}
+
 /** Each consumer supplies increasing physical lines; appendix sections are
  * disjoint and already in document order. */
 function orderedAppendixLookup(appendices: ReturnType<typeof archiveInventory>["appendices"]) {

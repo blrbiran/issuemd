@@ -21,7 +21,7 @@ import {
 } from "./ledger-edit.js";
 import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
-import { appendixIntroEnd } from "./stray-appendix.js";
+import { appendixTopAnchor } from "./stray-appendix.js";
 import { reopenSkeletonBody, sameReopenPayload } from "./reopen-skeleton.js";
 import { LEDGER, shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
@@ -113,8 +113,9 @@ export function insertNoteFrames(lines: string[], ledger: ReturnType<typeof pars
   // frame and reported as stray (W284). Damaged history keeps the old place.
   // Round 42 A4: add a blank only where none is adjacent already; two closes
   // in a row must leave exactly one blank line between their frame groups.
-  const intro = inventory.problems.length === 0 ? appendixIntroEnd(ledger) : undefined;
-  return insertBlock(lines, (intro ?? appendixLine) + 1, frames);
+  const anchor = inventory.problems.length === 0 ? appendixTopAnchor(ledger, appendixLine)
+    : ledger.lines[appendixLine] === APPENDIX_AUTO ? appendixLine + 1 : appendixLine;
+  return insertBlock(lines, anchor + 1, frames);
 }
 
 export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines: string[], finalNewline: boolean, id: string, frames: string[]): string[] | CliResult {
@@ -130,7 +131,9 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
     return insertNoteFrames(lines, view, appendix.line_start, id, frames);
   }
   if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-  return [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
+  // The auto marker sits right under the heading, as every other writer puts
+  // it; after the frames it would be text that belongs to no block (W284).
+  return [...lines, "", "## 附录", APPENDIX_AUTO, "", ...frames];
 }
 
 export function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {

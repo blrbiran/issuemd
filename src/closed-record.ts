@@ -26,7 +26,7 @@ import { idText } from "./issue-id.js";
 import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
 import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, type LedgerRow } from "./ledger.js";
 import { recordPointerText, withRecordPointer } from "./record-pointer.js";
-import { appendixIntroEnd } from "./stray-appendix.js";
+import { appendixTopAnchor } from "./stray-appendix.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -245,7 +245,7 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
     while (last > 0 && lines[last - 1] === "") last--;
     return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, ...added]);
   }
-  const anchor = appendixIntroEnd(ledger) ?? (lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start);
+  const anchor = appendixTopAnchor(ledger, appendix.line_start);
   const next = lines[anchor];
   return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : [...added]);
 }
