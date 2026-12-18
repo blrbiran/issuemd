@@ -310,7 +310,7 @@ test("restoring by name yields when the stamp already sits elsewhere", async () 
 
 test("stamp text in a fence or comment is neither a stamp nor stripped", async () => {
   const path = await ledgerFile(STAMPED_BODY);
-  const quoted = `\n\`\`\`\n**x**：q <!-- issuemd:seq 7 2026-11-07 -->\n\`\`\`\n\n<!--\n**y**：q <!-- issuemd:seq 8 2026-11-08 -->\n`;
+  const quoted = `\n\`\`\`\n**x**：q <!-- issuemd:seq 7 2026-11-07 -->\n\`\`\`\n\n<!--\n**y**：q <!-- issuemd:seq 8 2026-11-08 -->\n-->\n`;
   const edited = `${(await bodyOnly(path)).trimEnd()}\n${quoted}`;
   const result = await replace(path, edited, "--json");
   expect(result.code).toBe(0);

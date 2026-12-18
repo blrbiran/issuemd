@@ -34,7 +34,7 @@ import {
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
-import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
+import { criteriaAliasWriteHint, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
@@ -431,8 +431,6 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
       if (result.code === 0) {
         const aliasHint = criteriaAliasWriteHint(file, lines, idText, dryRun);
         if (aliasHint) warnings.push(aliasHint);
-        const duplicate = introducedDuplicateNote(committed.meta?.warnings, idText);
-        if (duplicate) warnings.push(duplicate);
       }
       const withWarnings = result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
       return withStampCounts(withBodyBudget(withWarnings, loaded, idText, budgetCandidate,

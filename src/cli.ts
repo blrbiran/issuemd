@@ -24,6 +24,7 @@ import { parseErrorAdvice, unsupportedOptionAdvice } from "./cli-arg-advice.js";
 import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
 import { targetBeforeInput } from "./cli-target.js";
+import { shownAfterWrite } from "./diagnostic-classes.js";
 import { ledgerArgument, renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep, shellQuote } from "./cli-text.js";
 import { parseId } from "./issue-id.js";
 import { parseArgs } from "node:util";
@@ -363,7 +364,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     return stdout === out.stdout && stderr === out.stderr && meta === out.meta && !chunks ? out
       : { ...out, stdout, stderr, ...(meta ? { meta } : {}), ...(chunks ? { stdoutChunks: chunks } : {}) };
   };
-  if (!values.json) return rendered(withRetrySnapshot(result));
+  if (!values.json) return rendered(withRetrySnapshot(isWrite ? withContentWarnings(result) : result));
   if (!isWrite && !acceptsJson(head)) return rendered(result);
   return rendered(renderEnvelope(head, result, isWrite ? "write" : "read", envelopeId(head, positionals[2])), true);
 }
@@ -383,4 +384,17 @@ function repeatedOption(tokens: readonly { kind: string; name?: string; value?: 
     if (values.length > 1) return { name: token.name, values };
   }
   return undefined;
+}
+
+/**
+ * A text-mode write says which content warnings it leaves (Q2′): the JSON
+ * receipt carries every introduced warning; text shows the ones that fail
+ * `--strict` but do not stop the write (at most five, then a count).
+ */
+function withContentWarnings(result: BinResult): BinResult {
+  const shown = result.code === 0 ? (result.meta?.warnings ?? []).filter(shownAfterWrite) : [];
+  if (shown.length === 0) return result;
+  const lines = shown.slice(0, 5).map((warning) => `warning: ${warning.code} L${warning.line}: ${warning.message}\n`);
+  if (shown.length > 5) lines.push(`warning: … ${shown.length - 5} more (see --json)\n`);
+  return { ...result, stderr: result.stderr + lines.join("") };
 }

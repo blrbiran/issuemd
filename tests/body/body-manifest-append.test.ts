@@ -91,8 +91,9 @@ test.skipIf(skipOnWin32(WIN32.manifest))("append refuses ambiguous range owners 
   const original = canonical;
   const normal = write(original);
   const html = await run([...batch(normal, manifest({ id: "2", file: write(`${review("甲")}\n<pre>\n`) })), "--dry-run"]);
-  expect(html.code).toBe(3);
-  expect(html.stderr).toContain("close the HTML block");
+  // The item's own input is refused first, like any body input (#400).
+  expect(html.code).toBe(2);
+  expect(html.stderr).toContain("unclosed HTML");
   expect(read(normal)).toBe(original);
   const overlapping = original.replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |", "| 2–3 | 决定不改 | | 疑似重复属主 | 无 |");
   expect(overlapping).not.toBe(original);

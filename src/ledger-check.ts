@@ -13,6 +13,7 @@ import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRe
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
 import { LEDGER } from "./cli-text.js";
+import { isAdvisoryWarning, WARNING_CODES } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archivePruneFacts } from "./ledger.js";
 import { keptReservationLosses } from "./drop.js";
@@ -46,8 +47,9 @@ export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
  * Advisory warnings: they have a mechanical exit (or are guarded by close /
  * prune) and must not make a long-lived ledger permanently fail `--strict`.
  */
-export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W274", "W275", "W279", "W282", "W283", "W285", "W286", "W287", "W288"]);
-export const isAdvisoryWarning = (code: string): boolean => STRICT_EXEMPT_WARNINGS.has(code);
+// The advisory set is a projection of the one registry (diagnostic-classes.ts).
+export const STRICT_EXEMPT_WARNINGS: ReadonlySet<string> = new Set(WARNING_CODES.filter(isAdvisoryWarning));
+export { isAdvisoryWarning };
 type Ledger = ReturnType<typeof parseLedger>;
 type Options = {
   strict?: boolean;

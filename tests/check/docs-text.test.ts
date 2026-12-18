@@ -92,7 +92,7 @@ test("#257: --drop-criteria prints one criteria receipt, not a second block rece
   const path = await withTwoCriteria();
   const result = await run(["body", path, "2", "--body-file", input("**现象**：z\n"), "--drop-criteria", "--dry-run"]);
   expect(result.code).toBe(0);
-  const receipts = result.stderr.split("\n").filter((line) => !line.startsWith("body blocks:") && /验收判据|criteria items/.test(line));
+  const receipts = result.stderr.split("\n").filter((line) => !line.startsWith("body blocks:") && !line.startsWith("warning: ") && /验收判据|criteria items/.test(line));
   expect(receipts).toHaveLength(1);
   expect(receipts[0]).toContain("removed 2 of 2 criteria items");
   expect(receipts[0]).toContain("**验收判据**");

@@ -1505,7 +1505,7 @@ describe("review9: adopt gaps that made it refuse its own output", () => {
 test("reopen refuses a summary another open issue already has, like new/rename", async () => {
   const path = file();
   expect((await run(["new", path, "--title", "缓存失效", "--body-file", body("**验收判据**：x\n")])).code).toBe(0);
-  expect((await run(["close", path, "1", "--status", "并入", "--no-criteria", "--drop-body"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "撤回", "--no-criteria", "--drop-body"])).code).toBe(0);
   expect((await run(["new", path, "--title", "缓存失效"])).code).toBe(0);
   const before = text(path);
   const refused = await run(["reopen", path, "1"]);

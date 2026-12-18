@@ -28,7 +28,7 @@ import { criteriaReplacementPreview } from "../../ledger-edit.js";
 import { criteriaCutNote, receiptIds } from "../../cli-format.js";
 import { reconcileStamps, visibleStamp, type StampCounts, stampCountsLine } from "../../round-stamps.js";
 import {
-  criteriaAliasWriteHint, criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, introducedDuplicateNote, shownItems, stampWrittenRound,
+  criteriaAliasWriteHint, criteriaChangedJson, criteriaChangedLine, criteriaLoss, criteriaLossDiagnostic, criteriaLossLine, shownItems, stampWrittenRound,
   withBodyBudget, withStampCounts, normaliseBody, needsFullToken,
 } from "../text.js";
 import type { Planner } from "../types.js";
@@ -550,7 +550,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       // A preview says what the write would say (round 40 §8, #262).
       const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
       const relabelNote = relabeled ? `note: renamed **${relabeled.from}** to **${relabeled.to}** (already used in #${idText})\n` : "";
-      const notes = `${relabelNote}${aliasHint}${continuation}${introducedDuplicateNote(result.meta?.warnings, idText)}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}${stopNote}`;
+      const notes = `${relabelNote}${aliasHint}${continuation}${blockDelta}${changedNotice}${dropReceipt ? `${dropReceipt}\n` : ""}${duplicateNotice}${roundNote}${stopNote}`;
       const extra = {
         ...(blockChange ? { blocks: blockChange } : {}),
         ...(criteriaChanged.length > 0 ? { criteriaChanged } : {}),

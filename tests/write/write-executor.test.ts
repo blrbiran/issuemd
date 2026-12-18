@@ -107,6 +107,8 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     ? text.replace(/^warning: #\d+[a-z]? loses text in \*\*验收判据\*\* \(emptied\)\n/gm, "")
       .replace(/(removed \d+ of \d+ criteria items) with \*\*验收判据\*\* \(\d+ lines, \d+ bytes\)/g, "$1") : text)
     .replace("the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)", "the destination relative to the ledger's directory")
+    // Q2′ (2026-12-18): a text-mode write names the content warnings it leaves; the base printed W206 only.
+    .replace(/^warning: W(?!206)\d{3} L\d+: [^\n]*\n/gmu, "")
     // #385: compact's usage names the --closed-records mode on a second line.
     .replace(/\n {16}or: issuemd compact FILE --closed-records [^\n]*/u, "")
     .replace(/Close it first: issuemd close [^\n]+ --status S(?=; nothing written)/g, "Choose the appropriate closed status and preview closing it (see issuemd close --help)")

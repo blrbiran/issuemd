@@ -11,7 +11,7 @@ import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleSt
 import { clip, LEDGER, shortenNote } from "../cli-text.js";
 import { bodyVocabulary, criteriaLabelName } from "../body-vocabulary.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
-import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
+import { effectiveLimits, htmlBlockLines, parseLedger, type Diagnostic } from "../ledger.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";
 import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
@@ -48,6 +48,13 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   return "problem" in body ? err(`issuemd ${verb}: ${body.message}\n`, 2) : body;
 }
 
+/** Would a heading written after `lines` be hidden by a comment or raw HTML block still open at their end? */
+export function endsInsideHtml(lines: readonly string[]): boolean {
+  const seam = [...lines, "", "### next visible heading"];
+  const fenced = fencedLines(seam, true);
+  return bodyVisibility(seam, fenced).hidden.at(-1) === true || htmlBlockLines(seam, fenced).at(-1) === true;
+}
+
 function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyntaxProblem {
   const invalid = (message: string): BodySyntaxProblem => ({ problem: "invalid", message });
   // A UTF-8 BOM is an encoding marker, not body text. Left in place it ends
@@ -64,6 +71,12 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
   // heading written after the body would be fenced (either fence reading).
   if (fencedAfter(lines, "## 附录")) {
     return invalid(`${where} ends inside an unclosed code fence`);
+  }
+  // The same for an HTML comment or raw HTML block (#400): `<pre>`,
+  // `<script>`, `<!--`, `<![CDATA[`, `<?…` left open hide every heading after
+  // the body, `## 附录` included. The manifest seams use the same reading.
+  if (endsInsideHtml(lines)) {
+    return invalid(`${where} ends inside an unclosed HTML comment or block (<!--, <pre>, <script>, <style>, <textarea>, <![CDATA[, <?…); close it, or put the example in a code fence`);
   }
   // The most common slip: piping `show --json` body.text (which includes the
   // heading) straight back. The gate would only say E105/E106.
@@ -89,11 +102,6 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
     return invalid(`${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue`);
   }
   return { lines, firstInputLine: first + 1 };
-}
-
-export function introducedDuplicateNote(warnings: Diagnostic[] | undefined, id: string): string {
-  return (warnings ?? []).filter((warning) => warning.code === "W206" && warning.id === id)
-    .map((warning) => `warning: W206 L${warning.line}: ${warning.message}\n`).join("");
 }
 
 export function criteriaAliasWriteHint(file: string, lines: string[], id: string, pending: boolean): string {

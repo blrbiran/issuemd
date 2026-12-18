@@ -6,6 +6,7 @@
  * publication order and receipts. Only policies that declare a bounded replan
  * may restart after a race before publication.
  */
+import { unprovenMarkers } from "./marker-provenance.js";
 import { writeFileSync } from "node:fs";
 import {
   gateCandidate, hardLinkNote, lockedLedgerChange, lockedWrite, lockLost,
@@ -192,6 +193,8 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     if (token == null) misconfigured("an ungated preview needs a plan token");
     return finish(ungatedPreview(file, loaded, candidate, token, plan.ungatedPreview));
   }
+  const forged = unprovenMarkers(snap, candidate, plan.frames);
+  if (forged) return finish(forged);
   const gate = plan.receiptFacts ? { ...plan.gate, ...renderCellReceipt(plan.receiptFacts), ...(plan.receiptFacts.verb === "priority" ? { neutralSectionClaims: true as const } : {}) } : plan.gate;
   const report = gatesApply != null && dryRun ? { report: `${gate.report ?? ""}plan: ${gatesApply}\n` } : {};
   const options = guardedRetirementOptions(context, snap.source, { ...gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}),

@@ -104,8 +104,11 @@ test.skipIf(!archiveWrites)("item 2: body --body-file that keeps the marker but 
     expect(result.stderr).toContain("--from-archive");
     expect(read(f.path)).toBe(f.text);
   }
+  // Allowing the drop does not allow a marker without its label (W278, refused since Q2′).
   const allowed = await run(["body", f.path, "2", "--body-file", body, "--allow-archived-drop"]);
-  expect(allowed.code).toBe(0);
+  expect(allowed.code).toBe(3);
+  expect(allowed.stderr).toContain("W278");
+  expect(read(f.path)).toBe(f.text);
 });
 
 test.skipIf(!archiveWrites)("item 2: check reports W278 for an evidence marker whose label line is gone", async () => {

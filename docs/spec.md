@@ -319,6 +319,8 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 
 ### 6.2 warnings
 
+**诊断分类（2026-12-18，Q2′）**：每个码在 `src/diagnostic-classes.ts` 里登记一个类别，`--strict`、写入门禁与写入的文本输出都从这里推出：`error`（台账读不成台账）、`integrity`（受管结构坏了：并入行无目标、未闭合注释/围栏、重复附录、无标签或重复的指针、关闭复核历史歧义等）、`content`（正文未完成或不规范：缺判据、判据切分可疑、游离附录文字 W284 等）、`advisory`（不影响 `--strict`，即原 advisory 集合，成员不变）、`write-only`（W211/W276/W280，只由写入报告）。写入**新增** `integrity` 警告时拒绝（exit 3，`refusing to write; the change would introduce N structural problem(s)`，按 `(code, id)` 计数：只因行号或消息里的数字变化不算新增）；新增 `content` 警告照常写入，文本模式在回执后逐条打印 `warning: CODE Lnn: message`（至多 5 条；W289 与 W212 不打印）。诊断的身份不含消息里的行号，`--json` 的 `warnings` 不再因为行号平移把旧问题报成新问题。写入新增的 evidence/section 归档标记必须指向本次写入追加的帧或归档里已有的帧，否则 exit 3（正文输入不能伪造指针；围栏、注释、raw HTML 里的标记只是文字）。正文输入以未闭合的 HTML 注释或 raw HTML 块结尾时 exit 2，与未闭合围栏同口径。
+
 | 码 | 规则 |
 |---|---|
 | W201 | 单条正文或归档 payload 超过生效阈值。默认 20 KiB（20,480 UTF-8 字节）或 300 行。消息列出实测值及超限维度。按 LF 计量正文，排除标题及归档封装。手写附录内容不计。**advisory，不参与 `--strict`**。只有可验证的外移候选能改善至少一项超限量且不加重另一项时，才建议 `body FILE ID --to-archive --keep-latest 1 --dry-run`。该候选仍超限时给出预计余量。无法给出有效的外移预演时，写入及 `check`（读取台账文件的开放正文）提示先保留原始证据，再用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。 |

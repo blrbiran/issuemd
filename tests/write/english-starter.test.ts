@@ -50,7 +50,8 @@ test("an incomplete English declaration cannot fall back to writable legacy defa
 test("an English Merged row has the same dangling-target guard as a legacy merge", async () => {
   const path = fixture();
   await cli("new", path, "--title", "Duplicate export issue");
-  await cli("close", path, "1", "--status", "Merged", "--criteria", "Merged into #99", "--drop-body");
-  const result = JSON.parse((await cli("check", path, "--json")).stdout);
-  expect(result.warnings).toContainEqual(expect.objectContaining({ code: "W210", id: "1" }));
+  // Since Q2′ (2026-12-18) the guard refuses the write itself: a merge row's target must exist.
+  const refused = await run(["close", path, "1", "--status", "Merged", "--criteria", "Merged into #99", "--drop-body"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("W210");
 });

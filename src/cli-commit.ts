@@ -13,7 +13,8 @@ import { ManifestError } from "./body-manifest.js";
 import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
 
 import { structuralView, parseLedger, Diagnostic } from "./ledger.js";
-import { diagnosticsBeyond } from "./diagnostic-key.js";
+import { refusedWhenIntroduced } from "./diagnostic-classes.js";
+import { diagnosticsBeyond, growingDiagnostics } from "./diagnostic-key.js";
 import { checkLedger, checkLedgerWithIndex, checkParsedLedger, CheckScope } from "./ledger-check.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
@@ -420,6 +421,22 @@ function gateCandidateIn(
     return err(
       `issuemd: refusing to write; the change would introduce ${refused.length} error(s):\n` +
         formatDiagnostics(refused) + "\n",
+      3,
+    );
+  }
+  // A write must not break managed structure it found intact (Q2′): the
+  // integrity warnings it would introduce refuse it like errors do.
+  // Counted per code and id, not by message: a message that quotes numbers
+  // (a highest id, a byte count) changes when the write moves them, and that
+  // is the same problem, not a new one (2026-12-18 review of the gate design).
+  const broken = growingDiagnostics(checked.warnings.filter(refusedWhenIntroduced), sourceWarnings.filter(refusedWhenIntroduced));
+  if (broken.length > 0) {
+    const merge = broken.some(({ code }) => code === "W210")
+      ? `a 并入 row names its target in its criteria cell: give it with --criteria "并入 #N" (issuemd close ${LEDGER} ID --status 并入 --criteria "并入 #N")\n`
+      : "";
+    return err(
+      `issuemd: refusing to write; the change would introduce ${broken.length} structural problem(s):\n` +
+        formatDiagnostics(broken) + "\n" + merge,
       3,
     );
   }
