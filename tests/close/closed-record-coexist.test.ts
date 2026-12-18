@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-record-coexist-"), "ledger.md", starter);
@@ -99,4 +99,14 @@ test.skipIf(!archiveWrites)("a note that does not collide merges with its key un
   expect((await run(["compact", file, "--closed-records", "--if-plan", preview.plan])).code).toBe(0);
   expect((await run(["check", file, "--strict"])).code).toBe(0);
   expect(await noteKeys(file)).toEqual([["1.1", "first", null], ["1.2", "second", null]]);
+});
+
+test.skipIf(!archiveWrites)("expunging a recorded issue leaves its record as history, not an orphan (W279)", async () => {
+  const file = await recorded();
+  const to = join(dirname(file), "closed.md");
+  const preview = await run(["expunge", file, "1", "--to", to, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect((await run(["expunge", file, "1", "--to", to, "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
+  const report = await json("check", file);
+  expect(report.warnings.filter((d: any) => d.code === "W279")).toEqual([]);
 });

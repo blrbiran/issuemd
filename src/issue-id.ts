@@ -32,7 +32,7 @@ export function parseId(value: string): IdSpan | undefined {
 
 /** The canonical owner of an issue frame, including a close-note key's issue prefix. */
 export function frameIssueId(kind: string, key: string): ExactId | undefined {
-  if (kind === "body" || kind === "criteria" || kind === "evidence") return parseExactId(key);
+  if (kind === "body" || kind === "criteria" || kind === "evidence" || kind === "record") return parseExactId(key);
   if (kind !== "close-note") return undefined;
   const match = /^([^.]+)\.([1-9]\d*)$/.exec(key);
   return match && Number.isSafeInteger(Number(match[2])) ? parseExactId(match[1]!) : undefined;
