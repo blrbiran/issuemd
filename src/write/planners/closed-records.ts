@@ -6,7 +6,7 @@
  */
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
-import { collapseRecord, singleRecordRow } from "../../closed-record.js";
+import { collapseRecord, mergeRecord, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember, type Renumbered } from "../../closed-record.js";
 import { idText } from "../../issue-id.js";
 import type { FrameInput } from "../../archive-file.js";
 import { planBound } from "../text.js";
@@ -39,23 +39,33 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const frames: FrameInput[] = [];
   const migrated: string[] = [];
   const skipped: { id: string; reason: string }[] = [];
+  const renumbered: Renumbered[] = [];
+  // A record an older writer added attachments next to is merged with them.
+  const mixed = new Set(recordsWithLegacyAttachments(ledger));
+  const records = mixed.size > 0 ? recordMembers(ledger, archive, mixed) : new Map<string, RecordMember[]>();
   for (const row of rows) {
     const id = idText(row.ids[0]!);
-    if (row.record) continue;
-    const collapsed = collapseRecord(lines, id, date, verb, () => archive);
+    if (row.record && !mixed.has(id)) continue;
+    const members = records.get(id);
+    if (row.record && !members) { skipped.push({ id, reason: `its record cannot be read (see 'issuemd check')` }); continue; }
+    const collapsed: ReturnType<typeof mergeRecord> = members
+      ? mergeRecord(lines, id, members, date, verb, () => archive)
+      : (() => { const plain = collapseRecord(lines, id, date, verb, () => archive); return "skip" in plain ? plain : { ...plain, renumbered: [] }; })();
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
     lines = collapsed.lines;
     frames.push(...collapsed.frames);
     migrated.push(id);
+    renumbered.push(...collapsed.renumbered);
   }
   if (ids && skipped.length > 0) {
     return err(`${verb}: ${skipped.map(({ id, reason }) => `#${id}: ${reason}`).join("; ")}; nothing written\n`, 3);
   }
   const report = [
     ...(skipped.length > 0 ? [`skipped: ${skipped.map(({ id, reason }) => `#${id} (${reason})`).join("; ")}`] : []),
+    ...(renumbered.length > 0 ? [`renumbered close notes an older issuemd added: ${renumbered.map(({ id, from, to }) => `#${id} ${from} → ${to}`).join(", ")}`] : []),
   ].map((line) => `${line}\n`).join("");
-  const extra = { migrated, skipped };
+  const extra = { migrated, skipped, renumbered };
   if (migrated.length === 0) {
     const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: report, snapshotNote: true }, context, loaded, { kind: "if-plan", token });
     return { done: { ...none, meta: { ...none.meta!, plan: token, extra } } };

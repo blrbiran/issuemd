@@ -37,7 +37,7 @@ import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
-import { parseRecordPayload, singleRecordRow } from "./closed-record.js";
+import { mergeAdvice, parseRecordPayload, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
 import { maskRecordPointers } from "./record-pointer.js";
 export { STATUS_CLASSES };
 /** Priorities `new` accepts and `check` knows; "" means "not prioritised". */
@@ -1060,9 +1060,14 @@ function checkRecordFrames(
   // A closed row without a pointer is not flagged even when the archive has
   // an older record for its id: reopen and a later close leave exactly that
   // (the record is history of the earlier closure; review 2026-12-18).
+  const mixed = recorded.length > 0 ? new Set(recordsWithLegacyAttachments(ledger)) : new Set<string>();
   for (const row of recorded) {
     const id = row.record!.id;
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });
+    if (mixed.has(id)) {
+      w278(`#${id} has a closed record and also close notes or pointers in 附录; an older issuemd, which cannot see records, added them, ` +
+        `and writes on #${id} refuse until they are merged; ${mergeAdvice(id, LEDGER)}`);
+    }
     if (archive.missing) { w278(`#${id}'s closed record is in ${missing}`, missingFlag); continue; }
     if (!find || !facts) { w278(`#${id}'s closed record cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const found = find("record", id, row.record!.sha16);

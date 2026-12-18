@@ -126,7 +126,8 @@ export function collapseRecord(
   if (row.record) return { skip: `#${id} already has a record` };
   const frames: FrameInput[] = [];
   const notes = inventoryCloseNotes(ledger);
-  if (notes.problems.some((problem) => !problem.id || problem.id === id)) return { skip: `#${id}'s close note history needs repair (W273)` };
+  const damaged = notes.problems.find((problem) => !problem.id || problem.id === id);
+  if (damaged) return { skip: `#${id}'s close note history needs repair (W273 at L${damaged.line}: ${damaged.message})` };
   if (notes.pointers.some((pointer) => pointer.id === id && !pointer.labelled)) return { skip: `#${id} has an unlabelled close-note pointer (W278)` };
   if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
   if (notes.notes.some((note) => note.id === id)) {
@@ -243,6 +244,80 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
   const anchor = appendixIntroEnd(ledger) ?? (lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start);
   const next = lines[anchor];
   return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : [...added]);
+}
+
+// ---- an older writer's attachments next to a record -------------------------
+
+/**
+ * Recorded ids that also have record-kind attachments in 附录: inline close
+ * notes, close-note/body/criteria pointers or a criteria items record. Only
+ * an issuemd older than records (or a hand edit) writes them there, since
+ * every current writer plans on the expanded form and collapses again. A
+ * kept body is not a record member and does not count.
+ */
+export function recordsWithLegacyAttachments(ledger: Ledger): string[] {
+  const recorded = ledger.rows.closed
+    .filter((row) => row.record && singleRecordRow(row) && idText(row.ids[0]!) === row.record.id)
+    .map((row) => row.record!.id);
+  if (recorded.length === 0) return [];
+  const owners = new Set<string>(archivedPointers(ledger).map(({ id }) => id));
+  const notes = inventoryCloseNotes(ledger);
+  for (const { id } of [...notes.notes, ...notes.pointers]) owners.add(id);
+  for (const { id } of notes.problems) if (id) owners.add(id);
+  for (const { id } of inventoryCriteriaItemsRecords(ledger).records) owners.add(id);
+  return recorded.filter((id) => owners.has(id));
+}
+
+/** The merge command for an id `recordsWithLegacyAttachments` names. */
+export const mergeAdvice = (id: string, ledgerArgument: string) =>
+  `merge them into one record: issuemd compact ${ledgerArgument} --closed-records --ids ${id} --dry-run`;
+
+export type Renumbered = { id: string; from: string; to: string };
+
+/**
+ * An older writer numbers the close notes it adds without seeing the
+ * record's, so it reuses their keys. When any inline note of `id` does,
+ * every inline note of `id` takes, in file order, a key after all the keys
+ * the id holds otherwise (record, pointers, lost records); a `supersedes`
+ * naming an inline note follows it. Only the marker lines change.
+ */
+function renumberLaterNotes(source: readonly string[], id: string, members: readonly RecordMember[]): { lines: string[]; renumbered: Renumbered[] } | { skip: string } {
+  const inventory = inventoryCloseNotes(parse(source));
+  const damaged = inventory.problems.find((problem) => !problem.id || problem.id === id);
+  if (damaged) return { skip: `#${id}'s close note history needs repair (W273 at L${damaged.line}: ${damaged.message})` };
+  const inline = inventory.notes.filter((note) => note.id === id).sort((a, b) => a.line - b.line);
+  const held = [
+    ...members.filter(({ kind }) => kind === "close-note").map(({ key }) => key),
+    ...inventory.pointers.filter((pointer) => pointer.id === id).map(({ key }) => key),
+    ...inventory.lost.filter((lost) => lost.id === id).map(({ key }) => key),
+  ];
+  if (!inline.some((note) => held.includes(note.key))) return { lines: [...source], renumbered: [] };
+  let next = Math.max(0, ...held.map(sequence)) + 1;
+  const keys = new Map(inline.map((note) => [note.key, `${id}.${next++}`]));
+  const lines = [...source];
+  for (const note of inline) {
+    const at = note.line; // the marker sits directly under the heading
+    const marker = /^(<!-- issuemd:close-note:v1 key=)(\S+)((?: supersedes=(\S+))?)( lines=\d+ -->)$/u.exec(lines[at] ?? "");
+    if (!marker || marker[2] !== note.key) return { skip: `#${id}'s close note ${note.key} at L${note.line} cannot be renumbered` };
+    const supersedes = marker[4] ? ` supersedes=${keys.get(marker[4]) ?? marker[4]}` : "";
+    lines[at] = `${marker[1]}${keys.get(note.key)}${supersedes}${marker[5]}`;
+  }
+  return { lines, renumbered: inline.map((note) => ({ id, from: note.key, to: keys.get(note.key)! })) };
+}
+
+/**
+ * Merge recorded `id`'s record and the attachments an older writer left in
+ * 附录 into one fresh record: renumber reused close-note keys, expand the
+ * record, then collapse as a close would (same movers, same self-proof).
+ */
+export function mergeRecord(
+  source: readonly string[], id: string, members: readonly RecordMember[], date: string, verb: string, archive?: () => ArchiveRead | undefined,
+): (Collapsed & { renumbered: Renumbered[] }) | { skip: string } {
+  const renumbered = renumberLaterNotes(source, id, members);
+  if ("skip" in renumbered) return renumbered;
+  const collapsed = collapseRecord(expandRecords(renumbered.lines, new Map([[id, members]])), id, date, verb, archive);
+  if ("skip" in collapsed) return collapsed;
+  return { ...collapsed, renumbered: renumbered.renumbered };
 }
 
 /** Each recorded closed row's members, read from the archive; rows whose record cannot be read are left out (check reports them). */

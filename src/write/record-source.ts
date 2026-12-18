@@ -8,7 +8,7 @@
 import type { FrameInput } from "../archive-file.js";
 import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
-import { collapseRecord, expandRecords, recordMembers, singleRecordRow, type RecordMember } from "../closed-record.js";
+import { collapseRecord, expandRecords, mergeAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
 import { idText } from "../issue-id.js";
 import { parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
@@ -27,6 +27,11 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   const { ledger, loaded } = snap.source;
   const recorded = ledger.rows.closed.filter((row) => row.record && singleRecordRow(row) && wanted.has(idText(row.ids[0]!)));
   if (recorded.length === 0) return undefined;
+  const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
+  if (mixed) {
+    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in 附录 that an older issuemd added; ` +
+      `${mergeAdvice(mixed, LEDGER)}; nothing written\n`, 3);
+  }
   const read = snap.archive().archiveForCheck(false);
   const members = recordMembers(ledger, read, wanted);
   const unread = recorded.find((row) => !members.has(row.record!.id));
