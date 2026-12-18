@@ -141,17 +141,18 @@ issuemd close issues.md 3 --criteria-from-body --keep-body --dry-run</code></pre
           </figure>
           <figure>
             <figcaption>
-              <strong>Close preview excerpt</strong>
+              <strong>Close preview on macOS</strong>
               <a href="./assets/example-close-preview.txt">Full preview</a>
             </figcaption>
             <section class="code-panel" tabindex="0" aria-label="Diff and next command from the real close preview">
               <pre><code class="diff"><span>--- a/issues.md</span>
 <span>+++ b/issues.md</span>
 <span class="removed">-| 3 | Partially Resolved | P2 | Keep blank rows in CSV exports |</span>
-<span class="added">+| 3 | Fixed | P2 | Keep blank rows in CSV exports | A CSV export preserves three consecutive blank rows. |</span>
+<span class="added">+| 3 | Fixed | P2 | Keep blank rows in CSV exports | A CSV export preserves three consecutive blank rows. &lt;!-- issuemd:archived kind=record key=3 sha256=42e85da35c01e616 --&gt; |</span>
+<span>archive issues.archive.md (new file): append 2 frame(s); review the source text and frame hashes</span>
 <span>next: issuemd close issues.md 3 --criteria-from-body --keep-body --if-unchanged …</span></code></pre>
             </section>
-            <p>Issue #3 moves to the closed table as <code>Fixed</code>. Its acceptance criterion moves with it, and <code>--keep-body</code> keeps its original body in the appendix.</p>
+            <p>The closed row shows <code>Fixed</code> and the acceptance criterion. Its hidden pointer refers to the closed record in <code>issues.archive.md</code>. <code>--keep-body</code> keeps the original body in the ledger’s appendix. On Windows, the criteria record stays in the ledger.</p>
           </figure>
         </div>
         <p class="apply">To apply the change, run the <code>next:</code> command from your own preview in the same directory. Its token is specific to that file and operation. Then run <code>issuemd list issues.md --closed</code> and <code>issuemd check issues.md</code>. The closed list contains issue #3 and its criterion. The check exits <code>0</code> with a kept-body advisory.</p>
