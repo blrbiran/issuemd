@@ -1,6 +1,7 @@
 import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
+import { splitRecordCell } from "./record-pointer.js";
 
 /**
  * One archive frame as `check` needs it: identity and position only.
@@ -71,6 +72,12 @@ const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0$
 type ClaimScope = "check" | "reuse";
 
 function foldClaimLine(line: string, into: Set<string>, includeCloseNote = true): void {
+  // A closed row's record pointer sits inside its criteria cell (#385).
+  if (line.startsWith("|")) {
+    const { record } = splitRecordCell(line);
+    if (record) into.add(claimKey("record", record.id, record.sha16));
+    return;
+  }
   if (!line.startsWith("<!-- issuemd:archived ")) return;
   const marker = parseArchivedMarker(line);
   if (marker) into.add(claimKey(marker.kind, marker.id, marker.sha16));

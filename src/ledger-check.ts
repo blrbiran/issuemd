@@ -37,6 +37,8 @@ import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
+import { hasLegacyClosedAttachments, parseRecordPayload, singleRecordRow } from "./closed-record.js";
+import { maskRecordPointers } from "./record-pointer.js";
 export { STATUS_CLASSES };
 /** Priorities `new` accepts and `check` knows; "" means "not prioritised". */
 export const PRIORITIES: readonly string[] = ["P0", "P1", "P2", "P3", ""];
@@ -675,9 +677,11 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
     bodyOwners.push({ start: block.line, end: block.end, id });
   }
   let bodyOwnerIndex = 0;
-  ledger.lines.forEach((line, index) => {
+  ledger.lines.forEach((source, index) => {
     const lineNo = index + 1;
     if (!ledger.visible.has(lineNo)) return;
+    // A closed row's record pointer digest is tool data, not a commit (#385).
+    const line = closedLines.has(lineNo) ? maskRecordPointers(source) : source;
     // A lost-record line's sha prefix and section key are tool data (round 41 E3).
     if (isIssuemdMetadataLine(line) || LOST_RECORD.test(line)) return;
     const codeRanges = inlineCodeRanges(line);
@@ -744,6 +748,18 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
 
 const openId = (ledger: Ledger, id: string) => rowHolding(ledger.rows.open, id) !== undefined;
 
+/** W278: a record pointer the ledger alone can tell is misplaced (#385). */
+function checkRecordRows(ledger: Ledger) {
+  for (const row of ledger.rows.closed) {
+    const record = row.record;
+    if (!record) continue;
+    const at = (message: string) => ledger.warnings.push({ code: "W278", id: record.id, line: row.line, message });
+    if (!singleRecordRow(row)) at(`closed row L${row.line} (${row.ids.map(idText).join(", ")}) holds several ids but carries a record pointer for #${record.id}; records belong to single-id rows`);
+    else if (idText(row.ids[0]!) !== record.id) at(`#${idText(row.ids[0]!)}'s closed row carries the record pointer of #${record.id}`);
+    else if (record.count > 1) at(`#${record.id}'s criteria cell holds ${record.count} record pointers; the last one is read`);
+  }
+}
+
 /** W278: a closed cell ending in （全文已外移） with no criteria pointer (round 37 §6.3). */
 function checkMovedCriteriaCells(ledger: Ledger) {
   const { warnings } = ledger;
@@ -751,6 +767,8 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   // the frame; without it reads give no criteria and reopen refuses (§6.3).
   const criteriaPointers = archivedCriteriaPointers(ledger);
   for (const row of ledger.rows.closed) {
+    // A record carries the criteria frame; checkRecordFrames proves it.
+    if (row.record) continue;
     if (!row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     const id = idText(row.ids[0]!);
@@ -828,6 +846,7 @@ function* reachableBodies<F extends FrameHeader>(ledger: Ledger, frames: readonl
 function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   const { warnings } = ledger;
   checkMovedCriteriaCells(ledger);
+  checkRecordRows(ledger);
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) return;
   // Evidence and section markers may repeat per key (one per moved run);
   // only the same (kind, key, sha16) twice is a duplicate (§15.1). Markers
@@ -968,7 +987,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   const candidates = frames.filter((frame) => known(frame) && !namedOrRetired(frame));
   const payloads = new Map<FrameHeader, readonly string[]>();
   for (const frame of candidates) {
-    if (frame.kind === "body" || frame.kind === "criteria") continue;
+    if (frame.kind === "body" || frame.kind === "criteria" || frame.kind === "record") continue;
     const payload = source.load(frame);
     if (payload !== undefined) payloads.set(frame, payload);
   }
@@ -993,7 +1012,11 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
       if (unclaimed && equalsOpenBody(frame)) unclaimed.push(info);
       continue;
     }
-    if (kind === "criteria") {
+    if (kind === "record") {
+      // An id's records are its history (each collapse writes a complete new
+      // one); a missing row pointer is W278 (checkRecordFrames), not an orphan.
+      if (openId(ledger, key) || closedRow(key)) continue;
+    } else if (kind === "criteria") {
       if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
       // A changed cell is an orphan unless it actually restored the items.
       const row = closedRow(key);
@@ -1017,6 +1040,50 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
     } else out.orphanFrames.push(info);
   }
   return out;
+}
+
+/**
+ * W278 for closed-issue records (#385): the row pointer must lead to exactly
+ * one canonical record whose members all exist; a closed row that lost its
+ * pointer while the archive still holds a record for it (a hand edit, an
+ * older writer) is reported too, since its history would otherwise read as
+ * empty. Ledger-only shape problems are in checkRecordRows.
+ */
+function checkRecordFrames(
+  ledger: Ledger, archive: ArchiveCheckRead, facts: CheckFrameSource | undefined,
+  find: ((kind: string, key: string, sha16: string) => ReturnType<ReturnType<typeof indexFrameLookup>>) | undefined,
+  missing: string, missingFlag: Record<string, string>,
+): void {
+  const { warnings } = ledger;
+  const name = archive.name ?? "the archive file";
+  const recorded = ledger.rows.closed.filter((row) => row.record && singleRecordRow(row));
+  const newest = new Map<string, FrameHeader>();
+  for (const frame of facts?.frames ?? []) if (frame.kind === "record") newest.set(frame.key, frame);
+  for (const row of ledger.rows.closed) {
+    if (row.record || !singleRecordRow(row)) continue;
+    const id = idText(row.ids[0]!);
+    if (!newest.has(id) || hasLegacyClosedAttachments(ledger, id)) continue;
+    warnings.push({ code: "W278", id, line: row.line,
+      message: `#${id}'s closed row has no record pointer, but ${name} holds a record for it; its archived body, criteria and close notes read as missing. ` +
+        `Restore the pointer with: issuemd compact ${LEDGER} --closed-records --ids ${id} --dry-run` });
+  }
+  for (const row of recorded) {
+    const id = row.record!.id;
+    const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });
+    if (archive.missing) { w278(`#${id}'s closed record is in ${missing}`, missingFlag); continue; }
+    if (!find || !facts) { w278(`#${id}'s closed record cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    const found = find("record", id, row.record!.sha16);
+    if ("missing" in found) { w278(`#${id}'s record pointer names no record frame with sha256 ${row.record!.sha16} in ${name}; its archived history is unreachable`); continue; }
+    if ("ambiguous" in found) { w278(`#${id}'s record pointer sha256 ${row.record!.sha16} matches ${found.ambiguous.length} record frames in ${name}`); continue; }
+    const payload = facts.load(found.frame as FrameHeader, "transient");
+    const members = payload ? parseRecordPayload(payload, id) : { problem: "its payload cannot be read" };
+    if ("problem" in members) { w278(`#${id}'s record frame in ${name} is not valid: ${members.problem}`); continue; }
+    for (const member of members) {
+      const frame = find(member.kind, member.key, member.sha16);
+      if ("missing" in frame) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
+      else if ("ambiguous" in frame) w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${frame.ambiguous.length} frames in ${name}`);
+    }
+  }
 }
 
 /**
@@ -1111,6 +1178,8 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     if ("missing" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
     else if ("ambiguous" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
   }
+
+  checkRecordFrames(ledger, archive, facts, find, missing, missingFlag);
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).

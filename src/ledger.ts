@@ -5,6 +5,7 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
+import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
 
@@ -98,7 +99,10 @@ export type LedgerRow = {
   status: string;
   priority: string;
   summary: string;
+  /** A closed row's criteria cell without its record pointer (#385). */
   criteria: string;
+  /** A closed row's record pointer: the frame holding its archived pointer block. */
+  record?: RecordPointer;
 };
 
 /**
@@ -555,8 +559,9 @@ function readRows(
       unreadable.push({ line, table: kind, reason: `Invalid issue IDs: ${cells[0]}` });
       continue;
     }
-    const [, status, priority, summary, criteria = ""] = cells;
-    rows.push({ line, ids, status, priority, summary, criteria });
+    const [, status, priority, summary, cell = ""] = cells;
+    const { visible: criteria, record } = kind === "closed" ? splitRecordCell(cell) : { visible: cell, record: undefined };
+    rows.push({ line, ids, status, priority, summary, criteria, ...(record ? { record } : {}) });
   }
   return rows;
 }

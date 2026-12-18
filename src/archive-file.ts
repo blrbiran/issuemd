@@ -173,7 +173,7 @@ function hostPlatform(): NodeJS.Platform {
  * of any other kind but reports it (W277): a newer client wrote it, and this
  * one cannot tell what relies on it.
  */
-export const FRAME_KINDS = ["body", "evidence", "section", "criteria", "close-note"] as const;
+export const FRAME_KINDS = ["body", "evidence", "section", "criteria", "close-note", "record"] as const;
 type FrameKind = typeof FRAME_KINDS[number];
 /**
  * One frame to write. `label`/`blocks` (evidence) and `title` (section) only
@@ -271,6 +271,7 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
     case "body": return bodyHeading(key);
     case "criteria": return `### #${key} 外移的判据（issuemd 外置，勿手改）`;
     case "close-note": return `### #${key} 外移的关闭复核记录（issuemd 外置，勿手改）`;
+    case "record": return `### #${key} 关闭记录（issuemd 外置，勿手改）`;
     case "section": return `### 外移的小节「${headingText("title", extra.title)}」（issuemd 外置，勿手改）`;
     case "evidence": {
       const { blocks } = extra;
