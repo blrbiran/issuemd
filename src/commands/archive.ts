@@ -20,7 +20,6 @@ import { retirementArchiveState } from "../section-retirement-claims.js";
 import { sectionClaimInventory } from "../section-claims.js";
 import { hasRetirementSyntax } from "../section-retirement-guard.js";
 import { isRetirementControl } from "../section-retirement-proof.js";
-import { unsupportedCatalogWrite } from "../write/policy.js";
 
 function sourcePath(source: string): string {
   return join(realpathSync(dirname(source)), basename(source));
@@ -99,8 +98,6 @@ export function cmdArchive(context: RunContext, args: string[], values: Values):
     const target = archiveAdoptionTarget(ledgerPath);
     if ("refusal" in target) return refused(target.refusal);
     const ledger = parseLedger(loaded.doc.text);
-    const catalog = unsupportedCatalogWrite(ledger);
-    if (catalog) return refused(catalog);
     if (ledger.errors.length) return refused(`the destination ledger has ${ledger.errors[0]!.code}: ${ledger.errors[0]!.message}`);
     const pointers = reliedPointers(ledger);
     const hasSlots = hasRetirementSyntax(ledger) && sectionClaimInventory(ledger).slots.length > 0;

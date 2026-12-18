@@ -14,12 +14,11 @@ import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlock
 import { visibleStamp } from "./round-stamps.js";
 import type { StatusDeclaration } from "./statuses.js";
 import { inventoryCloseNotes, noteSourceOf, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
-import { catalogCloseNotes } from "./closed-issue-archive-claims.js";
 import { IndexFallback } from "./archive-index-source.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { blankRunLines } from "./blank-lines.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
-import { archivedCriteriaPointers, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
 import type { ParseIndex } from "./parse-index.js";
 
@@ -71,26 +70,6 @@ export type ListedIssue = {
 };
 
 type CriteriaArchived = { file: string; sha256: string };
-
-/** The same exact catalog cell feeds JSON items and the archived text view. */
-export function criteriaForRead(ledger: ReturnType<typeof parseLedger>, archive: ArchiveBodyResolver | undefined,
-  id: string, cell: string, rowIds: readonly IdSpan[], index?: Parameters<typeof closedCriteriaSource>[4]): ClosedCriteriaSource {
-  const owner = archive?.catalog?.owner(id);
-  if (owner?.state === "unavailable") return { cell, unavailable: owner.problem };
-  const criteria = owner?.state === "verified" ? owner.claim.criteria : undefined;
-  if (criteria) {
-    const { sha256, line: frameLine } = criteria.frame;
-    return { ...criteria.value, archived: { file: archive!.catalog!.name, sha256, frameLine } };
-  }
-  const pointers = index?.pointers ?? archivedCriteriaPointers(ledger);
-  if (archive?.catalog && !pointers.has(id) && cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) &&
-      (rowIds.length > 1 || rowIds[0]?.start !== rowIds[0]?.end)) {
-    // A grouped cell can summarize a sibling's archive, but is not itself
-    // this id's full criteria. Never split it or borrow the sibling's frame.
-    return { cell, record: [] };
-  }
-  return closedCriteriaSource(ledger, () => archive?.archive(), id, cell, { ...index, pointers });
-}
 
 /**
  * The items fields of a closed row from its criteria source (round 37 §6.3):
@@ -623,10 +602,10 @@ export function withBody(
     // frame. The record written by close is authoritative (it survived the
     // same snapshot); the cell heuristic is compatibility only (dogfood #169).
     index.criteriaPointers ??= archivedCriteriaPointers(ledger);
-    const row = index.rowsById.get(first);
-    const source = criteriaForRead(ledger, archiveFile, first, issue.criteria, row?.row.ids ?? [],
+    const source = closedCriteriaSource(ledger, () => archiveFile?.archive(), first, issue.criteria,
       { pointers: index.criteriaPointers, records: index.itemsRecords });
     const sourceFields = closedCriteriaFields(source);
+    const row = index.rowsById.get(first);
     const kept = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
     const external = kept ? undefined : archiveFile?.forRow(row?.row.ids ?? [], first);
     if (external && "problem" in external) {
@@ -982,15 +961,7 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
 function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile: ArchiveBodyResolver | undefined, index: ParseIndex | undefined): (scope: readonly IdSpan[], table: TableKind) => CloseNotesView;
 function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: ArchiveBodyResolver, index?: ParseIndex) {
   const inventory = index ? index.closeNotes() : inventoryCloseNotes(ledger);
-  const catalog = archiveFile?.catalog;
-  const failedRoots = catalog?.projection.source.roots.filter(({ id }) => catalog.owner(id).state === "unavailable") ?? [];
-  const failedIds = noteOwnerIds(failedRoots);
-  const indexWithCatalog = (own: CloseNoteInventory) => {
-    if (!catalog) return indexCloseNotes(own);
-    const keep = (note: CloseNote) => !failedIds.has(parseId(note.id)!);
-    return indexCloseNotes(catalogCloseNotes({ ...own, notes: own.notes.filter(keep), archived: own.archived.filter(keep) }, catalog.projection.active));
-  };
-  const ledgerNotes = indexWithCatalog(inventory);
+  const ledgerNotes = indexCloseNotes(inventory);
   const pointerIds = noteOwnerIds(inventory.pointers);
   let archiveNotes: typeof ledgerNotes | undefined;
   const spans = [...ledger.rows.open, ...ledger.rows.closed].flatMap((row) => row.ids).sort(compareIds);
@@ -1013,7 +984,7 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
       const sparse = noteSourceOf(archiveFile);
       if (sparse) {
         try {
-          archiveNotes = indexWithCatalog(inventoryCloseNotes(ledger, sparse));
+          archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, sparse));
         } catch (error) {
           if (!(error instanceof IndexFallback)) throw error;
         }
@@ -1021,7 +992,7 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
       if (!archiveNotes) {
         const read = archiveFile?.archive();
         const archive = read?.parsed && !read.problem ? read.parsed : { frames: [] };
-        archiveNotes = indexWithCatalog(inventoryCloseNotes(ledger, archive));
+        archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, archive));
       }
     }
     const notes = movedOut ? archiveNotes! : ledgerNotes;
@@ -1034,7 +1005,7 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
         return { id, key, date, text: lines.join("\n"), line, ...(table === "open" ? { beforeReopen: true as const } : {}),
           ...(supersedes && !supersedesInvalid ? { supersedes } : {}), ...(by != null ? { supersededBy: by } : {}), archived: archived === true };
       }),
-      closeNotesComplete: !catalog?.projection.source.problems.length && !unknownOccupancy && !scope.some((span) => uncertainIds.has(span) || failedIds.has(span)) && notes.complete(scope),
+      closeNotesComplete: !unknownOccupancy && !scope.some((span) => uncertainIds.has(span)) && notes.complete(scope),
     };
   };
 }
@@ -1136,7 +1107,7 @@ export function viewIssue(
   };
   // One source for closed criteria (round 37 §6.3): a moved cell reads its frame.
   const source = found.table === "closed"
-    ? criteriaForRead(ledger, archiveFile, found.id, found.row.criteria, found.row.ids, { records: criteriaItemsRecords })
+    ? closedCriteriaSource(ledger, () => archiveFile?.archive(), found.id, found.row.criteria, { records: criteriaItemsRecords })
     : undefined;
   if (found.table === "closed") {
     view.criteria = found.row.criteria;

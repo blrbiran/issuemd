@@ -4,7 +4,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
 import { appendixBlankLines, removeAppendixBlock } from "./blank-lines.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX, type ClosedCriteriaSource } from "./criteria-source.js";
+import { closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX } from "./criteria-source.js";
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
@@ -33,8 +33,6 @@ type ReopenCandidateInput = {
   readCriteriaArchive: () => ArchiveRead | undefined;
   /** The body frame a pointer names, read from the ledger's archive (the planner's snapshot). */
   readBodyFrame: (sha16: string) => { name: string; frame: Frame } | { name?: string; problem: string; foreign?: true };
-  /** Already verified from the catalog descriptor, not a second lookup by short digest. */
-  catalog?: { body?: readonly string[]; criteria?: ClosedCriteriaSource };
 };
 
 type ReopenRefusal = { code: 2 | 3; message: string };
@@ -236,13 +234,13 @@ function verifyRestoredPayload(
 
 /** Construct and prove the closed-row candidate from the original write snapshot. */
 export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | ReopenRefusal {
-  const { source, found, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame, catalog } = input;
+  const { source, found, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame } = input;
   const { ledger, loaded } = source;
   // "" is a legal priority (most open rows in real ledgers have none).
   const priority = found.row.priority;
   // One source for closed criteria (round 37 §6.3): a moved cell reopens with
   // its original text and record, read from the criteria frame.
-  const criteriaSource = catalog?.criteria ?? closedCriteriaSource(ledger, readCriteriaArchive, idText, found.row.criteria);
+  const criteriaSource = closedCriteriaSource(ledger, readCriteriaArchive, idText, found.row.criteria);
   if (criteriaSource.unavailable) {
     return refuse(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
       "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
@@ -294,8 +292,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     return refuse(`issuemd reopen: #${idText} has ${pointers.length} archive pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); keep one by hand, then retry\n`, 3);
   }
   const pointer = pointers[0];
-  if (catalog?.body && (archived || pointer)) return refuse(`issuemd reopen: #${idText} has competing body backups\n`, 3);
-  let framePayload = catalog?.body ? [...catalog.body] : undefined;
+  let framePayload: string[] | undefined;
   let skeletonReason: string | undefined;
   if (pointer) {
     const frame = readBodyFrame(pointer.sha16);

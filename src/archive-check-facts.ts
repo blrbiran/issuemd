@@ -1,9 +1,6 @@
 import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
-import { CLOSED_ISSUE_CATALOG_KIND, closedIssueCatalogSource, resolveClosedIssueArchiveClaims } from "./closed-issue-archive-claims.js";
-import { exactKey, frameIssueId } from "./issue-id.js";
-import type { parseLedger } from "./ledger.js";
 
 /**
  * One archive frame as `check` needs it: identity and position only.
@@ -57,36 +54,6 @@ export type CheckFrameSource = {
    */
   claims(ledger: ClaimLedger): ReadonlySet<string>;
 };
-
-type CatalogLedger = ReturnType<typeof parseLedger>;
-export type CatalogProjection = ReturnType<typeof resolveClosedIssueArchiveClaims<FrameHeader>>;
-
-/** No catalog signature: retain the legacy check/read path, including its
- * intentionally broader marker fold and diagnostic ordering. */
-export function catalogProjection(ledger: CatalogLedger, source?: CheckFrameSource, selected?: ReadonlySet<string>): CatalogProjection | undefined {
-  const slots = closedIssueCatalogSource(ledger);
-  if (!slots.roots.length && !slots.witness && !slots.problems.length) return undefined;
-  const lookup = source && !source.problem && !source.missing && source.encoding !== "invalid-utf8" ? {
-    ...source.identities, loadPayload: (frame: FrameHeader) => source.load(frame, "transient"),
-  } : undefined;
-  return resolveClosedIssueArchiveClaims<FrameHeader>(ledger, lookup, selected);
-}
-
-/** A physical control alone cannot put a legacy owner in the catalog domain. */
-export function catalogFrameDomain(projection?: CatalogProjection): (frame: Pick<FrameIdentity, "kind" | "key">) => boolean {
-  const owners = new Set(projection?.source.roots.map(({ id }) => id));
-  return ({ kind, key }) => {
-    const owner = frameIssueId(kind, key);
-    return owner !== undefined && owners.has(exactKey(owner));
-  };
-}
-
-/** The generic frame reader leaves the new kind out of the writable grammar.
- * The read-only catalog consumers recognize this specific warning, not damaged
- * frame boundaries, wrong hashes, or warnings for any other unknown kind. */
-export function unknownCatalogKind(problem: ArchiveProblem): boolean {
-  return problem.message.startsWith(`archive frame kind=${CLOSED_ISSUE_CATALOG_KIND} is not known to this version of issuemd;`);
-}
 
 type MaterializedArchiveRead = {
   name?: string;
@@ -206,20 +173,17 @@ function streamingSource(source: CheckFrameSource): CheckFrameSource {
 export function withArchiveFacts<T>(
   ledgerPath: string,
   consume: (source: CheckFrameSource) => T,
-  observeHits?: PayloadObserver,
 ): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
   const payloadClaims = new Set<string>();
   const bytesByIdentity = new Map<string, number>();
   let hasCloseNote = false;
   const observe: PayloadObserver = {
-    line(frame, text, index) {
+    line(frame, text) {
       if (frame.kind === "close-note") hasCloseNote = true;
       foldClaimLine(text, payloadClaims);
-      observeHits?.line(frame, text, index);
     },
-    frame(frame, bytes, lines) {
+    frame(frame, bytes) {
       bytesByIdentity.set(frameIdentityKey(frame), bytes);
-      observeHits?.frame?.(frame, bytes, lines);
     },
   };
   const read = withArchiveCheckPhysicalFacts(ledgerPath, ({ manifest, loadPayload, exact, prefix }) => {

@@ -2,10 +2,8 @@ import { createHash, type Hash } from "node:crypto";
 import { fstatSync, lstatSync } from "node:fs";
 import { ArchiveFileLines, ArchiveLineLimit } from "./archive-file-lines.js";
 import { readEmbeddedArchiveFrame, validFrameKey, type ArchiveWitness, type FrameIdentity } from "./archive-file.js";
-import { CLOSED_ISSUE_CATALOG_KIND, parseClosedIssueCatalogRoot } from "./closed-issue-archive-claims.js";
 import { CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
-import { catalogExportProblem, exportClosure, type CatalogExportFrame, type CatalogExportRoot } from "./expunge-closure.js";
-import { FRAME_MARKER } from "./frame-grammar.js";
+import { exportClosure } from "./expunge-closure.js";
 import type { ExportProofRoute } from "./expunge-routes.js";
 import { exportAttachmentOwner, exportedRowIds } from "./expunge-to.js";
 import { sameSnapshot, withRegularFileNoFollow } from "./io.js";
@@ -14,7 +12,7 @@ import { mappingFor, splitCells } from "./ledger.js";
 
 export const MAX_EXPORT_BYTES = 64 * 1024 * 1024;
 const MAX_LINE_BYTES = 1024 * 1024;
-export const MAX_EXPORT_CLOSURE_WORK = 8 * 1024 * 1024;
+const MAX_CLOSURE_WORK = 8 * 1024 * 1024;
 const MAX_ROWS = 100_000;
 export const MAX_EXPORT_CLAIMS = 100_000;
 const MAX_HITS = 100_000;
@@ -98,7 +96,6 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
   const digests = new Map<string, ReturnType<typeof routeDigest>>();
   const movedCriteria = new Set<string>();
   const closureProblems = new Map<string, string>();
-  const legacyCatalogs = new Set<string>();
   const seen = new Set<string>();
   const bundles = new Map<string, VerifiedExportBundle>();
   let bundleWork = 0;
@@ -115,12 +112,12 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
     if (/[\r\x00]/u.test(item.text)) damaged(`invalid export encoding at L${line}`);
     return item;
   };
-  const capture = (id: string, text: string, at = line) => {
+  const capture = (id: string, text: string) => {
     const match = claims.match?.(text);
     if (match === "budget") throw new ExportBudget("search result budget exhausted");
     if (!match) return;
     if (hits.length === MAX_HITS) throw new ExportBudget("search hit budget exhausted");
-    hits.push({ id, line: at, text });
+    hits.push({ id, line, text });
   };
   if (next()?.text !== `# Expunged rows from ${claims.owner}`) return damaged("export owner does not match the ledger");
   if (next()?.text !== "") return damaged("missing export table separator");
@@ -164,19 +161,10 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
     attachments.add(id);
     const digest = digests.get(id);
     const closure = digest ? exportClosure(id, movedCriteria.has(id)) : undefined;
-    const legacy = claims.legacy?.has(id);
-    let wanted = digest !== undefined || legacy;
+    const wanted = digest !== undefined || claims.legacy?.has(id);
     item = next();
     let chunks = 0;
     let hasFrame = false;
-    let catalogRoot: CatalogExportRoot | undefined;
-    const catalogFrames: CatalogExportFrame[] = [];
-    const catalogInline: string[][] = [];
-    let catalogWork = 0;
-    const chargeCatalog = (bytes: number) => {
-      catalogWork += bytes;
-      if (catalogWork > MAX_EXPORT_CLOSURE_WORK) throw new ExportBudget("export catalog closure work budget exhausted");
-    };
     while (item !== undefined) {
       const fence = /^(`{3,})(issuemd-archive-frame-v2)?$/u.exec(item.text);
       if (!fence) break;
@@ -191,10 +179,6 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
       let work = 0;
       let envelopeLine = 0;
       let inBodyFrame = false;
-      let catalogControl = false;
-      let keepCatalogPayload = false;
-      let rootChunk = false;
-      let pendingHeading: { text: string; line: number } | undefined;
       let closed = false;
       const consume = () => {
         const item = next();
@@ -203,67 +187,35 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
         if (item.text.includes(closing)) return damaged(`unexpected attachment fence at L${line}`);
         proof?.line(item.text);
         if (captured) { chargeBundle(item.text); captured.push(item.text); }
-        if (isFrame) {
-          envelopeLine++;
-          if (catalogRoot && envelopeLine === 1) pendingHeading = { text: item.text, line };
-          if (envelopeLine === 2) {
-            if (catalogRoot) {
-              const kind = FRAME_MARKER.exec(item.text)?.[1];
-              catalogControl = kind === CLOSED_ISSUE_CATALOG_KIND;
-              keepCatalogPayload = catalogControl || kind === "body" || kind === "criteria" || kind === "close-note";
-              if (wanted && !catalogControl && pendingHeading) capture(id, pendingHeading.text, pendingHeading.line);
-            } else inBodyFrame = item.text.startsWith("<!-- issuemd:archive:v1 kind=body ");
-          }
-        } else if (++envelopeLine === 1) {
-          const root = parseClosedIssueCatalogRoot(item.text);
-          if (root) {
-            if (chunks !== 0 || root.id !== id) return damaged(`misplaced, repeated or foreign catalog root for #${id}`);
-            catalogRoot = { ...root, line };
-            rootChunk = true;
-            if (!digest && legacy) {
-              legacyCatalogs.add(id);
-              wanted = false;
-            }
-          }
-        } else if (rootChunk) return damaged(`catalog root for #${id} must occupy one inline chunk`);
-        if (closure && (!isFrame || ((inBodyFrame || keepCatalogPayload) && envelopeLine > 3))) {
-          const bytes = Buffer.byteLength(item.text) + 16;
-          work += bytes;
-          if (work > MAX_EXPORT_CLOSURE_WORK) throw new ExportBudget("export closure work budget exhausted");
-          if (catalogRoot) chargeCatalog(bytes);
+        if (isFrame && ++envelopeLine === 2) inBodyFrame = item.text.startsWith("<!-- issuemd:archive:v1 kind=body ");
+        if (closure && (!isFrame || (inBodyFrame && envelopeLine > 3))) {
+          work += Buffer.byteLength(item.text) + 16;
+          if (work > MAX_CLOSURE_WORK) throw new ExportBudget("export closure work budget exhausted");
           layout.push(item.text);
         }
-        if (wanted && !rootChunk && !catalogControl && (!catalogRoot || !isFrame || envelopeLine > 1)) capture(id, item.text);
+        if (wanted) capture(id, item.text);
         return item;
       };
       if (isFrame) {
         const from = hits.length;
         const begin = consume();
         if (!begin) return damaged("empty embedded archive frame");
-        const frame = readEmbeddedArchiveFrame({ get offset() { return cursor.offset; }, next: consume }, begin, line, { allowIssueCatalog: true });
+        const frame = readEmbeddedArchiveFrame({ get offset() { return cursor.offset; }, next: consume }, begin, line);
         if ("problem" in frame) return damaged(frame.problem);
-        const control = frame.kind === CLOSED_ISSUE_CATALOG_KIND;
-        if (control && !catalogRoot) return damaged(`catalog control has no explicit export root for #${id}`);
-        if (!control && !validFrameKey(frame.kind, frame.key)) return damaged(`invalid embedded frame key for #${id}`);
-        const frameOwner = control ? frame.key : frameIssueId(frame.kind, frame.key);
+        if (!validFrameKey(frame.kind, frame.key)) return damaged(`invalid embedded frame key for #${id}`);
+        const owner = frameIssueId(frame.kind, frame.key);
         const key = `${frame.kind}\0${frame.key}\0${frame.sha256}`;
-        if (!frameOwner || (typeof frameOwner === "string" ? frameOwner : exactKey(frameOwner)) !== id || embedded.has(key)) return damaged(`unowned or duplicate embedded frame for #${id}`);
+        if (!owner || exactKey(owner) !== id || embedded.has(key)) return damaged(`unowned or duplicate embedded frame for #${id}`);
         embedded.add(key);
         closure?.frame(frame);
-        if (closure && catalogRoot) {
-          chargeCatalog(Buffer.byteLength(key) + 64);
-          catalogFrames.push(keepCatalogPayload ? { ...frame, payload: layout.slice(0, -2) } : frame);
-        } else if (inBodyFrame) closure?.text(layout.slice(0, -2), true);
+        if (inBodyFrame) closure?.text(layout.slice(0, -2), true);
         for (let at = from; at < hits.length; at++) hits[at]!.frame = frame;
         if (next()?.text !== closing) return damaged("unclosed embedded archive frame");
       } else {
         if (!consume()) return damaged("empty export attachment");
         while (consume()) { /* hash each line */ }
         if (!closed) return damaged("unclosed export attachment");
-        if (!rootChunk && closure) {
-          closure.text(layout, false);
-          if (catalogRoot) catalogInline.push(layout);
-        }
+        closure?.text(layout, false);
       }
       if (proof) digest!.add(proof.finish());
       if (bundle && captured) bundle.chunks.push({ kind: isFrame ? "frame" : "inline", lines: captured });
@@ -273,7 +225,7 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
       while (item?.text === "") item = next();
     }
     if (chunks === 0) return damaged(`missing export attachment for #${id}`);
-    const problem = catalogRoot && closure ? catalogExportProblem(catalogRoot, catalogFrames, catalogInline, closure) : closure?.problem();
+    const problem = closure?.problem();
     if (problem) closureProblems.set(id, problem);
   }
   const encoding = cursor.encodingFacts();
@@ -286,8 +238,7 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
     const incomplete = closureProblems.get(id) ?? (movedCriteria.has(id) && !attachments.has(id) ? "moved criteria has no export attachment" : undefined);
     return incomplete ? { id, state: "damaged", reason: incomplete } : { id, state: "verified" };
   });
-  for (const id of claims.legacy ?? []) proofs.push(legacyCatalogs.has(id) ? { id, state: "damaged", reason: "catalog export requires a verified v2 route" } :
-    seen.has(id) ? { id, state: "legacy-unverified" } : { id, state: "damaged", reason: "recorded row is missing" });
+  for (const id of claims.legacy ?? []) proofs.push(seen.has(id) ? { id, state: "legacy-unverified" } : { id, state: "damaged", reason: "recorded row is missing" });
   const proven = new Set(proofs.filter(({ state }) => state === "verified" || state === "legacy-unverified").map(({ id }) => id));
   const verified = new Set(proofs.filter(({ state }) => state === "verified").map(({ id }) => id));
   return { exists: true, proofs, hits: hits.filter(({ id }) => proven.has(id)), rows: seen.size,

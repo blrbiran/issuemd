@@ -68,7 +68,6 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
   const siblings = archive?.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;
   const report = checkParsedLedger(ledger, file, {
     ...common,
-    verifyCatalog: true,
     bodySizeAdvice: file === "-" ? undefined : input.bodySizeAdvice?.(ledger, document.raw, siblings),
     bodySizeAdviceWithBaseline: file === "-" ? undefined : input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
     ...(archive ? { archive, includeUnclaimedFrames: true } : {}),

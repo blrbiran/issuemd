@@ -30,15 +30,11 @@ import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
-import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type ArchivePhysicalFacts, type FrameIdentity, type FrameMeta } from "./archive-file.js";
-import { closedIssueCatalogSource, parseClosedIssueCatalogRoot, resolveClosedIssueArchiveClaims } from "./closed-issue-archive-claims.js";
+import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { unprovedExportNoteProblems } from "./expunge-closure.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
-import { proveExpungeOutput } from "./expunge-output-proof.js";
-import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES, MAX_EXPORT_CLOSURE_WORK, type ExportChunkProof } from "./expunge-proof.js";
-import type { ExportProofRoute } from "./expunge-routes.js";
+import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
@@ -55,7 +51,11 @@ type Range = { start: number; end: number };
 type ExpungeRefusal = { error: string; code: 1 | 2 | 3; expungedTo?: string; notes?: string[] };
 /** One id's removed ledger lines: each chunk is one contiguous run, verbatim. */
 export type Attachment = { id: string; chunks: readonly (readonly string[])[]; frames?: readonly (readonly string[])[] };
-type ExpungeExport = {
+type ExpungePlan = {
+  /** The candidate ledger: rows and attachments deleted, expunged marker updated (high-water written if absent). */
+  lines: string[];
+  /** The ids, ascending, as the receipt names them. */
+  ids: string[];
   /** The removed rows' raw lines, in ledger order. */
   rows: string[];
   rowIds: string[];
@@ -63,18 +63,11 @@ type ExpungeExport = {
   header: [string, string];
   /** Attachments per id, in ledger order; ids without any are left out. */
   attachments: Attachment[];
-};
-type ExpungePlan = ExpungeExport & {
-  /** The candidate ledger: rows and attachments deleted, expunged marker updated (high-water written if absent). */
-  lines: string[];
-  /** The ids, ascending, as the receipt names them. */
-  ids: string[];
   /** 1-based source line ranges the attachments occupied (for the write gates' allow-lists). */
   removed: Range[];
   /** Ordered exact dependencies for a self-contained export. Numbers and suffixes never share ownership. */
   frameProofs?: ReadonlyMap<string, FrameIdentity[]>;
 };
-type ExpungeSelection = Omit<ExpungePlan, "lines"> & { rowLines: number[]; wanted: ExactId[]; marker: ReturnType<typeof expungedIds> };
 
 /**
  * Gate every id, then build the candidate. An id may already be in the
@@ -84,23 +77,6 @@ type ExpungeSelection = Omit<ExpungePlan, "lines"> & { rowLines: number[]; wante
  * expunged" (exit 2).
  */
 export function planExpunge<F extends FrameIdentity>(ledger: Ledger, ids: readonly string[], archive: ExpungeArchive<F>, proveExport = false): ExpungePlan | ExpungeRefusal {
-  const selection = planExpungeSelection(ledger, ids, archive, proveExport);
-  if ("error" in selection) return selection;
-  const { rowLines, wanted, marker, ...plan } = selection;
-  const drop = deletionMask(ledger, plan.removed);
-  for (const line of rowLines) drop[line - 1] = true;
-  const lines = ledger.lines.filter((_, index) => !drop[index]);
-  const added = wanted.map(retirementId).filter((id) => !marker.ids.has(id));
-  const retired = [...marker.ids, ...added];
-  if (added.length > 0 && boundedRetirementList(retired) === undefined) {
-    return { error: `the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit`, code: 3 };
-  }
-  // An already recorded selection leaves the marker byte for byte.
-  return { lines: added.length > 0 ? setIdMarker(lines, ledger, "expunged", retired) : lines, ...plan };
-}
-
-function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, ids: readonly string[], archive: ExpungeArchive<F>,
-  proveExport: boolean, catalogFacts?: ArchivePhysicalFacts): ExpungeSelection | ExpungeRefusal {
   const marker = expungedIds(ledger);
   if (marker.problems.length > 0) {
     const at = marker.problems.map(({ line }) => `L${line}`).join(", ");
@@ -159,26 +135,11 @@ function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, ids: read
   const ordered = rows.sort((left, right) => left.line - right.line);
   const mergeRefusal = danglingMergeRefusal(ledger, ordered);
   if (mergeRefusal) return { error: mergeRefusal, code: 2 };
-  const catalog = closedIssueCatalogSource(ledger);
-  const catalogProblem = catalog.problems[0];
-  if (catalogProblem) return { error: `closed catalog at L${catalogProblem.line}: ${catalogProblem.problem} (W278)`, code: 3 };
-  const rootIds = new Set(catalog.roots.filter(({ id }) => wanted.has(id)).map(({ id }) => id));
-  if (rootIds.size && !catalogFacts) return { error: "closed catalog export publication is disabled", code: 3 };
-  const claims = rootIds.size && catalogFacts ? resolveClosedIssueArchiveClaims(ledger, catalogFacts, rootIds) : undefined;
-  const claimProblem = claims?.problems[0];
-  if (claimProblem) return { error: `closed catalog at L${claimProblem.line}: ${claimProblem.problem} (W278)`, code: 3 };
-  if (claims && claims.active.size !== rootIds.size) return { error: "closed catalog export ownership is incomplete (W278)", code: 3 };
-  const catalogBodies = new Map<string, FrameIdentity>();
-  for (const [id, claim] of claims?.active ?? []) {
-    const body = claim.members.find(({ kind }) => kind === "body");
-    if (body) catalogBodies.set(id, body);
-  }
-  const evidence = expungeEvidence(ledger, new Set(wanted.keys()), archive, catalogBodies);
+  const evidence = expungeEvidence(ledger, new Set(wanted.keys()), archive);
   if (typeof evidence === "string") return { error: evidence, code: 3 };
   const notes = inventoryCloseNotes(ledger);
-  const noteProblems = claims ? unprovedExportNoteProblems(notes, new Set([...claims.active.values()].flatMap(({ notes }) => notes.map(({ key }) => key)))) : notes.problems;
-  if (noteProblems.length > 0) {
-    const at = noteProblems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
+  if (notes.problems.length > 0) {
+    const at = notes.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
     return { error: `the close-note history is damaged (W273 at ${at}); repair it before expunging, so the move can be proven`, code: 3 };
   }
   // Each id's attachments: refusals first, then the line ranges.
@@ -186,7 +147,7 @@ function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, ids: read
   const blocked: string[] = [];
   const attachmentFacts = indexAttachments(ledger, notes, wanted);
   for (const { id, criteria } of ordered) {
-    if (criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) && !attachmentFacts.criteria.has(id) && !claims?.active.get(id)?.criteria) {
+    if (criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) && !attachmentFacts.criteria.has(id)) {
       blocked.push(`#${id} cannot be expunged: its criteria cell names moved text but it lacks a criteria pointer (W278)`);
       continue;
     }
@@ -222,9 +183,6 @@ function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, ids: read
   }
   const proof = verifyRemovedPointers(attachmentFacts, exclusive, archive, frameProofs);
   if (proof) return { error: proof, code: 3 };
-  if (frameProofs) for (const [id, claim] of claims?.active ?? []) {
-    frameProofs.set(id, [...claim.nodes, ...claim.members, ...(frameProofs.get(id) ?? [])]);
-  }
   const removed = exclusive.map(({ range }) => range);
   const byOwner = new Map<string, Range[]>();
   for (const { id, range } of exclusive) {
@@ -242,78 +200,31 @@ function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, ids: read
       if (last && range.start === last.end + 1) last.end = range.end;
       else merged.push({ ...range });
     }
-    const inline = merged.map(({ start, end }) => ledger.lines.slice(start - 1, end));
-    const root = claims?.active.get(id)?.root;
-    if (root) inline.unshift([ledger.lines[root.line - 1]!]);
-    if (inline.length > 0) attachments.push({ id, chunks: inline });
+    if (merged.length > 0) attachments.push({ id, chunks: merged.map(({ start, end }) => ledger.lines.slice(start - 1, end)) });
   }
 
+  const drop = deletionMask(ledger, removed);
+  for (const { line } of ordered) drop[line - 1] = true;
+  const lines = ledger.lines.filter((_, index) => !drop[index]);
+  const added = [...wanted.values()].map(retirementId).filter((id) => !marker.ids.has(id));
+  const retired = [...marker.ids, ...added];
+  if (added.length > 0 && boundedRetirementList(retired) === undefined) {
+    return { error: `the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit`, code: 3 };
+  }
+  // An already recorded selection leaves the marker byte for byte.
+  const candidate = added.length > 0 ? setIdMarker(lines, ledger, "expunged", retired) : lines;
   const closed = ledger.sections.find((section) => section.level === 2 && section.title === "已关闭")!;
   const table = ledger.blocks.find((block) => block.line > closed.line_start && block.line <= closed.line_end)!;
   return {
-    marker,
-    wanted: [...wanted.values()],
+    lines: candidate,
     ids: [...wanted.values()].map(singletonSpan).sort(compareIds).map(idText),
     rows: ordered.map(({ line }) => ledger.lines[line - 1]!),
-    rowLines: ordered.map(({ line }) => line),
     rowIds: ordered.map(({ id }) => id),
     header: [ledger.lines[table.line - 1]!, ledger.lines[table.line]!],
     attachments,
     removed,
     ...(frameProofs ? { frameProofs } : {}),
   };
-}
-
-class ExpungeSourceBudget extends Error {}
-
-/** A catalog selection can prepare an export, but never a source mutation. */
-export function planClosedCatalogExport(ledger: Ledger, ids: readonly string[], facts: ArchivePhysicalFacts): ExpungeExport | ExpungeRefusal {
-  let remaining = MAX_EXPORT_BYTES;
-  const budget = { error: "source catalog export payload work budget exhausted", code: 3 } as const;
-  let overBudget = false;
-  const load = (meta: FrameMeta) => {
-    const bytes = meta.payloadEnd - meta.payloadStart + 16;
-    remaining -= bytes;
-    if (bytes > MAX_EXPORT_CLOSURE_WORK || remaining < 0) {
-      overBudget = true;
-      throw new ExpungeSourceBudget(budget.error);
-    }
-    return facts.loadPayload(meta);
-  };
-  const archive: ExpungeArchive<FrameMeta> = {
-    frames: facts.manifest.frames,
-    load,
-    physicalCount: ({ kind, key, sha256 }) => facts.exact(kind, key, sha256)?.count ?? 0,
-  };
-  try {
-    const plan = planExpungeSelection(ledger, ids, archive, true, { ...facts, loadPayload: load });
-    if (overBudget) return budget; // The pure node verifier can report a failing read as an unavailable node.
-    if ("error" in plan) return plan;
-    const attachments = selectExpungeEnvelopes(plan, facts, { allowIssueCatalog: true });
-    return "problem" in attachments ? { error: attachments.problem, code: 3 } :
-      { header: plan.header, rows: plan.rows, rowIds: plan.rowIds, attachments: attachments.value };
-  } catch (error) {
-    if (error instanceof ExpungeSourceBudget) return budget;
-    throw error;
-  }
-}
-
-export function selectExpungeEnvelopes(plan: Pick<ExpungePlan, "attachments" | "frameProofs">, facts?: ArchivePhysicalFacts,
-  options?: { allowIssueCatalog: true }): { value: Attachment[] } | { problem: string } {
-  const attachments = new Map(plan.attachments.map((item) => [item.id, item]));
-  const dependencies = [...(plan.frameProofs ?? [])];
-  if (dependencies.length) {
-    if (!facts) return { problem: "source archive evidence is unavailable" };
-    const selected = facts.selectedEnvelopes(dependencies.flatMap(([, frames]) => frames), MAX_EXPORT_BYTES, options);
-    if ("problem" in selected) return selected;
-    let at = 0;
-    for (const [id, frames] of dependencies) {
-      const attachment = attachments.get(id) ?? { id, chunks: [] };
-      attachments.set(id, { ...attachment, frames: selected.value.slice(at, at + frames.length) });
-      at += frames.length;
-    }
-  }
-  return { value: [...attachments.values()] };
 }
 
 /** Delete only owned attachments and collapse their adjacent appendix separators. */
@@ -592,21 +503,6 @@ export type PreparedTarget = {
   mode: number;
 };
 
-/** Check the actual prepared bytes against the exact planned chunks and recipient routes. */
-export function provePreparedExpungeTarget(prepared: PreparedTarget, owner: string, plan: ExpungeExport,
-  existing: readonly ExportProofRoute[], legacy?: ReadonlySet<string>) {
-  const attachments = new Map(plan.attachments.map((item) => [item.id, item]));
-  const selection = plan.rowIds.map((id, index) => {
-    const attachment = attachments.get(id);
-    const chunks: ExportChunkProof[] = [
-      ...(attachment?.chunks ?? []).map((lines) => ({ kind: "inline" as const, lines })),
-      ...(attachment?.frames ?? []).map((lines) => ({ kind: "frame" as const, lines })),
-    ];
-    return { id, row: plan.rows[index]!, chunks };
-  });
-  return proveExpungeOutput(prepared.next, owner, prepared.recordedPath, plan.header, selection, existing, legacy);
-}
-
 // The same digest the preview token binds (expunge-destination.ts).
 const sha256Hex = targetSha256;
 
@@ -624,11 +520,7 @@ const sha256Hex = targetSha256;
  */
 export function prepareExpungeTarget(
   ledgerPath: string, target: string, header: readonly string[], rows: readonly string[], attachments: readonly Attachment[] = [],
-  options?: { allowIssueCatalog: true },
 ): PreparedTarget | { refusal: string; code: 2 | 3 } {
-  if (!options?.allowIssueCatalog && attachments.some(({ chunks }) => chunks[0]?.length === 1 && parseClosedIssueCatalogRoot(chunks[0][0]!))) {
-    return { refusal: "closed catalog export publication is disabled", code: 3 };
-  }
   const ledger = lstatSync(ledgerPath);
   const ledgerReal = realpathSync(ledgerPath);
   const destination = resolveExpungeDestination(target);

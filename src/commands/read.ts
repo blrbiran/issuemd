@@ -21,11 +21,10 @@ import { relationView } from "../issue-relations.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
-import { catalogFrameDomain, catalogProjection, noteFrameSource, sourceAsCheckRead, withArchiveFacts, type CatalogProjection, type CheckFrameSource, type FrameHeader } from "../archive-check-facts.js";
-import { CLOSED_ISSUE_CATALOG_KIND, closedIssueCatalogSource } from "../closed-issue-archive-claims.js";
-import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type PayloadObserver, type SiblingScan } from "../archive-file.js";
+import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
+import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
-import { archivedCatalogEvidence, archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, catalogOwnerReader, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
+import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
 import { citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
 import { jsonPayload } from "../cli-envelope.js";
@@ -38,6 +37,7 @@ import {
 import { LEDGER } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
 import { reliedPointers } from "../archive-edit-plans.js";
+import { closedCriteriaSource } from "../criteria-source.js";
 import { resolveLiveSections, sectionClaimInventory } from "../section-claims.js";
 import { locateSection, sectionSelector } from "../drop.js";
 import { cmdReadRetired, readRetiredByTitle } from "./section-retirement-read.js";
@@ -47,7 +47,7 @@ import { isRetirementControl } from "../section-retirement-proof.js";
 import { evidencePayloadBytes, FREED_REASON, planAllOpenEvidence } from "../evidence-workflow.js";
 import { expungedDestination } from "../expunge-to.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
-import { frameIssueId, parseId, spanCovers, type IdSpan } from "../issue-id.js";
+import { parseId, spanCovers } from "../issue-id.js";
 import {
   archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
@@ -55,7 +55,7 @@ import {
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
-  bodyContentLines, criteriaForRead, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
+  bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
   listedBodyScans, openStatusCounts, rowIds, SIZE_HINT_MIN_BYTES, SIZE_HINT_MIN_SHARE, spanText, splitFilter,
   summaryLine, toListedIssue, viewIssue, withBody, withJsonBody,
   type ListedIssue,
@@ -120,49 +120,12 @@ function noteSourceFor(readSource: () => CheckFrameSource | undefined): () => Re
   };
 }
 
-type IssueArchiveRead = { archiveFile: ArchiveBodyResolver; readSource?: () => CheckFrameSource | undefined };
+type IssueArchiveRead = { archiveFile: ArchiveBodyResolver; readSource: () => CheckFrameSource | undefined };
 
-/** Use a descriptor only for catalog-aware views that actually read attachments.
- * Mixed ledgers use the same descriptor for their eligible legacy attachments. */
-function withIssueArchiveRead<T>(file: string, ledger: Ledger, attachments: boolean, requested: { id: string; rowIds: readonly IdSpan[] } | undefined,
-  consume: (read: IssueArchiveRead) => T): T {
-  const slots = attachments ? closedIssueCatalogSource(ledger) : undefined;
-  if (!slots || (!slots.roots.length && !slots.witness && !slots.problems.length)) {
-    const readSource = indexedReadSource(file, ledger.lines);
-    const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
-    return consume({ archiveFile, readSource });
-  }
-  const selected = requested ? new Set([requested.id]) : undefined;
-  if (requested && selected) {
-    // A legacy body can belong to a row sibling. Keep the legacy fallback
-    // available without opening a second descriptor or borrowing a sibling's catalog.
-    for (const { id, kind } of archivedPointers(ledger)) {
-      const span = kind === "body" ? parseId(id) : undefined;
-      if (span && requested.rowIds.some((row) => spanCovers(row, span))) selected.add(id);
-    }
-  }
-  const render = (source?: CheckFrameSource, problem?: string) => {
-    const projection = catalogProjection(ledger, source, selected)!;
-    const name = source?.name ?? archiveNameHint(file);
-    const archiveFile = archiveBodyResolver(ledger, () => {
-      if (!source || source.problem) return file === "-" ? undefined : { name, problem: source?.problem ?? problem };
-      const read = sourceAsCheckRead(source);
-      const frames = new Map();
-      for (const { frame, bodyEvidence } of projection.legacy) {
-        for (const member of [frame, ...bodyEvidence.map(({ frame }) => frame)]) {
-          const key = frameIdentityKey(member);
-          if (frames.has(key)) continue;
-          const payload = source.load(member);
-          if (payload) frames.set(key, { ...member, date: "", payload: [...payload] });
-        }
-      }
-      return { name, parsed: { ...read.parsed!, frames: [...frames.values()] } };
-    }, undefined, undefined, { projection, owner: catalogOwnerReader(projection), name, load: (frame) => source?.load(frame), bytesByIdentity: source?.bytesByIdentity });
-    return consume({ archiveFile });
-  };
-  if (file === "-") return render();
-  const read = withArchiveFacts(ledgerFilePath(file), (source) => render(source));
-  return "value" in read ? read.value : render(undefined, read.problem);
+function issueArchiveRead(file: string, ledger: Ledger): IssueArchiveRead {
+  const readSource = indexedReadSource(file, ledger.lines);
+  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
+  return { archiveFile, readSource };
 }
 
 function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): CliResult {
@@ -311,10 +274,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   // Text output prints only the errors (structureNote); JSON prints both
-  // (round 72). Catalog diagnostics are added after the descriptor scan.
-  const slots = closedIssueCatalogSource(ledger);
-  const hasCatalog = slots.roots.length > 0 || slots.witness !== undefined || slots.problems.length > 0;
-  let catalog: CatalogProjection | undefined;
+  // (round 72).
   // Bodies a default close backed up live in the archive file (#219). A file
   // that exists but cannot be used (unreadable, another ledger's) is skipped
   // and makes the scope incomplete; a missing one is simply not there.
@@ -325,9 +285,8 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     ledgerPath === undefined ? undefined : { dir: dirname(ledgerPath), name: basename(ledgerPath) }, pattern, !!v.json || !!v.positions) : undefined;
   let sourceArchiveHits: Set<string> | undefined;
   if (file === "-") {
-    catalog = hasCatalog ? catalogProjection(ledger) : undefined;
     matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
-    scope = findScope(ledger, { frames: 0, skipped: false, incomplete: !!catalog?.problems.length }, exportHits?.targets);
+    scope = findScope(ledger, { frames: 0, skipped: false }, exportHits?.targets);
   } else {
     // One pass: ledger hits come first, then the verification scan reports every
     // validated payload line and `find` appends the matching archive hits from
@@ -340,39 +299,25 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     const seen = new Set<string>();
     let controlFrames = 0;
     const matchingFrames = exportHits?.frames.size ? new Set<string>() : undefined;
-    const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch; identity: string })[] = [];
-    const finish = (name: string, frames: readonly FrameHeader[]) => {
+    const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
+    const read = withArchiveManifest(ledgerFilePath(file), (manifest) => {
+      const name = manifest.name ?? archiveNameHint(file);
       const headings = new Map<string, string | undefined>();
-      const blocked = new Set<string>();
-      const inDomain = catalogFrameDomain(catalog);
-      for (const frame of frames) {
-        if (frame.kind === "section") headings.set(frameIdentityKey(frame), frame.heading);
-        if (!catalog || !(inDomain(frame) || (catalog.source.problems.length && frameIssueId(frame.kind, frame.key)))) continue;
-        const identity = frameIdentityKey(frame);
-        if (!catalog.claimed.has(identity)) blocked.add(identity);
-      }
+      for (const frame of manifest.frames) if (frame.kind === "section") headings.set(frameIdentityKey(frame), frame.heading);
       // Section hits kept their file order in `late`; rebuild the archive tail so
       // frame order still decides output order, resolving each section title.
       const tail = matches.splice(archiveFrom);
       for (const entry of late) {
-        if ("hit" in entry) {
-          if (!blocked.has(entry.identity)) {
-            matchingFrames?.add(entry.identity);
-            tail.push(entry.hit);
-          }
-          continue;
-        }
+        if ("hit" in entry) { tail.push(entry.hit); continue; }
         tail.push({ ...sectionHitOwner(headings.get(`section\0${entry.key}\0${entry.sha256}`), entry.key),
           line: entry.line + 3 + entry.index, where: "archive-file", kind: "section", file: name,
           text: entry.text, column: entry.columns[0]!, columns: entry.columns });
       }
       for (const hit of tail) hit.file = name;
       for (const hit of tail) matches.push(hit); // not a spread: an archive can hold >120k hits
-      return { frames: frames.length - controlFrames - blocked.size };
-    };
-    const observe: PayloadObserver = {
+      return { frames: manifest.frames.length - controlFrames };
+    }, {
       line(frame, text, index) {
-        if (frame.kind === CLOSED_ISSUE_CATALOG_KIND) return;
         const control = index === 0 && frame.kind === "section" && isRetirementControl(frame, [text]);
         if (!control && !text.includes(pattern)) return;
         const identity = frameIdentityKey(frame);
@@ -381,33 +326,22 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
         if (control) { controlFrames++; return; }
         const columns = findColumns(text, pattern, text, undefined, allPositions);
         if (!columns.length) return;
+        matchingFrames?.add(identity);
         if (frame.kind === "section") {
-          matchingFrames?.add(identity);
           late.push({ key: frame.key, sha256: frame.sha256, line: frame.line, index, text, columns });
           return;
         }
-        late.push({ identity, hit: { ...resolve(frame), line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: "",
+        late.push({ hit: { ...resolve(frame), line: frame.line + 3 + index, where: "archive-file", kind: frame.kind, file: "",
           text, column: columns[0]!, columns } });
       },
-      frame(frame) {
-        const identity = frameIdentityKey(frame);
-        if (frame.kind === CLOSED_ISSUE_CATALOG_KIND && !seen.has(identity)) controlFrames++;
-        seen.add(identity);
-      },
-    };
-    const path = ledgerFilePath(file);
-    const nameHint = archiveNameHint(file);
-    const read = hasCatalog ? withArchiveFacts(path, (source) => {
-      catalog = catalogProjection(ledger, source);
-      return source.problem ? undefined : finish(source.name ?? nameHint, source.frames);
-    }, observe) : withArchiveManifest(path, (manifest) => finish(manifest.name ?? nameHint, manifest.frames), observe);
-    if ("value" in read && read.value !== undefined) {
+      frame(frame) { seen.add(frameIdentityKey(frame)); },
+    });
+    if ("value" in read) {
       sourceArchiveHits = matchingFrames;
-      scope = findScope(ledger, { frames: read.value.frames, skipped: false, incomplete: !!catalog?.problems.length }, exportHits?.targets);
+      scope = findScope(ledger, { frames: read.value.frames, skipped: false }, exportHits?.targets);
     } else {
-      const skipped = !("missing" in read && read.missing) && (read.name != null || ("problem" in read && read.problem != null));
-      catalog ??= hasCatalog ? catalogProjection(ledger) : undefined;
-      scope = findScope(ledger, { frames: 0, skipped, incomplete: !!catalog?.problems.length }, exportHits?.targets);
+      const skipped = read.missing !== true && (read.name != null || read.problem != null);
+      scope = findScope(ledger, { frames: 0, skipped }, exportHits?.targets);
     }
   }
   // Recorded exports come last: the ledger, then its archive, then the files
@@ -422,7 +356,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       } else matches.push(hit);
     }
   }
-  const { errors, warnings } = v.json ? checkParsedLedger(ledger, file, { catalog }) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
+  const { errors, warnings } = v.json ? checkParsedLedger(ledger, file) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
   const output = { file, snapshot: loaded.textSnapshot(), ...(v.json ? diagnosticsField(errors, warnings) : { diagnostics: { errors, warnings } }), scope, matches };
   let stderr = structureNote(errors);
   if (!v.json) {
@@ -561,21 +495,9 @@ function cmdList(rest: string[], v: Values): CliResult {
   const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
   // Plain text list prints only the errors (structureNote); JSON and
   // --with-body also print warnings (round 72).
-  const { report, bodyNotes } = withIssueArchiveRead(file, ledger, bodyIndex !== undefined, undefined, ({ archiveFile, readSource }) => {
-    const report = archiveFile.catalog
-      ? checkLedgerWithIndex(ledger, file, { catalog: archiveFile.catalog.projection }, scanBody)
-      : issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined,
-        v.json || bodyIndex ? "full" : "errors");
-    const bodyNotes = new Map<string, string>();
-    if (index) {
-      issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile, sharedBodyIndex), extraFields));
-      for (const { bodyUnavailable } of issues) {
-        const problem = bodyUnavailable && archiveFile.resolved(bodyUnavailable.id);
-        if (problem && "problem" in problem && !bodyNotes.has(problem.id)) bodyNotes.set(problem.id, archiveFileProblemNote(problem, file));
-      }
-    }
-    return { report, bodyNotes };
-  });
+  const { archiveFile, readSource } = issueArchiveRead(file, ledger);
+  const report = issueReadDiagnostics(loaded, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined,
+    v.json || bodyIndex ? "full" : "errors");
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     wrongPriority + undeclaredStatus + unreadableNote(ledger);
   if (v["ids-only"]) {
@@ -584,10 +506,17 @@ function cmdList(rest: string[], v: Values): CliResult {
   }
   let cutNote = "";
   if (bodyIndex && index) {
+    issues = issues.map((issue) => compactWithBody(withBody(ledger, issue, index, archiveFile, sharedBodyIndex), extraFields));
     cutNote = criteriaCutNote(report.warnings, new Set(issues.flatMap((issue) => issue.body ? [issue.body.id] : [])));
     // One note per pointer: --expand and multi-id rows reach the same pointer
     // from several entries (round 37 review).
-    for (const note of bodyNotes.values()) cutNote += note;
+    const noted = new Set<string>();
+    for (const issue of issues) {
+      const problem = issue.bodyUnavailable && archiveFile.resolved(issue.bodyUnavailable.id);
+      if (!problem || !("problem" in problem) || noted.has(problem.id)) continue;
+      noted.add(problem.id);
+      cutNote += archiveFileProblemNote(problem, file);
+    }
     // Round 37 §6.3: a moved criteria cell whose frame cannot be read.
     const unavailable = new Set<string>();
     for (const issue of issues) {
@@ -685,24 +614,14 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  const found = loaded.index().findRow(id);
-  const requested = found && parseId(found.id) ? { id: found.id, rowIds: found.row.ids } : undefined;
-  return withIssueArchiveRead(file, ledger, found !== undefined, requested,
-    (read) => showLoaded(loaded, file, id, v, occurrence, archivedBody, read));
-}
-
-function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values, occurrence: number | undefined, archivedBody: boolean,
-  { archiveFile, readSource }: IssueArchiveRead): CliResult {
-  const ledger = loaded.parsed();
+  const { archiveFile, readSource } = issueArchiveRead(file, ledger);
   const index = loaded.index();
   const found = index.findRow(id);
   const block = found && index.bodyFor(found);
   const scanBody = block && index.scansFor([block]);
   // JSON prints every diagnostic; text prints the errors and, for the issue
   // shown, its criteria notes (W268/W281/W290) only (round 72).
-  const reportFor = (scope: CheckScope) => archiveFile.catalog
-    ? checkLedgerWithIndex(ledger, file, { catalog: archiveFile.catalog.projection }, scanBody, v.json ? "full" : scope)
-    : issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody, readSource, v.json ? "full" : scope);
+  const reportFor = (scope: CheckScope) => issueReadDiagnostics(loaded, file, archiveFile.archive, id, scanBody, readSource, v.json ? "full" : scope);
   const view = viewIssue(ledger, id, archiveFile, index);
   if (!view) {
     const bad = unreadableHolding(ledger, id);
@@ -784,7 +703,7 @@ function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values,
   // `show --archived` on a closed id (§7): the body frame plus the original
   // criteria of a moved cell, as one `**判据（外移原文）**` line after the body.
   const movedCriteria = archivedBody && view.table === "closed" && (view.criteriaArchived || view.criteriaUnavailable)
-    ? criteriaForRead(ledger, archiveFile, view.id, view.criteria ?? "", found?.row.ids ?? [])
+    ? closedCriteriaSource(ledger, () => archiveFile.archive(), view.id, view.criteria ?? "")
     : undefined;
   if (movedCriteria?.unavailable) {
     return withNote(err(`issuemd show: #${id}'s original criteria cannot be printed (see the warning above)\n`, 3));
@@ -918,11 +837,9 @@ function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values,
 
   if (v.json) {
     // Moved evidence of an open body (§7): where each frame is, never its text.
-    const evidence = [
-      ...archivedCatalogEvidence(archiveFile, view.id),
-      ...(view.table === "open" && view.body && !view.body.inherited && loaded.src.includes("<!-- issuemd:archived kind=evidence ")
-        ? archivedEvidence(ledger, archiveFile.archive(), view.body.id) : []),
-    ];
+    const evidence = view.table === "open" && view.body && !view.body.inherited && loaded.src.includes("<!-- issuemd:archived kind=evidence ")
+      ? archivedEvidence(ledger, archiveFile.archive(), view.body.id)
+      : [];
     return withNote(ok(jsonPayload({ ...withJsonBody(view), ...(evidence.length ? { archivedEvidence: evidence } : {}), snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, "pretty-fragment")));
   }
 
@@ -1137,10 +1054,6 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
  */
 function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean; probeDenied?: string } | undefined {
   if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
-  const catalog = closedIssueCatalogSource(ledger);
-  if (catalog.section || catalog.witness || catalog.problems.length) {
-    return { reason: "this build does not write closed-issue archive catalogs", archiveMissing: false };
-  }
   try {
     const refused = probeArchive(file, { pointers: reliedPointers(ledger), siblings });
     return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true, ...(refused.probeDenied ? { probeDenied: refused.probeDenied } : {}) };
