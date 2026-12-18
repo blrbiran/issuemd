@@ -31,12 +31,14 @@
 - handoff 从 275 KB 精简到约 17 KB：较早的各节逐字移到 `history.md`（逐行核对无遗漏，相对链接全部有效）。
 - 本地分支清理：45 个已合入 `main` 的本地分支用 `git branch -d` 删除；另两个未合入的 `feat/dogfood-write-safety-batch`、`backup/write-safety-unpublished-fixtures`（同指 `5ee35ad`，独有提交 `1e0c13d` 的 src/tests 与 main 上的 `bc406b0` 相同，只多误提交的夹具文件）经 owner 同意用 `-D` 删除，需要时可从 `5ee35ad` 找回。远端分支未动。
 - 仓库根下历史构建目录已清到 3 个（见最新一节）。
+- **Node 下限与依赖（owner 2026-12-18 决定）。** Node 20 已于 2026-04 停止维护，而 CI 只测 Node 24，`engines >=20` 是没人守的承诺。0.2.0 未发版，借此把 `engines` 提到 `>=22`，esbuild 打包目标改 `node22`，`@types/node` 升到 22.20.8；CI 新增 `node-min` job，在 Node 22 上构建并回放黄金语料。描述已发布 0.1.0 的文字（Node 20+）保留不改。esbuild 0.25.12 → 0.28.2；TypeScript 7 按决定暂不升（重写版，等生态稳定、有实际需要再单独做）。验证：typecheck、全量 3,601/5/0、win32 模拟 0 失败、黄金在 Node 20/22/24 上都是 9,346/9,346（升级前 20 也通过）、增长门禁对上一版 main 构建全过。本地 npm 11 会提示 esbuild 的 postinstall 未获批准；它只校验二进制，不运行也能用。
 
 ## 权威资料在哪
 
 - 行为与格式：`docs/spec.md`（唯一规格）、`docs/adr/`、`skills/issuemd/SKILL.md` 与 `skills/issuemd/references/`；命令以 `issuemd <verb> --help` 为准。
 - 设计与计划：`docs/superpowers/specs/`、`docs/superpowers/plans/`（按日期）。
 - 历史决定、架构要点、踩过的坑：`docs/handoff/history.md`（逐字保留，按节标题检索）。
+- 运行环境：Node 22 起（`engines`），CI 主跑 Node 24，`node-min` job 在 Node 22 上回放黄金。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
 ## 关闭记录：旧写者并存合并与判据修正（2026-12-18 续，最新）
