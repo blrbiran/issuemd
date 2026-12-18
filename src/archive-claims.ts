@@ -20,7 +20,9 @@ export type ArchiveClaim = { kind: string; id: string; sha16: string };
 export function reliedPointers(ledger: ReturnType<typeof parseLedger>): ArchiveClaim[] {
   const notes = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
     ? inventoryCloseNotes(ledger).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 })) : [];
-  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notes];
+  // #385: a closed row's record pointer relies on its record frame like any pointer.
+  const records = ledger.rows.closed.flatMap(({ record }) => record ? [{ kind: "record", id: record.id, sha16: record.sha16 }] : []);
+  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notes, ...records];
 }
 
 /** Resolve the actual live claim, not merely the name in a companion header. */

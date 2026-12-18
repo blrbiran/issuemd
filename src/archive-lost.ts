@@ -10,6 +10,8 @@
  * - evidence (in its own open body) and section pointer blocks: the
  *   `**外移记录[ k]**` label and the marker become one record, in place.
  * - close-note pointer block: each marker becomes a record, the label goes.
+ * - closed row record pointer (#385): the row loses its pointer and 附录
+ *   gains one lost-record line `kind=record` (its members are unknown).
  * - left as they are (their W278 is about more than the missing file): a
  *   marker in a kept body's frozen payload (reopen it first, ruling J1), stray or misplaced markers,
  *   markers without their label, duplicates, a body or criteria pointer on
@@ -21,6 +23,7 @@
  * missing and that no sibling archive holds the frames.
  */
 import { inventoryCloseNotes } from "./close-notes.js";
+import { insertAtAppendixTop, setRowRecord, singleRecordRow } from "./closed-record.js";
 import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
@@ -175,12 +178,27 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     if (!why) remove.add(first.line - 1);
   }
 
-  const out: string[] = [];
+  // #385: a closed row's record pointer; the record (and every member) went with the file.
+  const recordLines: string[] = [];
+  for (const row of ledger.rows.closed) {
+    if (!row.record) continue;
+    const entry = { id: row.record.id, kind: "record", key: row.record.id, sha16: row.record.sha16, line: row.line };
+    if (!singleRecordRow(row) || row.record.count > 1 || idText(row.ids[0]!) !== row.record.id) {
+      leave({ ...entry, reason: `#${row.record.id}'s record pointer is not alone on its own single-id row` });
+      continue;
+    }
+    replace.set(row.line, setRowRecord(lines[row.line - 1]!, undefined));
+    lost.push({ id: entry.id, kind: "record", key: entry.key, sha256: entry.sha16, line: row.line });
+    recordLines.push("", lostRecordLine("record", entry.key, entry.sha16, archiveName, today));
+  }
+
+  let out: string[] = [];
   lines.forEach((text, index) => {
     const line = index + 1;
     if (remove.has(line)) return;
     out.push(replace.get(line) ?? text);
   });
+  if (recordLines.length > 0) out = insertAtAppendixTop(out, parseLedger(out.join("\n")), recordLines);
   const byLine = (a: { line: number }, b: { line: number }) => a.line - b.line;
   return {
     lines: out,
@@ -205,7 +223,8 @@ export function lostRecordsFor(ledger: Ledger, id: string): { line: number; kind
 
 /** True when 附录 records #id's body as lost (round 41 E3): reopen then rebuilds a skeleton. */
 export function hasLostBody(ledger: Ledger, id: string): boolean {
-  return lostRecordsFor(ledger, id).some(({ kind }) => kind === "body");
+  // A lost record (#385) took the body backup with it.
+  return lostRecordsFor(ledger, id).some(({ kind }) => kind === "body" || kind === "record");
 }
 
 /** `#2 evidence 2 sha256=…` (a section has no id). */

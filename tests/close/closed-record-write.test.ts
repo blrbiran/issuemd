@@ -155,3 +155,18 @@ test.skipIf(!archiveWrites)("a closed row that lost its pointer gets it back fro
   expect(rowOf(file, "1")).toBe(pointer);
   await strictClean(file);
 });
+
+test.skipIf(!archiveWrites)("sync --archive-lost records a lost record; reopen then rebuilds a skeleton", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  renameSync(archiveOf(file), join(dirname(file), "gone.md"));
+  const preview = await run(["sync", file, "--archive-lost", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stderr).toContain("#1 record 1 ");
+  expect((await run(["sync", file, "--archive-lost", "--if-unchanged", printedToken(preview.stderr)])).code).toBe(0);
+  expect(rowOf(file, "1")).not.toContain("kind=record");
+  expect(appendix(file)).toContain("外移内容已丢失：kind=record key=1 ");
+  await strictClean(file);
+  expect((await run(["reopen", file, "1"])).code).toBe(0);
+  expect((await run(["check", file])).code).toBe(0);
+});

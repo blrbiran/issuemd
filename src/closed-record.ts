@@ -237,6 +237,16 @@ export function expandRecords(source: readonly string[], members: ReadonlyMap<st
     added.push("", ...pointers.map(({ kind, key, sha16 }) => archivedPointerLine(key, sha16, kind as "body" | "criteria")));
     if (noteBlock.length > 0) added.push(...(pointers.length > 0 ? [""] : []), ...noteBlock);
   }
+  return insertAtAppendixTop(lines, ledger, added);
+}
+
+/**
+ * Insert `added` (each run led by its own blank line) where 附录's pointer
+ * block sits: after its heading, auto marker and intro, before any
+ * subsection; a missing 附录 is created at the end. `ledger` is `lines`
+ * parsed (row edits that keep the line count may differ).
+ */
+export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof parseLedger>, added: readonly string[]): string[] {
   if (added.length === 0) return lines;
   const appendix = archiveInventory(ledger).appendices[0];
   if (!appendix) {
@@ -246,7 +256,7 @@ export function expandRecords(source: readonly string[], members: ReadonlyMap<st
   }
   const anchor = appendixIntroEnd(ledger) ?? (lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start);
   const next = lines[anchor];
-  return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : added);
+  return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : [...added]);
 }
 
 /** Each recorded closed row's members, read from the archive; rows whose record cannot be read are left out (check reports them). */
