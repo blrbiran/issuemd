@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import { diagnosticClass, WARNING_CODES } from "../../src/diagnostic-classes.js";
 import { STRICT_EXEMPT_WARNINGS } from "../../src/ledger-check.js";
@@ -14,7 +15,7 @@ const fixture = writerInDirs(tempDir("issuemd-gate-"), "l.md", clean);
 const json = async (...argv: string[]) => { const r = await run([...argv, "--json"]); return { code: r.code, stderr: r.stderr, ...JSON.parse(r.stdout || "{}") }; };
 
 test("every warning code in src/ has exactly one class; the advisory set is unchanged", () => {
-  const root = new URL("../../src/", import.meta.url).pathname;
+  const root = fileURLToPath(new URL("../../src/", import.meta.url));
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     return statSync(path).isDirectory() ? walk(path) : name.endsWith(".ts") ? [path] : [];
