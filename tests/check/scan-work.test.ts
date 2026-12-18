@@ -63,7 +63,7 @@ test("a body without a comment opener keeps its text without reading fence state
     },
   });
   const view = bodyVisibility(lines, fenced);
-  expect(view).toEqual({ text: lines, hidden: [false, false, false, false] });
+  expect(view).toEqual({ text: lines, hidden: [false, false, false, false], html: [false, false, false, false] });
   expect(view.text).not.toBe(lines);
   expect(reads).toBe(0);
 });
@@ -71,6 +71,6 @@ test("a body without a comment opener keeps its text without reading fence state
 test("literal comment openers in multiline code do not hide the next comment", () => {
   const lines = ["`literal", "<!--`", "visible <!-- hidden --> text"];
   expect(bodyVisibility(lines, [false, false, false])).toEqual({
-    text: ["`literal", "<!--`", "visible  text"], hidden: [false, false, false],
+    text: ["`literal", "<!--`", "visible  text"], hidden: [false, false, false], html: [false, false, false],
   });
 });

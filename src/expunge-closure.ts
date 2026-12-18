@@ -1,7 +1,7 @@
 import type { FrameIdentity } from "./archive-file.js";
 import { parseCloseNotePointer } from "./close-notes.js";
 import { exactKey, frameIssueId } from "./issue-id.js";
-import { archiveMasks, htmlBlockLines, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
+import { archiveMasks, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
 import { bodyVisibility, fencedLines } from "./ledger-edit.js";
 import { inlineCodeRangesInDocument } from "./scan.js";
 
@@ -14,8 +14,8 @@ const identity = (kind: string, key: string, sha16: string) => `${kind}\0${key}\
 export function ownerLinks(lines: string[]): { anchor: string; offset: number }[] {
   const fenced = fencedLines(lines, true);
   const visible = bodyVisibility(lines, fenced);
-  const html = htmlBlockLines(visible.text, fenced, visible.hidden, false);
-  const hidden = html.map((isHtml, index) => isHtml || fenced[index]! || visible.hidden[index]!);
+  // The body view hides comments and raw HTML blocks alike.
+  const hidden = lines.map((_, index) => fenced[index]! || visible.hidden[index]!);
   const code = inlineCodeRangesInDocument(visible.text, hidden);
   return lines.flatMap((line, offset) => {
     if (hidden[offset] || visible.text[offset] !== line) return [];

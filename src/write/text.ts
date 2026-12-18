@@ -88,10 +88,17 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
   // A top-level heading inside a body ends the issue block early: `show` stops
   // at it and `close` leaves it behind as orphaned content, all while `check`
   // stays green.
+  // Every heading scan reads a heading inside raw HTML or a comment as a
+  // heading (only a code fence hides one), so the input check does too; the
+  // message says where the example belongs (#401).
   const fenced = fencedLines(lines, true);
+  const visibility = bodyVisibility(lines, fenced);
+  const wrapped = (index: number) => visibility.hidden[index]
+    ? `; it is inside ${visibility.html[index] ? "a raw HTML block" : "an HTML comment"}, which does not hide a heading from issuemd — put the example in a code fence (\`\`\`)`
+    : "";
   const heading = lines.findIndex((line, index) => !fenced[index] && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line));
   if (heading !== -1) {
-    return invalid(`${where} may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'.\n` +
+    return invalid(`${where} may not contain a top-level heading (## or #): '${lines[heading]!.trim()}'${wrapped(heading)}.\n` +
       "Use **bold labels** inside an issue body.");
   }
   // An issue heading further down would start another issue's block; the
@@ -99,7 +106,7 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
   // not say why (dogfood #209).
   const inner = lines.findIndex((line, index) => index > 0 && !fenced[index] && /^ {0,3}#{1,6}[ \t]+Issue\s+\S+?\s*:/.test(line));
   if (inner !== -1) {
-    return invalid(`${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue`);
+    return invalid(`${where} contains an issue heading at input L${inner + 1} ('${lines[inner]!.trim()}'); one body holds one issue${wrapped(inner)}`);
   }
   return { lines, firstInputLine: first + 1 };
 }

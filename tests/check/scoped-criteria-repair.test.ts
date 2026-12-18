@@ -146,12 +146,13 @@ test.each(["**附加判据**：An explanation.", "**附加判据**（仅 Windows
 test("a criterion-shaped block inside a raw HTML example stays in the example", async () => {
   const source = canonical.replace(anchor3, `${anchor3}\n\n**示例**\n\n<pre>\n**补充判据**\n\n1. Example only\n\n**末尾**\n</pre>`);
   const file = fixture(source);
+  // 2026-12-19 (#401): the label inside <pre> is no label, so there is no
+  // supplement block to warn about or merge.
   const warning = (await json(["check", file])).body.warnings.find((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
-  expect(warning.message).not.toContain("--merge-nearby --ids");
-  expect(warning.message).toContain("HTML");
-  const refused = await json([...scope(file), "--dry-run"]);
-  expect(refused.code).toBe(2);
-  expect(refused.body.nextCommand).toBeUndefined();
+  expect(warning).toBeUndefined();
+  const merge = await json([...scope(file), "--dry-run"]);
+  expect(merge.code).toBe(0);
+  expect(merge.body.noChanges).toBe(true);
   expect(readFileSync(file, "utf8")).toBe(source);
 });
 

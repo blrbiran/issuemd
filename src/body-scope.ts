@@ -17,90 +17,24 @@
  * a cycle.
  */
 
-import { scanFences, bodyVisibility, type FenceScan, type BodyVisibility } from "./scan.js";
-import { htmlBlockLines } from "./ledger.js";
-import { noteProjection } from "./ledger-facts.js";
+import { bodyView, bodyVisibility, type FenceScan, type BodyVisibility } from "./scan.js";
 
 type Lines = readonly string[];
 
-type FenceEntry = { scan: FenceScan; visibility?: BodyVisibility };
-
-const fences = new WeakMap<Lines, FenceEntry>();
-
-/** `scanFences(lines, true)` with fresh list and fence state, once per array. */
+/** The body view's fences (`fencedLines(lines, true)`), once per array. */
 export function fencesOf(lines: string[]): FenceScan {
-  let entry = fences.get(lines);
-  if (!entry) {
-    noteProjection("fences");
-    entry = { scan: scanFences(lines, true) };
-    fences.set(lines, entry);
-  }
-  return entry.scan;
+  return bodyView(lines).scan;
 }
+
+const visibilities = new WeakMap<Lines, BodyVisibility>();
 
 /** `bodyVisibility(lines, fenced)`, reused when `fenced` is this array's own. */
 export function visibilityOf(lines: string[], fenced: boolean[]): BodyVisibility {
-  const entry = fences.get(lines);
-  if (!entry || fenced !== entry.scan.fenced) return bodyVisibility(lines, fenced);
-  return entry.visibility ??= bodyVisibility(lines, fenced);
-}
-
-export type DiagnosticEntry = { rawText: boolean[]; unresolvedRawText: boolean; diagnosticFenced: boolean[]; diagnosticVisibility: BodyVisibility; html: boolean[] };
-const diagnosticViews = new WeakMap<Lines, DiagnosticEntry>();
-
-/**
- * The raw-text-aware diagnostic projection of one body (the 8-pass
- * `<pre>`/`<script>`/… mask in `ledger-edit.ts`), built once per array.
- * `checkBodies` asks for it once per body; `criteriaCandidates` and
- * `criteriaBoundaryHints` used to ask again through their own call sites.
- */
-export function diagnosticVisibilityOf(lines: string[]): DiagnosticEntry {
-  let view = diagnosticViews.get(lines);
-  if (!view) {
-    noteProjection("diagnosticView");
-    view = computeDiagnosticVisibility(lines);
-    diagnosticViews.set(lines, view);
+  if (fenced !== fencesOf(lines).fenced) return bodyVisibility(lines, fenced);
+  let visibility = visibilities.get(lines);
+  if (!visibility) {
+    visibility = bodyVisibility(lines, fenced);
+    visibilities.set(lines, visibility);
   }
-  return view;
+  return visibility;
 }
-
-const RAW_TEXT_OPEN = /^ {0,3}<(pre|script|style|textarea)(?=[\s>])/iu;
-
-function computeDiagnosticVisibility(lines: string[]): DiagnosticEntry {
-  const rawText = Array(lines.length).fill(false) as boolean[];
-  if (!lines.some((line) => RAW_TEXT_OPEN.test(line))) {
-    const diagnosticFenced = fencesOf(lines).fenced;
-    const diagnosticVisibility = visibilityOf(lines, diagnosticFenced);
-    return { rawText, unresolvedRawText: false, diagnosticFenced, diagnosticVisibility, html: htmlBlockLines(lines, diagnosticFenced) };
-  }
-  let unresolvedRawText = false;
-  for (let pass = 0; pass < 8; pass++) {
-    const currentFenced = scanFences(lines, true, rawText).fenced;
-    const currentLines = lines.map((line, index) => rawText[index] ? "" : line);
-    const currentVisibility = bodyVisibility(currentLines, currentFenced);
-    let rawTag: string | undefined;
-    let changed = false;
-    for (let index = 0; index < lines.length; index++) {
-      if (rawText[index]) continue;
-      const text = lines[index]!;
-      if (!rawTag && !currentFenced[index] && !currentVisibility.hidden[index]) {
-        // Round 74 9d: `/` no longer opens (`<pre/>` is a block tag); a bare
-        // `<pre` at end of line keeps its earlier reading and opens nothing.
-        const open = RAW_TEXT_OPEN.exec(text);
-        if (open) rawTag = open[1]!.toLowerCase();
-      }
-      if (!rawTag) continue;
-      rawText[index] = true;
-      changed = true;
-      if (new RegExp(`</${rawTag}\\s*>`, "iu").test(text)) rawTag = undefined;
-    }
-    unresolvedRawText = changed && pass === 7;
-    if (!changed) break;
-  }
-  const diagnosticLines = lines.map((line, index) => rawText[index] ? "" : line);
-  const diagnosticFenced = scanFences(diagnosticLines, true).fenced;
-  const diagnosticVisibility = bodyVisibility(diagnosticLines, diagnosticFenced);
-  const html = htmlBlockLines(diagnosticLines, diagnosticFenced);
-  return { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html };
-}
-

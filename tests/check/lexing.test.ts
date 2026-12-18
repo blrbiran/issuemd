@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { diagnosticVisibilityOf } from "../../src/body-scope.js";
+import { fencesOf, visibilityOf } from "../../src/body-scope.js";
 import { canonical, tempDir } from "../kit.js";
 
 // Round 74 Task 9d: six latent Markdown-lexing disagreements found by the S75
@@ -15,15 +15,15 @@ import { canonical, tempDir } from "../kit.js";
 const dir = tempDir("issuemd-round74-lexing-");
 let n = 0;
 
-test("bug 4: body diagnostics end a <pre/> or <script/> block at the blank line, not at EOF", () => {
+const htmlOf = (lines: string[]) => visibilityOf(lines, fencesOf(lines).fenced).html;
+
+test("bug 4: the body view ends a <pre/> or <script/> block at the blank line, not at EOF", () => {
   for (const tag of ["<pre/>", "<script/>"]) {
     const lines = ["a", "", tag, "", "**验收判据**：x", "", "b"];
-    const view = diagnosticVisibilityOf(lines);
-    expect(view.rawText).toEqual(lines.map(() => false));
-    expect(view.html).toEqual([false, false, true, false, false, false, false]);
+    expect(htmlOf(lines)).toEqual([false, false, true, false, false, false, false]);
   }
   const lines = ["a", "", "<pre>", "x", "</pre>", "b"];
-  expect(diagnosticVisibilityOf(lines).rawText).toEqual([false, false, true, true, true, false]);
+  expect(htmlOf(lines)).toEqual([false, false, true, true, true, false]);
 });
 
 test("bug 2: a <div>x</div> line directly above an expunged-to record makes the record raw HTML (no W287)", async () => {
@@ -44,15 +44,15 @@ test("bug 2: a <div>x</div> line directly above an expunged-to record makes the 
   expect(report.expunged ?? []).toEqual([]);
 });
 
-test("bug 4 is narrow: a bare <pre at end of line still opens no raw-text block in body diagnostics", () => {
-  // Before fa063ce the opener needed whitespace, `/` or `>` after the tag
-  // (`(?=[\s/>])`); only the `/` was dropped. A line ending at `<pre`
-  // (no trailing whitespace) kept its reading: not a raw-text opener.
+// 2026-12-19 (#401): CommonMark type 1 starts at `<pre`, `<script`,
+// `<style` or `<textarea` followed by a space, a tab, `>` or the end of the
+// line; a bare `<pre` at the end of a line opens a raw-text block, to its
+// closing tag (round 74 pinned the opposite).
+test("a bare <pre at end of line opens a raw-text block, as CommonMark type 1 does", () => {
   for (const tag of ["<pre", "<script", "  <style", "<TEXTAREA"]) {
     const lines = ["a", "", tag, "x", "", "b"];
-    expect(diagnosticVisibilityOf(lines).rawText).toEqual(lines.map(() => false));
+    expect(htmlOf(lines)).toEqual([false, false, true, true, true, true]);
   }
-  // Whitespace after the tag still opens one, to the closing tag.
   const lines = ["a", "", "<pre ", "x", "</pre>", "b"];
-  expect(diagnosticVisibilityOf(lines).rawText).toEqual([false, false, true, true, true, false]);
+  expect(htmlOf(lines)).toEqual([false, false, true, true, true, false]);
 });

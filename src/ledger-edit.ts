@@ -19,10 +19,9 @@ import { hashSpans } from "./hash-scan.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
 import { LEDGER, shellQuote } from "./cli-text.js";
-import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
-import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
+import { bodyFences, bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
-export { endsInFence, fencedAfter, fencedLines } from "./scan.js";
+export { bodyFences, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 
 // ---- cells -------------------------------------------------------------
 
@@ -361,7 +360,7 @@ function endsLabelBlock(text: string, bare = false): boolean {
 
 /** `**验收判据：**` and `**验收判据**：` name the same label. */
 export const labelName = (raw: string) => raw.trim().replace(/[:：]\s*$/, "").trim();
-export function* bodyLabels(lines: string[], start: number, end: number, fenced = fencedLines(lines, true), visibility = bodyVisibility(lines, fenced)) {
+export function* bodyLabels(lines: string[], start: number, end: number, fenced = bodyFences(lines), visibility = bodyVisibility(lines, fenced)) {
   const last = Math.min(end, lines.length);
   // The open criteria block, if any: a colon-less `**X**（…）` up to its last
   // line is content, not a label (round 39 §12 item 6). Its extent is computed
@@ -434,7 +433,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
 const BARE_LABEL_WORDS = new Set(["验收判据", "判据", "现象", "根因", "期望"]);
 const BARE_LIST_ITEM = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+\S/u;
 export function bareLabelHint(lines: string[], offset = 0): { line: number; label: string } | undefined {
-  const fenced = fencedLines(lines, true);
+  const fenced = bodyFences(lines);
   const visibility = bodyVisibility(lines, fenced);
   for (let index = 0; index < lines.length; index++) {
     if (fenced[index] || visibility.hidden[index]) continue;
@@ -457,7 +456,7 @@ export function bareLabelHint(lines: string[], offset = 0): { line: number; labe
 function unreadableCriteriaLabelHint(
   lines: string[],
   offset = 0,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
 ): { line: number; message: string } | undefined {
   let blocks: LabelBlock[] | undefined;
@@ -486,7 +485,7 @@ function unreadableCriteriaLabelHint(
 export function missingCriteriaHint(
   lines: string[],
   offset = 0,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
   target: { file: string; id: string; label?: string } = { file: "FILE", id: "ID" },
 ): { line: number; message: string; unreadable?: { line: number; message: string } } | undefined {
@@ -541,7 +540,7 @@ type CriteriaAliasRepair = {
 };
 
 /** Share the exact automatic-rename eligibility used by `sync --criteria-labels`. */
-export function criteriaAliasRepair(lines: string[], offset = 0, fenced = fencedLines(lines, true)): CriteriaAliasRepair | undefined {
+export function criteriaAliasRepair(lines: string[], offset = 0, fenced = bodyFences(lines)): CriteriaAliasRepair | undefined {
   const labels = [...bodyLabels(lines, 1, lines.length, fenced)];
   const canonical = labels.find(({ label }) => isCanonicalCriteriaLabel(label));
   const aliases = labels.filter(({ label }) => !isCanonicalCriteriaLabel(label) && isCriteriaAlias(label));
@@ -688,7 +687,7 @@ export function labelBlock(
   start: number,
   end: number,
   label: string,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
 ): LabelBlock | undefined {
   const last = Math.min(end, lines.length);
@@ -718,6 +717,32 @@ function labelBlockAt(
   let lastMarker: ListMarker | undefined;
   let topColumn = Number.POSITIVE_INFINITY;
   const listMargins: ListMargins[] = [];
+  // A paragraph at `look` after the list: prose, or a raw HTML block (an
+  // opaque paragraph, #401). It ends the block unless a later list
+  // continues the same list (ordered number increasing, or the same bullet
+  // kind); a different list kind / restart is a new section.
+  const endsAtParagraph = (look: number, marker: ListMarker): boolean => {
+    const first = look <= last ? visibility.text[look - 1]! : undefined;
+    if (first === undefined || fenced[look - 1] || LIST_ITEM.test(first) || isListContinuation(first, listMargins)) return false;
+    let continues = false;
+    for (let next = look + 1; next <= last; next++) {
+      if (visibility.hidden[next - 1]) continue;
+      const candidate = visibility.text[next - 1]!;
+      if (!fenced[next - 1] && (endsLabelBlock(candidate) || /^ {0,3}#{1,6}(?:\s|$)/.test(candidate))) break;
+      if (fenced[next - 1] || /^[ \t]*(?:`{3,}|~{3,})/.test(candidate) || isListContinuation(candidate, listMargins)) {
+        continues = true;
+        break;
+      }
+      const later = listMarker(candidate);
+      if (later) {
+        continues = continuesSameList(marker, later);
+        break;
+      }
+    }
+    if (!continues) return true;
+    ambiguousProse ??= look;
+    return false;
+  };
   while (stop <= last) {
     const text = visibility.text[stop - 1]!;
     const hidden = visibility.hidden[stop - 1];
@@ -731,34 +756,17 @@ function labelBlockAt(
     }
     if (isCanonicalCriteriaLabel(label) && lastMarker && !hidden && !inFence && text.trim() === "") {
       let look = stop + 1;
-      while (look <= last && (visibility.hidden[look - 1] || visibility.text[look - 1]!.trim() === "")) look++;
-      if (look <= last && !fenced[look - 1] && endsLabelBlock(visibility.text[look - 1]!)) {
+      while (look <= last && ((visibility.hidden[look - 1] && !visibility.html[look - 1]) || visibility.text[look - 1]!.trim() === "")) look++;
+      if (look <= last && !fenced[look - 1] && !visibility.html[look - 1] && endsLabelBlock(visibility.text[look - 1]!)) {
         boundary = { line: look, sawListItem: true };
         break;
       }
-      const first = look <= last ? visibility.text[look - 1]! : undefined;
-      if (first !== undefined && !fenced[look - 1] && !LIST_ITEM.test(first) && !isListContinuation(first, listMargins)) {
-        // A blank line followed by prose ends the block unless a later list
-        // continues the same list (ordered number increasing, or the same
-        // bullet kind). A different list kind / restart is a new section.
-        let continues = false;
-        for (let next = look + 1; next <= last; next++) {
-          if (visibility.hidden[next - 1]) continue;
-          const candidate = visibility.text[next - 1]!;
-          if (!fenced[next - 1] && (endsLabelBlock(candidate) || /^ {0,3}#{1,6}(?:\s|$)/.test(candidate))) break;
-          if (fenced[next - 1] || /^[ \t]*(?:`{3,}|~{3,})/.test(candidate) || isListContinuation(candidate, listMargins)) {
-            continues = true;
-            break;
-          }
-          const later = listMarker(candidate);
-          if (later) {
-            continues = continuesSameList(lastMarker, later);
-            break;
-          }
-        }
-        if (!continues) break;
-        ambiguousProse ??= look;
-      }
+      if (endsAtParagraph(look, lastMarker)) break;
+    } else if (isCanonicalCriteriaLabel(label) && lastMarker && !inFence && visibility.html[stop - 1] &&
+      !visibility.html[stop - 2] && visibility.text[stop - 2]!.trim() !== "" && endsAtParagraph(stop, lastMarker)) {
+      // A raw HTML block right after an item, without a blank line, interrupts
+      // the list too (CommonMark types 1–6).
+      break;
     }
     if (!inFence && !hidden) {
       const item = listItemMargins(text);
@@ -795,7 +803,7 @@ function labelBlockAt(
   // indented delimiters open a fence.
   const ownFenced = /^[^\s]/.test(visibility.text[line - 1]!)
     ? fenced.slice(line - 1, stop - 1)
-    : fencedLines(own, true);
+    : bodyFences(own);
   const text = labelBlockText(own, label, match.rest, ownFenced, visibility, line - 1);
   // W268 and the current projection both exempt a fence when the list
   // resumes across a later label boundary.
@@ -858,7 +866,7 @@ export function labelBlocksIn(
   lines: string[],
   start = 1,
   end = lines.length,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
 ): LabelBlock[] {
   const blocks: LabelBlock[] = [];
@@ -872,7 +880,7 @@ export function labelBlocksIn(
 /** Whether a label block contains at least one visible list item (criteria-shaped content). */
 export function blockHasListItems(block: Pick<LabelBlock, "lines"> | undefined): boolean {
   if (!block) return false;
-  const fenced = fencedLines(block.lines, true);
+  const fenced = bodyFences(block.lines);
   const visibility = bodyVisibility(block.lines, fenced);
   for (let index = 1; index < block.lines.length; index++) {
     if (fenced[index] || visibility.hidden[index]) continue;
@@ -906,7 +914,7 @@ export function joinClauses(parts: string[]): string {
  * swallowed `<!-- x --> 正文 <!-- y -->` — round 14 review.)
  */
 function blockHasVisibleContent(own: string[]): boolean {
-  const fenced = fencedLines(own, true);
+  const fenced = bodyFences(own);
   const first = parseLabelLine(own[0] ?? "")?.rest ?? "";
   const plain: string[] = [first];
   let fencedContent = false;
@@ -924,7 +932,7 @@ function blockHasVisibleContent(own: string[]): boolean {
 
 export function extractCriteria(
   bodyLines: string[],
-  fenced = fencedLines(bodyLines, true),
+  fenced = bodyFences(bodyLines),
   visibility = bodyVisibility(bodyLines, fenced),
 ): string | undefined {
   return criteriaTextFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced, visibility));
@@ -961,7 +969,7 @@ export function criteriaTextFromOccurrences(occurrences: CriteriaOccurrence[]): 
  */
 function trailingFenceAfterList(
   lines: string[],
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
 ): number | undefined {
   let margins: ListMargins[] = [];
@@ -1008,7 +1016,7 @@ export function currentCriteriaOccurrences(occurrences: CriteriaOccurrence[]): C
     const occurrence = occurrences[index]!;
     const { label, inline, lines: raw } = occurrence;
     if (occurrence.kind !== "canonical" || occurrence.listResumes || !mayContainFence(raw)) continue;
-    const fenced = fencedLines(raw, true);
+    const fenced = bodyFences(raw);
     const visibility = bodyVisibility(raw, fenced);
     const boundary = trailingFenceAfterList(raw, fenced, visibility);
     if (boundary == null) continue;
@@ -1024,7 +1032,7 @@ export function currentCriteriaOccurrences(occurrences: CriteriaOccurrence[]): C
 
 /** Split one criteria block into list items; markers are stripped, semicolons stay inside. */
 export function criteriaItemsFromBlock(lines: string[]): string[] {
-  const fenced = fencedLines(lines, true);
+  const fenced = bodyFences(lines);
   const visibility = bodyVisibility(lines, fenced);
   // A fence after the list is its own block: each code line is an item, the
   // way the flat cell (LabelBlock.text) writes it, so the two agree (#124).
@@ -1222,7 +1230,7 @@ export function criteriaOccurrencesFromLabelBlocks(blocks: LabelBlock[], offset 
 export function criteriaOccurrences(
   lines: string[],
   offset = 0,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
 ): CriteriaOccurrence[] {
   return criteriaOccurrencesFromLabelBlocks(labelBlocksIn(lines, 1, lines.length, fenced, visibility), offset);
@@ -1281,7 +1289,7 @@ function blockListItems(block: LabelBlock, fenced: boolean[], visibility: BodyVi
 export function criteriaContinuation(
   body: string[],
   offset = 0,
-  fenced = fencedLines(body, true),
+  fenced = bodyFences(body),
   visibility = bodyVisibility(body, fenced),
   blocks = labelBlocksIn(body, 1, body.length, fenced, visibility),
 ): { label: string; line: number; text: string } | undefined {
@@ -1311,23 +1319,13 @@ export function criteriaContinuation(
 
 type CriteriaCandidate = { line: number; firstItemLine: number; reason: "prose" | "short-label" };
 
-type CriteriaDiagnosticView = () => DiagnosticEntry;
-
-/** One raw-text-aware diagnostic projection for one stable body. */
-export function criteriaDiagnosticView(lines: string[]): CriteriaDiagnosticView {
-  return () => diagnosticVisibilityOf(lines);
-}
-
 /** Lists after an uncertain criteria boundary are candidates, not criteria. */
-export function criteriaCandidates(lines: string[], offset?: number): CriteriaCandidate[];
-export function criteriaCandidates(lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, diagnosticView: CriteriaDiagnosticView, blocks?: LabelBlock[]): CriteriaCandidate[];
 export function criteriaCandidates(
-  lines: string[], offset = 0, fenced = fencedLines(lines, true),
-  visibility = bodyVisibility(lines, fenced), diagnosticView?: CriteriaDiagnosticView, blocks?: LabelBlock[],
+  lines: string[], offset = 0, fenced = bodyFences(lines),
+  visibility = bodyVisibility(lines, fenced), blocks?: LabelBlock[],
 ): CriteriaCandidate[] {
   blocks ??= labelBlocksIn(lines, 1, lines.length, fenced, visibility);
   if (!blocks.some((block) => isCanonicalCriteriaLabel(block.label) && blockHasListItems(block))) return [];
-  const { rawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? diagnosticVisibilityOf(lines);
   const candidates: CriteriaCandidate[] = [];
   for (const block of blocks) {
     if (!isCanonicalCriteriaLabel(block.label) || !blockHasListItems(block)) continue;
@@ -1335,8 +1333,8 @@ export function criteriaCandidates(
     let reason: CriteriaCandidate["reason"] = "prose";
     for (let n = block.line + block.lines.length; n <= lines.length; n++) {
       const i = n - 1;
-      if (rawText[i] || diagnosticFenced[i] || diagnosticVisibility.hidden[i] || html[i]) continue;
-      const text = diagnosticVisibility.text[i] ?? "";
+      if (fenced[i] || visibility.hidden[i]) continue;
+      const text = visibility.text[i] ?? "";
       if (!text.trim()) continue;
       if (/^ {0,3}#{1,6}(?:\s|$)/.test(text) || LOST_RECORD.test(text) || visibleStamp(lines[i]!)) break;
       const label = parseLabelLine(text, true);
@@ -1359,18 +1357,11 @@ export function criteriaCandidates(
 }
 
 export function criteriaBoundaryHints(
-  lines: string[], offset?: number, fenced?: boolean[], visibility?: BodyVisibility, blocks?: LabelBlock[],
-): { line: number; detail: string; numbered?: true }[];
-export function criteriaBoundaryHints(
-  lines: string[], offset: number, fenced: boolean[], visibility: BodyVisibility, blocks: LabelBlock[], diagnosticView: CriteriaDiagnosticView,
-): { line: number; detail: string; numbered?: true }[];
-export function criteriaBoundaryHints(
   lines: string[],
   offset = 0,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility = bodyVisibility(lines, fenced),
   blocks = labelBlocksIn(lines, 1, lines.length, fenced, visibility),
-  diagnosticView?: CriteriaDiagnosticView,
 ): { line: number; detail: string; numbered?: true }[] {
   const hints: { line: number; detail: string; numbered?: true }[] = [];
   for (const block of blocks) {
@@ -1437,30 +1428,25 @@ export function criteriaBoundaryHints(
       (LIST_ITEM.test(block.inline) || block.lines.slice(1).some((line) => LIST_ITEM.test(line))))) return hints;
   // A sentence-like boundary can precede a new list even when its marker or
   // numbering changes. Diagnose this without changing the read projection.
-  const { rawText, unresolvedRawText, diagnosticFenced, diagnosticVisibility, html } = diagnosticView?.() ?? diagnosticVisibilityOf(lines);
   for (const block of blocks) {
     if (!isCanonicalCriteriaLabel(block.label)) continue;
     const hasList = LIST_ITEM.test(block.inline) || block.lines.some((line, index) => {
       const at = block.line + index - 1;
-      return !diagnosticFenced[at] && !html[at] && !rawText[at] && LIST_ITEM.test(diagnosticVisibility.text[at] ?? line);
+      return !fenced[at] && !visibility.html[at] && LIST_ITEM.test(visibility.text[at] ?? line);
     });
     if (!hasList) continue;
-    if (unresolvedRawText) {
-      hints.push({ line: block.line + offset, detail: "complex HTML and fence boundaries require criteria review" });
-      continue;
-    }
     let sentenceLine: number | undefined;
     let sentenceIndent = 0;
     let hiddenBoundary = false;
     for (let line = block.line + block.lines.length; line <= lines.length; line++) {
       const index = line - 1;
-      if (rawText[index] || html[index]) {
+      if (visibility.html[index]) {
         if (block.boundary?.line === line || endsLabelBlock(lines[index]!)) hiddenBoundary = true;
         continue;
       }
-      if (diagnosticFenced[index]) continue;
-      const text = diagnosticVisibility.text[index] ?? "";
-      if (diagnosticVisibility.hidden[index] && (!lines[index]!.includes("<!--") || text.trim() === "")) continue;
+      if (fenced[index]) continue;
+      const text = visibility.text[index] ?? "";
+      if (visibility.hidden[index] && (!lines[index]!.includes("<!--") || text.trim() === "")) continue;
       if (/^ {0,3}#{1,6}(?:\s|$)/u.test(text) || LOST_RECORD.test(text)) break;
       const bold = /^ {0,3}\*\*([^*]+)\*\*(.*)$/u.exec(text);
       if (bold) {
@@ -1504,7 +1490,7 @@ export function criteriaBoundaryHints(
 
 function editableCriteriaBlock(body: string[], offset: number, action: "replacing" | "editing"):
   { fenced: boolean[]; blocks: LabelBlock[]; block: LabelBlock | undefined } | { error: string } {
-  const fenced = fencedLines(body, true);
+  const fenced = bodyFences(body);
   const blocks = labelBlocksIn(body, 1, body.length, fenced);
   const canonical = blocks.filter(({ label }) => isCanonicalCriteriaLabel(label));
   const competing = blocks.filter(({ label, text }) => !isCanonicalCriteriaLabel(label) && isCriteriaLabel(label) && text !== "");

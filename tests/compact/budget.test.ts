@@ -29,7 +29,8 @@ async function warning(file: string, id: string) {
 test.skipIf(!archiveWrites)("append before a label previews an over-limit body and names a working archive step", async () => {
   const file = fixture("append before", 750, 300, canonical.replace(criteria, `${largeRound}\n\n${criteria}`));
   const input = write("second", newRound + "\n");
-  const args = ["body", file, "2", "--append", "--before", "验收判据", "--body-file", input];
+  // The unclosed <pre> hides **验收判据** (CommonMark, #401), so the new round goes before the first one.
+  const args = ["body", file, "2", "--append", "--before", "第一轮复核（2026-11-01）", "--body-file", input];
   const original = readFileSync(file, "utf8");
   const preview = await run([...args, "--dry-run"]);
   expect(preview.code).toBe(0);
@@ -135,7 +136,8 @@ test.skipIf(!archiveWrites)("W201 withholds an archive move that would expose a 
     "\n### 关闭判据记录 #1（2026-11-30）\n</pre>\n";
   const file = fixture("structural-error", 750, 300, body);
   const input = write("structural-input", newRound + "\n");
-  const args = ["body", file, "2", "--append", "--before", "验收判据", "--body-file", input];
+  // The unclosed <pre> hides **验收判据** (CommonMark, #401), so the new round goes before the first one.
+  const args = ["body", file, "2", "--append", "--before", "第一轮复核（2026-11-01）", "--body-file", input];
   const proposed = await run([...args, "--dry-run"]);
   expect(proposed.code).toBe(0);
   expect(proposed.stderr).toContain(trimHint(file, "2"));

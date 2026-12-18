@@ -248,10 +248,15 @@ test("note-only narrow refuses a criteria label inside a multiline code span", a
   expect(readFileSync(file, "utf8")).toBe(input);
 });
 
-test("an ordinary review before a criterion in raw HTML does not have a local proof", async () => {
+// 2026-12-19 (#401): a criteria label inside raw HTML is no label, so there
+// is no criteria seam to insert before: the review is a plain tail append
+// after the block, with its local proof.
+test("a criterion inside raw HTML is no seam: the review is a tail append after the block", async () => {
   const file = fixture(canonical.replace(criterion, `<div>\n${criterion}\n</div>`));
   const token = await preview(plainReview(file));
-  expect(token).toContain("-r1-");
+  expect(token).toContain("-r2-");
+  expect((await apply(plainReview(file), token)).code).toBe(0);
+  expect(readFileSync(file, "utf8")).toContain(`<div>\n${criterion}\n</div>\n\n**复核记录（`);
 });
 
 test("a tail review cannot delegate to a criteria boundary hidden in a multiline code span", async () => {

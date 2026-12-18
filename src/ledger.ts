@@ -2194,7 +2194,7 @@ export function evidenceAnchorsWithoutMentions(
     const code = inlineCodeRangesInDocument(visible.text, raw.map((html, index) => html || fenced[index]! || comments[index]!));
     for (const [index, text] of lines.entries()) {
       if (!text.includes("issuemd-evidence-")) continue;
-      if (fenced[index] || comments[index] || visible.hidden[index]) continue;
+      if (fenced[index] || comments[index] || (visible.hidden[index] && !visible.html[index])) continue;
       for (const match of visible.text[index]!.matchAll(EVIDENCE_DEFINITION)) {
         if (covers(code.get(index) ?? [], match.index!)) continue;
         const anchor = anchorOf(match);

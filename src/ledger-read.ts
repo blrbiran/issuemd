@@ -8,7 +8,7 @@
 
 import { compareIds, idText, IdSet, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, bodyBytesOf, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
-import { fencedLines } from "./scan.js";
+import { bodyFences, fencedLines } from "./scan.js";
 import { scanSizeHeadings } from "./size-scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
@@ -621,10 +621,10 @@ export function withBody(
     // The label views come from the same scan as show's (#397): a closed
     // row answers --fields like an open one.
     const hasLabels = payload.some((line) => line.startsWith("**"));
-    const fenced = hasLabels ? fencedLines(payload, true) : [];
+    const fenced = hasLabels ? bodyFences(payload) : [];
     const visibility = hasLabels ? bodyVisibility(payload, fenced) : undefined;
     const payloadBlocks = hasLabels ? labelBlocksIn(payload, 1, payload.length, fenced, visibility!) : [];
-    const views = labelViews(payload, payloadBlocks, visibility ?? { hidden: [], text: [] });
+    const views = labelViews(payload, payloadBlocks, visibility ?? { hidden: [], text: [], html: [] });
     return {
       ...issue,
       criteriaSource: "table",
@@ -649,7 +649,7 @@ export function withBody(
   if (!block) return issue;
   const local = parseIndex?.localBody(block.line, block.end);
   const bodyLines = local?.lines ?? ledger.lines.slice(block.line - 1, block.end);
-  const fenced = local?.fences.fenced ?? fencedLines(bodyLines, true);
+  const fenced = bodyFences(bodyLines);
   const visibility = bodyVisibility(bodyLines, fenced);
   const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
   const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);
@@ -887,7 +887,7 @@ export function labelsIn(
   lines: string[],
   start: number,
   end: number,
-  fenced = fencedLines(lines, true),
+  fenced = bodyFences(lines),
   visibility: BodyVisibility = bodyVisibility(lines, fenced),
 ): string[] {
   const out: string[] = [];
@@ -1150,7 +1150,7 @@ export function viewIssue(
     // O(body), not O(file) per label (review 13 performance finding).
     const local = block ? index?.localBody(block.line, block.end) : undefined;
     const bodyLines = externalBody ? externalBody.payload : local?.lines ?? ledger.lines.slice(displayedBody.line - 1, displayedBody.end);
-    const fenced = local?.fences.fenced ?? fencedLines(bodyLines, true);
+    const fenced = bodyFences(bodyLines);
     const visibility = bodyVisibility(bodyLines, fenced);
     const sourceBlocks = labelBlocksIn(bodyLines, 1, bodyLines.length, fenced, visibility);
     const { labels, labelBlocks, sentenceLabels, blocks: keptBlocks } = labelViews(bodyLines, sourceBlocks, visibility);

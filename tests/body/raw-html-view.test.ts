@@ -1,0 +1,148 @@
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { run } from "../../src/cli.js";
+import { fencesOf, visibilityOf } from "../../src/body-scope.js";
+import { tempDir } from "../kit.js";
+
+// Dogfood #401 (spec 2026-12-19): inside an issue body a raw HTML block is
+// read the way it renders: an opaque paragraph that holds no label, item,
+// status line or criteria text, but still ends a list. One view serves
+// reading (show, close) and diagnosing (W261/W268/W281/W290, E107).
+
+const view = (lines: string[]) => {
+  const fenced = fencesOf(lines).fenced;
+  return { fenced, ...visibilityOf(lines, fenced) };
+};
+
+test("each CommonMark start condition opens a raw HTML block; a blank line ends types 6 and 7", () => {
+  expect(view(["<pre>", "**验收判据**：x", "</pre>", "y"]).html).toEqual([true, true, true, false]);
+  expect(view(["<script>", "", "x", "</script>", "y"]).html).toEqual([true, true, true, true, false]);
+  expect(view(["<?php", "x", "?>", "y"]).html).toEqual([true, true, true, false]);
+  expect(view(["<!DOCTYPE html", "x>", "y"]).html).toEqual([true, true, false]);
+  expect(view(["<![CDATA[", "x", "]]>", "y"]).html).toEqual([true, true, true, false]);
+  expect(view(["<div>", "1. x", "", "1. y"]).html).toEqual([true, true, false, false]);
+  expect(view(["", "<my-box>", "x", "", "y"]).html).toEqual([false, true, true, false, false]);
+});
+
+test("a lone tag (type 7) cannot interrupt a paragraph; block tags (type 6) can", () => {
+  expect(view(["段落", "<span>", "续行"]).html).toEqual([false, false, false]);
+  expect(view(["段落", "<div>", "续行"]).html).toEqual([false, true, true]);
+  expect(view(["", "<span>", "续行"]).html).toEqual([false, true, true]);
+});
+
+test("inline tags inside prose are text", () => {
+  const seen = view(["前文 <b>注意</b>：x", "**验收判据**：<i>y</i>"]);
+  expect(seen.html).toEqual([false, false]);
+  expect(seen.hidden).toEqual([false, false]);
+});
+
+test("a fence delimiter inside raw HTML is HTML; a <pre> inside a fence or a comment opens nothing", () => {
+  const inPre = view(["<textarea>", "```", "</textarea>", "", "- 乙项"]);
+  expect(inPre.fenced).toEqual([false, false, false, false, false]);
+  expect(inPre.hidden).toEqual([true, true, true, false, false]);
+  expect(view(["```", "<pre>", "```", "x"]).html).toEqual([false, false, false, false]);
+  const inComment = view(["<!--", "<pre>", "-->", "x"]);
+  expect(inComment.html).toEqual([false, false, false, false]);
+  expect(inComment.hidden).toEqual([true, true, true, false]);
+});
+
+test("<!-- is literal inside <textarea>/<script>/<style>; inside other raw HTML an open comment carries out", () => {
+  expect(view(["<textarea>", "<!--", "</textarea>", "", "- 乙项"]).hidden).toEqual([true, true, true, false, false]);
+  expect(view(["<div><!--", "", "**验收判据**：假", "-->", "真"]).hidden).toEqual([true, true, true, true, false]);
+});
+
+test("an unclosed <pre> runs to the end of the body", () => {
+  expect(view(["a", "<pre>", "x", "", "**验收判据**：y"]).html).toEqual([false, true, true, true, true]);
+});
+
+test("comment rules are unchanged: the issue heading never opens one; pipe rows neither open nor close", () => {
+  expect(view(["### Issue 1: 讲 <!-- 分隔符", "**验收判据**：x"]).hidden).toEqual([false, false]);
+  expect(view(["<!--", "| a | b |", "-->", "x"]).hidden).toEqual([true, false, true, false]);
+});
+
+// The CLI cases of #401.
+const dir = tempDir("issuemd-raw-html-view-");
+const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
+let sequence = 0;
+function ledger(): string {
+  const path = join(dir, `${++sequence}.md`);
+  writeFileSync(path, template);
+  return path;
+}
+function body(content: string): string {
+  const path = join(dir, `body-${++sequence}.txt`);
+  writeFileSync(path, content);
+  return path;
+}
+async function created(lines: string[]) {
+  const path = ledger();
+  const result = await run(["new", path, "--title", "html", "--body-file", body(lines.join("\n"))]);
+  return { path, result };
+}
+const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
+const showJson = async (path: string) => JSON.parse((await run(["show", path, "1", "--json"])).stdout);
+
+test("#401: a <pre>-only criteria label is not a label: W261, no criteria items, close refuses without writing", async () => {
+  const { path, result } = await created(["**现象**：x", "**根因**：y", "**期望**：z", "<pre>", "**验收判据**：fake", "</pre>"]);
+  expect(result.code).toBe(0);
+  const report = await checkJson(path);
+  expect(report.warnings.map(({ code }: { code: string }) => code)).toContain("W261");
+  const shown = await showJson(path);
+  expect(shown.criteriaItems ?? []).toEqual([]);
+  const before = readFileSync(path, "utf8");
+  const close = await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--dry-run"]);
+  expect(close.code).not.toBe(0);
+  expect(close.stdout + close.stderr).not.toContain("</pre>");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("#401: <pre>2. fake</pre> after the list is not an item and raises no W268/W281/W290", async () => {
+  const { path } = await created(["**现象**：x", "", "**验收判据**：", "", "1. real", "", "<pre>", "2. fake", "</pre>"]);
+  expect((await showJson(path)).criteriaItems).toEqual(["real"]);
+  const codes = (await checkJson(path)).warnings.map(({ code }: { code: string }) => code);
+  for (const code of ["W268", "W281", "W290"]) expect(codes).not.toContain(code);
+});
+
+test("#401: a list that resumes after a raw HTML block is still ambiguous (W268), and HTML is never an item", async () => {
+  const { path } = await created(["**现象**：x", "", "**验收判据**：", "", "1. 甲", "<pre>", "x", "</pre>", "2. 乙"]);
+  expect((await showJson(path)).criteriaItems).toEqual(["甲", "乙"]);
+  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).toContain("W268");
+  const close = await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--dry-run"]);
+  expect(close.code).not.toBe(0);
+});
+
+test("#401: **状态** inside <pre> is no status line (no E107)", async () => {
+  const { result } = await created(["**现象**：x", "", "**验收判据**：", "", "1. ok", "", "<pre>", "**状态**：已修", "</pre>"]);
+  expect(result.code).toBe(0);
+});
+
+test("#401: a heading inside raw HTML is still refused as body input, and the message names the code fence", async () => {
+  const { result } = await created(["**现象**：x", "", "<pre>", "## 示例", "</pre>"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("inside a raw HTML block");
+  expect(result.stderr).toContain("code fence");
+});
+
+test("an array edited in place after its fences were read gets a visibility of its current length", async () => {
+  const { bodyFences, bodyVisibility } = await import("../../src/scan.js");
+  const lines = ["**验收判据**：", "", "1. a", "<pre>", "x", "</pre>"];
+  const fenced = bodyFences(lines);
+  lines.push("", "**补充**：b");
+  const seen = bodyVisibility(lines, fenced);
+  expect(seen.text).toHaveLength(lines.length);
+  expect(seen.html).toEqual([false, false, false, true, true, true, false, false]);
+});
+
+test("a fence delimiter inside raw HTML that leaves the body view's fence open is reported (W270), never silent", async () => {
+  const path = ledger();
+  const text = template.replace("## 附录", "### Issue 1: html fence\n\n<pre>\n```\n</pre>\n\n**验收判据**：\n1. real\n\n```\n\n## 附录")
+    .replace(/(\| # \| 状态 \| P \| 摘要 \|\n\|[-| ]+\|\n)/, "$1| 1 | 未决 | P2 | html fence |\n");
+  writeFileSync(path, text);
+  const codes = (await checkJson(path)).warnings.map(({ code }: { code: string }) => code);
+  expect(codes).toContain("W270");
+});
+
+test("the issue heading line is not a paragraph: a lone tag right after it starts a raw HTML block", () => {
+  expect(view(["### Issue 1: t", "<span>", "x"]).html).toEqual([false, true, true]);
+});

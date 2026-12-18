@@ -1,5 +1,5 @@
 import {
-  bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaDiagnosticView,
+  bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation,
   criteriaOccurrencesFromLabelBlocks, isProseCriteriaSupplement, labelBlocksIn, mergeNearbyCriteria,
   relabelLine, type CriteriaOccurrence, type LabelBlock, type NearbyMerge,
 } from "./ledger-edit.js";
@@ -7,18 +7,18 @@ import type { parseLedger } from "./ledger.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { IdSet, idText, parseId } from "./issue-id.js";
 import { LEDGER, shellQuote } from "./cli-text.js";
-import { diagnosticVisibilityOf, fencesOf, visibilityOf } from "./body-scope.js";
+import { fencesOf, visibilityOf } from "./body-scope.js";
 
+/** A merge never moves raw HTML: block lines (the body view) or a line that starts with a tag. */
 function protectedHtml(body: string[]): (line: number) => boolean {
-  const { html, rawText, unresolvedRawText } = diagnosticVisibilityOf(body);
-  return (line) => unresolvedRawText || !!html[line - 1] || !!rawText[line - 1];
+  const { html } = visibilityOf(body, fencesOf(body).fenced);
+  return (line) => html[line - 1] === true || /^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i.test(body[line - 1] ?? "");
 }
 
 function boundaries(body: string[], offset: number, fenced: boolean[], visibility: ReturnType<typeof bodyVisibility>, blocks: LabelBlock[]) {
-  const diagnostic = criteriaDiagnosticView(body);
   return criteriaContinuation(body, offset, fenced, visibility, blocks)?.line ??
-    criteriaBoundaryHints(body, offset, fenced, visibility, blocks, diagnostic)[0]?.line ??
-    criteriaCandidates(body, offset, fenced, visibility, diagnostic, blocks)[0]?.firstItemLine;
+    criteriaBoundaryHints(body, offset, fenced, visibility, blocks)[0]?.line ??
+    criteriaCandidates(body, offset, fenced, visibility, blocks)[0]?.firstItemLine;
 }
 
 /** A requested repair must fix the issue, not just perform a nonempty edit. */
@@ -82,10 +82,9 @@ export function preservesProseRelabel(before: string[], after: string[], origina
   const facts = (body: string[], blocks: LabelBlock[]) => {
     const fence = fencesOf(body).fenced;
     const visibility = visibilityOf(body, fence);
-    const diagnostic = criteriaDiagnosticView(body);
     return [criteriaContinuation(body, 0, fence, visibility, blocks),
-      criteriaBoundaryHints(body, 0, fence, visibility, blocks, diagnostic),
-      criteriaCandidates(body, 0, fence, visibility, diagnostic, blocks)];
+      criteriaBoundaryHints(body, 0, fence, visibility, blocks),
+      criteriaCandidates(body, 0, fence, visibility, blocks)];
   };
   return JSON.stringify(wantedBlocks) === JSON.stringify(actualBlocks) && JSON.stringify(facts(before, original)) === JSON.stringify(facts(after, actual));
 }

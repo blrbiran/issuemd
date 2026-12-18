@@ -1,7 +1,7 @@
 import { bodyBlocks, type BodyBlock, type parseLedger } from "./ledger.js";
 import { bodyForIssue, findRow, rowName, spanText, type FoundRow } from "./ledger-read.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
-import { scanFences, type FenceScan } from "./scan.js";
+import { plainBodyFences, type FenceScan } from "./scan.js";
 import { testStage } from "./io.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -83,7 +83,7 @@ export function createParseIndex(parsed: () => Ledger): ParseIndex {
     if (cached) return cached;
     testStage("indexed-body-scan");
     const lines = parsed().lines.slice(line - 1, end);
-    const body = { lines, fences: scanFences(lines, true) };
+    const body = { lines, fences: plainBodyFences(lines) };
     bodySlices.set(key, body);
     return body;
   };

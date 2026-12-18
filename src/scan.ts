@@ -320,18 +320,61 @@ export function scanFences(lines: string[], inBody = false, ignored: boolean[] =
 }
 
 const fencedCache = new WeakMap<readonly string[], FenceScan>();
+/**
+ * The plain fence scan, the structural one the ledger heading scan agrees
+ * with: a fence delimiter is a fence wherever it is, raw HTML included. The
+ * body semantics (labels, criteria) read `bodyFences` instead.
+ */
 export function fencedLines(lines: string[], inBody = false): boolean[] {
-  // One shared `inBody` derivation per array: every body-analysis helper asks
-  // for `fencedLines(body, true)` on the same slice (round 60). Any other mode
-  // or ignored mask still scans fresh.
+  // One shared `inBody` derivation per array (round 60).
   if (!inBody) return scanFences(lines, inBody).fenced;
+  return plainBodyFences(lines).fenced;
+}
+
+/** The body view's fences: HTML-aware (a delimiter inside raw HTML is HTML), once per array. */
+export function bodyFences(lines: string[]): boolean[] {
+  return bodyView(lines).scan.fenced;
+}
+
+/**
+ * The body view of one lines array (2026-12-19, #401): fences, comments and
+ * raw HTML blocks from one walk in CommonMark order, cached per array. A body
+ * without a raw HTML block start keeps the plain fence scan and today's
+ * comment pass (`html` all false), so ledgers without HTML pay nothing.
+ * Structural checks (W270, the input gate, `scanFences` itself) keep the
+ * plain scan: the ledger heading scan does not know HTML either.
+ */
+// Only the fences and whether the body has raw HTML are cached, like the
+// plain scan; visibility is walked per call (cached per array only by
+// body-scope's visibilityOf), so a caller that edits an array in place after
+// reading its fences never gets a visibility shorter than the array.
+type BodyView = { scan: FenceScan; walked: boolean };
+const bodyViews = new WeakMap<readonly string[], BodyView>();
+const HTML_BLOCK_START = /^ {0,3}<(?:[A-Za-z/?]|![A-Za-z[])/;
+
+/** The plain (HTML-unaware) body fence scan, once per array; it is also the body view's when the body has no raw HTML. */
+export function plainBodyFences(lines: string[]): FenceScan {
   let scan = fencedCache.get(lines);
   if (!scan) {
     noteProjection("fencedLines");
-    scan = scanFences(lines, inBody);
+    scan = scanFences(lines, true);
     fencedCache.set(lines, scan);
   }
-  return scan.fenced;
+  return scan;
+}
+
+export function bodyView(lines: string[]): BodyView {
+  let view = bodyViews.get(lines);
+  if (!view) {
+    if (lines.some((line) => HTML_BLOCK_START.test(line))) {
+      const walked = walkBody(lines);
+      view = { scan: { fenced: walked.fenced, ...(walked.unclosed ? { unclosed: walked.unclosed } : {}) }, walked: true };
+    } else {
+      view = { scan: plainBodyFences(lines), walked: false };
+    }
+    bodyViews.set(lines, view);
+  }
+  return view;
 }
 
 /** True when the last line leaves a code fence open in the given context. */
@@ -551,10 +594,19 @@ function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameL
   return ranges;
 }
 
-/** A line-level view of comments in one issue body; raw lines are never changed. */
-export type BodyVisibility = { hidden: boolean[]; text: string[] };
+/**
+ * A line-level view of one issue body; raw lines are never changed. `hidden`:
+ * the line is no Markdown structure or text (inside a comment or a raw HTML
+ * block). `html`: inside a raw HTML block, which is an opaque paragraph: it
+ * holds no label, item or criteria text, but it ends a list (#401).
+ */
+export type BodyVisibility = { hidden: boolean[]; text: string[]; html: boolean[] };
 export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
-  return visibilityPass(lines, fenced);
+  const view = bodyView(lines);
+  if (!view.walked) return { ...visibilityPass(lines, fenced), html: Array(lines.length).fill(false) as boolean[] };
+  // The body view's own fences give its own view; any other mask (the plain
+  // scan, a slice) is the fence layer of a walk that still reads raw HTML.
+  return walkBody(lines, fenced === view.scan.fenced ? undefined : fenced).visibility;
 }
 
 /**
@@ -563,12 +615,179 @@ export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibili
  * reads text before a `-->` as comment text exactly where check hides it.
  */
 export function commentOpenAtLineStart(lines: string[], fenced: boolean[]): boolean[] {
+  const view = bodyView(lines);
+  if (view.walked) return walkBody(lines, fenced === view.scan.fenced ? undefined : fenced).openAtStart;
   const open = Array(lines.length).fill(false) as boolean[];
   visibilityPass(lines, fenced, open);
   return open;
 }
 
-function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolean[]): BodyVisibility {
+type BodyWalk = { fenced: boolean[]; unclosed?: { line: number }; visibility: BodyVisibility; openAtStart: boolean[] };
+const RCDATA_OPEN = /^ {0,3}<(?:script|style|textarea)(?=[ \t>]|$)/i;
+const HTML_TAG_NAME = /^ {0,3}<\/?([a-z][a-z0-9-]*)/i;
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+
+/** A CommonMark raw HTML block start (types 1, 3–7) on this line, if any. */
+function htmlBlockStart(line: string): { end: RegExp | "blank" | null; literal: boolean; type7: boolean } | undefined {
+  const end = rawHtmlBlockEnd(line);
+  if (end === undefined) return undefined;
+  const name = end === "blank" ? HTML_TAG_NAME.exec(line)?.[1]?.toLowerCase() : undefined;
+  return { end, literal: RCDATA_OPEN.test(line), type7: name !== undefined && !HTML_BLOCK_TAGS.has(name) };
+}
+
+/** Whether `line` leaves a comment open, given whether one was open at its start (raw HTML: no code spans). */
+function commentOpenAfter(line: string, open: boolean): boolean {
+  let cursor = 0;
+  if (open) {
+    const close = line.indexOf("-->");
+    if (close < 0) return true;
+    cursor = close + 3;
+  }
+  return unclosedCommentOpener(line.slice(cursor), () => false) >= 0;
+}
+
+/**
+ * The joint walk (spec 2026-12-19 D1): per line, in CommonMark order, inside
+ * a fence → inside a raw HTML block → (a fence opener) → inside a comment →
+ * a raw HTML block start → a comment opener. A fence opener inside a comment
+ * still opens a fence (today's comment rule). Inside `<script>`/`<style>`/
+ * `<textarea>` a `<!--` is literal; inside other raw HTML an unclosed `<!--`
+ * carries out of the block. Code spans for comment openers come from the
+ * plain fence scan, as in `visibilityPass`. One pass, no lookahead.
+ */
+function walkBody(lines: string[], given?: boolean[]): BodyWalk {
+  const count = lines.length;
+  const fenced = given ?? Array(count).fill(false) as boolean[];
+  const hidden = Array(count).fill(false) as boolean[];
+  const html = Array(count).fill(false) as boolean[];
+  const openAtStart = Array(count).fill(false) as boolean[];
+  const text = [...lines];
+  const multilineCode = lines.some((line) => line.includes("<!--"))
+    ? multilineInlineCodeRanges(lines, given ?? plainBodyFences(lines).fenced)
+    : new Map<number, [number, number][]>();
+  let fence: { char: string; len: number; margin: number; line: number } | undefined;
+  let listMargin = 0;
+  let raw: { end: RegExp | "blank"; literal: boolean } | undefined;
+  let inComment = false;
+  let paragraph = false;
+  for (let index = 0; index < count; index++) {
+    const line = lines[index]!;
+    openAtStart[index] = inComment;
+    const blank = line.trim() === "";
+    if (raw) {
+      if (raw.end === "blank" && blank) {
+        raw = undefined;
+        hidden[index] = inComment;
+        paragraph = false;
+        continue;
+      }
+      html[index] = hidden[index] = true;
+      if (!raw.literal) inComment = commentOpenAfter(line, inComment);
+      if (raw.end !== "blank" && raw.end.test(line)) raw = undefined;
+      continue;
+    }
+    if (given) {
+      if (fenced[index]) {
+        paragraph = false;
+        continue;
+      }
+    } else {
+      // scanFences' body rules, ported line for line.
+      const leading = /^[ \t]*/.exec(line)![0];
+      const indent = indentWidth(leading);
+      const rest = line.slice(leading.length);
+      if (fence && fence.margin > indent && rest) fence = undefined;
+      if (!fence && rest && indent < listMargin) listMargin = 0;
+      const margin = fence?.margin ?? listMargin;
+      const delimiter = indent >= margin && indent - margin <= 3 ? /^(`{3,}|~{3,})([\s\S]*)$/.exec(rest) : null;
+      if (fence) {
+        fenced[index] = true;
+        if (delimiter && delimiter[1]![0] === fence.char && delimiter[1]!.length >= fence.len && /^[ \t]*$/.test(delimiter[2]!)) fence = undefined;
+        paragraph = false;
+        continue;
+      }
+      if (delimiter && !(delimiter[1]!.startsWith("`") && delimiter[2]!.includes("`"))) {
+        fence = { char: delimiter[1]![0]!, len: delimiter[1]!.length, margin, line: index + 1 };
+        fenced[index] = true;
+        paragraph = false;
+        continue;
+      }
+      if (indent - listMargin <= 3) {
+        const item = /^(?:[-*+]|\d{1,9}[.)])( {1,4})(?=\S)/.exec(rest);
+        if (item) listMargin = indent + item[0].length;
+      }
+    }
+    // The issue heading line never opens a comment (#100); pipe rows neither
+    // open nor close one (visibilityPass).
+    if ((index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(line)) || /^ {0,3}\|/.test(line)) {
+      paragraph = !blank && !ATX_HEADING.test(line);
+      continue;
+    }
+    if (inComment) {
+      hidden[index] = true;
+      const closeAt = line.indexOf("-->");
+      if (closeAt >= 0) {
+        inComment = false;
+        text[index] = line.slice(closeAt + 3);
+        hidden[index] = text[index]!.trim() === "";
+      }
+      paragraph = !hidden[index];
+      continue;
+    }
+    const start = htmlBlockStart(line);
+    // Type 7 cannot interrupt a paragraph (CommonMark).
+    if (start && !(start.type7 && paragraph)) {
+      html[index] = hidden[index] = true;
+      if (start.end !== null) raw = { end: start.end, literal: start.literal };
+      if (!start.literal) inComment = commentOpenAfter(line, false);
+      paragraph = false;
+      continue;
+    }
+    if (line.includes("<!--")) {
+      const rendered = renderComments(line, inlineCodeRanges(line), multilineCode.get(index) ?? []);
+      text[index] = rendered.text;
+      inComment = rendered.open;
+      hidden[index] = rendered.open || rendered.text.trim() === "";
+    }
+    paragraph = !blank && !hidden[index] && !ATX_HEADING.test(line);
+  }
+  return {
+    fenced, ...(fence ? { unclosed: { line: fence.line } } : {}),
+    visibility: { hidden, text, html }, openAtStart,
+  };
+}
+
+/** visibilityPass' handling of one line outside a comment: text without closed comments; whether one stays open. */
+function renderComments(raw: string, code: [number, number][], crossLineCode: [number, number][]): { text: string; open: boolean } {
+  let cursor = 0;
+  let rendered = "";
+  for (;;) {
+    const open = raw.indexOf("<!--", cursor);
+    if (open < 0) {
+      rendered += raw.slice(cursor);
+      break;
+    }
+    const codeRange = code.find(([start, end]) => start <= open && open < end) ??
+      crossLineCode.find(([start, end]) => start <= open && open < end);
+    if (codeRange) {
+      rendered += raw.slice(cursor, codeRange[1]);
+      cursor = codeRange[1];
+      continue;
+    }
+    if (isEscapedMarkdownChar(raw, open)) {
+      rendered += raw.slice(cursor, open + 4);
+      cursor = open + 4;
+      continue;
+    }
+    const close = raw.indexOf("-->", open + 4);
+    rendered += raw.slice(cursor, open);
+    if (close < 0) return { text: rendered, open: true };
+    cursor = close + 3;
+  }
+  return { text: rendered, open: false };
+}
+
+function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolean[]): Omit<BodyVisibility, "html"> {
   const hidden = Array(lines.length).fill(false) as boolean[];
   const text = [...lines];
   if (!lines.some((line) => line?.includes("<!--"))) return { hidden, text };

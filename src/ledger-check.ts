@@ -30,9 +30,9 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaReplacementPreview, criteriaDiagnosticView, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaReplacementPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
-import { scanFences } from "./scan.js";
+import { bodyView, plainBodyFences, scanFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
@@ -224,6 +224,14 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
     if (entry.span.start === entry.span.end) byId.set(idText(entry.span), entry.row);
     else ranges.push(entry);
   }
+  // A **状态** line inside a raw HTML block of an issue body is text (#401):
+  // the body view decides, computed only for a body that has such a line.
+  const inRawHtml = (line: number): boolean => {
+    const entry = bodies.find(({ line: start, end }) => start <= line && line <= end);
+    if (!entry) return false;
+    const bodyLines = scanBody?.(entry.line, entry.end)?.lines ?? lines.slice(entry.line - 1, entry.end);
+    return visibilityOf(bodyLines, fencesOf(bodyLines).fenced).html[line - entry.line] === true;
+  };
   const bodyIds = new Set<string>();
   let previous: IdSpan | undefined;
   for (const entry of bodies) {
@@ -248,14 +256,18 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       // errors-scope: skip
       const local = scanBody?.(line, end);
       const bodyLines = local?.lines ?? lines.slice(line - 1, end);
-      const rawFences = local?.fences ?? fencesOf(bodyLines);
+      // W270 is structural: the plain fence scan the heading scan agrees with.
       const ignored = ignoredFenceLines(lines, markdownMasks, line, bodyLines.length);
-      const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : rawFences).unclosed;
+      // A fence delimiter inside raw HTML makes the body view (labels,
+      // criteria) and the plain scan disagree; whichever ends unclosed is
+      // reported, so the disagreement is never silent (2026-12-19 review).
+      const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : local?.fences ?? plainBodyFences(bodyLines)).unclosed ??
+        (bodyView(bodyLines).walked ? fencesOf(bodyLines).unclosed : undefined);
       if (unclosedFence) warnings.push({
         code: "W270", line: line + unclosedFence.line - 1, id,
         message: "Unclosed fenced code block; close it before modifying this issue section (close --keep-body and reopen refuse while the fence is unclosed)",
       });
-      const fenced = rawFences.fenced;
+      const fenced = fencesOf(bodyLines).fenced;
       const visibility = visibilityOf(bodyLines, fenced);
       const labelLines = new Map<string, number[]>();
       for (const { label: name, line: current } of bodyLabels(bodyLines, 2, bodyLines.length, fenced, visibility)) {
@@ -287,8 +299,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       if (mixed) warnings.push({ code: "W206", line: mixed[0]!, id,
         message: `Mixed acceptance-criteria labels at ${mixed.map((line) => `L${line}`).join(", ")}; keep one canonical spelling before promoting criteria` });
       const continuation = criteriaContinuation(bodyLines, line - 1, fenced, visibility, sourceBlocks);
-      const diagnosticView = criteriaDiagnosticView(bodyLines);
-      const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks, diagnosticView);
+      const hints = criteriaBoundaryHints(bodyLines, line - 1, fenced, visibility, sourceBlocks);
       for (const hint of hints) {
         // Numbered items after the prose: a label on the prose would move them
         // out of the criteria (#241), so suggest moving the prose instead.
@@ -302,7 +313,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
           message: `${hint.detail}. ${advice} or choose a closed status and pass reviewed criteria with --criteria, or use --keep-body`,
         });
       }
-      const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView, sourceBlocks).filter((candidate) =>
+      const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, sourceBlocks).filter((candidate) =>
         candidate.firstItemLine !== continuation?.line && !hints.some(({ line }) => line === candidate.line));
       if (ids.open.has(span) && candidates.length > 0) warnings.push({
         code: "W290", line: candidates[0]!.firstItemLine, id, candidates,
@@ -354,7 +365,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
     }
   }
   for (let line = body.line_start + 1; line <= body.line_end; line++) {
-    if (visible.has(line) && /^ {0,3}\*\*状态\*\*/.test(lines[line - 1])) {
+    if (visible.has(line) && /^ {0,3}\*\*状态\*\*/.test(lines[line - 1]) && !inRawHtml(line)) {
       errors.push({ code: "E107", line, message: "Status belongs in the table; remove **状态** from the body or keep the evidence under **复核记录**" });
     }
   }
