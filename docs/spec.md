@@ -563,6 +563,8 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 设计与审阅见 `docs/superpowers/specs/2026-12-01-round36-archive-file-design.md`（§17 优先）。ADR-0006 增补：归档文件是台账的附属件，不是通用多文件能力。
 
+**索引缓存 `<stem>.archive.md.idx`**（第六十轮起；位置由 owner 2026-12-07 定、2026-12-18 确认）：与归档文件同目录、可随时删除、按需重建的缓存，只加速读取，不是数据。默认开启，台账里写 `<!-- issuemd:config archive-index=off -->` 或环境变量 `ISSUEMD_ARCHIVE_INDEX=off` 可关闭。它不应提交进仓库（两条分支各自关单就会冲突）：`check` 发现它被 git 跟踪时加一条 note（不是 warning，不改变退出码与 `--strict`；`--json` 在 `notes` 里），给出 `git rm --cached -- '<路径>'` 并建议把 `*.archive.md.idx` 加进 `.gitignore`；只有该文件存在时才调用 git，git 出错按「未知是否跟踪」处理，不提示。
+
 **名字与归属**：每本台账最多一个归档文件，与台账同目录，由台账的真实文件名推导（目录里与台账 dev/ino 相同的那一项）：`issue-x.md` → `issue-x.archive.md`，无 `.md` 后缀则直接加 `.archive.md`。只在大小写或 NFC 规范化上相同的名字视为歧义（写入 exit 3；`check` 在依赖它的指针上报 W278）。文件前两行固定为：
 
 ```

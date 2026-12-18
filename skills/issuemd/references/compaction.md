@@ -161,6 +161,8 @@ When order cannot be proven (`may be newer`), the block stays. A mixed stamped/u
 - Any other write that would drop a section marker is refused (exit `2`) and names `issuemd section FILE "TITLE" --from-archive`; dropping only its `**外移记录**` line, or moving the pointer block under another section, counts as dropping it. `check` reports W278 for a marker whose frame is gone, one without its `**外移记录**` line, or one sitting under the wrong heading (a ledger section, or a section whose title differs from the frame's).
 
 <a id="closed-records"></a>
+Beside the archive file, `<stem>.archive.md.idx` is a rebuildable read cache: delete it any time, never commit it (`check` prints a `note:` with the `git rm --cached` command when it is tracked; add `*.archive.md.idx` to `.gitignore`).
+
 ## Closed records
 
 A default `close` files everything a closed issue leaves behind (body backup, criteria items record, close notes) as one `kind=record` frame in `<stem>.archive.md`, and the closed row's criteria cell ends with one hidden `<!-- issuemd:archived kind=record key=ID sha256=… -->`. 附录 keeps nothing for that id. `show`, `list --with-body`, `reopen` and `expunge` read through the record; `close FILE ID --note` adds a note and files a new record.
