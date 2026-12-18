@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-18，见「关闭记录指针、提示统一与 #188 改判」；旧轮分诊保留作历史记录。
+最近更新：2026-12-18，见「关闭记录：旧写者并存合并与判据修正」；旧轮分诊保留作历史记录。
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
 
@@ -49,7 +49,19 @@
 - **本地集成与待推送。** 已快进到 `main`，无冲突。合入后从干净源码重建 `.dist-diagnostics-main-20261217`，类型检查、macOS 冻结全量 3,627 过 / 3 跳过 / 0 失败和默认黄金 9,346/9,346 再次通过；随后仅补本条交接记录。尝试推送 `origin main` 时 auto mode 按手动推送边界拦截，未重试也未绕过。远端仍为上一轮；由用户手动推送或在后续明确通过当前审批后再推，CI 还没为本轮开始。
 - **分诊。** 测试者真实台账只读，不主动调整状态。#385 仍部分解决；缺精确配套档及旧写者隔离，不开迁移、不继续调布局。#308/#349 无新写入行为；沿用已有证据交测试者验收，不扩 v4。
 
-## 关闭记录指针、提示统一与 #188 改判（2026-12-18，最新）
+## 关闭记录：旧写者并存合并与判据修正（2026-12-18 续，最新）
+
+- **接手入口。** 本轮在 `session/record-coexist-20261218` 开发，已快进合入本地 `main` 并删除分支；**未推送**（上一轮的临时推送授权已用完，推送仍是手动）。现查 `git status -sb`、`git log --oneline -12`、`git rev-list --left-right --count origin/main...main`。合入后构建 `.dist-record-merge-main-20261218`（`node .dist-record-merge-main-20261218/bin/issuemd.js`，`--version` 显示源提交且 clean）；全局 PATH 链接与 npm 包未更新，版本仍 `0.2.0`。
+- **旧写者与记录并存（新）。** 实测旧构建（`.dist-diagnostics-main-20261217`）读新台账：`check` 把 `kind=record` 帧报为未知 kind 的 W277 并提示升级；`close --note` 把复核写进附录且重用记录里已有的 key（如 1.1）。此前新版 `show` 说「复核记录不完整，请运行 check」而 `check` 0 警告，`close --note`/`reopen` 以不透明的 W273 拒绝、没有出口。现在：`check` 对该 id 报 W278 并给合并命令；在展开形态上规划的写入（`expandForPlanning`）exit 3 并给同一命令；`show` 告警，JSON 给 `closeNotesComplete: false`、`recordNeedsMerge: true`；`compact FILE --closed-records [--ids ID]` 负责合并：展开记录，把该 id 的内联复核按文件顺序改编号到已占用最大 key 之后（`supersedes` 随之映射，未撞号不改），改编号读回自证后再收拢成新记录，报告 `renumbered: [{id, from, to}]`。代码在 `src/closed-record.ts` 的 `recordsWithLegacyAttachments`/`mergeRecord`/`renumberLaterNotes`；测试 `tests/close/closed-record-coexist.test.ts`。
+- **记录里的判据成员（回归修复）。** 默认关闭把条目记录收进单元格不变的 `kind=criteria` 帧。此前 `show`/`list --with-body` 从不读它（条目只是碰巧与正文一致）；`criteria`/`close ID --criteria` 改判据时被要求 `--replace-archived-criteria`，还误称会产生孤儿帧，正好挡住 #188 改判后的用法。现在 `closedCriteriaSource` 在帧的单元格等于当前单元格时用帧里的条目（`recordInArchive`）；改写这样的单元格不需要标志，旧帧当过期条目记录丢弃（以帧单元格等于行单元格为证；手工删掉 `（全文已外移）` 的旧外移单元格仍需标志）；`criteria --criteria-file 列表` 对已关闭项按列表项记录条目边界。
+- **expunge 后的 W279。** `frameIssueId` 认 `kind=record`，已 expunge 的 id 的记录帧按历史处理，不再报 W279（旧形态本来就不报）。
+- **独立审阅。** 审阅 6e0cbc1/b731ae7：2 个 IMPORTANT（旧外移单元格被手工去后缀时绕过标志；并存台账 `show` 静默显示空历史）已修并加回归测试；改编号缺独立证明已补自证。未改：手工编辑让内联复核 supersedes 一个同时是记录 key 与内联 key 的键时，会映射到内联的新 key（旧写者产生不了这种状态）；缺伴档的并存台账一行可能出两条 W278（只影响观感）。
+- **性能（决定不再优化）。** `close --dry-run` 在 17,600 项上约 3.2 s，旧附录形态约 2.2 s（1.4×，阈值 1.5×）。多出的约 0.9 s 全在收拢时的几次整本解析（初次解析、判据搬移后重解析、展开自证两次、门禁判旧形态一次），与台账大小成正比；真实台账（100–200 KB）只多几十毫秒。要消掉得让 close 直接产出记录形态并重写自证，风险大于收益。增长门禁对上一版 main 构建全过。
+- **验证（合入后 main）。** typecheck；全量 **3,598 过 / 5 跳过 / 0 失败**；win32 模拟 **2,894 / 699 / 0**；黄金 **9,346/9,346**（无期望变化、无重录）；增长门禁 PASS。真实台账只读副本的收拢自证结果不变（cafe 120/121、−24.6%，唯一跳过的 #331 是「并入」状态，单元格按设计视为并入指针；issuemd 92/115、−22.6%），原文件 SHA 未变。
+- **待 owner 决定（选项已在会话总结里提出）。** ① 把本轮提交推送到 origin main。② 发版 0.2.0 与全局重链接的时机（建议在测试者迁移预演通过后一起做，重链接就是「升级所有写者」）。③ `.idx` 缓存放在哪里（建议移出工作树，比如放进 `.git/` 或用户缓存目录，从根上避免被提交和合并冲突；现状是 owner 2026-12-07 定的「默认开、放台账旁」）。④ 第二阶段退役旧整理命令仍等真实台账迁移完。
+- **测试者侧。** 上一轮列的复测与迁移预演不变；另请在迁移前确认所有写者都已升级。若已有旧版写过有记录的台账，`check` 会报 W278 并给出合并命令。
+
+## 关闭记录指针、提示统一与 #188 改判（2026-12-18，历史）
 
 - **接手入口。** 本轮在 `session/guidance-closed-record-20261218` 开发，已快进合入本地 `main` 并经用户临时授权推送 `origin main`；现查 `git status -sb`、`git log --oneline -16`、`git rev-list --left-right --count origin/main...main`，CI 用 `gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"` 查实际推送提交，不沿用旧运行。合入后构建 `.dist-closed-record-main-20261218`（`node .dist-closed-record-main-20261218/bin/issuemd.js`）；全局 PATH 链接与 npm 包未更新，版本仍 `0.2.0`。设计见[独审规格](../superpowers/specs/2026-12-18-closed-record-design.md)与[计划](../superpowers/plans/2026-12-18-closed-record.md)。
 - **提示统一（A/B）。** 所有运行时建议命令里的台账参数只在 `run()` 末尾渲染一次（`LEDGER` 占位，`src/cli-text.ts`）：stdout/stderr/meta/`find` 流式块共用同一渲染，JSON 转义，stdin `-` 与含控制字符的路径仍写 `FILE`，前导 `-` 加 `./`；执行器拒绝把占位写进台账或归档。约 50 处 `FILE`/真实路径/重复 quoting 改为占位，英文词表用台账实际判据标签。持久化文本（指针标签、guide、adopt 报告）保持 `FILE`。`tests/cli/ledger-argument.test.ts` 有源码守卫与行为测试。
