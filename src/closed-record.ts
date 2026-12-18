@@ -23,7 +23,7 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove } from "./criteria-source.js";
 import { idText } from "./issue-id.js";
-import { archivedPointerLine, insertLines, rawCellAt, removeArchivedPointer, removeLines, replaceRawCell } from "./ledger-edit.js";
+import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
 import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, type LedgerRow } from "./ledger.js";
 import { recordPointerText, withRecordPointer } from "./record-pointer.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
@@ -156,24 +156,27 @@ export function collapseRecord(
   ];
   if (members.length === 0) return { lines, frames, members };
   const before = lines;
-  for (const { kind } of own) {
-    lines = removeArchivedPointer(lines, ledger, id, kind as "body" | "criteria");
-    ledger = parse(lines);
-  }
-  // Each labelled block: the label line directly above its first pointer. Bottom-up keeps earlier line numbers.
+  const beforeLedger = ledger;
+  // One pass on this parse: each body/criteria pointer line, and each labelled
+  // close-note block (its label directly above its first pointer), removed
+  // bottom-up so earlier line numbers hold; the row line shifts by what goes above it.
   const blocks: { start: number; end: number }[] = [];
-  for (const pointer of inventoryCloseNotes(ledger).pointers.filter((entry) => entry.id === id)) {
+  for (const { line } of [...notePointers].sort((a, b) => a.line - b.line)) {
     const last = blocks.at(-1);
-    if (last && last.end === pointer.line - 1) last.end = pointer.line;
-    else blocks.push({ start: pointer.line - 1, end: pointer.line });
+    if (last && last.end === line - 1) last.end = line;
+    else blocks.push({ start: line - 1, end: line });
   }
-  for (const { start, end } of blocks.reverse()) lines = removeBlock(lines, start, end);
+  const ranges = [...own.map(({ line }) => ({ start: line, end: line })), ...blocks];
+  let rowLine = closedRowOf(ledger, id)!.line;
+  for (const { start, end } of [...ranges].sort((a, b) => b.start - a.start)) {
+    const length = lines.length;
+    lines = removeBlock(lines, start, end);
+    if (start < rowLine) rowLine -= length - lines.length;
+  }
   const payload = serializeRecordPayload(members);
   frames.push({ kind: "record", key: id, date, payload });
-  ledger = parse(lines);
-  const rowLine = closedRowOf(ledger, id)!.line;
   lines[rowLine - 1] = setRowRecord(lines[rowLine - 1]!, recordPointerText(id, payloadSha(payload).slice(0, 16)));
-  const problem = collapseProblem(before, lines, id, members);
+  const problem = collapseProblem(before, beforeLedger, lines, id, members);
   if (problem) return { skip: `the record round trip cannot be proved (${problem})` };
   return { lines, frames, members };
 }
@@ -182,10 +185,10 @@ export function collapseRecord(
  * The collapse is conservative: expanded again it names exactly the pointers
  * the legacy form had, and every other non-blank line is unchanged.
  */
-function collapseProblem(before: readonly string[], after: readonly string[], id: string, members: readonly RecordMember[]): string | undefined {
+function collapseProblem(before: readonly string[], beforeLedger: Ledger, after: readonly string[], id: string, members: readonly RecordMember[]): string | undefined {
   const expanded = expandRecords(after, new Map([[id, members]]));
-  const own = (lines: readonly string[]) => {
-    const ledger = parse(lines);
+  const own = (lines: readonly string[], parsed?: Ledger) => {
+    const ledger = parsed ?? parse(lines);
     const pointers = archivedPointers(ledger).filter((pointer) => pointer.id === id).map(({ kind, sha16 }) => `${kind}:${sha16}`);
     const notes = inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id);
     const noteLines = new Set(notes.flatMap(({ line }) => [line, line - 1]));
@@ -193,7 +196,7 @@ function collapseProblem(before: readonly string[], after: readonly string[], id
     const rest = lines.filter((text, index) => text.trim() !== "" && !noteLines.has(index + 1) && !pointerLines.has(index + 1));
     return { keys: [...pointers, ...notes.map(({ key, sha16 }) => `close-note:${key}:${sha16}`)].sort(), rest };
   };
-  const was = own(before);
+  const was = own(before, beforeLedger);
   const now = own(expanded);
   if (JSON.stringify(was.keys) !== JSON.stringify(now.keys)) return "the record does not name the same frames";
   if (JSON.stringify(was.rest) !== JSON.stringify(now.rest)) return "other ledger lines would change";

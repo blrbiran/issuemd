@@ -189,13 +189,8 @@ export type CommitOptions = {
     appendedNote?: { key: string; lines: string[] } | { key: string; lines: string[] }[];
     /** A criteria items frame (or, for a batch, frames) this write appends; proved like a close note. */
     appendedItems?: { id: string; lines: string[] } | { id: string; lines: string[] }[];
-    /**
-     * #385: the source and candidate in their legacy form (records expanded
-     * before planning, collapsed after). The history proofs (markers,
-     * criteria items, close notes) judge these, exactly as before records
-     * existed; the error check judges the candidate actually written. The
-     * collapse and expansion prove themselves (closed-record.ts).
-     */
+    /** #385: source and candidate in the legacy form (records expanded). The history proofs judge
+     * these; the error check judges what is written. Collapse/expansion prove themselves (closed-record.ts). */
     judged?: { source: string[]; candidate: string[] };
     /** Write-time findings check cannot recompute (W276, W280); added to the --json warnings. */
     writeWarnings?: Diagnostic[];
@@ -322,7 +317,9 @@ function gateCandidateIn(
   const content = judged ? joinDocument(newLines, loaded.doc) : writtenContent;
   const parsed = judged ? parseLedger(content) : writtenParsed;
   const diskSource = loaded.normalized?.content === loaded.doc.text ? loaded.normalized.parsed : parseLedger(loaded.doc.text);
-  const source = judged ? parseLedger(joinDocument(judged.source, loaded.doc)) : diskSource;
+  // A close judges the file's own source (only its candidate collapsed): reuse that parse.
+  const judgedText = judged && judged.source !== loaded.lines ? joinDocument(judged.source, loaded.doc) : loaded.doc.text;
+  const source = judgedText !== loaded.doc.text ? parseLedger(judgedText) : diskSource;
   const protectedSlots = retirementSlotRefusal(source, parsed, retirement) ?? relationTransitionRefusal(source, parsed, relationBlock);
   if (protectedSlots) return protectedSlots;
   // The marker guard (spec §15.6): a write that loses an evidence or section

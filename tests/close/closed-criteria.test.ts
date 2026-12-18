@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-closed-criteria-"), "ledger.md", starter);
@@ -48,7 +48,7 @@ test("item edits on a closed issue name the whole-cell replacement", async () =>
   expect(refused.stderr).toContain("replace them whole");
 });
 
-test("archived criteria still need --replace-archived-criteria, on criteria as on close", async () => {
+test.skipIf(!archiveWrites)("archived criteria still need --replace-archived-criteria, on criteria as on close", async () => {
   const file = await ledger();
   expect((await run(["close", file, "1"])).code).toBe(0);
   const before = readFileSync(file);
