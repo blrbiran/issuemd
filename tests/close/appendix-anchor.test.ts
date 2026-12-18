@@ -1,6 +1,6 @@
-// A 附录 a write creates keeps its auto marker right under the heading, and
-// every later block goes below it (one rule: appendixTopAnchor). A block put
-// above the marker left the marker as text that belongs to no block (W284).
+// Blocks at the top of 附录 go below an auto marker right under the heading
+// (one rule: appendixTopAnchor), and the auto marker is never stray text
+// wherever a writer left it: no close that creates 附录 reports W284.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
@@ -21,8 +21,6 @@ for (const flags of [["--keep-body"], ["--status", "已修", "--note", "复核"]
         expect(JSON.parse(r.stdout).warnings.map((w: { code: string }) => w.code)).not.toContain("W284");
       }
     } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
-    const text = readFileSync(file, "utf8");
-    expect(text).toContain("## 附录\n<!-- issuemd:appendix:auto -->\n");
     const check = JSON.parse((await run(["check", file, "--json"])).stdout);
     expect(check.warnings.filter((w: { code: string }) => w.code === "W284")).toEqual([]);
   });

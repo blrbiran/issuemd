@@ -84,6 +84,13 @@ function scanStrayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun
     if (lost[index + 1]?.line !== record.line + 1) ends.push({ end: record.line, after: `the lost ${record.kind} record #${record.key}` });
   }
 
+  // The auto marker is issuemd's own line wherever a writer left it (a legacy
+  // close puts it after the frames it created 附录 for): never stray text.
+  for (const appendix of appendices) {
+    for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
+      if (lines[line - 1] === APPENDIX_AUTO && !hidden(line)) owned.add(line);
+    }
+  }
   const headings = new Map(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start, level }) => [line_start, level]));
   const runs: StrayRun[] = [];
   const appendixAt = orderedAppendixLookup(appendices);

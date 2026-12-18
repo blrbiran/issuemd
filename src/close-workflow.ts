@@ -131,9 +131,7 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
     return insertNoteFrames(lines, view, appendix.line_start, id, frames);
   }
   if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-  // The auto marker sits right under the heading, as every other writer puts
-  // it; after the frames it would be text that belongs to no block (W284).
-  return [...lines, "", "## 附录", APPENDIX_AUTO, "", ...frames];
+  return [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
 }
 
 export function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {

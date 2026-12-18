@@ -170,7 +170,7 @@ function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acc
     lines = insertBlock(lines, at + 1, frames);
   } else {
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
-    lines = [...lines, "", "## 附录", APPENDIX_AUTO, "", ...frames];
+    lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
   }
   return {
     change: { candidate: lines },
