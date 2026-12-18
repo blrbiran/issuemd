@@ -93,3 +93,17 @@ test("--replace-archived-criteria on an open issue is refused", async () => {
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("applies to a closed issue");
 });
+
+test.skipIf(!archiveWrites)("a moved cell whose suffix was edited away by hand still needs --replace-archived-criteria", async () => {
+  const file = await ledger();
+  process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
+  try {
+    expect((await run(["close", file, "1"])).code).toBe(0);
+    const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run"]);
+    expect((await run(["close", file, "1", "--criteria-to-archive", "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
+  } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
+  writeFileSync(file, readFileSync(file, "utf8").replace("（全文已外移）", ""));
+  const refused = await run(["criteria", file, "1", "--criteria", "brand new", "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("--replace-archived-criteria");
+});

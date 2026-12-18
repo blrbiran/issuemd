@@ -63,7 +63,7 @@ import {
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
 import { archivedCitations, findColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
-import { expandRecords, hasRecords, recordMembers } from "../closed-record.js";
+import { expandRecords, hasRecords, mergeAdvice, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
 
@@ -598,9 +598,10 @@ function cmdCounts(rest: string[], v: Values): CliResult {
  * expanded into 附录 pointers in memory, so every reader below stays as it is.
  * The bytes (and the snapshot) remain the file's.
  */
-function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, string>): LedgerDocument {
+function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, string>, mixed?: Set<string>): LedgerDocument {
   if (file === "-" || !hasRecords(document.parsed())) return document;
   const ledger = document.parsed();
+  if (mixed) for (const id of recordsWithLegacyAttachments(ledger)) mixed.add(id);
   const read = archiveForCheck(file, false);
   const members = recordMembers(ledger, read);
   // A record that cannot be read is never shown as an empty history.
@@ -620,20 +621,25 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
  */
 function cmdShow(rest: string[], v: Values): CliResult {
   const unreadable = new Map<string, string>();
-  const result = showIssue(rest, v, unreadable);
-  const why = rest[1] === undefined ? undefined : unreadable.get(rest[1]);
-  if (why === undefined || result.code !== 0) return result;
-  const warning = `warning: #${rest[1]}'s closed record cannot be read (W278): ${why}; its body backup, criteria record and close notes are unavailable — restore the archive file (for example from git)\n`;
+  const mixedRecords = new Set<string>();
+  const result = showIssue(rest, v, unreadable, mixedRecords);
+  const id = rest[1];
+  const why = id === undefined ? undefined : unreadable.get(id);
+  const mixed = id !== undefined && why === undefined && mixedRecords.has(id);
+  if ((why === undefined && !mixed) || result.code !== 0) return result;
+  const warning = why !== undefined
+    ? `warning: #${id}'s closed record cannot be read (W278): ${why}; its body backup, criteria record and close notes are unavailable — restore the archive file (for example from git)\n`
+    : `warning: #${id} has a closed record and also close notes or pointers in 附录 that an older issuemd added (W278); its close notes are not shown until they are merged — ${mergeAdvice(id, LEDGER)}\n`;
   if (!v.json) return { ...result, stderr: warning + result.stderr };
   try {
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
-    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, closeNotesComplete: false, recordUnavailable: why }, "pretty") };
+    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, closeNotesComplete: false, ...(why !== undefined ? { recordUnavailable: why } : { recordNeedsMerge: true }) }, "pretty") };
   } catch {
     return { ...result, stderr: warning + result.stderr };
   }
 }
 
-function showIssue(rest: string[], v: Values, unreadable: Map<string, string>): CliResult {
+function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, mixed: Set<string>): CliResult {
   const file = rest[0];
   const id = rest[1];
   if (file == null || id == null || rest.length !== 2) {
@@ -655,7 +661,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>): 
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  const loaded = withRecordsExpanded(opened, file, unreadable);
+  const loaded = withRecordsExpanded(opened, file, unreadable, mixed);
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;

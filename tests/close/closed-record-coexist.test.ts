@@ -110,3 +110,16 @@ test.skipIf(!archiveWrites)("expunging a recorded issue leaves its record as his
   const report = await json("check", file);
   expect(report.warnings.filter((d: any) => d.code === "W279")).toEqual([]);
 });
+
+test.skipIf(!archiveWrites)("show says the close notes are incomplete until the merge, with the command", async () => {
+  const file = await recorded();
+  olderWriterNote(file, "1.1", "second");
+  const shown = await run(["show", file, "1", "--json"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stderr).toContain(`issuemd compact ${file} --closed-records --ids 1 --dry-run`);
+  const payload = JSON.parse(shown.stdout);
+  expect(payload.closeNotesComplete).toBe(false);
+  expect(payload.recordNeedsMerge).toBe(true);
+  const text = await run(["show", file, "1"]);
+  expect(text.stderr).toContain("older issuemd");
+});

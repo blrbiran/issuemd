@@ -49,9 +49,9 @@ import { removeAppendixBlock } from "../../blank-lines.js";
 import { CRITERIA_MOVED_SUFFIX, criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
 import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record.js";
 import { joinDocument } from "../../io.js";
-import { type FrameInput, type PublishedFrame, archiveNameOf, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
+import { type FrameInput, type PublishedFrame, archiveNameOf, findFrame, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
 import { planCriteriaBatch, planSectionCandidate } from "../../archive-edit-plans.js";
-import { planCriteriaMove, type PlannedCriteriaMove } from "../../criteria-source.js";
+import { criteriaFramePayload, planCriteriaMove, type PlannedCriteriaMove } from "../../criteria-source.js";
 import { terminate } from "../../edit-plan.js";
 import { receiptIds } from "../../cli-format.js";
 import { closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
@@ -437,7 +437,9 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   // #385: a closed record keeps the cell whole and files only its items
   // record as a criteria frame. Its pointer is then a stale items record,
   // not moved text: the correction drops it like the inline record above.
-  const itemsOnly = pointer != null && !(found.row.criteria ?? "").trimEnd().endsWith(CRITERIA_MOVED_SUFFIX);
+  // Proven by the frame (its cell is the row's): a hand-edited moved cell still needs the flag.
+  const itemsOnly = pointer != null && !(found.row.criteria ?? "").trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) &&
+    frameKeepsCell(snap, idText, pointer.sha16, found.row.criteria ?? "");
   const moved = pointer != null && !itemsOnly;
   if (moved && !v["replace-archived-criteria"]) {
     const quoted = LEDGER;
@@ -488,6 +490,14 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
       `issuemd close: #${idText}: this close replaces the recorded criteria cell; ` +
       "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n",
   };
+}
+
+/** Whether the criteria frame `sha16` of `id` holds exactly `cell` (a record's items-only member, #385). */
+function frameKeepsCell(snap: WriteSnapshot, id: string, sha16: string, cell: string): boolean {
+  const read = snap.archive().archiveForCheck();
+  if (!read?.parsed || read.problem) return false;
+  const found = findFrame(read.parsed, "criteria", id, sha16);
+  return "frame" in found && criteriaFramePayload(found.frame.payload, id).cell === cell;
 }
 
 export type CloseBatchInput = {
