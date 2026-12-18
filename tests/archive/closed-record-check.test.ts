@@ -6,9 +6,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
-import { recordPointerText } from "../../src/record-pointer.js";
-import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
-import { legacyCloseForm } from "../kit.js";
+import { archiveWrites, legacyCloseForm, tempDir, writerInDirs } from "../kit.js";
+import { recordPointerText, splitRecordCell, withRecordPointer } from "../../src/record-pointer.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
@@ -100,4 +99,15 @@ test.skipIf(!archiveWrites)("--verify-commits does not read the record digest as
   recordize(file);
   const { report } = await check(file, "--verify-commits");
   expect(report.diagnostics.warnings.filter((w: any) => w.code === "W240" || w.code === "W202")).toEqual([]);
+});
+
+test("adding then removing a record pointer gives the cell back byte for byte", () => {
+  const pointer = recordPointerText("7", "0123456789abcdef");
+  for (const cell of ["", " ", "  ", " a ", " a  b ", " a", "a ", "\ta\t"]) {
+    const added = withRecordPointer(cell, pointer);
+    expect(added).toContain(pointer);
+    expect(splitRecordCell(added).visible).toBe(cell.trim());
+    expect(withRecordPointer(added, undefined)).toBe(cell);
+    expect(withRecordPointer(withRecordPointer(added, recordPointerText("7", "fedcba9876543210")), undefined)).toBe(cell);
+  }
 });

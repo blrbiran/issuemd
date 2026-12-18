@@ -61,7 +61,6 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
       continue;
     }
     const collapsed = collapseRecord(lines, id, date, verb, () => archive);
-    if ("error" in collapsed) return err(`${collapsed.error}\n`, collapsed.code);
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
     lines = collapsed.lines;

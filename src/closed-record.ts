@@ -135,7 +135,7 @@ export type Collapsed = { lines: string[]; frames: FrameInput[]; members: Record
  */
 export function collapseRecord(
   source: readonly string[], id: string, date: string, verb: string, archive?: () => ArchiveRead | undefined,
-): Collapsed | { skip: string } | { error: string; code: number } {
+): Collapsed | { skip: string } {
   let lines = [...source];
   let ledger = parse(lines);
   const row = closedRowOf(ledger, id);
@@ -148,16 +148,16 @@ export function collapseRecord(
   if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
   if (notes.notes.some((note) => note.id === id)) {
     const moved = planCloseNoteArchive(ledger, [id], 0, date, verb);
-    if ("error" in moved) return { error: moved.error, code: moved.code };
+    if ("error" in moved) return { skip: firstLine(moved.error) };
     const problem = closeNoteMoveProblem(lines, moved.candidate, moved.frames);
-    if (problem) return { error: `${verb}: #${id}: ${problem}`, code: 3 };
+    if (problem) return { skip: problem };
     lines = moved.candidate;
     frames.push(...moved.frames);
     ledger = parse(lines);
   }
   if (inventoryCriteriaItemsRecords(ledger).records.some((record) => record.id === id)) {
     const moved = planCriteriaMove(ledger, id, null, date, archive, true);
-    if ("error" in moved) return { error: `${verb}: ${moved.error}`, code: moved.code };
+    if ("error" in moved) return { skip: firstLine(moved.error) };
     if (!("unchanged" in moved)) {
       lines = moved.candidate;
       if (!moved.claimed) frames.push(moved.frame);
@@ -191,7 +191,7 @@ export function collapseRecord(
   const rowLine = closedRowOf(ledger, id)!.line;
   lines[rowLine - 1] = setRowRecord(lines[rowLine - 1]!, recordPointerText(id, payloadSha(payload).slice(0, 16)));
   const problem = collapseProblem(before, lines, id, members);
-  if (problem) return { error: `${verb}: #${id}: refusing to collapse into a record: ${problem}; nothing written`, code: 3 };
+  if (problem) return { skip: `the record round trip cannot be proved (${problem})` };
   return { lines, frames, members };
 }
 
@@ -275,3 +275,9 @@ export const hasRecords = (ledger: Ledger) => ledger.rows.closed.some((row) => r
  * (tests reset that one mid-run).
  */
 export const legacyCloseForTest = () => process.env.ISSUEMD_TEST_CLOSED_RECORDS === "off";
+
+/** A mover's refusal, as one short skip reason: its first line, without the verb prefix. */
+const firstLine = (message: string) => {
+  const line = message.split("\n", 1)[0]!.replace(/^issuemd [^:]*: /u, "").replace(/; nothing (?:written|to move).*$/u, "");
+  return line.length > 160 ? `${line.slice(0, 157)}...` : line;
+};

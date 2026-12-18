@@ -10,23 +10,47 @@ export type RecordPointer = { id: string; sha16: string; count: number };
 
 export const recordPointerText = (id: string, sha16: string) => `<!-- issuemd:archived kind=record key=${id} sha256=${sha16} -->`;
 
-/** A criteria cell's visible text and its last record pointer (anywhere in the cell). */
+/**
+ * Remove every record pointer from raw cell text, each with the one space
+ * `withRecordPointer` put beside it: the space before it when visible text
+ * precedes it, else the space after it. The exact inverse of adding one.
+ */
+function withoutPointers(raw: string): string {
+  let out = raw;
+  for (let match = RECORD_COMMENT.exec(out); match; match = RECORD_COMMENT.exec(out)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const before = out.slice(0, start);
+    const cut = before.trim() !== "" && before.endsWith(" ") ? [start - 1, end] : out[end] === " " ? [start, end + 1] : [start, end];
+    out = out.slice(0, cut[0]) + out.slice(cut[1]);
+    RECORD_COMMENT.lastIndex = 0;
+  }
+  RECORD_COMMENT.lastIndex = 0;
+  return out;
+}
+
+/** A criteria cell's visible text (the cell without its pointers, trimmed) and its last record pointer. */
 export function splitRecordCell(cell: string): { visible: string; record?: RecordPointer } {
   if (!cell.includes("issuemd:archived kind=record")) return { visible: cell };
   const found = [...cell.matchAll(RECORD_COMMENT)];
   if (found.length === 0) return { visible: cell };
   const last = found.at(-1)!;
-  const visible = cell.replace(RECORD_COMMENT, "").replace(/[ \t]{2,}/gu, " ").trim();
-  return { visible, record: { id: last[1]!, sha16: last[2]!, count: found.length } };
+  return { visible: withoutPointers(cell).trim(), record: { id: last[1]!, sha16: last[2]!, count: found.length } };
 }
 
-/** The source text of a criteria cell with its record pointers replaced by `pointer` (or removed). Raw cell bytes; no pipes are added. */
+/**
+ * The source text of a criteria cell with its record pointers replaced by
+ * `pointer` (or removed); raw cell bytes, no pipes. Adding then removing
+ * gives back the cell byte for byte: the pointer goes right after the
+ * visible text with one space before it, or, in an empty cell, right after
+ * the leading whitespace with one space after it.
+ */
 export function withRecordPointer(rawCell: string, pointer: string | undefined): string {
-  const lead = /^\s*/u.exec(rawCell)![0];
-  const trail = /\s*$/u.exec(rawCell)![0];
-  const visible = rawCell.replace(RECORD_COMMENT, "").replace(/[ \t]{2,}/gu, " ").trim();
-  const text = pointer === undefined ? visible : visible === "" ? pointer : `${visible} ${pointer}`;
-  return `${lead || " "}${text}${trail || " "}`;
+  const bare = withoutPointers(rawCell);
+  if (pointer === undefined) return bare;
+  const trail = /\s*$/u.exec(bare)![0];
+  const body = bare.slice(0, bare.length - trail.length);
+  return body.trim() === "" ? `${bare}${pointer} ` : `${body} ${pointer}${trail}`;
 }
 
 /** Blank a record pointer's characters in a source line (same length), for scanners that must not read its digest as content. */

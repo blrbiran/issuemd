@@ -174,7 +174,6 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   const { frame, backup, escapedNote, keepBody, overLimit: overLimitOf, plan, requiresFullToken } = planned;
   // #385: the closed issue's attachments collapse into one record pointer.
   const recorded = recordClosed(snap, planned.lines, idText, closeDate);
-  if ("code" in recorded) return recorded;
   const { lines, frames: recordFrames, options } = recorded.frames.length > 0
     ? { ...recorded, options: { ...planned.options, judged: { source: loaded.lines, candidate: planned.lines } } }
     : { lines: planned.lines, frames: [], options: planned.options };
@@ -240,10 +239,9 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
  * when this platform writes archive files; otherwise (or when the id cannot
  * take a record) the legacy form stays, as before.
  */
-export function recordClosed(snap: WriteSnapshot, lines: string[], id: string, date: string): { lines: string[]; frames: FrameInput[] } | CliResult {
+export function recordClosed(snap: WriteSnapshot, lines: string[], id: string, date: string): { lines: string[]; frames: FrameInput[] } {
   if (!snap.archive().writesSupported() || legacyCloseForTest()) return { lines, frames: [] };
   const collapsed = collapseRecord(lines, id, date, "issuemd close", () => snap.archive().archiveForCheck());
-  if ("error" in collapsed) return err(`${collapsed.error}\n`, collapsed.code);
   if ("skip" in collapsed || collapsed.members.length === 0) return { lines, frames: [] };
   return { lines: collapsed.lines, frames: collapsed.frames };
 }
@@ -530,7 +528,6 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   let recordedLines = legacy;
   for (const id of ids) {
     const recorded = recordClosed(snap, recordedLines, id, closeDate);
-    if ("code" in recorded) return recorded;
     recordedLines = recorded.lines;
     frames.push(...recorded.frames);
   }

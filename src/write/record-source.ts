@@ -69,7 +69,6 @@ export function planOnLegacyForm(
     const dates = snap.dates();
     for (const id of new Set(collapse)) {
       const collapsed = collapseRecord(lines, id, dates.given ?? dates.today, verb, () => snap.archive().archiveForCheck());
-      if ("error" in collapsed) return err(`${collapsed.error}\n`, collapsed.code);
       if ("skip" in collapsed || collapsed.members.length === 0) continue;
       lines = collapsed.lines;
       frames.push(...collapsed.frames);
