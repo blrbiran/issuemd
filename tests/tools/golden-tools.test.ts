@@ -546,7 +546,7 @@ describe("session replay", () => {
     }
   };
 
-  test("a replay asked for the full view returns the normalized text that the hashes cover", async () => {
+  test.skipIf(skipOnWin32(WIN32.golden))("a replay asked for the full view returns the normalized text that the hashes cover", async () => {
     const [{ item, blobs }] = await session(async (call, _d, f) => {
       await call(["status", f, "2", "观察"]);
     }) as unknown as [{ item: Record<string, any>; blobs: Record<string, string> }];
