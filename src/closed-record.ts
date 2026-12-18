@@ -302,6 +302,14 @@ function renumberLaterNotes(source: readonly string[], id: string, members: read
     const supersedes = marker[4] ? ` supersedes=${keys.get(marker[4]) ?? marker[4]}` : "";
     lines[at] = `${marker[1]}${keys.get(note.key)}${supersedes}${marker[5]}`;
   }
+  // Self-proof: read back, the same notes in the same order carry the new keys and nothing else changed.
+  const after = inventoryCloseNotes(parse(lines));
+  const now = after.notes.filter((note) => note.id === id).sort((a, b) => a.line - b.line);
+  const expected = (note: (typeof inline)[number]) => JSON.stringify([keys.get(note.key), note.supersedes && (keys.get(note.supersedes) ?? note.supersedes), note.date, note.lines]);
+  if (after.problems.some((problem) => problem.id === id) || now.length !== inline.length ||
+      now.some((note, index) => JSON.stringify([note.key, note.supersedes, note.date, note.lines]) !== expected(inline[index]!))) {
+    return { skip: `#${id}'s renumbered close notes cannot be proved` };
+  }
   return { lines, renumbered: inline.map((note) => ({ id, from: note.key, to: keys.get(note.key)! })) };
 }
 
