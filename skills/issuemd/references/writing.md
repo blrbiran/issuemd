@@ -14,6 +14,7 @@ issuemd new    FILE --title "…" --priority P2              # assigns an ID; st
 issuemd new    FILE --title "…" --body-file body.md        # body.md: text *under* the heading
 issuemd criteria FILE 57 --criteria "New acceptance criterion" # edit an open issue without closing it
 issuemd criteria FILE 57 --criteria-file list.md           # several criteria: a list, one item per line
+issuemd criteria FILE 41 --criteria "Verified on 0.2.0"    # closed issue: corrects its table cell (list items join with ；)
 issuemd narrow FILE 57 --criteria "Narrowed" --status "Partially Resolved" --note "retest passed"
                                             # narrow criteria + status + dated review note in one write
 issuemd body   FILE 16 --append --body-file retest.md      # append a paragraph atomically
@@ -22,6 +23,7 @@ issuemd body   FILE 16 --append --before 验收判据 --body-file retest.md
 issuemd close  FILE 57                                     # the usual close: promote 验收判据; a prose body is backed up to FILE's <stem>.archive.md, then deleted
 issuemd close  FILE 57 --keep-body                         # keep the body in 附录 instead (reopen restores it)
 issuemd close  FILE 57 --drop-body                         # delete the body with no backup, on purpose (git keeps history)
+issuemd close  FILE 57 --criteria "Verified by hand"         # closes with the default closed status
 issuemd close  FILE 57 --status Deferred --criteria "Deferred for design review" --keep-body
 issuemd close  FILE 57 --no-criteria --drop-body           # empty criteria cell and delete the body, deliberately
 issuemd close  FILE 57 --status Fixed --note "Review passed" --dry-run     # open issue: closes it; --status required

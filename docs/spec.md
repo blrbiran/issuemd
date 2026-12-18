@@ -601,11 +601,20 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 | `criteria` | 同一指针块（与 body 一起按 `(kind, id)` 排序） | 判据单元格原文；有条目记录时空一行后附记录帧 | `close --criteria-to-archive`、`close --criteria-manifest`、`compact --criteria-manifest` | `reopen`（恢复原判据并删标记）；不重开时没有把原文放回单元格的动词：`show FILE ID --archived` 读原文，`close FILE ID --criteria "TEXT" --replace-archived-criteria` 改写单元格并删指针（帧成为孤儿，W279 立刻报；不带该标志 exit 2，第四十轮 §5） |
 | `evidence` | 开放项正文里，原位，前一行是可见的 `**外移记录**`（第 k 个为 `**外移记录 k**`） | 一个连续区间的原始行（不含区间后的空行） | `body --to-archive`、`body --all-open --to-archive`、`compact --bodies` | `body FILE ID --from-archive` |
 | `section` | 节标题之后，原位，前一行同上 | 节内容（不含标题行） | `section --to-archive`、`compact --section` | `section FILE "TITLE" --from-archive` |
+| `record` | 已关闭行判据单元格末尾的隐藏注释 `<!-- issuemd:archived kind=record key=ID sha256=… -->`（#385） | 该 id 在附录里的全部成员指针行（body、criteria 指针与关闭复核指针），规范顺序、无标签 | 默认 `close`、`close --note`（已关闭）、`compact --closed-records` | `reopen`、`expunge`（展开回附录形态） |
 
 - 附录指针块只放 `body`、`criteria`：每个 id 每种 kind 只许一个指针。`evidence`、`section` 是就地标记，工具从不收拢或移动它们；同一 key 可有多个指针块（分几次外移），只有同一 `(kind, key, sha16)` 出现两次才报 W278。
 - 标记按位置识别，不按标签文字：手写的 `**更早的复测**`、`**历史轮次复核（外置）**` 是普通标签。可见行写「归档文件」不写文件名，可由工具重写；恢复只看标记。
 - 搬回是把指针块两行换回帧载荷，与外移前的台账逐字节相同；帧留在归档文件里，W279 不再报它（载荷已逐字出现在台账里）。
 - 「备份是否还在」只看标记：会写归档的命令统计台账里全部 kind 的标记（含 kept-body 载荷里的），有标记而归档文件缺失时 exit 3、不新建文件。其他写命令丢掉 evidence/section 标记由标记守卫拒绝（exit 2，`adopt` 同样适用），出口见 §7.5a。
+
+**关闭记录（#385，2026-12-18）**：已关闭单 id 行的全部附录附件（正文备份指针、判据指针、关闭判据条目记录、关闭复核记录与其指针块）收拢成一个 `record` 帧，台账只剩该行单元格里一个隐藏指针，附录里这个 id 不再有任何行。
+
+- 写入：`close`（单条与批量）在旧形态上规划完成后再收拢；`close --note`、`prune`、`reopen`、`expunge` 与对已关闭项的 `criteria` 修正都在「记录展开回附录」的旧形态上规划，门禁的历史证明（标记、判据条目、关闭复核）判的是这对旧形态，错误检查判的是实际写入的候选；收拢与展开各自做逐行自证（展开回去后，该 id 的指针键集合与其他非空行都不变），证不出来的 id 保留旧形态。
+- 迁移：`compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN)` 把已关闭项逐个收拢；不能收拢的 id 跳过并列出（显式 `--ids` 里的则整次拒绝）；行指针丢了而归档里仍有该 id 的记录帧且附录无其附件时补回指针。重复运行为 `(no changes)`。
+- 读：`show`、`list --with-body` 先展开再读，读到的与旧形态逐字相同；`find` 不搜记录帧（成员帧照常被搜）。记录帧在 id 仍在表里时免 W279；行指针的键、多指针、多 id 行、记录帧缺失/损坏/成员缺失都报 W278。
+- 平台与降级：Windows（不写伴档）对有记录的行先展开、写回旧形态。记录读不出时需要它的写入 exit 3；归档确实丢失时 `sync --archive-lost` 把行指针改成一条 `kind=record` 丢失记录，`reopen` 随后按丢失正文重建骨架。
+- 旧版写者只认附录形态：升级所有写者后再迁移；混用时旧写者看不到记录，`check` 的 W278 会指出缺指针的行，`compact --closed-records` 可补回。
 
 **写入顺序**：锁外读台账、构造候选并跑完 commit 的全部门禁，读归档文件（`O_NOFOLLOW`，要求普通文件、与台账同 dev、`nlink === 1`）→ 加台账锁 → 锁内重读台账与归档文件字节，sha 与锁外不同则 exit 4、什么都不写 → 写归档（新建：同目录 `wx` 临时文件 → 继承台账权限位 → fsync → `link` 发布，不覆盖 → 删临时文件 → fsync 目录；追加：整文件原子替换，旧字节逐字节保留；复用：不写，但 fsync 文件与目录）→ 用新 fd 回读核对（旧字节是前缀、帧唯一、sha 匹配，否则 exit 3、台账不动）→ 替换台账并 fsync 目录 → 释放锁。reopen 只写台账，不碰归档文件。
 
