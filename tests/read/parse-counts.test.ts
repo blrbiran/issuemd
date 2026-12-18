@@ -98,6 +98,10 @@ test("the counter ignores commands outside the test hook", async () => {
 // projection for one snapshot is the regression this pins.
 import { projectionStats, resetProjectionStats, countingProjections } from "../../src/ledger-facts.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 test("one check executes each shared projection once (round 62)", async () => {
   const path = join(dir, "projections.md");

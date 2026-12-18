@@ -16,12 +16,17 @@ import { proveExpungeOutput } from "../../expunge-output-proof.js";
 import { MAX_EXPORT_BYTES, type ExportChunkProof } from "../../expunge-proof.js";
 import { expungeConservationProblem, planExpunge, guardPublishedExpungeTarget, removedAttachmentLine, targetTailDiff, type Attachment, type PreparedTarget } from "../../expunge.js";
 import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
+import { planOnLegacyForm } from "../record-source.js";
 
 type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
 
 const verb = "issuemd expunge";
 
-export const planExpungeRows: Planner<ExpungeInput> = (snap, input) => {
+/** Expunge plans on the legacy form of closed records (#385): the export carries the members; the record frame stays as history of an expunged owner. */
+export const planExpungeRows: Planner<ExpungeInput> = (snap, input) =>
+  planOnLegacyForm(snap, verb, input.ids, [], (legacy) => planExpungeLegacy(legacy, input));
+
+const planExpungeLegacy: Planner<ExpungeInput> = (snap, input) => {
   const { loaded } = snap.source;
   const [dependency] = snap.context.readSet?.() ?? [];
   const plan = (archive: ExpungeArchive<FrameMeta>, facts?: ArchivePhysicalFacts) => {

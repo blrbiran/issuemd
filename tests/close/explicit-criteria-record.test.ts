@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { archiveWrites, tempDir, writer } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const file = writer(tempDir("issuemd-explicit-criteria-record-"));

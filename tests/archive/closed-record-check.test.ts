@@ -8,6 +8,10 @@ import { payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
 import { recordPointerText } from "../../src/record-pointer.js";
 import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-record-check-"), "ledger.md", starter);

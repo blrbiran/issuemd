@@ -10,6 +10,10 @@ import { __setTestHook } from "../../src/io.js";
 import { parseLedger } from "../../src/ledger.js";
 import { findLedgerText } from "../../src/ledger-search.js";
 import { canonical, tempDir, skipOnWin32 } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const root = tempDir("issuemd-round42-expunge-to-");
 const row5 = "| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n";

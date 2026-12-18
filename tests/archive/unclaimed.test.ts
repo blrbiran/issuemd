@@ -5,6 +5,10 @@ import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type F
 import { serializeCloseNote } from "../../src/close-notes.js";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const root = tempDir("issuemd-round43-unclaimed-");
 const date = "2026-12-04";

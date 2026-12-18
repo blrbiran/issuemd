@@ -213,6 +213,8 @@ export function planCriteriaMove(
   /** The ledger as a copy-paste hint names it, already shell-quoted by the caller. */
   /** The archive file, read on demand: a lost pointer's frame is claimed from it (round 40 §11 B3). */
   archive?: () => ArchiveRead | undefined,
+  /** A closed record (#385) moves the items into the frame but keeps the cell as it reads. */
+  keepCell = false,
 ): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
   const wanted = parseId(id);
   if (!wanted) return { error: `'${id}' is not an issue id`, code: 2 };
@@ -247,7 +249,9 @@ export function planCriteriaMove(
 
   const inventory = inventoryCriteriaItemsRecords(ledger);
   let text: string;
-  if (summary === null) {
+  if (keepCell) {
+    text = row.criteria;
+  } else if (summary === null) {
     const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
     const count = recorded?.items.length ?? exactKeptItems(ledger, id, row.criteria)?.length ?? provenCellParts(row.criteria)?.length;
     text = count === undefined ? CRITERIA_MOVED_SUFFIX : `${count} 条判据`;
@@ -260,9 +264,9 @@ export function planCriteriaMove(
       return { error: `#${id}: --summary contains '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it`, code: 2 };
     }
   }
-  const next = text.endsWith(CRITERIA_MOVED_SUFFIX) ? text : `${text}${CRITERIA_MOVED_SUFFIX}`;
+  const next = keepCell || text.endsWith(CRITERIA_MOVED_SUFFIX) ? text : `${text}${CRITERIA_MOVED_SUFFIX}`;
   const warnings: string[] = [];
-  if ([...next].length > [...row.criteria].length) {
+  if (!keepCell && [...next].length > [...row.criteria].length) {
     warnings.push(`#${id}: the new cell (${[...next].length} characters) is longer than the original cell (${[...row.criteria].length}); moving it out saves nothing`);
   }
 
@@ -296,7 +300,7 @@ export function planCriteriaMove(
   const frame: FrameInput = { kind: "criteria", key: id, date, payload: framePayload };
 
   let lines = [...ledger.lines];
-  lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, next);
+  if (!keepCell) lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, next);
   if (record) {
     // The record's own range (one generated blank on each side), as reopen
     // and `--drop-record` reclaim it; two non-blank neighbours keep a blank.

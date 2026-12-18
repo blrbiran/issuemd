@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { compactPlanToken, ledgerIdentity, manifestPlanToken, parsePlanToken, planToken } from "../../src/body-manifest.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 39 §5.1 / §12 item 7 (#229/#230): a v2 plan token carries the
 // preview's date, and applying it writes that date into the frames the plan

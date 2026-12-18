@@ -3,6 +3,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, printedToken, tempDir } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // #308/S3b: a content-only snapshot must not authorize a delete. A preview's
 // full S-I also binds the file, its inputs and the reviewed operation.

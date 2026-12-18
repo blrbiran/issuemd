@@ -1,0 +1,81 @@
+/**
+ * Planning on closed records (#385): a verb that needs a recorded id's
+ * attachments plans on the legacy form (the record expanded into 附录
+ * pointers), so its existing logic and proofs apply unchanged. The executor
+ * still diffs, gates and CAS-checks against the file's own bytes: the plan
+ * returns a whole candidate, and `judged` hands the gate the legacy pair.
+ */
+import type { FrameInput } from "../archive-file.js";
+import { err, type CliResult } from "../cli-result.js";
+import { LEDGER } from "../cli-text.js";
+import { collapseRecord, expandRecords, recordMembers, singleRecordRow, type RecordMember } from "../closed-record.js";
+import { idText } from "../issue-id.js";
+import { parseLedger } from "../ledger.js";
+import { materializeEdits, type EditSource } from "../edit-plan.js";
+import type { WriteSnapshot } from "./snapshot.js";
+import type { WritePlan } from "./types.js";
+
+export type ExpandedPlanning = { snap: WriteSnapshot; members: Map<string, RecordMember[]> };
+
+/**
+ * `snap` with `ids`' records expanded in its source; `undefined` when none of
+ * them has a record. A record that cannot be read refuses the write: its
+ * members (and the close-note keys in use) exist only in the archive.
+ */
+export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterable<string>): ExpandedPlanning | CliResult | undefined {
+  const wanted = new Set(ids);
+  const { ledger, loaded } = snap.source;
+  const recorded = ledger.rows.closed.filter((row) => row.record && singleRecordRow(row) && wanted.has(idText(row.ids[0]!)));
+  if (recorded.length === 0) return undefined;
+  const read = snap.archive().archiveForCheck(false);
+  const members = recordMembers(ledger, read, wanted);
+  const unread = recorded.find((row) => !members.has(row.record!.id));
+  if (unread) {
+    const why = read?.problem ?? (read?.parsed ? "its record frame is missing, ambiguous or damaged (see W278)" : "the archive file is missing (see W278)");
+    return err(`${verb}: #${unread.record!.id}'s closed record cannot be read: ${why}; nothing written. ` +
+      `If the archive is lost for good, record that with 'issuemd sync ${LEDGER} --archive-lost --dry-run'\n`, 3);
+  }
+  const lines = expandRecords(loaded.lines, members);
+  const text = lines.join("\n") + (loaded.doc.finalNewline ? "\n" : "");
+  const parsed = parseLedger(text);
+  const source: EditSource = { ...snap.source, loaded: { ...loaded, lines, doc: { ...loaded.doc, text } }, ledger: parsed };
+  return { snap: { ...snap, source }, members };
+}
+
+/**
+ * Run `inner` on the legacy form of `ids`' records and hand the executor a
+ * plan against the file: the whole candidate, the inner frames plus a fresh
+ * record for every id in `collapse` that is still closed (when this platform
+ * writes archive files), and the legacy pair for the gate's history proofs.
+ * Without records among `ids` this is `inner(snap)`, collapsing nothing
+ * unless `collapse` names ids the inner plan closed.
+ */
+export function planOnLegacyForm(
+  snap: WriteSnapshot, verb: string, ids: Iterable<string>, collapse: Iterable<string>,
+  inner: (snap: WriteSnapshot) => WritePlan | CliResult | { done: CliResult },
+): WritePlan | CliResult | { done: CliResult } {
+  const expanded = expandForPlanning(snap, verb, ids);
+  if (expanded && "code" in expanded) return expanded;
+  const planning = expanded?.snap ?? snap;
+  const plan = inner(planning);
+  if ("done" in plan || "code" in plan) return plan;
+  if (!("gate" in plan) || "none" in plan.gate) return expanded ? err(`${verb}: internal error: a closed record cannot be planned for this write\n`, 3) : plan;
+  if ("unchanged" in plan.change) return plan;
+  const legacy = materializeEdits({ source: planning.source, ...plan.change });
+  let lines = legacy;
+  const frames: FrameInput[] = [];
+  // A plan with a target (expunge --to) writes no frames: it never collapses.
+  if (snap.archive().writesSupported() && !plan.target) {
+    const dates = snap.dates();
+    for (const id of new Set(collapse)) {
+      const collapsed = collapseRecord(lines, id, dates.given ?? dates.today, verb, () => snap.archive().archiveForCheck());
+      if ("error" in collapsed) return err(`${collapsed.error}\n`, collapsed.code);
+      if ("skip" in collapsed || collapsed.members.length === 0) continue;
+      lines = collapsed.lines;
+      frames.push(...collapsed.frames);
+    }
+  }
+  if (!expanded && frames.length === 0) return plan;
+  const gate = { ...plan.gate, judged: { source: planning.source.loaded.lines, candidate: legacy } };
+  return { ...plan, change: { candidate: lines }, gate, ...(plan.frames || frames.length > 0 ? { frames: [...(plan.frames ?? []), ...frames] } : {}) } as WritePlan;
+}

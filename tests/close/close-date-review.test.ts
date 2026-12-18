@@ -3,6 +3,10 @@ import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { archiveWrites, canonical, pinnedDate, tempDir, writerInDirs } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const previewDay = "2026-12-15";
 const nextDay = "2026-12-16";

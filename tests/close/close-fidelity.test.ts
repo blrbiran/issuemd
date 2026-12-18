@@ -4,6 +4,10 @@ import { run } from "../../src/cli.js";
 import { bodyBlocks, parseLedger } from "../../src/ledger.js";
 import { idText } from "../../src/issue-id.js";
 import { archiveWrites, canonical, tempDir, writerInDirs } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const fixture = writerInDirs(tempDir("issuemd-close-fidelity-"));
 const heading = "### Issue 2: 侧栏宽度不可调";

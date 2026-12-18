@@ -11,8 +11,7 @@ export function snapshotOf(source: string | Buffer): string {
 }
 
 /** One captured read. Consumers treat the bytes and parse as read-only. */
-export function ledgerDocument(raw: Buffer) {
-  const src = raw.toString("utf8");
+export function ledgerDocument(raw: Buffer, src = raw.toString("utf8")) {
   let parsed: ReturnType<typeof parseLedger> | undefined;
   let index: ParseIndex | undefined;
   let sections: Section[] | undefined;

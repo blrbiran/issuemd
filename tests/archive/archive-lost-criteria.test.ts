@@ -5,6 +5,10 @@ import { run } from "../../src/cli.js";
 import { criteriaProjectionChanges } from "../../src/archive-lost.js";
 import { parseLedger } from "../../src/ledger.js";
 import { printedToken, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Final review C1: `sync --archive-lost` must never change an open issue's
 // 验收判据. The `**外移记录**` label used to end the criteria block; the lost

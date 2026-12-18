@@ -933,6 +933,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
                 or: issuemd section FILE "### TITLE" --retire [--occurrence N] (--dry-run | --if-plan TOKEN) [--json]
                 or: issuemd section FILE KEY SHA256 --restore-retired (--dry-run | --if-plan TOKEN) [--json]
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]
+                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
   issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]
   issuemd adopt   FILE [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]
   issuemd relate  FILE ID --depends-on ID [--remove] [--dry-run | --if-unchanged S-I] [--json]

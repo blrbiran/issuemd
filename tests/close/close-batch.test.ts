@@ -8,6 +8,10 @@ import { archiveInventory, parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32, printedToken as gateOf } from "../kit.js";
 import { fileURLToPath } from "node:url";
 import { shellWord } from "../../src/cli-preview.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 40 §5 + §12 R2–R7, N1, N2 (dogfood #261): `close FILE ID ID…`
 // closes several open ids in one atomic write.

@@ -55,6 +55,14 @@ export function rawCellAt(line: string, index: number, preservePadding = false):
  * unescaped pipes (a `\|` keeps its backslash: the cell's source bytes).
  * `"| a | b |"` → `["", " a ", " b ", ""]`.
  */
+/** Replace one cell's source bytes (`index` 0-based, as rawCellAt); the row's other bytes are kept. */
+export function replaceRawCell(line: string, index: number, raw: string): string {
+  const cells = rawCellsEscaped(line);
+  if (index + 1 >= cells.length) return line;
+  cells[index + 1] = raw;
+  return /^\s*/u.exec(line)![0] + cells.join("|") + /\s*$/u.exec(line)![0];
+}
+
 function rawCellsEscaped(line: string): string[] {
   const cells: string[] = [];
   let cell = "";

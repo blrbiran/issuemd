@@ -62,7 +62,8 @@ import {
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
 import { archivedCitations, findColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
-import type { LedgerDocument } from "../ledger-document.js";
+import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
+import { expandRecords, hasRecords, recordMembers } from "../closed-record.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
 
@@ -318,6 +319,8 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       return { frames: manifest.frames.length - controlFrames };
     }, {
       line(frame, text, index) {
+        // A closed record (#385) holds only pointers to frames searched in their own right.
+        if (frame.kind === "record") return;
         const control = index === 0 && frame.kind === "section" && isRetirementControl(frame, [text]);
         if (!control && !text.includes(pattern)) return;
         const identity = frameIdentityKey(frame);
@@ -409,8 +412,9 @@ function cmdList(rest: string[], v: Values): CliResult {
       return err("issuemd list: --ids-only cannot be combined with --with-body, --fields or --expand\n", 2);
     }
   }
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
+  const opened = loadFile(file);
+  if ("code" in opened) return opened;
+  const loaded = v["with-body"] ? withRecordsExpanded(opened, file) : opened;
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
@@ -589,6 +593,20 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   return { code: 0, stdout: `${v.markdown ? "- " : ""}${summary}\n`, stderr };
 }
 
+/**
+ * A closed record (#385) read in its legacy form: the archive's record frames
+ * expanded into 附录 pointers in memory, so every reader below stays as it is.
+ * The bytes (and the snapshot) remain the file's.
+ */
+function withRecordsExpanded(document: LedgerDocument, file: string): LedgerDocument {
+  if (file === "-" || !hasRecords(document.parsed())) return document;
+  const ledger = document.parsed();
+  const members = recordMembers(ledger, archiveForCheck(file, false));
+  if (members.size === 0) return document;
+  const lines = expandRecords(ledger.lines, members);
+  return ledgerDocument(document.raw, lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
+}
+
 function cmdShow(rest: string[], v: Values): CliResult {
   const file = rest[0];
   const id = rest[1];
@@ -609,8 +627,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (archivedBody && v.json) {
     return err("issuemd show: --archived without --label prints the body as text; show --json lists moved evidence in archivedEvidence\n", 2);
   }
-  const loaded = loadFile(file);
-  if ("code" in loaded) return loaded;
+  const opened = loadFile(file);
+  if ("code" in opened) return opened;
+  const loaded = withRecordsExpanded(opened, file);
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;

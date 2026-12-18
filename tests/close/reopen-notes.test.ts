@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 38 #195: after reopen, earlier `### 关闭复核记录 #N` frames stay as
 // history; `show` of the open issue lists them, and a later close + note

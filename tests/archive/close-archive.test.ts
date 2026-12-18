@@ -6,6 +6,10 @@ import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from 
 import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { archivedPointers, parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 36 T5 (spec §6): a close that would delete prose backs the body up to
 // the archive file first and leaves a pointer; --keep-body / --drop-body are

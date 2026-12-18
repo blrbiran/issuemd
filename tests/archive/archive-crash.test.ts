@@ -168,11 +168,16 @@ test.skipIf(!archiveWrites)("re-running the exact close command after a kill at 
 
 // ---- prune --to-archive ----------------------------------------------------
 
-/** #2 closed with --keep-body; `withArchive` also backs #3 up first, so the move appends. */
+/**
+ * #2 closed with --keep-body in the legacy form (no record, so no archive
+ * yet: the move creates it); `withArchive` also backs #3 up first, so the
+ * move appends.
+ */
 function keptFixture(withArchive: boolean): string {
   const dir = workspace();
-  if (withArchive) expect(cli(dir, ["close", "x.md", "3"]).status).toBe(0);
-  expect(cli(dir, ["close", "x.md", "2", "--criteria-from-body", "--keep-body"]).status).toBe(0);
+  const legacy = { ISSUEMD_TEST_CLOSED_RECORDS: "off" };
+  if (withArchive) expect(cli(dir, ["close", "x.md", "3"], legacy).status).toBe(0);
+  expect(cli(dir, ["close", "x.md", "2", "--criteria-from-body", "--keep-body"], legacy).status).toBe(0);
   return dir;
 }
 const pruneArgs = (dir: string) => {
@@ -234,7 +239,8 @@ test.skipIf(!archiveWrites)("two closes of different ids overlap: {0,4} or {0,0}
   const final = state(dir);
   expect(frameCount(final.archive, "2")).toBe(1);
   expect(frameCount(final.archive, "3")).toBe(1);
-  expect(final.ledger!.match(/<!-- issuemd:archived kind=body key=[23] /g)).toHaveLength(2);
+  // #385: each closed id carries one record pointer in its row.
+  expect(final.ledger!.match(/<!-- issuemd:archived kind=record key=[23] /g)).toHaveLength(2);
   expect(archiveWarnings(dir)).toEqual([]);
   expect(final.lock).toBe(false);
 }, 30_000);

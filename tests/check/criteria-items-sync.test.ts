@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, writer } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Upgrading legacy closed rows: a cell with list markers can be recorded
 // explicitly with `sync --criteria-items`, which asks the operator to confirm

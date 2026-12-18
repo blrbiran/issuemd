@@ -8,6 +8,10 @@ import { __setTestHook } from "../../src/io.js";
 import { built } from "../built.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 import { ledgerArgument } from "../../src/cli-text.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 37 C, Task 9 (spec §4.3, §6.2, §6.3, §15): long closed criteria
 // cells move to the archive file; every read path keeps reading the original.

@@ -7,6 +7,10 @@ import { run } from "../../src/cli.js";
 import { shellQuote } from "../../src/cli-text.js";
 import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
 import { built } from "../built.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-repair-guidance-"), "owner's ledger.md", starter);

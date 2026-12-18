@@ -1,0 +1,157 @@
+// #385: closing files a closed issue as one record pointer; notes on a
+// recorded issue, reopen, batch close, the archive-less platform and the
+// `compact --closed-records` migration keep every attachment readable.
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { run } from "../../src/cli.js";
+import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
+
+const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const fixture = writerInDirs(tempDir("issuemd-record-write-"), "ledger.md", starter);
+const archiveOf = (file: string) => file.replace(/\.md$/u, ".archive.md");
+
+async function ledgerWith(count: number, file = fixture()) {
+  for (let i = 1; i <= count; i++) {
+    const body = join(dirname(file), `b${i}.md`);
+    writeFileSync(body, `**Problem**: p${i}\n\nmore ${i}\n\n**Acceptance criteria**:\n\n- a${i}\n- b${i}\n`);
+    expect((await run(["new", file, "--title", `t${i}`, "--body-file", body])).code).toBe(0);
+  }
+  return file;
+}
+const json = async (...argv: string[]) => { const r = await run([...argv, "--json"]); return { code: r.code, ...JSON.parse(r.stdout) }; };
+const appendix = (file: string) => readFileSync(file, "utf8").split("## 附录")[1] ?? "";
+const rowOf = (file: string, id: string) => readFileSync(file, "utf8").split("\n").find((line) => line.startsWith(`| ${id} |`))!;
+const strictClean = async (file: string) => expect((await run(["check", file, "--strict"])).code).toBe(0);
+async function note(file: string, id: string, text: string) {
+  const preview = await json("close", file, id, "--note", text, "--dry-run");
+  expect(preview.code).toBe(0);
+  return run(["close", file, id, "--note", text, "--if-plan", preview.plan]);
+}
+function onPlatformWithoutArchives<T>(action: () => Promise<T>): Promise<T> {
+  process.env.ISSUEMD_TEST_PLATFORM = "win32";
+  return action().finally(() => { delete process.env.ISSUEMD_TEST_PLATFORM; });
+}
+const view = async (file: string, id: string) => {
+  const shown = await json("show", file, id);
+  return { notes: (shown.closeNotes ?? []).map((n: any) => [n.key, n.date, n.supersedes ?? null, n.text ?? n.lines]), items: shown.criteriaItems ?? null, criteria: shown.criteria, body: shown.body?.content ?? null };
+};
+
+test.skipIf(!archiveWrites)("close leaves only the closed row: one record pointer, nothing in 附录; reopen restores the bytes", async () => {
+  const file = await ledgerWith(1);
+  const before = readFileSync(file);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  expect(rowOf(file, "1")).toMatch(/^\| 1 \| Fixed \| P2 \| t1 \| a1；b1 <!-- issuemd:archived kind=record key=1 sha256=[0-9a-f]{16} --> \|$/u);
+  expect(appendix(file).trim()).toBe("");
+  const archive = readFileSync(archiveOf(file), "utf8");
+  for (const kind of ["body", "criteria", "record"]) expect(archive).toContain(`kind=${kind} key=1 `);
+  await strictClean(file);
+  expect((await view(file, "1")).items).toEqual(["a1", "b1"]);
+  expect((await run(["reopen", file, "1"])).code).toBe(0);
+  expect(readFileSync(file)).toEqual(before);
+});
+
+test.skipIf(!archiveWrites)("CRLF and BOM survive the record round trip", async () => {
+  const file = fixture();
+  writeFileSync(file, "\uFEFF" + starter.replaceAll("\n", "\r\n"));
+  await ledgerWith(1, file);
+  const before = readFileSync(file);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const closed = readFileSync(file, "utf8");
+  expect(closed.startsWith("\uFEFF")).toBe(true);
+  expect(closed.replaceAll("\r\n", "").includes("\n")).toBe(false);
+  expect((await run(["reopen", file, "1"])).code).toBe(0);
+  expect(readFileSync(file)).toEqual(before);
+});
+
+test.skipIf(!archiveWrites)("notes on a recorded issue number on, stay out of the ledger and read back", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const pointer = rowOf(file, "1");
+  expect((await note(file, "1", "first review")).code).toBe(0);
+  expect((await note(file, "1", "second review")).code).toBe(0);
+  expect(rowOf(file, "1")).not.toBe(pointer);
+  expect(appendix(file).trim()).toBe("");
+  const shown = await json("show", file, "1");
+  expect(shown.closeNotes.map((n: any) => n.key)).toEqual(["1.1", "1.2"]);
+  await strictClean(file);
+});
+
+test.skipIf(!archiveWrites)("a batch close records every id", async () => {
+  const file = await ledgerWith(3);
+  const preview = await run(["close", file, "1", "2", "--dry-run"]);
+  const token = printedToken(preview.stderr);
+  expect((await run(["close", file, "1", "2", "--if-unchanged", token])).code).toBe(0);
+  expect(rowOf(file, "1")).toContain("kind=record key=1 ");
+  expect(rowOf(file, "2")).toContain("kind=record key=2 ");
+  expect(appendix(file).trim()).toBe("");
+  await strictClean(file);
+});
+
+test.skipIf(!archiveWrites)("without archive writes a recorded id expands to the legacy form instead", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const result = await onPlatformWithoutArchives(() => note(file, "1", "offline review"));
+  expect(result.code).toBe(0);
+  expect(rowOf(file, "1")).not.toContain("kind=record");
+  expect(appendix(file)).toContain("kind=body key=1 ");
+  expect(appendix(file)).toContain("key=1.1 ");
+  expect((await run(["check", file])).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites)("a recorded id whose archive is gone refuses writes that need it, writing nothing", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  renameSync(archiveOf(file), join(dirname(file), "held.md"));
+  const before = readFileSync(file);
+  const refused = await run(["close", file, "1", "--note", "x", "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("closed record cannot be read");
+  expect((await run(["reopen", file, "1"])).code).toBe(3);
+  expect(readFileSync(file)).toEqual(before);
+  expect(existsSync(archiveOf(file))).toBe(false);
+});
+
+test.skipIf(!archiveWrites)("compact --closed-records migrates the legacy form losslessly and is idempotent", async () => {
+  const file = await ledgerWith(2);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--keep-body"])).code).toBe(0);
+  // The legacy form: notes written where archives cannot be, then archive writes again.
+  await onPlatformWithoutArchives(async () => {
+    expect((await note(file, "1", "legacy one")).code).toBe(0);
+    expect((await note(file, "1", "legacy two")).code).toBe(0);
+  });
+  expect(appendix(file)).toContain("key=1.2 lines=1");
+  const before = { one: await view(file, "1"), two: await view(file, "2") };
+  const preview = await json("compact", file, "--closed-records", "--dry-run");
+  expect(preview.code).toBe(0);
+  expect((await run(["compact", file, "--closed-records", "--if-plan", preview.plan])).code).toBe(0);
+  expect(rowOf(file, "1")).toContain("kind=record key=1 ");
+  expect(appendix(file)).not.toContain("issuemd:close-note");
+  expect(appendix(file)).not.toContain("关闭判据记录");
+  expect(appendix(file)).toContain("正文保留");
+  expect({ one: await view(file, "1"), two: await view(file, "2") }).toEqual(before);
+  expect((await run(["compact", file, "--closed-records", "--dry-run"])).stdout).toContain("(no changes)");
+  expect((await run(["check", file])).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites)("an explicitly selected id that cannot migrate refuses the run", async () => {
+  const file = await ledgerWith(2);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const text = readFileSync(file, "utf8");
+  // Two body pointers for one id: W278, so no record can be proved.
+  writeFileSync(file, text.replace(/(<!-- issuemd:archived kind=record key=1 [^>]+-->)/u, ""));
+  expect((await run(["compact", file, "--closed-records", "--ids", "9", "--dry-run"])).code).toBe(2);
+});
+
+test.skipIf(!archiveWrites)("a closed row that lost its pointer gets it back from the migration", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const pointer = rowOf(file, "1");
+  writeFileSync(file, readFileSync(file, "utf8").replace(/ <!-- issuemd:archived kind=record [^>]+-->/u, ""));
+  expect((await run(["check", file, "--strict"])).code).not.toBe(0);
+  const preview = await json("compact", file, "--closed-records", "--dry-run");
+  expect((await run(["compact", file, "--closed-records", "--if-plan", preview.plan])).code).toBe(0);
+  expect(rowOf(file, "1")).toBe(pointer);
+  await strictClean(file);
+});

@@ -7,6 +7,10 @@ import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, canonical, tempDir, printedToken, skipOnWin32, WIN32 } from "../kit.js";
 import { built } from "../built.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const root = tempDir("issuemd-archive-adopt-");
 let sequence = 0;

@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 36 T7 (spec §9): check reads the archive file. W277 = the file is
 // damaged; W278 = a pointer is broken. Neither is advisory: --strict fails.

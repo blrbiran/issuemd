@@ -6,6 +6,10 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
 import { fileURLToPath } from "node:url";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 40 C Task 2 (spec §3.1, §3.2, §11 B1/B2/S1/S5; dogfood #246):
 // `expunge` moves closed single-id rows into a plain Markdown file and records

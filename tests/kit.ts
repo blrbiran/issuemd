@@ -157,3 +157,14 @@ export function round42Fixtures(label: string, layout: "directory" | "flat" = "d
     },
   };
 }
+
+/**
+ * #385: close in the legacy appendix form (pointers, close-note blocks and
+ * criteria items records in 附录) for every test of this file, for tests of
+ * the legacy movers and readers that real, unmigrated ledgers still use.
+ */
+export function legacyCloseForm(): void {
+  let previous: string | undefined;
+  beforeEach(() => { previous = process.env.ISSUEMD_TEST_CLOSED_RECORDS; process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off"; });
+  afterEach(() => { if (previous === undefined) delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; else process.env.ISSUEMD_TEST_CLOSED_RECORDS = previous; });
+}

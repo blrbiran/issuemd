@@ -38,6 +38,7 @@ import { criteriaAliasWriteHint, introducedDuplicateNote, normaliseBodyInput, wi
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
+import { planOnLegacyForm } from "../record-source.js";
 
 type CellInput = {
   verb: "priority" | "status";
@@ -580,7 +581,11 @@ type ReopenInput = {
   archiveHint: () => string;
 };
 
-export const planReopen: Planner<ReopenInput> = (snap, { idText, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
+/** Reopen plans on the legacy form of a closed record (#385); the reopened id keeps its history in 附录 pointers. */
+export const planReopen: Planner<ReopenInput> = (snap, input) =>
+  planOnLegacyForm(snap, "issuemd reopen", [input.idText], [], (legacy) => planReopenLegacy(legacy, input));
+
+const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
   const reopenStatus = wanted ?? ledger.statuses.defaults.open;

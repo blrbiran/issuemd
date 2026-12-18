@@ -7,6 +7,10 @@ import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from 
 import { checkLedger, STRICT_EXEMPT_WARNINGS } from "../../src/ledger-check.js";
 import { built } from "../built.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 37 C, Task 7 (spec §7, §15.1, §15.5): reading archived evidence back,
 // `find` on the new frame kinds, and the check diagnostics W278/W279/size.

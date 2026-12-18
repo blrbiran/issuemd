@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 41 B3/E3: `sync FILE --archive-lost` turns every pointer into a
 // missing <stem>.archive.md into a visible lost-record line, so archive

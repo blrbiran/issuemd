@@ -7,6 +7,10 @@ import { __setTestHook } from "../../src/io.js";
 import { parseLedger } from "../../src/ledger.js";
 import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { canonical, tempDir, archiveWrites, printedToken } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 36 branch review: one regression test per finding.
 

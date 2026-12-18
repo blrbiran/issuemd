@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "../../src/io.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 51: one close attempt parses its final candidate bytes once. The
 // budget is exact: a regression that adds a redundant parse must fail here.

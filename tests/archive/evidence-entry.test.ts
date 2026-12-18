@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, writer, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const dir = tempDir("issuemd-round42-evidence-entry-");
 const bin = fileURLToPath(new URL("../../bin/issuemd.ts", import.meta.url));

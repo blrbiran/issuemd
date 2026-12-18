@@ -4,6 +4,10 @@ import { run } from "../../src/cli.js";
 import { isCriteriaLabel, isSentenceLikeLabel } from "../../src/ledger-edit.js";
 import { classifyLabel } from "../../src/compaction.js";
 import { canonical, tempDir, writerInDirs, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 39 §4.2 / §12-2 (#237): a closed row whose criteria were rewritten
 // with `close --criteria` reopens with the table's criteria as **验收判据**;

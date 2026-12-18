@@ -3,6 +3,10 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 41 Task 14 (F3a-F3c, F4; G6-G9): list --all section headers, W250
 // closed-row line, W278 copy hint naming both header lines, stamp docs.

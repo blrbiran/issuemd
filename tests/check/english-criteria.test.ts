@@ -5,6 +5,10 @@ import { run } from "../../src/cli.js";
 import { inventoryCriteriaItemsRecords } from "../../src/criteria-items-record.js";
 import { parseLedger } from "../../src/ledger.js";
 import { archiveWrites, tempDir } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const dir = tempDir("english-criteria-");
 let count = 0;

@@ -17,10 +17,16 @@
  * ledger to it.
  */
 import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
-import { archivedPointerLine } from "./ledger-edit.js";
+import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
+import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { archiveInventory, archivedPointers, type LedgerRow, type parseLedger } from "./ledger.js";
+import { planCriteriaMove } from "./criteria-source.js";
+import { idText } from "./issue-id.js";
+import { archivedPointerLine, insertLines, rawCellAt, removeArchivedPointer, removeLines, replaceRawCell } from "./ledger-edit.js";
+import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, type LedgerRow } from "./ledger.js";
+import { recordPointerText, withRecordPointer } from "./record-pointer.js";
+import { appendixIntroEnd } from "./stray-appendix.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -92,3 +98,180 @@ export function hasLegacyClosedAttachments(ledger: Ledger, id: string): boolean 
   }
   return owners.has(id);
 }
+
+// ---- collapse and expand --------------------------------------------------
+
+/** The closed table's criteria column (canonical layout; the same index the criteria movers use). */
+const CRITERIA_CELL = 4;
+
+const parse = (lines: readonly string[]) => parseLedger(lines.join("\n"));
+
+function closedRowOf(ledger: Ledger, id: string): LedgerRow | undefined {
+  const rows = ledger.rows.closed.filter((row) => singleRecordRow(row) && idText(row.ids[0]!) === id);
+  return rows.length === 1 ? rows[0] : undefined;
+}
+
+/** Set (or drop) the record pointer in a closed row's criteria cell, keeping every other byte of the row. */
+export function setRowRecord(line: string, pointer: string | undefined): string {
+  return replaceRawCell(line, CRITERIA_CELL, withRecordPointer(rawCellAt(line, CRITERIA_CELL, true), pointer));
+}
+
+/** Remove the 1-based inclusive line range; a blank on both sides collapses to one. */
+function removeBlock(lines: string[], start: number, end: number): string[] {
+  const blankBefore = start > 1 && lines[start - 2]!.trim() === "";
+  const blankAfter = end >= lines.length || lines[end]!.trim() === "";
+  return removeLines(lines, blankBefore && blankAfter ? start - 1 : start, end - start + 1 + (blankBefore && blankAfter ? 1 : 0));
+}
+
+export type Collapsed = { lines: string[]; frames: FrameInput[]; members: RecordMember[] };
+
+/**
+ * Collapse closed `id`'s legacy appendix form into a record (spec §核心):
+ * inline close notes and a criteria items record move into frames through
+ * the existing movers; the id's body/criteria/close-note pointers and labels
+ * leave 附录 for one `record` frame; the closed row carries its pointer.
+ * `skip` when the id cannot take a record (a shared row, damaged note
+ * history, nothing to collapse); the caller keeps the legacy form.
+ */
+export function collapseRecord(
+  source: readonly string[], id: string, date: string, verb: string, archive?: () => ArchiveRead | undefined,
+): Collapsed | { skip: string } | { error: string; code: number } {
+  let lines = [...source];
+  let ledger = parse(lines);
+  const row = closedRowOf(ledger, id);
+  if (!row) return { skip: `#${id} has no closed row of its own` };
+  if (row.record) return { skip: `#${id} already has a record` };
+  const frames: FrameInput[] = [];
+  const notes = inventoryCloseNotes(ledger);
+  if (notes.problems.some((problem) => !problem.id || problem.id === id)) return { skip: `#${id}'s close note history needs repair (W273)` };
+  if (notes.pointers.some((pointer) => pointer.id === id && !pointer.labelled)) return { skip: `#${id} has an unlabelled close-note pointer (W278)` };
+  if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
+  if (notes.notes.some((note) => note.id === id)) {
+    const moved = planCloseNoteArchive(ledger, [id], 0, date, verb);
+    if ("error" in moved) return { error: moved.error, code: moved.code };
+    const problem = closeNoteMoveProblem(lines, moved.candidate, moved.frames);
+    if (problem) return { error: `${verb}: #${id}: ${problem}`, code: 3 };
+    lines = moved.candidate;
+    frames.push(...moved.frames);
+    ledger = parse(lines);
+  }
+  if (inventoryCriteriaItemsRecords(ledger).records.some((record) => record.id === id)) {
+    const moved = planCriteriaMove(ledger, id, null, date, archive, true);
+    if ("error" in moved) return { error: `${verb}: ${moved.error}`, code: moved.code };
+    if (!("unchanged" in moved)) {
+      lines = moved.candidate;
+      if (!moved.claimed) frames.push(moved.frame);
+      ledger = parse(lines);
+    }
+  }
+  const own = archivedPointers(ledger).filter((pointer) => pointer.id === id);
+  if (own.length !== new Set(own.map(({ kind }) => kind)).size) return { skip: `#${id} has more than one pointer of a kind (W278)` };
+  const notePointers = inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id);
+  const members: RecordMember[] = [
+    ...own.map(({ kind, sha16 }) => ({ kind, key: id, sha16 }) as RecordMember),
+    ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note" as const, key, sha16 })),
+  ];
+  if (members.length === 0) return { lines, frames, members };
+  const before = lines;
+  for (const { kind } of own) {
+    lines = removeArchivedPointer(lines, ledger, id, kind as "body" | "criteria");
+    ledger = parse(lines);
+  }
+  // Each labelled block: the label line directly above its first pointer. Bottom-up keeps earlier line numbers.
+  const blocks: { start: number; end: number }[] = [];
+  for (const pointer of inventoryCloseNotes(ledger).pointers.filter((entry) => entry.id === id)) {
+    const last = blocks.at(-1);
+    if (last && last.end === pointer.line - 1) last.end = pointer.line;
+    else blocks.push({ start: pointer.line - 1, end: pointer.line });
+  }
+  for (const { start, end } of blocks.reverse()) lines = removeBlock(lines, start, end);
+  const payload = serializeRecordPayload(members);
+  frames.push({ kind: "record", key: id, date, payload });
+  ledger = parse(lines);
+  const rowLine = closedRowOf(ledger, id)!.line;
+  lines[rowLine - 1] = setRowRecord(lines[rowLine - 1]!, recordPointerText(id, payloadSha(payload).slice(0, 16)));
+  const problem = collapseProblem(before, lines, id, members);
+  if (problem) return { error: `${verb}: #${id}: refusing to collapse into a record: ${problem}; nothing written`, code: 3 };
+  return { lines, frames, members };
+}
+
+/**
+ * The collapse is conservative: expanded again it names exactly the pointers
+ * the legacy form had, and every other non-blank line is unchanged.
+ */
+function collapseProblem(before: readonly string[], after: readonly string[], id: string, members: readonly RecordMember[]): string | undefined {
+  const expanded = expandRecords(after, new Map([[id, members]]));
+  const own = (lines: readonly string[]) => {
+    const ledger = parse(lines);
+    const pointers = archivedPointers(ledger).filter((pointer) => pointer.id === id).map(({ kind, sha16 }) => `${kind}:${sha16}`);
+    const notes = inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id);
+    const noteLines = new Set(notes.flatMap(({ line }) => [line, line - 1]));
+    const pointerLines = new Set(archivedPointers(ledger).filter((pointer) => pointer.id === id).map(({ line }) => line));
+    const rest = lines.filter((text, index) => text.trim() !== "" && !noteLines.has(index + 1) && !pointerLines.has(index + 1));
+    return { keys: [...pointers, ...notes.map(({ key, sha16 }) => `close-note:${key}:${sha16}`)].sort(), rest };
+  };
+  const was = own(before);
+  const now = own(expanded);
+  if (JSON.stringify(was.keys) !== JSON.stringify(now.keys)) return "the record does not name the same frames";
+  if (JSON.stringify(was.rest) !== JSON.stringify(now.rest)) return "other ledger lines would change";
+  return undefined;
+}
+
+/**
+ * Expand records back into the legacy appendix form (ledger text only): each
+ * row pointer goes, and the member pointers come back with their standard
+ * labels in one run where 附录's pointer block sits (after its heading, auto
+ * marker and intro; never inside a subsection). One parse and one insertion,
+ * whatever the number of records.
+ */
+export function expandRecords(source: readonly string[], members: ReadonlyMap<string, readonly RecordMember[]>): string[] {
+  if (members.size === 0) return [...source];
+  const lines = [...source];
+  const ledger = parse(lines);
+  const added: string[] = [];
+  for (const row of ledger.rows.closed) {
+    const own = row.record && singleRecordRow(row) ? members.get(row.record.id) : undefined;
+    if (!own || idText(row.ids[0]!) !== row.record!.id) continue;
+    lines[row.line - 1] = setRowRecord(lines[row.line - 1]!, undefined);
+    const { pointers, noteBlock } = memberLines(row.record!.id, own);
+    added.push("", ...pointers.map(({ kind, key, sha16 }) => archivedPointerLine(key, sha16, kind as "body" | "criteria")));
+    if (noteBlock.length > 0) added.push(...(pointers.length > 0 ? [""] : []), ...noteBlock);
+  }
+  if (added.length === 0) return lines;
+  const appendix = archiveInventory(ledger).appendices[0];
+  if (!appendix) {
+    let last = lines.length;
+    while (last > 0 && lines[last - 1] === "") last--;
+    return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, ...added]);
+  }
+  const anchor = appendixIntroEnd(ledger) ?? (lines[appendix.line_start] === APPENDIX_AUTO ? appendix.line_start + 1 : appendix.line_start);
+  const next = lines[anchor];
+  return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : added);
+}
+
+/** Each recorded closed row's members, read from the archive; rows whose record cannot be read are left out (check reports them). */
+export function recordMembers(ledger: Ledger, read: ArchiveRead | undefined, ids?: ReadonlySet<string>): Map<string, RecordMember[]> {
+  const out = new Map<string, RecordMember[]>();
+  if (!read?.parsed || read.problem) return out;
+  for (const row of ledger.rows.closed) {
+    const record = row.record;
+    if (!record || !singleRecordRow(row) || idText(row.ids[0]!) !== record.id || (ids && !ids.has(record.id))) continue;
+    const found = findFrame(read.parsed, "record", record.id, record.sha16);
+    if (!("frame" in found)) continue;
+    const members = parseRecordPayload(found.frame.payload, record.id);
+    if (!("problem" in members)) out.set(record.id, members);
+  }
+  return out;
+}
+
+/** Whether any closed row carries a record pointer (cheap: the parse already split them). */
+export const hasRecords = (ledger: Ledger) => ledger.rows.closed.some((row) => row.record !== undefined);
+
+/**
+ * Tests that exercise the legacy appendix form (the movers, expunge of
+ * legacy attachments, migration inputs) close without collapsing. Like
+ * ISSUEMD_TEST_PLATFORM=win32 it can only keep the legacy form, which every
+ * reader and writer still supports, so it needs no ISSUEMD_TEST_HOOKS=1
+ * (tests reset that one mid-run).
+ */
+export const legacyCloseForTest = () => process.env.ISSUEMD_TEST_CLOSED_RECORDS === "off";

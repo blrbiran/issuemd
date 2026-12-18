@@ -189,6 +189,14 @@ export type CommitOptions = {
     appendedNote?: { key: string; lines: string[] } | { key: string; lines: string[] }[];
     /** A criteria items frame (or, for a batch, frames) this write appends; proved like a close note. */
     appendedItems?: { id: string; lines: string[] } | { id: string; lines: string[] }[];
+    /**
+     * #385: the source and candidate in their legacy form (records expanded
+     * before planning, collapsed after). The history proofs (markers,
+     * criteria items, close notes) judge these, exactly as before records
+     * existed; the error check judges the candidate actually written. The
+     * collapse and expansion prove themselves (closed-record.ts).
+     */
+    judged?: { source: string[]; candidate: string[] };
     /** Write-time findings check cannot recompute (W276, W280); added to the --json warnings. */
     writeWarnings?: Diagnostic[];
     /** Extra top-level --json fields (e.g. `criteriaChanged`). */
@@ -302,14 +310,19 @@ function gateCandidateIn(
   loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, retirement, sectionTransfer, neutralSectionClaims, relationBlock }: CommitOptions,
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, retirement, sectionTransfer, neutralSectionClaims, relationBlock, judged }: CommitOptions,
 ): GatedCandidate | CliResult {
-  const newLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
-  if (newLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
-  const content = joinDocument(newLines, loaded.doc);
-  if (/\r(?!\n)/.test(content)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
-  const parsed = candidateParse?.content === content ? candidateParse.parsed : parseLedger(content);
-  const source = loaded.normalized?.content === loaded.doc.text ? loaded.normalized.parsed : parseLedger(loaded.doc.text);
+  const writtenLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
+  if (writtenLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
+  const writtenContent = joinDocument(writtenLines, loaded.doc);
+  if (/\r(?!\n)/.test(writtenContent)) return err("issuemd: refusing to write a candidate containing a bare CR\n", 2);
+  const writtenParsed = candidateParse?.content === writtenContent ? candidateParse.parsed : parseLedger(writtenContent);
+  // History proofs below judge the pre-collapse candidate when there is one (#385).
+  const newLines = judged ? terminate(judged.candidate, loaded.doc, loaded.lines, preserveTrailingBlanks) : writtenLines;
+  const content = judged ? joinDocument(newLines, loaded.doc) : writtenContent;
+  const parsed = judged ? parseLedger(content) : writtenParsed;
+  const diskSource = loaded.normalized?.content === loaded.doc.text ? loaded.normalized.parsed : parseLedger(loaded.doc.text);
+  const source = judged ? parseLedger(joinDocument(judged.source, loaded.doc)) : diskSource;
   const protectedSlots = retirementSlotRefusal(source, parsed, retirement) ?? relationTransitionRefusal(source, parsed, relationBlock);
   if (protectedSlots) return protectedSlots;
   // The marker guard (spec §15.6): a write that loses an evidence or section
@@ -324,7 +337,7 @@ function gateCandidateIn(
   }
   const live = neutralSectionClaims ? undefined : liveSectionRefusal(source, parsed, sectionTransfer, retirement);
   if (live) return live;
-  const unchangedCandidate = newLines.length === loaded.lines.length && newLines.every((line, index) => line === loaded.lines[index]);
+  const unchangedCandidate = writtenLines.length === loaded.lines.length && writtenLines.every((line, index) => line === loaded.lines[index]);
   // An appended criteria-items frame is proved first, on its own: remove that
   // exact frame from the candidate and require every other record to be
   // byte-identical. The note proof then runs on the remainder, so a close that
@@ -387,13 +400,13 @@ function gateCandidateIn(
       report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${line}` : line;
     }
   }
-  const checked = scope === "full" ? checkParsedLedger(parsed, file) : checkLedgerWithIndex(parsed, file, {}, undefined, scope);
+  const checked = scope === "full" ? checkParsedLedger(writtenParsed, file) : checkLedgerWithIndex(writtenParsed, file, {}, undefined, scope);
   if (checked.notes) {
     const prior = report && !report.endsWith("\n") ? `${report}\n` : report ?? "";
     report = prior + checked.notes.map((note) => `note: ${note}\n`).join("");
   }
   const after = checked.errors;
-  observeCheck?.(checked, parsed);
+  observeCheck?.(checked, writtenParsed);
   // A second copy of an error that already exists must still be refused.
   const introduced = diagnosticsBeyond(after, before);
   const refused = tolerate ? introduced.filter((diagnostic) => !tolerate(diagnostic)) : introduced;
@@ -403,7 +416,7 @@ function gateCandidateIn(
   // errors so one pre-existing copy buys exactly one identical candidate copy.
   // The errors scope has no candidate warnings to compare, so it does not
   // re-check the source for a baseline either.
-  const sourceWarnings = scope === "errors" ? [] : baselineWarnings?.parsed === source ? baselineWarnings.warnings : checkParsedLedger(source, file).warnings;
+  const sourceWarnings = scope === "errors" ? [] : baselineWarnings?.parsed === diskSource ? baselineWarnings.warnings : checkParsedLedger(diskSource, file).warnings;
   // W289 is reported by the next check, even when this edit drops the last link.
   const introducedWarnings = diagnosticsBeyond(checked.warnings.filter((diagnostic) => diagnostic.code !== "W289"), sourceWarnings);
   if (refused.length > 0) {
@@ -427,7 +440,7 @@ function gateCandidateIn(
   }
   const candidateRefusal = validateCandidate?.(parsed);
   if (candidateRefusal) return candidateRefusal;
-  return { unchanged: unchangedCandidate, newLines, content, parsed, errors: after, warnings: checked.warnings, report, introducedWarnings };
+  return { unchanged: unchangedCandidate, newLines: writtenLines, content: writtenContent, parsed: writtenParsed, errors: after, warnings: checked.warnings, report, introducedWarnings };
 }
 
 export type ArchiveRefusalText = Pick<CliResult, "stderr" | "meta">;

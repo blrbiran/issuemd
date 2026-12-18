@@ -7,6 +7,10 @@ import { createHash } from "node:crypto";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const root = tempDir("issuemd-round43-compact-");
 afterEach(() => { delete process.env.ISSUEMD_TEST_HOOKS; delete process.env.ISSUEMD_TEST_DATE; __setTestHook(undefined); });

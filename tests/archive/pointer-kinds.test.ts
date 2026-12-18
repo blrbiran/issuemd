@@ -7,6 +7,10 @@ import { ARCHIVE_HEADER, archiveFrameHeading, parseArchive, payloadSha, serializ
 import { archivedPointers, inPlaceMarkers, parseLedger } from "../../src/ledger.js";
 import { removeArchivedPointer, setArchivedPointer } from "../../src/ledger-edit.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 37 C, Task 1 (spec §4.0, §15.1, §15.8): archive markers carry a kind.
 // 附录's pointer block holds body/criteria; evidence and section markers stay

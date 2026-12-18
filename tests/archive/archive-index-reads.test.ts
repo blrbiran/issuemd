@@ -11,6 +11,10 @@ import { ledgerDocument } from "../../src/ledger-document.js";
 import { issueReadDiagnostics } from "../../src/ledger-read-use-cases.js";
 import { viewIssue } from "../../src/ledger-read.js";
 import { canonical, tempDir, archiveWrites, archiveIndexOn } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const dir = tempDir("issuemd-index-reads-");
 

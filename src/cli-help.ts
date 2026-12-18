@@ -75,8 +75,9 @@ export const COMMANDS = {
     options: ["drop", "to-archive", "from-archive", "occurrence", "retire", "restore-retired", "dry-run", "if-plan", "if-unchanged", "json"] },
   compact: {
     mode: "write",
-    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]",
-    options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "dry-run", "if-plan", "json"],
+    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]\n" +
+      "                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]",
+    options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "closed-records", "ids", "dry-run", "if-plan", "json"],
   },
   archive: { mode: "write", usage: "issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]", options: ["adopt", "dry-run", "if-plan", "json"] },
   adopt: { mode: "write", usage: "issuemd adopt   FILE [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
@@ -259,6 +260,8 @@ const OPTION_HELP: Record<string, string> = {
   "notes-to-archive": "--notes-to-archive        close: move the id's older close-note frames into <stem>.archive.md (verbatim; one\n" +
     "                            **外移记录** pointer block per id; show still reads them); needs --keep-latest N and\n" +
     "                            --dry-run or --if-unchanged",
+  "closed-records": "--closed-records           compact: move every closed issue's attachments (body backup, criteria items, close notes)\n" +
+    "                            into one archive record and leave one pointer in its closed row; --ids LIST limits it",
   "close-notes": "--close-notes keep-latest=N\n" +
     "                            compact: move close notes in a batch (N required; 0 selects only current closed rows)\n" +
     "                            as the last part",

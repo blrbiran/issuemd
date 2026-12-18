@@ -3,6 +3,10 @@ import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites, canonical, tempDir } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 35 D1 (#191, #183): closing an issue whose body holds prose is never
 // a silent deletion. Since round 36 the default backs the body up to the

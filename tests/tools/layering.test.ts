@@ -83,10 +83,10 @@ test("no write family module grows past its ceiling", () => {
   const CEILINGS: Record<string, number> = {
     // Round 73 Task 13: the planners moved to src/write/**; the ceilings follow the command modules down (measured + ~5%).
     // Task 13b: write-shared.ts gained the plan-token verbs' shared refusals (+10); the rest went down.
-    "commands/body.ts": 213, "commands/close.ts": 322, "commands/maintenance.ts": 183, "commands/issue-edit.ts": 164,
+    "commands/body.ts": 213, "commands/close.ts": 336, "commands/maintenance.ts": 183, "commands/issue-edit.ts": 164,
     "commands/write-shared.ts": 53, "commands/criteria.ts": 163, "commands/adopt.ts": 50, "body-advice.ts": 152,
     // Ledger-argument placeholder: executor.ts gained the guard that no LEDGER reaches a file (+11), cli-commit.ts its import (+1).
-    "write/executor.ts": 595, "cli-commit.ts": 796,
+    "write/executor.ts": 595, "cli-commit.ts": 809,
     // Round 73 fix wave: the planner family modules and the snapshot (measured + ~10%).
     "write/planners/adopt.ts": 182, "write/planners/body.ts": 1271, "write/planners/close.ts": 947,
     "write/planners/compact.ts": 196, "write/planners/criteria.ts": 211, "write/planners/issue.ts": 740,

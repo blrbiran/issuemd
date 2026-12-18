@@ -13,6 +13,7 @@ import { keptBodyAdvice } from "../../kept-body-advice.js";
 import { setArchivedPointer } from "../../ledger-edit.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
+import { planOnLegacyForm } from "../record-source.js";
 
 type PruneInput = { idText: string; toArchive: boolean };
 
@@ -21,7 +22,13 @@ const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
   .sort()
   .join("\n");
 
-export const planPrune: Planner<PruneInput> = (snap, { idText, toArchive }) => {
+/** #385: a recorded id prunes on its legacy form; its kept body joins the record as a member (or is dropped). */
+export const planPrune: Planner<PruneInput> = (snap, input) => {
+  const recorded = snap.source.ledger.rows.closed.some((row) => row.record?.id === input.idText) ? [input.idText] : [];
+  return planOnLegacyForm(snap, "issuemd prune", recorded, recorded, (legacy) => planPruneLegacy(legacy, input));
+};
+
+const planPruneLegacy: Planner<PruneInput> = (snap, { idText, toArchive }) => {
   const { file } = snap;
   const { loaded, ledger, errors } = snap.source;
   const found = snap.archive().prunableArchive(ledger, idText);

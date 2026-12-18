@@ -19,6 +19,10 @@ import { parseLedger } from "../../src/ledger.js";
 import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../kit.js";
 import { legacyKeptBodyAdvice, legacyLedgerArgument, normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
 import { BASE_PINS } from "../oracles/executor-base-pins-r74.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
 // the write executor. Every result must equal the frozen round-73 base build's
@@ -103,6 +107,8 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     ? text.replace(/^warning: #\d+[a-z]? loses text in \*\*验收判据\*\* \(emptied\)\n/gm, "")
       .replace(/(removed \d+ of \d+ criteria items) with \*\*验收判据\*\* \(\d+ lines, \d+ bytes\)/g, "$1") : text)
     .replace("the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)", "the destination relative to the ledger's directory")
+    // #385: compact's usage names the --closed-records mode on a second line.
+    .replace(/\n {16}or: issuemd compact FILE --closed-records [^\n]*/u, "")
     .replace(/Close it first: issuemd close [^\n]+ --status S(?=; nothing written)/g, "Choose the appropriate closed status and preview closing it (see issuemd close --help)")
     // #337: the refusal names a real status instead of the literal `--status S`.
     .replace("to close it with supplied criteria pass --status S explicitly (e.g. --status 已修); ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
@@ -1179,7 +1185,9 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
     const bodySelection = at.includes("--bodies");
     const presentation = (result: CliResult) => {
       const reviewed = reviewedPresentation(result);
-      const text = JSON.stringify(reviewed).replaceAll("expects an e1, v3, v2 or v1 token", "expects a v3, v2 or v1 token");
+      // #385: compact's usage names the --closed-records mode on a second line.
+      const text = JSON.stringify(reviewed).replaceAll("expects an e1, v3, v2 or v1 token", "expects a v3, v2 or v1 token")
+        .replace(/(?:\\+n) {16}or: issuemd compact FILE --closed-records \[--ids LIST\] \(--dry-run \| --if-plan TOKEN\) \[--json\]/gu, "");
       if (!bodySelection) return JSON.parse(text);
       // Compare all original intent fields for every kind, plus the receipts.
       // The new evidence placement witness is pinned in plan-token-pin.test.ts.

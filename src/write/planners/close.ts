@@ -49,7 +49,7 @@ import { removeAppendixBlock } from "../../blank-lines.js";
 import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
 import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record.js";
 import { joinDocument } from "../../io.js";
-import { type PublishedFrame, archiveNameOf, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
+import { type FrameInput, type PublishedFrame, archiveNameOf, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
 import { planCriteriaBatch, planSectionCandidate } from "../../archive-edit-plans.js";
 import { planCriteriaMove, type PlannedCriteriaMove } from "../../criteria-source.js";
 import { terminate } from "../../edit-plan.js";
@@ -57,6 +57,8 @@ import { receiptIds } from "../../cli-format.js";
 import { closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
 import { noChanges } from "../noop.js";
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
+import { collapseRecord, legacyCloseForTest } from "../../closed-record.js";
+import { planOnLegacyForm } from "../record-source.js";
 
 /** The `--note`/`--note-file` text as the command read it: its lines and their digest. */
 type CloseNoteText = { lines: string[]; digest: string };
@@ -153,7 +155,13 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     ) };
   }
   if (found.table === "closed") {
-    return note ? planClosedNote(snap, { ...input, note }, found, closeDate) : planClosedRow(snap, input, found);
+    // #385: a recorded row plans on its legacy form and collapses again; a legacy row stays legacy (migration converts it).
+    const recorded = found.row.record ? [idText] : [];
+    return planOnLegacyForm(snap, "issuemd close", recorded, recorded, (legacy) => {
+      const row = findRow(legacy.source.ledger, idText);
+      if (!row) return missingIssue("close", idText);
+      return note ? planClosedNote(legacy, { ...input, note }, row, closeDate) : planClosedRow(legacy, input, row);
+    });
   }
   if (v["replace-archived-criteria"]) {
     return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
@@ -163,16 +171,22 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     file, v, idText, found, ledger, loaded, baselineWarnings: snap.source.warnings, note, cellCriteria, closeDate, supersedes, withPlan: true,
   });
   if ("code" in planned) return planned;
-  const { lines, frame, backup, options, escapedNote, keepBody, overLimit: overLimitOf, plan, requiresFullToken } = planned;
+  const { frame, backup, escapedNote, keepBody, overLimit: overLimitOf, plan, requiresFullToken } = planned;
+  // #385: the closed issue's attachments collapse into one record pointer.
+  const recorded = recordClosed(snap, planned.lines, idText, closeDate);
+  if ("code" in recorded) return recorded;
+  const { lines, frames: recordFrames, options } = recorded.frames.length > 0
+    ? { ...recorded, options: { ...planned.options, judged: { source: loaded.lines, candidate: planned.lines } } }
+    : { lines: planned.lines, frames: [], options: planned.options };
   const destructiveGate = requiresFullToken ? { requiresFullToken } : {};
   // planOpenClose already compared a given token where it made it; the
   // executor's compare of the same token then always passes.
   const token = plan ? { token: { value: plan, stale: closeStaleWording(true) } } : {};
-  if (backup && frame) {
+  if ((backup && frame) || recordFrames.length > 0) {
     return {
       change: { candidate: lines },
-      frames: [frame],
-      gate: { ...options, archiveRefusal: backup.refusal, archiveSummary: !v["archive-patch"] },
+      frames: [...(frame ? [frame] : []), ...recordFrames],
+      gate: { ...options, ...(backup ? { archiveRefusal: backup.refusal } : {}), archiveSummary: !v["archive-patch"] },
       ...token,
       ...destructiveGate,
       finish(backedUp, { archive: written, preview }) {
@@ -219,6 +233,19 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
       return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
     },
   };
+}
+
+/**
+ * #385: collapse closed `id`'s legacy attachments in `lines` into a record
+ * when this platform writes archive files; otherwise (or when the id cannot
+ * take a record) the legacy form stays, as before.
+ */
+export function recordClosed(snap: WriteSnapshot, lines: string[], id: string, date: string): { lines: string[]; frames: FrameInput[] } | CliResult {
+  if (!snap.archive().writesSupported() || legacyCloseForTest()) return { lines, frames: [] };
+  const collapsed = collapseRecord(lines, id, date, "issuemd close", () => snap.archive().archiveForCheck());
+  if ("error" in collapsed) return err(`${collapsed.error}\n`, collapsed.code);
+  if ("skip" in collapsed || collapsed.members.length === 0) return { lines, frames: [] };
+  return { lines: collapsed.lines, frames: collapsed.frames };
 }
 
 /**
@@ -498,6 +525,15 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   }
 
   const frames = steps.flatMap(({ plan }) => plan.frame ? [plan.frame] : []);
+  // #385: every closed id collapses into its record, in batch order.
+  const legacy = current.loaded.lines;
+  let recordedLines = legacy;
+  for (const id of ids) {
+    const recorded = recordClosed(snap, recordedLines, id, closeDate);
+    if ("code" in recorded) return recorded;
+    recordedLines = recorded.lines;
+    frames.push(...recorded.frames);
+  }
   const planned = new Set(ids);
   const kept = steps.filter(({ plan }) => plan.keepBody);
   const notes = steps.flatMap(({ plan }) => toArray(plan.options.appendedNote));
@@ -524,6 +560,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     // final candidate is taken as is. The last step parsed exactly these
     // bytes; the gate still runs, only its parse is reused.
     candidateParse: finalParse,
+    ...(recordedLines !== legacy ? { judged: { source: loaded.lines, candidate: legacy } } : {}),
     preserveTrailingBlanks: true,
     receipt: `${ids.map((id) => `#${id}`).join(", ")} closed as ${status}`,
     previewReceipt: `${ids.map((id) => `#${id}`).join(", ")} close as ${status}`,
@@ -538,7 +575,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   // whole batch one a bare snapshot cannot vouch for; ONE message, once.
   const destructive = steps.find(({ plan }) => plan.requiresFullToken)?.plan.requiresFullToken;
   const guard = destructive ? { requiresFullToken: destructive } : {};
-  const change = { candidate: current.loaded.lines };
+  const change = { candidate: recordedLines };
   // §12 R7: no backup frame, no archive file: a plain commit.
   if (frames.length === 0) {
     return {

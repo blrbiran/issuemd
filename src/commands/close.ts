@@ -26,6 +26,8 @@ import { findRow } from "../ledger-read.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
 import { LEDGER } from "../cli-text.js";
+import { planClosedRecords } from "../write/planners/closed-records.js";
+import { parseIdRanges } from "../ledger.js";
 
 function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   const input = closeBatchInput(context, rest, v);
@@ -270,6 +272,18 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger, the options and the manifest");
   // The planner verifies the reviewed move; the executor handles publication.
   const plan = v["if-plan"];
+  if (v["closed-records"]) {
+    if (v.bodies != null || v.keep?.length || v.section?.length || v["criteria-manifest"] != null || v["close-notes"] != null) {
+      return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep, --section, --criteria-manifest and --close-notes\n`, 2);
+    }
+    const listed = v.ids ? parseIdRanges(v.ids.join(",")) : undefined;
+    if (v.ids && !listed) return err(`${verb} --closed-records: --ids needs a bounded comma list of ids or ranges, e.g. 1-10,15\n`, 2);
+    return executeWrite(context, file, !!v["dry-run"], {
+      guard: dryRunOrIfPlan(verb), sourceGate: false,
+      planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },
+    }, planClosedRecords, { given: plan, ids: listed ? new Set(listed.map(String)) : undefined, json: !!v.json });
+  }
+  if (v.ids != null) return err(`${verb}: --ids applies to --closed-records\n`, 2);
   const manifest = v["criteria-manifest"];
   const zero = /^keep-latest=0{1,6}$/u.test(v["close-notes"] ?? "");
   const mixedZero = zero && (v.bodies != null || !!v.section?.length || manifest != null);

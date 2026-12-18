@@ -670,6 +670,8 @@ function appendArchiveHits<F extends SearchFrame>(
   // Archive lines belong to another file: preserve frame order after ledger hits.
   const resolveOwner = ownerResolver(ledger);
   for (const frame of archive.frames) {
+    // A closed record (#385) holds only pointers to frames searched in their own right.
+    if (frame.kind === "record") continue;
     const payload = load(frame);
     if (!payload || isRetirementControl(frame, payload)) continue;
     let owner: Pick<SearchMatch, "id" | "section" | "table"> | undefined;

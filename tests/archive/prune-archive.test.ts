@@ -5,6 +5,10 @@ import { run } from "../../src/cli.js";
 import { ARCHIVE_HEADER, parseArchive } from "../../src/archive-file.js";
 import { bodyBlocks, parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");

@@ -14,6 +14,10 @@ import { run } from "../../src/cli.js";
 import { built } from "../built.js";
 import { tempDir, pinnedDate, skipOnWin32, WIN32 } from "../kit.js";
 import { fileURLToPath } from "node:url";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");

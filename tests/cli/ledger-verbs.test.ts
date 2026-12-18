@@ -10,6 +10,10 @@ import { join } from "node:path";
 
 import { run } from "../../src/cli.js";
 import { tempDir } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 const TEMPLATE = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 const dir = tempDir("issuemd-verbs-");

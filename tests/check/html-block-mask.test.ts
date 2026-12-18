@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveMasks } from "../../src/ledger.js";
 import { canonical, tempDir as scratchDir, archiveWrites, printedToken } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 test("an inline comment pair does not unset the raw HTML block mask", () => {
   const masks = archiveMasks(["<div><!-- a --> <!-- b", "raw text", "", "visible again"]);

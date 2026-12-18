@@ -1117,7 +1117,9 @@ describe("pinnedDate (spec 13 I4)", () => {
       writeFileSync(path, canonical);
       const result = await run(["close", path, "2", "--keep-body"]);
       expect(result.code).toBe(0);
-      expect(readFileSync(path, "utf8")).toContain("2026-12-08");
+      // #385: the date lands in the record frame the close wrote (or, without archive writes, the ledger).
+      const archivePath = join(dir, "x.archive.md");
+      expect(readFileSync(existsSync(archivePath) ? archivePath : path, "utf8")).toContain("2026-12-08");
     });
   });
   test("outside it the earlier values are back", () => {

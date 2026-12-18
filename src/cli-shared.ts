@@ -179,6 +179,7 @@ export const OPTIONS = {
   "keep-latest": { type: "string" },
   "notes-to-archive": { type: "boolean" },
   "close-notes": { type: "string" },
+  "closed-records": { type: "boolean" },
   bodies: { type: "string" },
   section: { type: "string", multiple: true },
   keep: { type: "string", multiple: true },

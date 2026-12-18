@@ -5,6 +5,10 @@ import { run } from "../../src/cli.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 import { ledgerArgument } from "../../src/cli-text.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 // Round 40 C, Task 5 (spec §5, §11 B3/S6, dogfood #249): an archived-criteria
 // pointer is never dropped silently; a re-move claims the frame it lost.

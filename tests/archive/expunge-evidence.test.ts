@@ -8,6 +8,10 @@ import { inventoryExpungeTo, setExpungeTo } from "../../src/expunge-to.js";
 import { parseLedger } from "../../src/ledger.js";
 import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, pinnedDate, tempDir } from "../kit.js";
+import { legacyCloseForm } from "../kit.js";
+
+// These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
+legacyCloseForm();
 
 pinnedDate("2026-12-12");
 const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
