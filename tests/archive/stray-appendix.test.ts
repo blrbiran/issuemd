@@ -129,7 +129,7 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found).toHaveLength(1);
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
-    `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s) (3 with text), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
+    `3 line(s) (3 with text) through L${f.endLine + 3}, ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
     `preview safe repairs with issuemd sync ${ledgerArgument(f.path)} --appendix-strays --dry-run; ambiguous ranges stay untouched`);
   expect(code).toBe(0);
   const strict = await run(["check", f.path, "--strict"]);
@@ -147,7 +147,7 @@ test("the tester's shape: 63 stray lines after a frame, with blank lines inside 
   // Round 41 A10: the range counts the blank line inside it (64 lines, 63 with text).
   expect(found[0]!.message).toContain("64 line(s) (63 with text)");
   expect(found[0]!.message).toContain(`${bytes(withBlanks)} bytes`);
-  expect(found[0]!.message).toMatch(new RegExp(`^L${f.endLine + 2}–L${f.endLine + 2 + 63}: `));
+  expect(found[0]!.message).toContain(` through L${f.endLine + 2 + 63}, `);
   expect(json.size.strayAppendixBytes).toBe(bytes(withBlanks));
 });
 

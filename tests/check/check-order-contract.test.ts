@@ -1,4 +1,4 @@
-import { legacyDiagnosticText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
+import { legacyOwnLineMessage, legacyDiagnosticText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
 // Round 75 (spec §5 W1, §10 I1/I2): the diagnostic contract of `check`.
 //
 // The frozen round-75 base build is the oracle. Every later slice rewrites
@@ -84,8 +84,14 @@ for (const path of real) sources.push(readFileSync(path, "utf8"));
 
 // The library leaves the ledger placeholder for run() to render; render it as
 // a caller without a file would see it, then compare under the old spelling.
-const normalized = (report: ReturnType<typeof checkLedgerWithIndex>) =>
-  legacyDiagnosticText(legacyLedgerArgument(renderLedgerArgument(JSON.stringify(report), undefined, true), "x.md"));
+// 2026-12-19: messages no longer repeat their own line; put it back for the old build.
+const ownLine = (report: ReturnType<typeof checkLedgerWithIndex>) => ({
+  ...report,
+  errors: report.errors.map((d) => ({ ...d, message: legacyOwnLineMessage(d.line, d.message) })),
+  warnings: report.warnings.map((d) => ({ ...d, message: legacyOwnLineMessage(d.line, d.message) })),
+});
+const normalized = (report: ReturnType<typeof checkLedgerWithIndex>, current = false) =>
+  legacyDiagnosticText(legacyLedgerArgument(renderLedgerArgument(JSON.stringify(current ? ownLine(report) : report), undefined, true), "x.md"));
 
 describe("check is byte-identical to the frozen round-75 base", () => {
   test.skipIf(!hasBase)("full scope: counts, errors, warnings, ok and destinations", () => {
@@ -93,7 +99,7 @@ describe("check is byte-identical to the frozen round-75 base", () => {
       const ours = checkLedgerWithIndex(parseLedger(text), "x.md", {});
       const theirs = base!.checkLedgerWithIndex(baseLedger!.parseLedger(text), "x.md", {});
       // The build is JavaScript without types; the shapes are the same.
-      expect(normalized(ours), `source ${index}`).toBe(normalized(theirs as ReturnType<typeof checkLedgerWithIndex>));
+      expect(normalized(ours, true), `source ${index}`).toBe(normalized(theirs as ReturnType<typeof checkLedgerWithIndex>));
     }
   });
 

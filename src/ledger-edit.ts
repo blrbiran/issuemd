@@ -396,7 +396,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     const usable = "edit" in merged && merged.edit?.canonical ? merged.edit.removals.find(({ reason }) => reason === "merged") : undefined;
     if (usable) {
       const at = usable.line + offset;
-      return { line: at, message: `L${at}: merge **${usable.label}** into the empty **${canonical}**; preview with issuemd sync ${LEDGER} --merge-nearby --ids ${target.id} --dry-run` };
+      return { line: at, message: `merge **${usable.label}** into the empty **${canonical}**; preview with issuemd sync ${LEDGER} --merge-nearby --ids ${target.id} --dry-run` };
     }
   }
   const eligible = repair?.eligible;
@@ -404,7 +404,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     const block = blocks.find(({ line }) => line + offset === eligible.line);
     if (block && blockHasListItems(block)) return {
       line: eligible.line,
-      message: `L${eligible.line}: rename **${eligible.label}** to **${canonical}** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.id)})`,
+      message: `rename **${eligible.label}** to **${canonical}** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.id)})`,
     };
   }
   if (repair && repair.reason === "multiple nearby criteria labels need review") {
@@ -416,12 +416,12 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
   if (likely) {
     const at = likely.line + offset;
-    return { line: at, message: `L${at}: review **${likely.label}** and write current **${canonical}** explicitly; no automatic rename was proven` };
+    return { line: at, message: `review **${likely.label}** and write current **${canonical}** explicitly; no automatic rename was proven` };
   }
   const historical = blocks.find(({ label, text }) => historicalCriteriaLabel(label) && text !== "");
   if (historical) {
     const at = historical.line + offset;
-    return { line: at, message: `L${at}: **${historical.label}** is historical; add current **${canonical}** without renaming the history` };
+    return { line: at, message: `**${historical.label}** is historical; add current **${canonical}** without renaming the history` };
   }
 }
 
@@ -472,7 +472,7 @@ function unreadableCriteriaLabelHint(
     if (blocks.some((block) => block.line === line ||
       (isCriteriaLabel(block.label) && line > block.line && line < block.line + block.lines.length))) continue;
     const at = line + offset;
-    return { line: at, message: `L${at}: '${text.trim()}' is not read as a label; write **验收判据**： and put the text after the colon` };
+    return { line: at, message: `'${text.trim()}' is not read as a label; write **验收判据**： and put the text after the colon` };
   }
   return undefined;
 }
@@ -496,11 +496,11 @@ export function missingCriteriaHint(
   const repair = criteriaAliasRepair(lines, offset, fenced);
   let label = criteriaLabelHint(lines, offset, fenced, repair, target);
   if (repair?.qualified) {
-    label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.id, repair.qualified.label, target.label)}` };
+    label = { line: repair.qualified.line, message: `${relabelAdvice(target.id, repair.qualified.label, target.label)}` };
   }
   if (!unreadable) return label;
   if (label && (repair?.eligible || repair?.qualified)) {
-    return { line: label.line, message: `${label.message}; also ${unreadable.message}`, unreadable };
+    return { line: label.line, message: `${label.message}; also L${unreadable.line}: ${unreadable.message}`, unreadable };
   }
   return { ...unreadable, unreadable };
 }

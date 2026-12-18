@@ -317,7 +317,7 @@ export function planOpenClose(input: {
   const fromBody = criteriaViewText(promotedCriteria);
   const activeCriteriaLabel = bodyCriteria.find(({ kind, text }) => kind === "canonical" && text.trim() !== "")?.label ?? bodyVocabulary(ledger.statuses).criteria;
   const labelHint = block ? missingCriteriaHint(bodyText, block.line - 1, undefined, undefined, { file, id: idText, label: activeCriteriaLabel }) : undefined;
-  const hintText = labelHint ? `${labelHint.message}; ` : "";
+  const hintText = labelHint ? `L${labelHint.line}: ${labelHint.message}; ` : "";
   const canonical = bodyCriteria.filter((occurrence) => occurrence.kind === "canonical" && occurrence.text.trim() !== "");
   const duplicateCanonical = canonical.length > 1 ? `Duplicate body label: ${canonical[0]!.label};` : undefined;
   const criteriaRisks = baselineWarnings.filter((warning) => warning.id === idText &&
@@ -347,8 +347,8 @@ export function planOpenClose(input: {
     // With a W281 in the list the sentence below says --keep-body does not
     // help; the embedded W268 and W264 must not recommend it too (round 41
     // A12, final review Minor 3).
-    const details = [...new Set(criteriaRisks.map(({ code, message }) =>
-      `${code} ${continuation ? message.replace(/, or use --keep-body$/, "") : message}`))].join("; ");
+    const details = [...new Set(criteriaRisks.map(({ code, line, message }) =>
+      `${code} L${line}: ${continuation ? message.replace(/, or use --keep-body$/, "") : message}`))].join("; ");
     const advice = criteriaRisks.some(({ code }) => code === "W264")
       ? (input.nearbyAdvice?.(idText) ?? nearbyCloseAdvice(ledger)(idText)) + " " : "";
     const extracted = criteriaRisks.some(({ code }) => code === "W290")
@@ -395,7 +395,7 @@ export function planOpenClose(input: {
     if (v["if-plan"]) return stalePlan();
     return err(
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **${activeCriteriaLabel}** in the body). ` +
-        (bareText || (labelHint ? `${labelHint.message}. ` : "")) +
+        (bareText || (labelHint ? `L${labelHint.line}: ${labelHint.message}. ` : "")) +
         `Pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty ` +
         `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
         "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",

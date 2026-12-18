@@ -1543,9 +1543,9 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
 }
 
 /** Why `line` (from `hiddenAppendixHeadings`) blocks archive writes. */
-export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number): string {
+export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number, located = true): string {
   const lone = archiveInventory(ledger).appendices.length === 0;
-  return `## 附录 at L${line} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
+  return `## 附录${located ? ` at L${line}` : ""} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
 }
 
 type ArchivePayloadVersion = "v2" | "v3" | "legacy";

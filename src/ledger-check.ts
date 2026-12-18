@@ -299,7 +299,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
           : "Mark review notes with **复核记录**：";
         warnings.push({
           code: "W268", line: hint.line, id,
-          message: `L${hint.line}: ${hint.detail}. ${advice} or choose a closed status and pass reviewed criteria with --criteria, or use --keep-body`,
+          message: `${hint.detail}. ${advice} or choose a closed status and pass reviewed criteria with --criteria, or use --keep-body`,
         });
       }
       const candidates = criteriaCandidates(bodyLines, line - 1, fenced, visibility, diagnosticView, sourceBlocks).filter((candidate) =>
@@ -310,7 +310,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       });
       if (continuation) warnings.push({
         code: "W281", line: continuation.line, id,
-        message: `criteria list continues under **${continuation.label}** (L${continuation.line}: "${continuation.text}"); move the item into ${label} (renumbering it only hides it from the criteria)`,
+        message: `criteria list continues under **${continuation.label}** ("${continuation.text}"); move the item into ${label} (renumbering it only hides it from the criteria)`,
       });
       checkBodySize(lines, line, end, limits, id, warnings, line, "Issue body", false, advice ? pendingAdvice : undefined);
       // An open issue whose body has no non-empty 验收判据 can never be closed
@@ -323,7 +323,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       if (ids.open.has(span) && !criteria) {
         const bare = bareLabelHint(bodyLines, line - 1);
         const hint = bare
-          ? { line: bare.line, message: `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
+          ? { line: bare.line, message: `'${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` }
           : missingCriteriaHint(bodyLines, line - 1, fenced, visibility, { file: proseRepairFile ?? "FILE", id, label });
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
@@ -337,7 +337,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
         for (const [index, occurrence] of uncovered.entries()) {
           warnings.push({
             code: "W264", line: occurrence.line, id,
-            message: `Possible additional criteria block is not included in the canonical criteria: L${occurrence.line}: review **${occurrence.label}**.` +
+            message: `Possible additional criteria block is not included in the canonical criteria: review **${occurrence.label}**.` +
               (index === 0 && recovery ? ` ${recovery}` : ""),
           });
         }
@@ -349,7 +349,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       const adviceLabel = currentCanonical[0]?.label ?? label;
       const adviceAmbiguous = !!mixed || currentCanonical.length !== 1 || hints.length > 0 || criteriaSupplements(occurrences).length > 0;
       if (closing) warnings.push({ code: "W285", line: closing.line, id,
-        message: `L${closing.line}: ${closingCriteriaAdvice(file, id, adviceLabel, adviceAmbiguous)}` });
+        message: `${closingCriteriaAdvice(file, id, adviceLabel, adviceAmbiguous)}` });
       // errors-scope: end
     }
   }
@@ -446,7 +446,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   // refused close always has a matching check line.
   for (const line of hiddenAppendixHeadings(ledger)) warnings.push({
     code: "W266", line,
-    message: `${hiddenAppendixReason(ledger, line)}; archive writes refuse until it is moved out or removed`,
+    message: `${hiddenAppendixReason(ledger, line, false)}; archive writes refuse until it is moved out or removed`,
   });
   const archiveByLine = new Map(archives.map((archive) => [archive.section.line_start, archive] as const));
   const pruneFacts = archives.length > 0 ? archivePruneFacts(ledger, inventory) : undefined;
@@ -1371,7 +1371,7 @@ function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
   for (const run of strayAppendixRuns(parsed)) {
     warnings.push({
       code: "W284", line: run.start,
-      message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
+      message: `${run.totalLines} line(s) (${run.textLines} with text) through L${run.end}, ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
         `preview safe repairs with issuemd sync ${LEDGER} --appendix-strays --dry-run; ` +
         "ambiguous ranges stay untouched",
     });
@@ -1547,7 +1547,7 @@ for (const { id, line, start } of proseReferences) {
   const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
   if (/^\d+$/.test(id) && skippedHere.has(number)) {
     warnings.push({ code: "W271", id, line, column,
-      message: `#${id} was skipped by new (cited at L${line}); if it is meant to be filed, use new --id ${id}`,
+      message: `#${id} was skipped by new but is cited here; if it is meant to be filed, use new --id ${id}`,
     });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,

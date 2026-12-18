@@ -79,7 +79,40 @@ export function legacyKeptBodyAdvice(text: string): string {
 
 const legacyW261Advice = (text: string) => text.replace(/\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/gu, "");
 
+/**
+ * 2026-12-19: a diagnostic message no longer repeats its own line (the
+ * renderer prints it). Put the old self-reference back, keyed on the
+ * rendered location, so older builds compare equal.
+ */
+const AT = String.raw`L(\d+)(?::\d+)?(?: #\S+)?(?: W\d{3})?: `;
+export function legacyOwnLine(text: string): string {
+  return text
+    .replace(new RegExp(`(${AT})(?=prose between criteria|bold sentence \\*\\*|standalone bold label|code fence after the criteria list|a later list may contain criteria|complex HTML|\\*\\*关闭时判据\\*\\* differs)`, "gu"),
+      (all, _at, line: string) => `${all}L${line}: `)
+    .replace(new RegExp(`(${AT}Open issue has no non-empty \\*\\*[^*]+\\*\\*; \`close --criteria-from-body\` will refuse it\\. )(?!Write the criteria)`, "gu"),
+      (_all, prefix: string, line: string) => `${prefix}L${line}: `)
+    .replace(new RegExp(`(${AT}Possible additional criteria block is not included in the canonical criteria: )review`, "gu"),
+      (_all, prefix: string, line: string) => `${prefix}L${line}: review`)
+    .replace(new RegExp(`(${AT}criteria list continues under \\*\\*[^*]+\\*\\* \\()"`, "gu"),
+      (_all, prefix: string, line: string) => `${prefix}L${line}: "`)
+    .replace(new RegExp(`(${AT}## 附录) is hidden inside`, "gu"),
+      (_all, prefix: string, line: string) => `${prefix} at L${line} is hidden inside`)
+    .replace(new RegExp(`(${AT}#\\S+ was skipped by new) but is cited here;`, "gu"),
+      (_all, prefix: string, line: string) => `${prefix} (cited at L${line});`)
+    .replace(new RegExp(`(${AT})(\\d+) line\\(s\\) \\((\\d+) with text\\) through L(\\d+), `, "gu"),
+      (_all, prefix: string, line: string, total: string, text: string, end: string) => `${prefix}L${line}–L${end}: ${total} line(s) (${text} with text), `);
+}
+
+/** The same, for one JSON diagnostic (its line is a field, not text). */
+export function legacyOwnLineMessage(line: number, message: string): string {
+  return legacyOwnLine(`L${line}: ${message}`).slice(`L${line}: `.length);
+}
+
 export function legacyDiagnosticText(text: string): string {
+  return legacyDiagnosticBody(legacyOwnLine(text));
+}
+
+function legacyDiagnosticBody(text: string): string {
   return legacyKeptBodyAdvice(legacyW261Advice(text))
     .replace(/L(\d+): \*\*关闭时判据\*\* differs from .*$/gmu,
       (_line, line: string) => `L${line}: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria FILE ID --criteria-file F), preview dropping the old line (issuemd body FILE ID --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT`)
@@ -115,7 +148,8 @@ export function legacyReadJson(stdout: string, oldProjectedOrder = false): strin
         if (!["ledger-only", "archive-absent", "archive-checked", "archive-incomplete"].includes(warning.gapScope)) throw new Error("invalid W282 scope");
         delete warning.gapScope;
       }
-      if (["W250", "W261", "W268", "W282"].includes(warning.code)) warning.message = legacyDiagnosticText(warning.message);
+      if (typeof warning.line === "number") warning.message = legacyOwnLineMessage(warning.line, warning.message);
+      if (["W250", "W261", "W268", "W282"].includes(warning.code)) warning.message = legacyDiagnosticBody(warning.message);
       if (oldProjectedOrder && warning.code === "W290") {
         const { candidates } = warning;
         delete warning.candidates;

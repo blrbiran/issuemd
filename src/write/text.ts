@@ -112,7 +112,7 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
   // A generated body that forgot the bold markers is the most common way to
   // write an issue that cannot be closed (dogfood #185). Name that line first.
   const bare = bareLabelHint(bodyLines, block.line - 1);
-  const bareText = bare ? `L${bare.line}: '${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` : "";
+  const bareText = bare ? `'${bare.label}' is plain text; write **${bare.label}** (bold) so close can promote it` : "";
   // Share the checker's verdict: same code set, same id, same line. A
   // duplicate/pointer block that `check` calls covered must be silent here
   // too (dogfood #178).
@@ -129,7 +129,7 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
     const base = `W261: #${id} has no non-empty **${label}** at L${hint.line}; ${mapping}`;
     const timing = pending ? "After applying this preview: " : "";
     // Same line and same unreadable-line hint as `check` (round 39 #239).
-    const also = hint.unreadable ? `; also ${hint.unreadable.message}` : "";
+    const also = hint.unreadable ? `; also L${hint.unreadable.line}: ${hint.unreadable.message}` : "";
     if (!repair?.eligible) {
       if (repair?.reason === "multiple nearby criteria labels need review") return `${base}. ${timing}${hint.message}\n`;
       if (repair?.qualified) return `${base}. ${timing}${hint.message}\n`;

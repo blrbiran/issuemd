@@ -32,7 +32,7 @@ test("W284 counts the range with blank and fenced lines; section --drop removes 
   const check = JSON.parse((await run(["check", f.path, "--json"])).stdout);
   const w = check.warnings.filter((x: { code: string }) => x.code === "W284");
   expect(w).toHaveLength(1);
-  expect(w[0].message).toStartWith(`L${first}–L${first + 8}: 9 line(s) (3 with text), ${bytesOf(stray)} bytes after the close note #1.1 belong to no block;`);
+  expect(w[0].message).toStartWith(`9 line(s) (3 with text) through L${first + 8}, ${bytesOf(stray)} bytes after the close note #1.1 belong to no block;`);
   expect(check.size.strayAppendixBytes).toBe(bytesOf(stray));
   // Add a heading above the run and drop it: the section loses exactly the range plus the heading.
   const lines = readFileSync(f.path, "utf8").split("\n");
