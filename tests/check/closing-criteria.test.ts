@@ -124,7 +124,7 @@ test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 point
   const line = read(path).split("\n").findIndex((text) => text.startsWith("**关闭时判据**")) + 1;
   expect(warnings[0]!.id).toBe("2");
   expect(warnings[0]!.line).toBe(line);
-  expect(warnings[0]!.message).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
+  expect(warnings[0]!.message).toStartWith("**关闭时判据** differs from **验收判据**");
   expect(warnings[0]!.message).toContain(`issuemd show ${ledgerArgument(path)} 2 --body-only`);
   expect(warnings[0]!.message).toContain(`issuemd criteria ${ledgerArgument(path)} 2 --criteria-file PATH --dry-run`);
   expect(warnings[0]!.message).not.toContain("--drop-block");

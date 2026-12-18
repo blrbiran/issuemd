@@ -76,7 +76,7 @@ test("a qualified label in a pending write retains its repair and qualifier warn
   writeFileSync(source, qualified);
   const preview = await run(["new", path, "--title", "preview qualified", "--body-file", source, "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect(preview.stderr).toMatch(/After applying this preview: L\d+: preview with issuemd body/);
+  expect(preview.stderr).toMatch(/After applying this preview: preview with issuemd body/);
   expect(preview.stderr).toContain(command);
   expect(preview.stderr).toContain(dropped);
 });
