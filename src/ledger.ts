@@ -912,10 +912,23 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
     return out;
   }
   const value = ids.reduce<number>((top, id) => Math.max(top, retirementBase(id)), allocatedMax(ledger));
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
-  const at = firstH2 > 1 && lines[firstH2 - 2]?.trim() === "" ? firstH2 - 1 : firstH2;
-  out.splice(at - 1, 0, `${HIGH_WATER_MARKER} ${value} -->`, marker);
+  out.splice(preambleInsertionLine(lines, ledger) - 1, 0, `${HIGH_WATER_MARKER} ${value} -->`, marker);
   return out;
+}
+
+/**
+ * Where a preamble marker (high-water, expunged, skipped, limits) goes when
+ * the ledger has none: the 1-based line it is inserted before. Before the
+ * blank line that precedes the first H2, as always, unless that blank is what
+ * closes a raw HTML block (CommonMark types 6/7 end at a blank line): then
+ * after it, right before the H2, so the marker never lands inside the block
+ * where its reader would not see it (dogfood #399). One rule for every writer.
+ */
+export function preambleInsertionLine(lines: readonly string[], ledger: ReturnType<typeof parseLedger>): number {
+  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
+  if (!(firstH2 > 1 && lines[firstH2 - 2]?.trim() === "")) return firstH2;
+  const masks = archiveMasks(lines as string[]);
+  return firstH2 > 2 && masks.rawHtml[firstH2 - 3] && !masks.comments[firstH2 - 3] ? firstH2 : firstH2 - 1;
 }
 
 type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlyMap<number, number> };

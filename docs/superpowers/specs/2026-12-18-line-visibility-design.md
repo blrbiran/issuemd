@@ -1,5 +1,12 @@
 # One line classifier for what is Markdown and what is not (2026-12-18)
 
+> **Status after independent review and a first implementation attempt (same day).**
+> Done this round: #399 (one `preambleInsertionLine` for limits/high-water/skipped/expunged; after a raw HTML block the marker goes right before the H2, so its reader sees it; set/set/clear round-trips) and #400 (input ending inside an HTML comment or raw HTML block exits 2; see the write-gate spec).
+> Deferred, with what was learned:
+> 1. The review's two BLOCKERs stand: an unclosed comment or `<pre>` must not hide every later structural heading (W262 deliberately bounds comments at H1/H2/issue/archive headings, history #100), and fence classification must stay independent (`scanFences` is computed without HTML/comments; 73 call sites). Heading-level unification is therefore limited to *closed* raw HTML blocks.
+> 2. Hiding raw HTML in `bodyVisibility` (the obvious #401 fix) was tried and reverted: it also erases a `<pre>` block as a **boundary** in criteria lists, so `1. 甲` / `<pre>…</pre>` / `2. 乙` stops raising W268 and `close --criteria-from-body` silently takes `乙` (tests/check/sentence-label-guard.test.ts, lexing.test.ts bug 4). The model #401 needs is three-way: a raw HTML block is neither a label nor criteria content, but it still ends a list. That is a change to `criteriaOccurrences`/`labelBlocksIn`, not to visibility alone; it needs its own design and golden audit (126 affected inputs).
+> 3. The rule inventory the review lists (pipe rows never hidden; `-->` anywhere vs line start; structural-title exemptions; `rawUntilBlank`; `includeInlineTags`; precedence; bare `<pre`; cross-line code spans; size-scan and expunge-to visibility) is the input to that design.
+
 Dogfood #399, #400 (input side), #401. Owner decision Q3′ (2026-12-18): unify visibility everywhere, the heading scan included.
 
 ## Problem

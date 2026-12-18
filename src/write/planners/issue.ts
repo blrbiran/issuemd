@@ -29,7 +29,7 @@ import { expungedDestination } from "../../expunge-to.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
 import {
   allocatedMax, expungedIds, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits,
-  LIMITS_MARKER, limitsRecords,
+  LIMITS_MARKER, limitsRecords, preambleInsertionLine,
 } from "../../ledger.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
@@ -150,9 +150,7 @@ export function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof pa
     for (const record of records.slice(1).reverse()) updated = removeLines(updated, record.line, 1);
     return updated;
   }
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
-  const at = firstH2 > 1 && lines[firstH2 - 2]?.trim() === "" ? firstH2 - 1 : firstH2;
-  return insertLines(lines, at, [marker]);
+  return insertLines(lines, preambleInsertionLine(lines, ledger), [marker]);
 }
 
 type NewInput = {
@@ -522,9 +520,7 @@ function writeLimitsMarker(lines: string[], ledger: ReturnType<typeof parseLedge
     for (const record of records.slice(1).reverse()) updated = removeLines(updated, record.line, 1);
     return updated;
   }
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
-  const at = firstH2 > 1 && lines[firstH2 - 2]?.trim() === "" ? firstH2 - 1 : firstH2;
-  return insertLines(lines, at, [marker]);
+  return insertLines(lines, preambleInsertionLine(lines, ledger), [marker]);
 }
 
 type LimitsInput = {
