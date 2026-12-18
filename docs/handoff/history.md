@@ -1,5 +1,29 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第二批，2026-12-18 晚，逐字移自 handoff.md）
+
+### 本轮整理（2026-12-18 再续）
+
+- handoff 从 275 KB 精简到约 17 KB：较早的各节逐字移到 `history.md`（逐行核对无遗漏，相对链接全部有效）。
+- 本地分支清理：45 个已合入 `main` 的本地分支用 `git branch -d` 删除；另两个未合入的 `feat/dogfood-write-safety-batch`、`backup/write-safety-unpublished-fixtures`（同指 `5ee35ad`，独有提交 `1e0c13d` 的 src/tests 与 main 上的 `bc406b0` 相同，只多误提交的夹具文件）经 owner 同意用 `-D` 删除，需要时可从 `5ee35ad` 找回。远端分支未动。
+- 仓库根下历史构建目录已清到 3 个（见最新一节）。
+- **Node 下限与依赖（owner 2026-12-18 决定）。** Node 20 已于 2026-04 停止维护，而 CI 只测 Node 24，`engines >=20` 是没人守的承诺。0.2.0 未发版，借此把 `engines` 提到 `>=22`，esbuild 打包目标改 `node22`，`@types/node` 升到 22.20.8；CI 新增 `node-min` job，在 Node 22 上构建并回放黄金语料。描述已发布 0.1.0 的文字（Node 20+）保留不改。esbuild 0.25.12 → 0.28.2；TypeScript 7 按决定暂不升（重写版，等生态稳定、有实际需要再单独做）。验证：typecheck、全量 3,601/5/0、win32 模拟 0 失败、黄金在 Node 20/22/24 上都是 9,346/9,346（升级前 20 也通过）、增长门禁对上一版 main 构建全过。本地 npm 11 会提示 esbuild 的 postinstall 未获批准；它只校验二进制，不运行也能用。
+
+
+### 关闭记录指针、提示统一与 #188 改判（2026-12-18，历史）
+
+- **接手入口。** 本轮在 `session/guidance-closed-record-20261218` 开发，已快进合入本地 `main` 并经用户临时授权推送 `origin main`；现查 `git status -sb`、`git log --oneline -16`、`git rev-list --left-right --count origin/main...main`，CI 用 `gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"` 查实际推送提交，不沿用旧运行。合入后构建 `.dist-closed-record-main-20261218`（`node .dist-closed-record-main-20261218/bin/issuemd.js`）；全局 PATH 链接与 npm 包未更新，版本仍 `0.2.0`。设计见[独审规格](../superpowers/specs/2026-12-18-closed-record-design.md)与[计划](../superpowers/plans/2026-12-18-closed-record.md)。
+- **提示统一（A/B）。** 所有运行时建议命令里的台账参数只在 `run()` 末尾渲染一次（`LEDGER` 占位，`src/cli-text.ts`）：stdout/stderr/meta/`find` 流式块共用同一渲染，JSON 转义，stdin `-` 与含控制字符的路径仍写 `FILE`，前导 `-` 加 `./`；执行器拒绝把占位写进台账或归档。约 50 处 `FILE`/真实路径/重复 quoting 改为占位，英文词表用台账实际判据标签。持久化文本（指针标签、guide、adopt 报告）保持 `FILE`。`tests/cli/ledger-argument.test.ts` 有源码守卫与行为测试。
+- **#385 关闭记录（新格式，默认启用）。** 关闭的单 id 行的全部附录附件（正文备份指针、判据指针、判据条目记录、关闭复核记录与指针块）收成归档里一个 `kind=record` 帧；闭表行判据单元格末尾一个隐藏注释 `<!-- issuemd:archived kind=record key=ID sha256=… -->`，附录不再有该 id 的任何行。`close`（单条/批量）在旧形态上规划后收拢；`close --note`、`prune`、`reopen`、`expunge` 与对已关闭项的 `criteria` 在「记录展开」的旧形态上规划（`src/write/record-source.ts` 的 `planOnLegacyForm`），门禁 `judged` 选项让历史证明判旧形态、错误检查判实际写入；收拢与展开逐行自证（`collapseProblem`），证不出就保留旧形态。`show`/`list --with-body` 展开后读，读不到记录时告警并给 `recordUnavailable`。Windows（不写伴档）展开回旧形态。`sync --archive-lost` 把行指针改成 `kind=record` 丢失记录，reopen 重建骨架。迁移动词 `compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN)`：不能收拢的 id 跳过并列出（`--ids` 显式选中则整次拒绝），重复运行 `(no changes)`。删除了从未启用的 closed-catalog 实验（约 −2.7k 行）。
+- **#188 改判（Q3）。** `close ID --criteria TEXT` 对开放项不再要求 `--status`，用默认关闭状态；`criteria` 动词可改已关闭项的单元格（列表项以 `；` 连接），条目编辑仍只限开放项；已外移判据仍须 `--replace-archived-criteria`（`criteria` 也接受此参数）。
+- **独立审阅。** 规格审阅的 BLOCKER/IMPORTANT 已并入规格。实现审阅的 3 个高危已修：旧式 `--criteria-to-archive` 与 criteria manifest 对记录行改为 no-op（原会切断行指针）；`show` 缺归档时不再显示为空历史；删去「行无指针而归档有记录 → W278」及迁移补回指针（reopen 后 `--drop-body` 再关会误报并复活已删正文）。未追的 PLAUSIBLE：旧形态指针与记录同 id 并存时展开会重复（收拢会跳过，不丢数据）；内层计划候选等于展开视图时可能追加同字节记录帧（帧复用，未触发）。
+- **已知限制。** 旧版 issuemd 写者看不见记录；旧写者改写判据单元格会丢行指针，记录帧成为检测不到的历史（id 仍在表里时记录帧免 W279），所以先升级所有写者再迁移。对记录行的拒绝信息若带行号，按展开视图计（信息末尾有说明）。对记录行不能再用 `--criteria-to-archive` 缩短长单元格。
+- **真实台账（只读副本）。** issuemd/cafe dogfood 台账本机没有伴档，迁移按设计 exit 3（缺伴档不新建）。直接对副本跑收拢自证：cafe 121 个闭项中 120 个可收拢、体积 −24.6%；issuemd 115 个中 92 个（其余无附件）、−22.6%；唯一跳过 cafe #331（单元格被识别为并入指针）。原文件 SHA 未变。
+- **验证。** typecheck；macOS 全量 **3,589 过 / 5 跳过 / 0 失败**；win32 策略模拟 **2,894 / 690 / 0**（非原生 CI）；黄金 **9,346/9,346**。黄金迁移：2,108 例（含 854 个退役例）期望变化，`cases.jsonl`/`inputs.jsonl` 字节不变；双构建审计（旧 main 构建 vs 新构建、关闭记录关掉、台账参数归一）1,599 例逐字相同，其余 509（win32 503）只是预期文案变化，外加 22 个 2→0 退出码，恰为 #188 与 closed criteria；退役例无法再 harvest，`observed` 设为审计过的新期望，登记表不变（提交说明有细节）。增长门禁对旧构建：`close-dry` 17,600 项 3.1 s vs 2.2 s（1.4×，阈值 1.5×），其余三项持平。
+- **必须等人的事。** ① 测试者在有伴档的真实台账上跑 `issuemd compact FILE --closed-records --dry-run`，确认后再应用，并先升级所有写者。② 测试者复测 #387/#389/#390/#392、本轮提示统一与 #188 改判。③ 发版与全局重链接由 owner 决定。④ 第二阶段（退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274）等真实台账迁移完再做。⑤ 旁注：`.idx` 被提交进仓库会带来合并冲突，未处理。
+- **分诊意见。** #385 按新设计交付（#328 并入）；#320/#370/#285/#377/#349 维持不做；测试者台账未写。
+
+
 ## 交接正文旧稿（2026-12-18 逐字移自 handoff.md）
 
 上轮概览（2026-12-12，逻辑轮选择版本、单条判据修复与操作指引；受审替换、归档探测与机器回执；证据随行外移、最新复核回执、当前判据边界与隔离基准复测；dogfood 重新分诊，交付 #303/#315/#324 与 #306 的保护说明；测试分域迁移收口，交付 #317 与 #297 的零搬移诊断；测试加速与布局首批：测试内隔离跳过静态拒绝等待，三组写锁测试迁至 tests/；第七十八轮：密集引用扫描、正文诊断、表定位、归档认领、多帧回执及退役批准门禁；第七十七轮：读视图与 JSON 信封收敛、首族回执、4 份契约测试搬迁、W278 缺归档路径去重复扫描；第七十六轮：纯重构——`check` 再抽出 5 个具名步骤（close-note 清点、归档事实、延迟 advice、附录/指南、表格/正文），`FrameIdentity` 统一 scan/manifest/header/index 四种视图；0 行为变化，独立复审 0 BLOCKER/IMPORTANT；第七十五轮：#286 后继按路线 B 启动——独立审阅后收窄为「有序 CheckPipeline + LedgerView + FrameCatalog + 回执/信封」；Task 10 完成采集前提修复、全量采集 11,138 例 / 10,769 保真与退役 122 条；CI 分 PR / Windows / nightly / release 四层；第七十四轮：公开 API 换成小门面并升 0.2.0（未发版）、声明快照门禁取代 15 份包根逐字冻结、采集与日期解耦并全量重录语料、Windows CI 全绿并改为阻塞、`expunge --to` 令牌绑定目标、6 个 Markdown 词法潜在 bug 修复、变异工具 3 个 bug 修复且全部已退役测试被变异触达；#286 本轮收口，剩余拆为独立事项；第七十三轮：#286 S73——全部写动词收敛到「纯规划器 + 单一写执行器」并与冻结基线逐字相同、黄金语料 v2（令牌身份绑定、cwd 模板化，9,124 例 / 7,838 保真）、分层变异检查并再退役 115 条测试、修复大台账 `compact` 栈溢出；第七十二轮：#286 方案 B 第一程——读命令按需诊断、check 去掉两处二次方查找、散文扫描精确快路径、黄金契约语料（6,662 例，含 win32 期望与保真校验）为主 oracle 并据此退役 690 条测试、bin 用 esbuild 打包；第七十一轮：测试文件纳入 typecheck、Windows CI 首跑 209 失败待修）。当前开发线版本为 `0.2.0`（本轮未发版）。
