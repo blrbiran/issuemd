@@ -24,8 +24,9 @@ test("the printed command actually runs and finds the match", async () => {
   const [, printedPath, printedPattern] = match!;
   // A plain path prints bare, the way the user would type it.
   expect(printedPath).toBe(ledgerArgument(path));
-  // The exact argv the printed command expands to.
-  const ok = await run(["find", printedPath!, "--", printedPattern!]);
+  // The exact argv the printed command expands to (a quoted path, e.g. a Windows temp path, is unquoted the way a shell would).
+  const argument = /^'.*'$/su.test(printedPath!) ? printedPath!.slice(1, -1).replaceAll("'\\''", "'") : printedPath!;
+  const ok = await run(["find", argument, "--", printedPattern!]);
   expect(ok.code).toBe(0);
   expect(ok.stdout).toContain("--file");
 });
