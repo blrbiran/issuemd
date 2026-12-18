@@ -46,7 +46,7 @@ import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { createHash } from "node:crypto";
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
-import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
+import { CRITERIA_MOVED_SUFFIX, criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
 import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record.js";
 import { joinDocument } from "../../io.js";
 import { type FrameInput, type PublishedFrame, archiveNameOf, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
@@ -83,6 +83,8 @@ type CloseInput = {
   /** The line count of a `--criteria-file` with more than one line (refused once the body can be looked at). */
   criteriaFileLines: number | undefined;
   supersedes: string | undefined;
+  /** `criteria` on a closed issue: the list items `cellCriteria` joins with ；, recorded as its item boundaries. */
+  cellItems?: string[];
 };
 
 /**
@@ -243,11 +245,11 @@ function planClosedIssue(snap: WriteSnapshot, input: CloseInput, found: FoundRow
  * `close ID --criteria TEXT`, so the criteria verb works whatever the
  * issue's state. `cell` is the one-line table text.
  */
-export function planClosedCriteria(snap: WriteSnapshot, idText: string, cell: string, replaceArchived: boolean): WritePlan | CliResult | { done: CliResult } {
+export function planClosedCriteria(snap: WriteSnapshot, idText: string, items: string[], replaceArchived: boolean): WritePlan | CliResult | { done: CliResult } {
   const found = findRow(snap.source.ledger, idText);
   if (!found) return missingIssue("criteria", idText);
   const dates = snap.dates();
-  return planClosedIssue(snap, { idText, v: (replaceArchived ? { "replace-archived-criteria": true } : {}) as Values, note: undefined, cellCriteria: cell, criteriaFileLines: undefined, supersedes: undefined },
+  return planClosedIssue(snap, { idText, v: (replaceArchived ? { "replace-archived-criteria": true } : {}) as Values, note: undefined, cellCriteria: items.join("；"), criteriaFileLines: undefined, supersedes: undefined, cellItems: items },
     found, dates.given ?? dates.today);
 }
 
@@ -432,8 +434,12 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   // orphan W279 reports. That is never silent: it needs
   // --replace-archived-criteria (dogfood #249).
   const pointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
-  const moved = pointer != null;
-  if (pointer && !v["replace-archived-criteria"]) {
+  // #385: a closed record keeps the cell whole and files only its items
+  // record as a criteria frame. Its pointer is then a stale items record,
+  // not moved text: the correction drops it like the inline record above.
+  const itemsOnly = pointer != null && !(found.row.criteria ?? "").trimEnd().endsWith(CRITERIA_MOVED_SUFFIX);
+  const moved = pointer != null && !itemsOnly;
+  if (moved && !v["replace-archived-criteria"]) {
     const quoted = LEDGER;
     return err(
       `issuemd close: #${idText}'s criteria are in the archive file (pointer L${pointer.line}, frame ${pointer.sha16}); ` +
@@ -443,18 +449,19 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
       2,
     );
   }
-  if (moved) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
+  if (pointer) lines = reclaimEmptyAutoAppendix(removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, "criteria"));
   const decoded = criteria.trim();
   // Replacement of a moved cell can re-claim its existing frame later. A
   // legacy frame lacks a record and cannot claim a source that now has one.
   const explicitOverride = decoded !== "" && found.row.status === ledger.statuses.defaults.fixed &&
     (discoverArchives(ledger).archives.some(({ id }) => id === idText) || archivedPointers(ledger).some((p) => p.kind === "body" && p.id === idText));
   const inferred = (!moved || explicitOverride) && found.row.status !== ledger.statuses.defaults.merged ? criteriaItemsFromCell(decoded).items : [];
+  const listed = input.cellItems && input.cellItems.length > 1 && input.cellItems.join("；") === decoded ? input.cellItems : undefined;
   let items: string[] | undefined;
-  if (inferred.length > 1 || explicitOverride) {
-    const exact = inferred.length > 1 ? closedCriteriaEvidence(snap, found, decoded, "issuemd close") : undefined;
+  if (listed || inferred.length > 1 || explicitOverride) {
+    const exact = !listed && inferred.length > 1 ? closedCriteriaEvidence(snap, found, decoded, "issuemd close") : undefined;
     if (exact && "code" in exact) return exact;
-    items = exact ?? (inferred.length > 1 ? inferred : [decoded]);
+    items = listed ?? exact ?? (inferred.length > 1 ? inferred : [decoded]);
     const problem = criteriaItemsRecordProblem(items);
     if (problem) return err(`issuemd close: #${idText} cannot record its criteria items: ${problem}; nothing written\n`, 3);
     const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items, explicitOverride);
@@ -468,8 +475,8 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
     gate: {
       report: `${snap.dryRun ? "would update" : "updated"} #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria) +
         (confirmedItems ? `${snap.dryRun ? "would record" : "recorded"} ${confirmedItems.length} criteria items for #${idText}\n`
-          : record ? `${snap.dryRun ? "would remove" : "removed"} the stale criteria items record at L${record.start}; item boundaries ${snap.dryRun ? "would be" : "are now"} unknown\n` : "") +
-        (pointer ? `note: #${idText} criteria were archived; the new cell ${snap.dryRun ? "would replace" : "replaces"} the short summary, the archived frame ${pointer.sha16} ${snap.dryRun ? "would stay as" : "stays and is now"} an orphan (W279)\n` : ""),
+          : record || itemsOnly ? `${snap.dryRun ? "would remove" : "removed"} the stale criteria items record${record ? ` at L${record.start}` : ""}; item boundaries ${snap.dryRun ? "would be" : "are now"} unknown\n` : "") +
+        (moved ? `note: #${idText} criteria were archived; the new cell ${snap.dryRun ? "would replace" : "replaces"} the short summary, the archived frame ${pointer.sha16} ${snap.dryRun ? "would stay as" : "stays and is now"} an orphan (W279)\n` : ""),
       receipt: `#${idText} criteria`,
       ...(confirmedItems ? { validateCandidate: (candidate: typeof ledger) =>
         criteriaRecordLanded(candidate, idText, decoded, confirmedItems, ledger) ? undefined

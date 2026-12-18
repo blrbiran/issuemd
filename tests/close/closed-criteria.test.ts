@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-closed-criteria-"), "ledger.md", starter);
@@ -48,9 +48,36 @@ test("item edits on a closed issue name the whole-cell replacement", async () =>
   expect(refused.stderr).toContain("replace them whole");
 });
 
-test.skipIf(!archiveWrites)("archived criteria still need --replace-archived-criteria, on criteria as on close", async () => {
+test.skipIf(!archiveWrites)("criteria corrects a default-closed (recorded) issue without any extra flag", async () => {
   const file = await ledger();
   expect((await run(["close", file, "1"])).code).toBe(0);
+  expect(rowOf(file, "1")).toContain("kind=record key=1 ");
+  const list = join(dirname(file), "c.md");
+  writeFileSync(list, "- x\n- y\n");
+  const corrected = await run(["criteria", file, "1", "--criteria-file", list]);
+  expect(corrected.code).toBe(0);
+  expect(corrected.stderr + corrected.stdout).not.toContain("W279");
+  expect(cellOf(file, "1")).toBe("x；y");
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
+  const shown = JSON.parse((await run(["show", file, "1", "--json"])).stdout);
+  expect(shown.criteriaItems).toEqual(["x", "y"]);
+  // One item: no items record is left behind, and the history stays clean.
+  expect((await run(["criteria", file, "1", "--criteria", "only"])).code).toBe(0);
+  expect(cellOf(file, "1")).toBe("only");
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
+  expect((await run(["reopen", file, "1"])).code).toBe(0);
+  expect((await run(["check", file, "--strict"])).code).toBe(0);
+});
+
+test.skipIf(!archiveWrites)("criteria moved to the archive file still need --replace-archived-criteria, on criteria as on close", async () => {
+  const file = await ledger();
+  process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
+  try {
+    expect((await run(["close", file, "1"])).code).toBe(0);
+    const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run"]);
+    expect((await run(["close", file, "1", "--criteria-to-archive", "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
+  } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
+  expect(cellOf(file, "1")).toEndWith("（全文已外移）");
   const before = readFileSync(file);
   const refused = await run(["criteria", file, "1", "--criteria", "new"]);
   expect(refused.code).toBe(2);
@@ -58,7 +85,6 @@ test.skipIf(!archiveWrites)("archived criteria still need --replace-archived-cri
   expect(readFileSync(file)).toEqual(before);
   expect((await run(["criteria", file, "1", "--criteria", "new", "--replace-archived-criteria"])).code).toBe(0);
   expect(cellOf(file, "1")).toBe("new");
-  expect((await run(["criteria", file, "1", "--criteria", "x", "--replace-archived-criteria", "--dry-run"])).code).toBe(0);
 });
 
 test("--replace-archived-criteria on an open issue is refused", async () => {

@@ -40,7 +40,7 @@ import {
   type CriteriaOccurrence,
 } from "./ledger-edit.js";
 import { parseId, spanCovers } from "./issue-id.js";
-import { archiveInventory, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
+import { archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 import { LEDGER } from "./cli-text.js";
 
 export { CRITERIA_LOST_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
@@ -93,7 +93,7 @@ export function closedCriteriaSource(
       return { cell, unavailable: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it; see W278` };
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
-    const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell);
+    const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell) ?? recordInArchive(ledger, archive, id, cell);
     return { cell, ...(recorded ? { record: recorded.items, ...(recorded.explicit ? { explicit: true } : {}) } : {}) };
   }
   if (pointers.length > 1) {
@@ -110,6 +110,38 @@ export function closedCriteriaSource(
   const { cell: original, record, explicit } = criteriaFramePayload(payload, id);
   const archived = { file: read.name!, sha256, frameLine: line };
   return { cell: original, ...(record ? { record } : {}), ...(explicit ? { explicit } : {}), archived };
+}
+
+const keptCellPointers = new WeakMap<readonly string[], Map<string, ArchivedPointer[]>>();
+
+/**
+ * #385: a closed record keeps the cell whole and files the items record as a
+ * `kind=criteria` frame whose cell is the row's own (expanded, its pointer
+ * sits in 附录 with no `（全文已外移）` cell). The items apply while that
+ * frame's cell is still the row's cell and its record fingerprints it; an
+ * unreadable frame leaves the cell to the heuristic (the record's W278 says why).
+ */
+function recordInArchive(
+  ledger: Ledger, archive: ArchiveRead | undefined | (() => ArchiveRead | undefined), id: string, cell: string,
+): { items: string[]; explicit?: true } | undefined {
+  let byId = keptCellPointers.get(ledger.lines);
+  if (!byId) {
+    byId = new Map();
+    if (ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=criteria "))) {
+      for (const pointer of archivedPointers(ledger)) {
+        if (pointer.kind === "criteria") byId.set(pointer.id, [...(byId.get(pointer.id) ?? []), pointer]);
+      }
+    }
+    keptCellPointers.set(ledger.lines, byId);
+  }
+  const pointers = byId.get(id);
+  if (pointers?.length !== 1) return undefined;
+  const read = typeof archive === "function" ? archive() : archive;
+  if (!read?.parsed || read.problem) return undefined;
+  const found = findFrame(read.parsed, "criteria", id, pointers[0]!.sha16);
+  if (!("frame" in found)) return undefined;
+  const carried = criteriaFramePayload(found.frame.payload, id);
+  return carried.cell === cell && carried.record ? { items: carried.record, ...(carried.explicit ? { explicit: true } : {}) } : undefined;
 }
 
 /**

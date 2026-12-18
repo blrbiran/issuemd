@@ -43,7 +43,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
     if ("item" in input) {
       return err(`issuemd criteria: #${idText} is closed; its criteria are one table cell, so replace them whole: issuemd criteria ${LEDGER} ${idText} --criteria TEXT --dry-run\n`, 2);
     }
-    return planClosedCriteria(snap, idText, input.lines.map((line) => line.replace(/^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim()).filter(Boolean).join("；"), !!replaceArchived);
+    return planClosedCriteria(snap, idText, input.lines.map((line) => line.replace(/^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim()).filter(Boolean), !!replaceArchived);
   }
   if (replaceArchived) return err(`issuemd criteria: --replace-archived-criteria applies to a closed issue; #${idText} is open\n`, 2);
   const bodies = bodyBlocksFor(ledger, idText);
