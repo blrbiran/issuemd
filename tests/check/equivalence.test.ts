@@ -215,7 +215,8 @@ test("the errors scope refuses options whose output it would drop", () => {
 });
 
 const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-const SKIPPED_BLOCKS = 6;
+// #406: the unrecorded-cell W274 runs after the archive check, in its own skipped block.
+const SKIPPED_BLOCKS = 7;
 
 test("no pass the errors scope skips can add an error", () => {
   const source = readFileSync(new URL("../../src/ledger-check.ts", import.meta.url), "utf8");

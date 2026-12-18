@@ -1,14 +1,17 @@
 // Reviewed repair of closed criteria item records. The source cell is never rewritten.
 import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
-import { parseLedger, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory } from "../../ledger.js";
+import { parseLedger, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, archivedPointers } from "../../ledger.js";
 import { endsInFence, insertBlock } from "../../ledger-edit.js";
 import { clip, shortenNote } from "../../cli-text.js";
 import { archivedCriteriaPointers, closedCriteriaSource, sameCriteriaItems } from "../../criteria-source.js";
 import {
   criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord,
-  unprovenCriteriaItemsRecords, unprovenCutOffsets, type CriteriaItemsRecord,
+  unprovenCriteriaItemsRecords, unprovenCutOffsets, unrecordedSplitableCells, criteriaPointerIds, type CriteriaItemsRecord,
 } from "../../criteria-items-record.js";
+import { hasRecords, recordCriteria, singleRecordRow } from "../../closed-record.js";
+import { idText } from "../../issue-id.js";
+import { planOnLegacyForm } from "../record-source.js";
 import { appendixIntroEnd } from "../../stray-appendix.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
 import { joinDocument } from "../../io.js";
@@ -25,7 +28,27 @@ type SyncCriteriaItemsInput = { confirm: boolean; dropRecord: string | undefined
  * seen and accepted these exact boundaries. Without --confirm this is a
  * preview, exactly like --dry-run (#212/#233): the command runs it as one.
  */
-export const planSyncCriteriaItems: Planner<SyncCriteriaItemsInput> = (snap, { confirm, dropRecord, acceptFlat }) => {
+export const planSyncCriteriaItems: Planner<SyncCriteriaItemsInput> = (snap, input) => {
+  const { ledger } = snap.source;
+  // #406: a closed record files its items in its criteria frame. A record
+  // without one gets its items the way a close would: planned on the legacy
+  // form and collapsed again, so 附录 never holds a recorded id's record.
+  const holds = hasRecords(ledger) ? recordCriteria(ledger, snap.archive().archiveForCheck(false)) : undefined;
+  if (input.dropRecord != null) {
+    const own = ledger.rows.closed.find((row) => row.record && singleRecordRow(row) && row.record.id === input.dropRecord);
+    if (own) return planOnLegacyForm(snap, "issuemd sync --criteria-items --drop-record", [own.record!.id], [own.record!.id], (legacy) => planLegacyCriteriaItems(legacy, input, undefined));
+  } else {
+    const recorded = input.acceptFlat != null
+      ? ledger.rows.closed.filter((row) => row.record && singleRecordRow(row) && idText(row.ids[0]!) === input.acceptFlat).map((row) => row.record!.id)
+      : unrecordedSplitableCells(ledger, holds).flatMap(({ id }) => findRow(ledger, id)?.row.record ? [id] : []);
+    if (recorded.length > 0) {
+      return planOnLegacyForm(snap, "issuemd sync --criteria-items", recorded, recorded, (legacy) => planLegacyCriteriaItems(legacy, input, undefined));
+    }
+  }
+  return planLegacyCriteriaItems(snap, input, holds);
+};
+
+function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acceptFlat }: SyncCriteriaItemsInput, holds: ((id: string) => boolean | undefined) | undefined): WritePlan | CliResult | { done: CliResult } {
   const { loaded, ledger } = snap.source;
   const inventory = inventoryCriteriaItemsRecords(ledger);
   if (dropRecord != null) return planDropRecord(snap, inventory, dropRecord, confirm);
@@ -46,6 +69,7 @@ export const planSyncCriteriaItems: Planner<SyncCriteriaItemsInput> = (snap, { c
   const skipped: string[] = [];
   // A moved cell is a summary, not its original criterion.
   const moved = archivedCriteriaPointers(ledger);
+  const framed = criteriaPointerIds(ledger);
   if (acceptFlat != null) {
     const verb = "issuemd sync --criteria-items --accept-flat";
     const found = findRow(ledger, acceptFlat);
@@ -70,7 +94,8 @@ export const planSyncCriteriaItems: Planner<SyncCriteriaItemsInput> = (snap, { c
   } else for (const row of ledger.rows.closed) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
-    if (moved.has(id)) continue;
+    // A cell whose frame holds its text or items is settled (#406).
+    if (moved.has(id) || framed.has(id) || (row.record && holds?.(id) !== false)) continue;
     const cell = criteriaItemsFromCell(row.criteria);
     const record = recorded.get(id);
     if (record) {
@@ -179,6 +204,14 @@ function planDropRecord(
   const record = inventory.records.find((candidate) => candidate.id === idText);
   // Every result the commit (or the no-op) makes names the record's id.
   const finish = (result: CliResult): CliResult => result.meta ? { ...result, meta: { ...result.meta, id: idText } } : result;
+  if (!record) {
+    // #406: a kept cell whose items record sits in a criteria frame (a closed
+    // record, expanded here): dropping the record drops that pointer; the
+    // frame stays in the archive as history.
+    const framed = criteriaPointerIds(ledger).has(idText) && !archivedCriteriaPointers(ledger).has(idText)
+      ? archivedPointers(ledger).filter((pointer) => pointer.kind === "criteria" && pointer.id === idText) : [];
+    if (framed.length === 1) return dropFramedRecord(snap, idText, framed[0]!.line, framed[0]!.sha16, finish);
+  }
   // A retry of an applied drop, guarded by the current snapshot, asks for the
   // state the ledger is already in: same answer as every other write verb.
   if (!record && confirm && snap.context.gate?.ledger === loaded.snapshot) {
@@ -213,6 +246,26 @@ function planDropRecord(
         return undefined;
       },
     },
+    finish,
+  };
+}
+
+/** `--drop-record` for items filed in a criteria frame: the cell is read as written again. */
+function dropFramedRecord(snap: WriteSnapshot, id: string, line: number, sha16: string, finish: (result: CliResult) => CliResult): WritePlan | CliResult {
+  const { loaded, ledger } = snap.source;
+  const row = findRow(ledger, id)?.row;
+  const fallback = row ? criteriaItemsFromCell(row.criteria).items : [];
+  if (!snap.dryRun && snap.context.gate?.ledger !== loaded.snapshot) {
+    return err(`issuemd sync --criteria-items --drop-record: --confirm needs --if-unchanged ${snap.applyToken()} (the previewed state's S-I token)\n`, 2);
+  }
+  const preview = `drop #${id}'s criteria items record (archive frame ${sha16}; the frame stays as history)\n` +
+    (row ? `after: #${id} reads its cell '${clip(row.criteria)}' as ${fallback.length} item(s)\n` : "");
+  const lines = [...loaded.lines];
+  lines.splice(line - 1, 1);
+  if (lines[line - 2]?.trim() === "" && (lines[line - 1] ?? "").trim() === "") lines.splice(line - 1, 1);
+  return {
+    change: { candidate: lines },
+    gate: { report: preview, receipt: `#${id} criteria items record dropped`, previewReceipt: `drop criteria items record for #${id}` },
     finish,
   };
 }

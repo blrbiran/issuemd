@@ -37,7 +37,7 @@ import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
-import { mergeAdvice, parseRecordPayload, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
+import { mergeBlocker, mixedRecordAdvice, parseRecordPayload, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
 import { maskRecordPointers } from "./record-pointer.js";
 export { STATUS_CLASSES };
 /** Priorities `new` accepts and `check` knows; "" means "not prioritised". */
@@ -1052,7 +1052,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
 function checkRecordFrames(
   ledger: Ledger, archive: ArchiveCheckRead, facts: CheckFrameSource | undefined,
   find: ((kind: string, key: string, sha16: string) => ReturnType<ReturnType<typeof indexFrameLookup>>) | undefined,
-  missing: string, missingFlag: Record<string, string>,
+  missing: string, missingFlag: Record<string, string>, recordCriteria?: Map<string, boolean>,
 ): void {
   const { warnings } = ledger;
   const name = archive.name ?? "the archive file";
@@ -1064,11 +1064,6 @@ function checkRecordFrames(
   for (const row of recorded) {
     const id = row.record!.id;
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });
-    // The merge reads the record, so it is advised only once the archive can be read.
-    if (mixed.has(id) && !archive.missing && find && facts) {
-      w278(`#${id} has a closed record and also close notes or pointers in 附录; an older issuemd, which cannot see records, added them, ` +
-        `and writes on #${id} refuse until they are merged; ${mergeAdvice(id, LEDGER)}`);
-    }
     if (archive.missing) { w278(`#${id}'s closed record is in ${missing}`, missingFlag); continue; }
     if (!find || !facts) { w278(`#${id}'s closed record cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const found = find("record", id, row.record!.sha16);
@@ -1077,10 +1072,20 @@ function checkRecordFrames(
     const payload = facts.load(found.frame as FrameHeader, "transient");
     const members = payload ? parseRecordPayload(payload, id) : { problem: "its payload cannot be read" };
     if ("problem" in members) { w278(`#${id}'s record frame in ${name} is not valid: ${members.problem}`); continue; }
+    recordCriteria?.set(id, members.some(({ kind }) => kind === "criteria"));
+    let whole = true;
     for (const member of members) {
       const frame = find(member.kind, member.key, member.sha16);
       if ("missing" in frame) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
       else if ("ambiguous" in frame) w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${frame.ambiguous.length} frames in ${name}`);
+      else continue;
+      whole = false;
+    }
+    // The merge reads the record, so it is advised only once the record reads
+    // whole, and only as the merge itself (run dry) would do it (#411, #414).
+    if (mixed.has(id) && whole) {
+      w278(`#${id} has a closed record and also close notes or pointers in 附录; an older issuemd, which cannot see records, or a hand edit added them, ` +
+        `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members), LEDGER)}`);
     }
   }
 }
@@ -1092,7 +1097,7 @@ function checkRecordFrames(
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, recordCriteria?: Map<string, boolean>): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1178,7 +1183,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     else if ("ambiguous" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
   }
 
-  checkRecordFrames(ledger, archive, facts, find, missing, missingFlag);
+  checkRecordFrames(ledger, archive, facts, find, missing, missingFlag, recordCriteria);
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
@@ -1405,9 +1410,18 @@ function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warning
         "(preview first, then --confirm --if-unchanged SNAPSHOT)",
     });
   }
-  // Flattened legacy cells are one upgrade task, not one finding per row:
-  // a ledger with 60 of them should say so once, not bury the rest of check.
-  const unrecorded = unrecordedSplitableCells(parsed);
+  // errors-scope: end
+}
+
+/**
+ * Flattened legacy cells are one upgrade task, not one finding per row: a
+ * ledger with 60 of them says so once, not burying the rest of check. Run
+ * after the archive check, which says whether each closed record keeps a
+ * criteria frame (#406); a record it could not read is not guessed about.
+ */
+function checkUnrecordedCells(parsed: Ledger, warnings: Diagnostic[], recordCriteria: ReadonlyMap<string, boolean>) {
+  // errors-scope: skip
+  const unrecorded = unrecordedSplitableCells(parsed, (id) => recordCriteria.get(id));
   if (unrecorded.length > 0) {
     const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
     warnings.push({ code: "W274", line: unrecorded[0]!.line,
@@ -1831,14 +1845,16 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     for (const { rows } of checkedTargets.values()) countedRows += rows ?? 0;
     if (countedRows > 0) notes.push(`the closed table is empty; export tables contain ${countedRows} rows (content not verified)`);
   }
+  const recordCriteria = new Map<string, boolean>();
   if (full) {
     // errors-scope: skip
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource || (file === "-" && hasRetirementSyntax(ledger))
-    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource)
+    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, recordCriteria)
     : undefined;
+  if (full) checkUnrecordedCells(parsed, warnings, recordCriteria);
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the

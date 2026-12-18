@@ -8,7 +8,7 @@
 import type { FrameInput } from "../archive-file.js";
 import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
-import { collapseRecord, expandRecords, mergeAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
+import { collapseRecord, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
 import { idText } from "../issue-id.js";
 import { parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
@@ -38,8 +38,9 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   // Checked after the read: the merge itself needs the record.
   const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
   if (mixed) {
-    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in 附录 that an older issuemd added; ` +
-      `${mergeAdvice(mixed, LEDGER)}; nothing written\n`, 3);
+    const blocker = mergeBlocker(loaded.lines, mixed, members.get(mixed)!, () => read);
+    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in 附录 that an older issuemd (or a hand edit) added; ` +
+      `${mixedRecordAdvice(mixed, blocker, LEDGER)}; nothing written\n`, 3);
   }
   const lines = expandRecords(loaded.lines, members);
   const text = lines.join("\n") + (loaded.doc.finalNewline ? "\n" : "");

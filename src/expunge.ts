@@ -76,7 +76,11 @@ type ExpungePlan = {
  * marker stays as it is. An id with no row that the marker names is "already
  * expunged" (exit 2).
  */
-export function planExpunge<F extends FrameIdentity>(ledger: Ledger, ids: readonly string[], archive: ExpungeArchive<F>, proveExport = false): ExpungePlan | ExpungeRefusal {
+export function planExpunge<F extends FrameIdentity>(
+  ledger: Ledger, ids: readonly string[], archive: ExpungeArchive<F>, proveExport = false,
+  /** #408: the closed records (id → sha16) the ledger was expanded from; each record frame rides in its id's export. */
+  records: ReadonlyMap<string, string> = new Map(),
+): ExpungePlan | ExpungeRefusal {
   const marker = expungedIds(ledger);
   if (marker.problems.length > 0) {
     const at = marker.problems.map(({ line }) => `L${line}`).join(", ");
@@ -183,6 +187,17 @@ export function planExpunge<F extends FrameIdentity>(ledger: Ledger, ids: readon
   }
   const proof = verifyRemovedPointers(attachmentFacts, exclusive, archive, frameProofs);
   if (proof) return { error: proof, code: 3 };
+  if (frameProofs && records.size > 0) {
+    const lookup = archive.problem ? undefined : indexFrameLookup(archive);
+    for (const [id, sha16] of records) {
+      const match = lookup?.("record", id, sha16);
+      if (!match || !("frame" in match) || (archive.physicalCount?.(match.frame) ?? 1) !== 1) {
+        return { error: `#${id}'s closed record frame (sha256 ${sha16}) cannot be verified uniquely (W278); repair it before expunging`, code: 3 };
+      }
+      const { kind, key, sha256 } = match.frame;
+      frameProofs.set(id, [...(frameProofs.get(id) ?? []), { kind, key, sha256 }]);
+    }
+  }
   const removed = exclusive.map(({ range }) => range);
   const byOwner = new Map<string, Range[]>();
   for (const { id, range } of exclusive) {

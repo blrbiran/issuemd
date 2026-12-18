@@ -149,10 +149,14 @@ export function collapseRecord(
     }
   }
   const own = archivedPointers(ledger).filter((pointer) => pointer.id === id);
-  if (own.length !== new Set(own.map(({ kind }) => kind)).size) return { skip: `#${id} has more than one pointer of a kind (W278)` };
+  // Two pointers of a kind name one frame only when they are the same
+  // pointer (Q4, #411): the copy goes with the original; others need a person.
+  const conflict = pointerConflict(id, own);
+  if (conflict) return { skip: conflict };
   const notePointers = inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id);
+  const distinct = [...new Map(own.map((pointer) => [pointer.kind, pointer])).values()];
   const members: RecordMember[] = [
-    ...own.map(({ kind, sha16 }) => ({ kind, key: id, sha16 }) as RecordMember),
+    ...distinct.map(({ kind, sha16 }) => ({ kind, key: id, sha16 }) as RecordMember),
     ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note" as const, key, sha16 })),
   ];
   if (members.length === 0) return { lines, frames, members };
@@ -195,7 +199,7 @@ function collapseProblem(before: readonly string[], beforeLedger: Ledger, after:
     const noteLines = new Set(notes.flatMap(({ line }) => [line, line - 1]));
     const pointerLines = new Set(archivedPointers(ledger).filter((pointer) => pointer.id === id).map(({ line }) => line));
     const rest = lines.filter((text, index) => text.trim() !== "" && !noteLines.has(index + 1) && !pointerLines.has(index + 1));
-    return { keys: [...pointers, ...notes.map(({ key, sha16 }) => `close-note:${key}:${sha16}`)].sort(), rest };
+    return { keys: [...new Set([...pointers, ...notes.map(({ key, sha16 }) => `close-note:${key}:${sha16}`)])].sort(), rest };
   };
   const was = own(before, beforeLedger);
   const now = own(expanded);
@@ -272,6 +276,37 @@ export function recordsWithLegacyAttachments(ledger: Ledger): string[] {
 export const mergeAdvice = (id: string, ledgerArgument: string) =>
   `merge them into one record: issuemd compact ${ledgerArgument} --closed-records --ids ${id} --dry-run`;
 
+/**
+ * Why `compact --closed-records` cannot merge recorded `id` with the
+ * attachments an older writer left in 附录, or undefined when it would: the
+ * merge itself, run dry, so the advice and the command never disagree (#411, #414).
+ */
+export function mergeBlocker(source: readonly string[], id: string, members: readonly RecordMember[], archive?: () => ArchiveRead | undefined): string | undefined {
+  const merged = mergeRecord(source, id, members, "2000-01-01", "issuemd compact --closed-records", archive);
+  return "skip" in merged ? merged.skip : undefined;
+}
+
+/** What to say about mixed `id`: the merge command when it would succeed, otherwise what stands in its way. */
+export const mixedRecordAdvice = (id: string, blocker: string | undefined, ledgerArgument: string) =>
+  blocker === undefined
+    ? mergeAdvice(id, ledgerArgument)
+    : `compact --closed-records cannot merge them until this is fixed by hand: ${blocker}`;
+
+/** Two pointers of one kind for `id` that name different frames, said with their lines and sha256. */
+function pointerConflict(id: string, pointers: readonly { kind: string; sha16: string; line: number }[], recorded: readonly RecordMember[] = []): string | undefined {
+  for (const kind of new Set(pointers.map((pointer) => pointer.kind))) {
+    const named = [
+      ...recorded.filter((member) => member.kind === kind).map(({ sha16 }) => ({ sha16, where: "the record" })),
+      ...pointers.filter((pointer) => pointer.kind === kind).map(({ sha16, line }) => ({ sha16, where: `L${line}` })),
+    ];
+    if (new Set(named.map(({ sha16 }) => sha16)).size > 1) {
+      return `#${id} has ${named.length} ${kind} pointers naming different frames (${named.map(({ sha16, where }) => `${where} sha256 ${sha16}`).join(", ")}); ` +
+        `keep the one whose frame is right and delete the other pointer line in 附录`;
+    }
+  }
+  return undefined;
+}
+
 export type Renumbered = { id: string; from: string; to: string };
 
 /**
@@ -321,6 +356,9 @@ function renumberLaterNotes(source: readonly string[], id: string, members: read
 export function mergeRecord(
   source: readonly string[], id: string, members: readonly RecordMember[], date: string, verb: string, archive?: () => ArchiveRead | undefined,
 ): (Collapsed & { renumbered: Renumbered[] }) | { skip: string } {
+  // Said against the file's own lines, before the record is expanded among them.
+  const conflict = pointerConflict(id, archivedPointers(parse(source)).filter((pointer) => pointer.id === id), members);
+  if (conflict) return { skip: conflict };
   const renumbered = renumberLaterNotes(source, id, members);
   if ("skip" in renumbered) return renumbered;
   const collapsed = collapseRecord(expandRecords(renumbered.lines, new Map([[id, members]])), id, date, verb, archive);
@@ -329,7 +367,7 @@ export function mergeRecord(
 }
 
 /** Each recorded closed row's members, read from the archive; rows whose record cannot be read are left out (check reports them). */
-export function recordMembers(ledger: Ledger, read: ArchiveRead | undefined, ids?: ReadonlySet<string>): Map<string, RecordMember[]> {
+export function recordMembers(ledger: Ledger, read: Pick<ArchiveRead, "parsed" | "problem"> | undefined, ids?: ReadonlySet<string>): Map<string, RecordMember[]> {
   const out = new Map<string, RecordMember[]>();
   if (!read?.parsed || read.problem) return out;
   for (const row of ledger.rows.closed) {
@@ -341,6 +379,13 @@ export function recordMembers(ledger: Ledger, read: ArchiveRead | undefined, ids
     if (!("problem" in members)) out.set(record.id, members);
   }
   return out;
+}
+
+/** Whether each recorded row's record keeps a criteria frame (`undefined`: its record could not be read). */
+export function recordCriteria(ledger: Ledger, read: Pick<ArchiveRead, "parsed" | "problem"> | undefined): (id: string) => boolean | undefined {
+  if (!hasRecords(ledger)) return () => undefined;
+  const members = recordMembers(ledger, read);
+  return (id) => members.get(id)?.some(({ kind }) => kind === "criteria");
 }
 
 /** Whether any closed row carries a record pointer (cheap: the parse already split them). */

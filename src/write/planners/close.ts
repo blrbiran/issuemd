@@ -85,6 +85,8 @@ type CloseInput = {
   supersedes: string | undefined;
   /** `criteria` on a closed issue: the list items `cellCriteria` joins with ；, recorded as its item boundaries. */
   cellItems?: string[];
+  /** The command the user ran, for its messages (`criteria` reuses this planner; #412). */
+  verb?: string;
 };
 
 /**
@@ -233,9 +235,9 @@ function planClosedIssue(snap: WriteSnapshot, input: CloseInput, found: FoundRow
   const { idText, note } = input;
   // #385: a recorded row plans on its legacy form and collapses again; a legacy row stays legacy (migration converts it).
   const recorded = found.row.record ? [idText] : [];
-  return planOnLegacyForm(snap, "issuemd close", recorded, recorded, (legacy) => {
+  return planOnLegacyForm(snap, input.verb ?? "issuemd close", recorded, recorded, (legacy) => {
     const row = findRow(legacy.source.ledger, idText);
-    if (!row) return missingIssue("close", idText);
+    if (!row) return missingIssue(input.verb === "issuemd criteria" ? "criteria" : "close", idText);
     return note ? planClosedNote(legacy, { ...input, note }, row, closeDate) : planClosedRow(legacy, input, row);
   });
 }
@@ -249,7 +251,7 @@ export function planClosedCriteria(snap: WriteSnapshot, idText: string, items: s
   const found = findRow(snap.source.ledger, idText);
   if (!found) return missingIssue("criteria", idText);
   const dates = snap.dates();
-  return planClosedIssue(snap, { idText, v: (replaceArchived ? { "replace-archived-criteria": true } : {}) as Values, note: undefined, cellCriteria: items.join("；"), criteriaFileLines: undefined, supersedes: undefined, cellItems: items },
+  return planClosedIssue(snap, { idText, v: (replaceArchived ? { "replace-archived-criteria": true } : {}) as Values, note: undefined, cellCriteria: items.join("；"), criteriaFileLines: undefined, supersedes: undefined, cellItems: items, verb: "issuemd criteria" },
     found, dates.given ?? dates.today);
 }
 
@@ -363,6 +365,7 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
 function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow): WritePlan | CliResult {
   const { loaded, ledger } = snap.source;
   const { idText, v, cellCriteria } = input;
+  const verb = input.verb ?? "issuemd close";
   // A retried close must be a no-op when it asks for the state the row is
   // already in (dogfood #156). Check that before the "only --criteria"
   // guard, or the retry path depended on whether --status was passed.
@@ -394,12 +397,12 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
     // backup frame exists (spec §4 B2); a pointer to a frame that is gone
     // is the W278 failure, not a no-op.
     if (own.length > 1) {
-      return err(`issuemd close: #${idText} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep one by hand (W278)\n`, 3);
+      return err(`${verb}: #${idText} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); keep one by hand (W278)\n`, 3);
     }
     if (own.length === 1) {
       const frame = snap.archive().readArchivedFrame("body", idText, own[0]!.sha16);
       if ("problem" in frame) {
-        return err(`issuemd close: #${idText} is closed, but its backed-up body cannot be found: ${frame.problem} (W278); restore the archive file (for example from git)\n`, 3);
+        return err(`${verb}: #${idText} is closed, but its backed-up body cannot be found: ${frame.problem} (W278); restore the archive file (for example from git)\n`, 3);
       }
     }
     // Keep the lossy-input notice on the retry too: a caller that only sees
@@ -411,13 +414,13 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
       ...(note === "" ? {} : { finish: (result: CliResult) => ({ ...result, stderr: note + result.stderr }) }),
     };
   }
-  if (cellCriteria == null) return err(`issuemd close: #${idText} is already closed\n`, 2);
+  if (cellCriteria == null) return err(`${verb}: #${idText} is already closed\n`, 2);
   if (v.status != null || v["keep-body"] || v["criteria-from-body"] || v["no-criteria"]) {
-    return err("issuemd close: on an already closed issue, only --criteria may update the recorded criteria\n", 2);
+    return err(`${verb}: on an already closed issue, only --criteria may update the recorded criteria\n`, 2);
   }
   const criteria = requested!;
   if (unescapeCell(escapeCell(criteria)) !== criteria) {
-    return err("issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n", 2);
+    return err(`${verb}: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n`, 2);
   }
   if (criteria === found.row.criteria) return { change: { candidate: loaded.lines }, gate: {} };
   // A correction invalidates the item record it used to match. Deleting it
@@ -444,7 +447,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   if (moved && !v["replace-archived-criteria"]) {
     const quoted = LEDGER;
     return err(
-      `issuemd close: #${idText}'s criteria are in the archive file (pointer L${pointer.line}, frame ${pointer.sha16}); ` +
+      `${verb}: #${idText}'s criteria are in the archive file (pointer L${pointer.line}, frame ${pointer.sha16}); ` +
         "rewriting the cell would drop the pointer and leave the frame an orphan. Nothing written. " +
         `Read the archived text with 'issuemd show ${quoted} ${idText} --archived'; 'issuemd reopen ${quoted} ${idText}' puts it back into the body. ` +
         "To replace the cell anyway, add --replace-archived-criteria (the frame stays; check reports it as W279)\n",
@@ -465,7 +468,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
     if (exact && "code" in exact) return exact;
     items = listed ?? exact ?? (inferred.length > 1 ? inferred : [decoded]);
     const problem = criteriaItemsRecordProblem(items);
-    if (problem) return err(`issuemd close: #${idText} cannot record its criteria items: ${problem}; nothing written\n`, 3);
+    if (problem) return err(`${verb}: #${idText} cannot record its criteria items: ${problem}; nothing written\n`, 3);
     const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items, explicitOverride);
     const withFrame = insertCloseFrames(ledger, lines, loaded.doc.finalNewline, idText, frame);
     if ("code" in withFrame) return withFrame;
@@ -482,12 +485,12 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
       receipt: `#${idText} criteria`,
       ...(confirmedItems ? { validateCandidate: (candidate: typeof ledger) =>
         criteriaRecordLanded(candidate, idText, decoded, confirmedItems, ledger) ? undefined
-          : err(`issuemd close: #${idText}'s criteria correction did not preserve the records; nothing written\n`, 3) } : {}),
+          : err(`${verb}: #${idText}'s criteria correction did not preserve the records; nothing written\n`, 3) } : {}),
     },
     // #308: the new cell came from the command line, so a bare snapshot (which
     // binds only the ledger's bytes) cannot prove it was the reviewed text.
     requiresFullToken:
-      `issuemd close: #${idText}: this close replaces the recorded criteria cell; ` +
+      `${verb}: #${idText}: this close replaces the recorded criteria cell; ` +
       "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n",
   };
 }

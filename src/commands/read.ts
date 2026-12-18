@@ -64,7 +64,8 @@ import {
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
 import { archivedCitations, findColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
-import { expandRecords, hasRecords, mergeAdvice, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
+import { expandRecords, hasRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
+import { inventoryCloseNotes } from "../close-notes.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
 
@@ -601,12 +602,17 @@ function cmdCounts(rest: string[], v: Values): CliResult {
  * expanded into 附录 pointers in memory, so every reader below stays as it is.
  * The bytes (and the snapshot) remain the file's.
  */
-function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, string>, mixed?: Set<string>): LedgerDocument {
+function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, string>, mixed?: Map<string, string | undefined>): LedgerDocument {
   if (file === "-" || !hasRecords(document.parsed())) return document;
   const ledger = document.parsed();
-  if (mixed) for (const id of recordsWithLegacyAttachments(ledger)) mixed.add(id);
   const read = archiveForCheck(file, false);
   const members = recordMembers(ledger, read);
+  if (mixed) {
+    for (const id of recordsWithLegacyAttachments(ledger)) {
+      const own = members.get(id);
+      if (own) mixed.set(id, mergeBlocker(ledger.lines, id, own, () => read));
+    }
+  }
   // A record that cannot be read is never shown as an empty history.
   for (const row of ledger.rows.closed) {
     if (!row.record || members.has(row.record.id)) continue;
@@ -624,25 +630,31 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
  */
 function cmdShow(rest: string[], v: Values): CliResult {
   const unreadable = new Map<string, string>();
-  const mixedRecords = new Set<string>();
-  const result = showIssue(rest, v, unreadable, mixedRecords);
+  const mixedRecords = new Map<string, string | undefined>();
+  const notesHidden = new Set<string>();
+  const result = showIssue(rest, v, unreadable, mixedRecords, notesHidden);
   const id = rest[1];
   const why = id === undefined ? undefined : unreadable.get(id);
   const mixed = id !== undefined && why === undefined && mixedRecords.has(id);
   if ((why === undefined && !mixed) || result.code !== 0) return result;
+  // #410: the notes are hidden only when their keys collide; otherwise they
+  // are all shown and only writes wait for the merge.
+  const hidden = id !== undefined && notesHidden.has(id);
   const warning = why !== undefined
     ? `warning: #${id}'s closed record cannot be read (W278): ${why}; its body backup, criteria record and close notes are unavailable — restore the archive file (for example from git)\n`
-    : `warning: #${id} has a closed record and also close notes or pointers in 附录 that an older issuemd added (W278); its close notes are not shown until they are merged — ${mergeAdvice(id, LEDGER)}\n`;
+    : `warning: #${id} has a closed record and also close notes or pointers in 附录 that an older issuemd (or a hand edit) added (W278); ` +
+      `${hidden ? "some of its close notes are not shown until they are merged" : "writes on it refuse until they are merged"} — ${mixedRecordAdvice(id!, mixedRecords.get(id!), LEDGER)}\n`;
   if (!v.json) return { ...result, stderr: warning + result.stderr };
   try {
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
-    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, closeNotesComplete: false, ...(why !== undefined ? { recordUnavailable: why } : { recordNeedsMerge: true }) }, "pretty") };
+    const complete = why === undefined && !hidden ? {} : { closeNotesComplete: false };
+    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, ...complete, ...(why !== undefined ? { recordUnavailable: why } : { recordNeedsMerge: true }) }, "pretty") };
   } catch {
     return { ...result, stderr: warning + result.stderr };
   }
 }
 
-function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, mixed: Set<string>): CliResult {
+function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, mixed: Map<string, string | undefined>, notesHidden: Set<string>): CliResult {
   const file = rest[0];
   const id = rest[1];
   if (file == null || id == null || rest.length !== 2) {
@@ -666,6 +678,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
   if ("code" in opened) return opened;
   const loaded = withRecordsExpanded(opened, file, unreadable, mixed);
   const ledger = loaded.parsed();
+  if (mixed.has(id) && inventoryCloseNotes(ledger).problems.some((problem) => problem.id === id)) notesHidden.add(id);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const { archiveFile, readSource } = issueArchiveRead(file, ledger);

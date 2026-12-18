@@ -1553,6 +1553,10 @@ export function closeNoteMoveProblem(original: string[], candidate: string[], fr
       if (line.trim() === "" && (out.at(-1) ?? "x").trim() === "") return;
       out.push(line);
     });
+    // A frame removed at the end of the file takes its separating blank
+    // with it (#410): blank runs at the edges are not text.
+    while (out.length > 0 && out.at(-1)!.trim() === "") out.pop();
+    while (out.length > 0 && out[0]!.trim() === "") out.shift();
     return out;
   };
   const left = rest(before, old);

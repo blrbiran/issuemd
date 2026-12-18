@@ -17,14 +17,24 @@ import { MAX_EXPORT_BYTES, type ExportChunkProof } from "../../expunge-proof.js"
 import { expungeConservationProblem, planExpunge, guardPublishedExpungeTarget, removedAttachmentLine, targetTailDiff, type Attachment, type PreparedTarget } from "../../expunge.js";
 import { expungeOperationDestination, sameExpungePlace } from "../../expunge-destination.js";
 import { planOnLegacyForm } from "../record-source.js";
+import { singleRecordRow } from "../../closed-record.js";
 
-type ExpungeInput = { ids: readonly string[]; to: string; json: boolean };
+type ExpungeInput = { ids: readonly string[]; to: string; json: boolean; records?: ReadonlyMap<string, string> };
 
 const verb = "issuemd expunge";
 
-/** Expunge plans on the legacy form of closed records (#385): the export carries the members; the record frame stays as history of an expunged owner. */
-export const planExpungeRows: Planner<ExpungeInput> = (snap, input) =>
-  planOnLegacyForm(snap, verb, input.ids, [], (legacy) => planExpungeLegacy(legacy, input));
+/**
+ * Expunge plans on the legacy form of closed records (#385): the export
+ * carries the members and the record frame itself (#408); the archive keeps
+ * the frames as history of an expunged owner.
+ */
+export const planExpungeRows: Planner<ExpungeInput> = (snap, input) => {
+  const wanted = new Set(input.ids);
+  const records = new Map(snap.source.ledger.rows.closed
+    .filter((row) => row.record && singleRecordRow(row) && wanted.has(row.record.id))
+    .map((row) => [row.record!.id, row.record!.sha16] as const));
+  return planOnLegacyForm(snap, verb, input.ids, [], (legacy) => planExpungeLegacy(legacy, { ...input, records }));
+};
 
 const planExpungeLegacy: Planner<ExpungeInput> = (snap, input) => {
   const { loaded } = snap.source;
@@ -55,11 +65,11 @@ const planExpungeLegacy: Planner<ExpungeInput> = (snap, input) => {
   return err(`${verb}: ${scan.problem ?? "cannot inspect the source archive"}; nothing written\n`, 3);
 };
 
-function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeInput, archive: ExpungeArchive<FrameMeta>, facts?: ArchivePhysicalFacts): WritePlan | CliResult {
+function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json, records }: ExpungeInput, archive: ExpungeArchive<FrameMeta>, facts?: ArchivePhysicalFacts): WritePlan | CliResult {
   const { file, context } = snap;
   const dry = snap.dryRun;
   const { loaded, ledger } = snap.source;
-  const plan = planExpunge(ledger, ids, archive, true);
+  const plan = planExpunge(ledger, ids, archive, true, records);
   if ("error" in plan) {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
       expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);

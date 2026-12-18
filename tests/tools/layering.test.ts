@@ -88,9 +88,10 @@ test("no write family module grows past its ceiling", () => {
     // Ledger-argument placeholder: executor.ts gained the guard that no LEDGER reaches a file (+11), cli-commit.ts its import (+1).
     "write/executor.ts": 595, "cli-commit.ts": 809,
     // Round 73 fix wave: the planner family modules and the snapshot (measured + ~10%).
-    "write/planners/adopt.ts": 182, "write/planners/body.ts": 1271, "write/planners/close.ts": 947,
+    "write/planners/adopt.ts": 182, "write/planners/body.ts": 1271, "write/planners/close.ts": 955,
     "write/planners/compact.ts": 196, "write/planners/criteria.ts": 224, "write/planners/issue.ts": 740,
-    "write/planners/maintenance.ts": 235, "write/planners/sync.ts": 680, "write/planners/sync-criteria-items.ts": 235,
+    "write/planners/maintenance.ts": 235, "write/planners/sync.ts": 680, "write/planners/sync-criteria-items.ts": 280,
+    // #406/#412 (2026-12-18): close.ts takes the caller's verb (+3); sync-criteria-items plans recorded rows on the legacy form and drops a framed items record (+40).
     // The closed-issue catalog write guard left the snapshot (-3).
     "write/snapshot.ts": 387,
   };

@@ -247,19 +247,38 @@ export function archivedCriteriaPointers(ledger: ReturnType<typeof parseLedger>)
   return out;
 }
 
-/** Closed cells that look like they were split and have no record yet. */
-export function unrecordedSplitableCells(ledger: ReturnType<typeof parseLedger>): { id: string; line: number }[] {
+/**
+ * Whether a closed record (#385) keeps a criteria frame for an id: `true`
+ * or `false` when its record was read, `undefined` when it could not be
+ * (no archive at hand, or W278 says why).
+ */
+export type RecordCriteria = (id: string) => boolean | undefined;
+
+/**
+ * Closed cells that look like they were split and have no record yet. A
+ * cell whose items or text sit in a criteria frame is recorded: a 附录
+ * criteria pointer (a moved cell, or a kept cell whose frame files the items
+ * record), or a closed record with a criteria member (#406). A record that
+ * could not be read is not guessed about.
+ */
+export function unrecordedSplitableCells(ledger: ReturnType<typeof parseLedger>, recordCriteria?: RecordCriteria): { id: string; line: number }[] {
   const recorded = new Set(inventoryCriteriaItemsRecords(ledger).records.map((record) => record.id));
-  // A moved cell is a short summary; its items live in the frame (§6.3).
-  const moved = archivedCriteriaPointers(ledger);
+  const framed = criteriaPointerIds(ledger);
   const out: { id: string; line: number }[] = [];
   for (const row of ledger.rows.closed) {
     if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
     const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
-    if (recorded.has(id) || moved.has(id)) continue;
+    if (recorded.has(id) || framed.has(id)) continue;
+    if (row.record && recordCriteria?.(id) !== false) continue;
     if (criteriaItemsFromCell(row.criteria).items.length > 1) out.push({ id, line: row.line });
   }
   return out;
+}
+
+/** Ids with a `kind=criteria` pointer in 附录, whatever their cell says. */
+export function criteriaPointerIds(ledger: ReturnType<typeof parseLedger>): Set<string> {
+  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=criteria "))) return new Set();
+  return new Set(archivedPointers(ledger).filter((pointer) => pointer.kind === "criteria").map(({ id }) => id));
 }
 
 /** Fingerprint of the exact cell text a record describes. */
