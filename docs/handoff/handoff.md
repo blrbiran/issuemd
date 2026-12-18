@@ -16,7 +16,7 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-19 第五轮：#401 的标题部分按「统一标题模型」做完——只有代码围栏能遮住标题，所有视图共用一个标题来源（`scanHeadings`，与整本台账同一条列表感知的围栏规则）；渲染与 issuemd 读法不一致时由 W292（raw HTML，新）/W262（注释，点名被遮标题）报告。黄金审计/重录收进 `scripts/golden.mjs`（`audit`、`record --rebless-retired`）。外部 PR #1 以合并提交合入（推送后 GitHub 自动标 Merged）。main 已推送；全局 `issuemd`（node 24 下 npm link 到本仓库 `dist/`）已按当前 main 重建。
+`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-19 第五轮：#401 的标题部分按「统一标题模型」做完——只有代码围栏能遮住标题，所有视图共用一个标题来源（`scanHeadings`，与整本台账同一条列表感知的围栏规则）；渲染与 issuemd 读法不一致时由 W292（raw HTML，新）/W262（注释，点名被遮标题）报告。黄金审计/重录收进 `scripts/golden.mjs`（`audit`、`record --rebless-retired`）。外部 PR #1 以合并提交合入，GitHub 已标为 Merged，无需再关。main 已推送；全局 `issuemd`（node 24 下 npm link 到本仓库 `dist/`）已按当前 main 重建。
 
 ## 等人的事（当前）
 
@@ -24,7 +24,6 @@
 2. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机两份 dogfood 台账都没有伴档，只做过无伴档的收拢自证（history 第三批有数字），真正的预演只能测试者跑；通过后才谈发版。
 3. 发 npm 版：owner 说「还要等等」。发版说明要写 Node 22 下限、写入门禁、「目标不存在」统一 exit 1、诊断消息不再带自身行号、正文 raw HTML 的新读法、标题模型（只有 fence 遮标题、W292、adopt 遇遮住结构的块拒绝）。
 4. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
-5. PR #1：已在本轮推送中合入（合并提交保留原作者提交），GitHub 应已自动标为 Merged；若仍是 Open，由 owner 手动关闭。
 
 ## 权威资料在哪
 
