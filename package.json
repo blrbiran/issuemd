@@ -42,7 +42,7 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
@@ -55,8 +55,8 @@
   },
   "devDependencies": {
     "@types/bun": "1.3.14",
-    "@types/node": "20.19.43",
-    "esbuild": "0.25.12",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3"
   }
 }

@@ -7,6 +7,8 @@
 #            WIN32.golden), the win32-simulated suite, growth gate;
 #   windows  every push/PR: typecheck and the full suite, blocking (green
 #            since round 74);
+#   node-min every push/PR: the golden corpus on Node 22, the oldest version
+#            package.json `engines` promises;
 #   nightly  scheduled: the mutation check (the oracle for every retired
 #            test) and the growth gate with more rounds;
 #   release  manual: the offline pack, its TypeScript consumer, and the
@@ -86,6 +88,21 @@ jobs:
       - run: npm test
         env:
           TZ: UTC
+
+  # The bundle targets the oldest Node in `engines`; replay the golden corpus
+  # (the bundled CLI only, so no Bun) on that major to keep the promise true.
+  node-min:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/build.mjs --out .dist-test
+      - run: npm run golden
 
   # Exercise current retirement candidates, not the already-retired tests.
   # Each mutant starts from this checkout, so no frozen build is needed.

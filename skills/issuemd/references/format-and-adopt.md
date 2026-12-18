@@ -6,7 +6,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 
 If it is missing:
 
-- `npm install -g @blrbiran/issuemd` (Node.js 20+).
+- `npm install -g @blrbiran/issuemd` (Node.js 22+; release 0.1.0 runs on 20+).
 - **Inside an issuemd checkout**: `npm ci && npm run build && npm link` (or run `node dist/bin/issuemd.js` directly).
 
 If neither works, fall back to `lilmd` + a manual consistency pass, and say so once. Don't burn turns reinstalling.
