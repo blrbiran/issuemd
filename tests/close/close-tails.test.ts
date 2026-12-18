@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites, pinnedDate, printedToken as gateOf } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -130,7 +131,7 @@ test.skipIf(!archiveWrites)("new --id: an OPEN row's archived frame cites the id
   const refused = await run(["new", f.path, "--title", "占号", "--id", "485"]);
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("archived evidence frame 1");
-  expect(refused.stderr).toContain(`issuemd body '${f.path}' 1 --from-archive --dry-run (then --if-unchanged S)`);
+  expect(refused.stderr).toContain(`issuemd body ${ledgerArgument(f.path)} 1 --from-archive --dry-run (then --if-unchanged S)`);
 });
 
 test.skipIf(!archiveWrites)("new --id: a CLOSED owner keeps the original wording", async () => {

@@ -8,6 +8,7 @@ import { err, missingIssue, type CliResult } from "../cli-result.js";
 import { countSuffix, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
+import { LEDGER } from "../cli-text.js";
 
 /** The title both single and batch intake render in the row and heading. */
 export const normalizeNewTitle = (title: string) => unescapeCell(title.trim().replace(/\s+/g, " "));
@@ -24,7 +25,7 @@ export function perIdRefusal(verb: string, idText: string, found: NonNullable<Re
   if (!found.inRange && found.row.ids.length === 1) return null;
   const ids = found.row.ids.map(spanText).join(", ");
   const what = found.row.ids.length > 1 ? `shares a row with other ids (${ids})` : `is inside the range ${ids}`;
-  return err(`issuemd ${verb}: #${idText} ${what}; split the row first: issuemd split FILE ${idText}\n`, 2);
+  return err(`issuemd ${verb}: #${idText} ${what}; split the row first: issuemd split ${LEDGER} ${idText}\n`, 2);
 }
 
 export function titleProblem(title: string): string | null {

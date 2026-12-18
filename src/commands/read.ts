@@ -35,7 +35,7 @@ import {
   archiveForCheck, archiveNameHint, archiveReadThrew, bodyContentEnd, expungedRefusal, isExpunged, ledgerFilePath,
   isFindPattern, loadFile, nearestMatch, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
 } from "../cli-shared.js";
-import { shellQuote } from "../cli-text.js";
+import { LEDGER } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
 import { reliedPointers } from "../archive-edit-plans.js";
 import { resolveLiveSections, sectionClaimInventory } from "../section-claims.js";
@@ -273,7 +273,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       lines.push(compaction.blocked
         ? `${held}, but ${compaction.probeDenied ? "write access could not be verified" : "archive writes are blocked"}: ${compaction.blocked}`
         // Stdin has no file to move rounds into: no command to suggest.
-        : file === "-" ? held : `${held} — issuemd body ${shellQuote(file)} --all-open --to-archive --keep-latest 1 --dry-run`);
+        : file === "-" ? held : `${held} — issuemd body ${LEDGER} --all-open --to-archive --keep-latest 1 --dry-run`);
     }
     // Round 41 B2: a big ledger mostly made of open bodies says where the bytes are.
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
@@ -288,7 +288,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
         lines.push(`${head}; archive writes are blocked (${blocked.reason}), so closing issues will not shrink it`);
       } else {
         const name = archiveNameHint(file);
-        lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${shellQuote(file)} ID --dry-run)`}`);
+        lines.push(`${head}; closing a finished issue moves its body to ${name}${file === "-" ? "" : ` (issuemd close ${LEDGER} ID --dry-run)`}`);
       }
     }
     lines.push(
@@ -594,12 +594,12 @@ function cmdList(rest: string[], v: Values): CliResult {
       if (!issue.criteriaUnavailable || unavailable.has(issue.id)) continue;
       unavailable.add(issue.id);
       cutNote += `warning: #${issue.id}'s criteria were moved to the archive file but cannot be read: ${issue.criteriaUnavailable}; ` +
-        `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`;
+        `criteriaItems is empty (see W278 in: issuemd check ${LEDGER})\n`;
     }
   }
   const dependencies = v.relations ? relationView(ledger) : undefined;
   const brokenGraph = dependencies?.problems.find(({ cause }) => cause === "format" || cause === "cycle");
-  if (brokenGraph) return err(`issuemd list: E135 at L${brokenGraph.line}: ${brokenGraph.message}; see 'issuemd check FILE'\n`, 3);
+  if (brokenGraph) return err(`issuemd list: E135 at L${brokenGraph.line}: ${brokenGraph.message}; see 'issuemd check ${LEDGER}'\n`, 3);
   if (v.json) {
     const selected = dependencies ? new Set(rows) : undefined;
     const unreadableRows = ledger.unreadable
@@ -765,7 +765,7 @@ function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values,
   // criteriaItems empty; say why instead of letting [] look like "no criteria".
   const criteriaNote = view.criteriaUnavailable
     ? `warning: #${view.id}'s criteria were moved to the archive file but cannot be read: ${view.criteriaUnavailable}; ` +
-      `criteriaItems is empty (see W278 in: issuemd check ${shellQuote(file)})\n`
+      `criteriaItems is empty (see W278 in: issuemd check ${LEDGER})\n`
     : "";
   // Round 41 E3: what sync --archive-lost recorded as lost for this id, verbatim.
   const lostNote = lostRecordsFor(ledger, view.id).map(({ line, text }) => `note: L${line} ${text}\n`).join("");
@@ -820,7 +820,7 @@ function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values,
       const archive = archiveFile.archive();
       const expanded = expandEvidence(ledger, archive, view.body.id);
       if ("problem" in expanded) {
-        return withNote(err(`issuemd show: ${expanded.problem}; see W278 in: issuemd check ${shellQuote(file)}\n`, 3));
+        return withNote(err(`issuemd show: ${expanded.problem}; see W278 in: issuemd check ${LEDGER}\n`, 3));
       }
       openLines = expanded.lines;
       evidenceNote = expanded.sources.map(({ pointerLine, frameLine }) => `note: L${pointerLine} expanded from ${archive!.name} frame L${frameLine}\n`).join("");
@@ -890,7 +890,7 @@ function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values,
       // with a suggestion only point at the full list (round 38 #199).
       const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
       const knownNote = !known.length ? ""
-        : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${shellQuote(file)} ${view.id} --json\n`
+        : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${LEDGER} ${view.id} --json\n`
         : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
       return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
@@ -906,7 +906,7 @@ function showLoaded(loaded: LedgerDocument, file: string, id: string, v: Values,
     const duplicateNote = copies.length > 1
       ? occurrence != null
         ? `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing occurrence ${occurrence} (L${found.line + lineOffset})\n`
-        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(file, view.id, wantedLabel)}\n`
+        : `note: **${wantedLabel}** occurs ${copies.length} times in #${view.id} (L${copies.join(", L")}); showing the first (L${found.line + lineOffset}). Pick another with --occurrence N, or ${renameCopyHint(view.id, wantedLabel)}\n`
       : "";
     // A stamped sentence label is a review head, not a sentence (round 39 #155).
     const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
@@ -1093,7 +1093,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
     unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string; probeDenied?: string;
   } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
-  const all = planAllOpenEvidence(ledger, file, 1, [], [], () => archiveForReservations(file).archive?.frames ?? []);
+  const all = planAllOpenEvidence(ledger, 1, [], [], () => archiveForReservations(file).archive?.frames ?? []);
   if ("error" in all) return report;
   for (const plan of all.plans) {
     if (plan.unordered) {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { serializeCloseNote } from "../../src/close-notes.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 40 C Task 6 (spec §6, §11 S4; dogfood #247): text in 附录 that follows
 // a managed block and sits under no heading belongs to no block (W284).
@@ -129,7 +130,7 @@ test("text after a close-note frame is one W284 with its range and bytes; --stri
   expect(found[0]!.line).toBe(f.endLine + 1);
   expect(found[0]!.message).toBe(
     `L${f.endLine + 1}–L${f.endLine + 3}: 3 line(s) (3 with text), ${bytes(text)} bytes after the close note #1.1 belong to no block; ` +
-    `preview safe repairs with issuemd sync '${f.path}' --appendix-strays --dry-run; ambiguous ranges stay untouched`);
+    `preview safe repairs with issuemd sync ${ledgerArgument(f.path)} --appendix-strays --dry-run; ambiguous ranges stay untouched`);
   expect(code).toBe(0);
   const strict = await run(["check", f.path, "--strict"]);
   expect(strict.code).toBe(3);

@@ -25,6 +25,7 @@ import { archiveWritesSupported } from "../archive-file.js";
 import { findRow } from "../ledger-read.js";
 import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
 import { needsFullToken, needsPreview, planBound } from "../write/text.js";
+import { LEDGER } from "../cli-text.js";
 
 function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   const input = closeBatchInput(context, rest, v);
@@ -202,7 +203,7 @@ function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): C
       planToken: {
         compute: (snap, candidate) => criteriaManifestTokenOf(snap, manifest, plan, candidate),
         ...(plan != null ? { given: plan } : {}),
-        stale: `${verb}: the ledger or the manifest changed since the preview ${planBound(file)}\n`,
+        stale: `${verb}: the ledger or the manifest changed since the preview ${planBound()}\n`,
         gatesApply: true,
       },
     }, planCloseCriteriaManifest, input);
@@ -222,7 +223,7 @@ function closeNotesToArchive(context: RunContext, rest: string[], v: Values): Cl
     "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan",
   ] as const).filter((name) => v[name] != null && v[name] !== false).map((name) => `--${name}`);
   if (mixed.length > 0) return err(`${verb} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
-  if (rest.length > 2) return err(`${verb} takes one ID; for every id use: issuemd compact FILE --close-notes keep-latest=N\n`, 2);
+  if (rest.length > 2) return err(`${verb} takes one ID; for every id use: issuemd compact ${LEDGER} --close-notes keep-latest=N\n`, 2);
   const file = rest[0];
   const idArg = rest[1];
   if (file == null || idArg == null) return err(`usage: ${COMMANDS.close.usage}\n`, 2);

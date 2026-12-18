@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
 
 const dir = tempDir("issuemd-r42-budget-");
@@ -9,8 +10,8 @@ const criteria = "**验收判据**：重启后保持上次宽度。";
 const largeRound = `**第一轮复核（2026-11-01）**：${"字".repeat(300)}`;
 const newRound = "**第二轮复核（2026-11-02）**：新证据。";
 const argvArchive = ["--to-archive", "--keep-latest", "1"];
-const archiveHint = (file: string) => `move older rounds out with: issuemd body '${file}' 2 ${argvArchive.join(" ")} --dry-run`;
-const trimHint = (file: string, id: string) => `review a trimmed copy with: issuemd body '${file}' ${id} --body-file REVIEWED.md --dry-run`;
+const archiveHint = (file: string) => `move older rounds out with: issuemd body ${ledgerArgument(file)} 2 ${argvArchive.join(" ")} --dry-run`;
+const trimHint = (file: string, id: string) => `review a trimmed copy with: issuemd body ${ledgerArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
 
 function write(name: string, text: string) {
   const file = join(dir, `${name}.md`);
@@ -161,7 +162,7 @@ test.skipIf(!archiveWrites)("check bounds the number of archive proofs for ledge
   const oversized = warnings.filter(({ code }: { code: string }) => code === "W201");
   expect(oversized.map(({ id }: { id: string }) => id)).toEqual(ids.map(String));
   for (const { id, message } of oversized.slice(0, 3)) {
-    expect(message).toContain(`issuemd body '${file}' ${id} ${argvArchive.join(" ")} --dry-run`);
+    expect(message).toContain(`issuemd body ${ledgerArgument(file)} ${id} ${argvArchive.join(" ")} --dry-run`);
     expect(message).not.toContain(trimHint(file, id));
   }
   for (const { id, message } of oversized.slice(3)) {

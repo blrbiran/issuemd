@@ -1,4 +1,4 @@
-import { legacyDiagnosticText, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
+import { legacyDiagnosticText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
 // Round 75 (spec §5 W1, §10 I1/I2): the diagnostic contract of `check`.
 //
 // The frozen round-75 base build is the oracle. Every later slice rewrites
@@ -17,6 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkLedgerWithIndex } from "../../src/ledger-check.js";
+import { renderLedgerArgument } from "../../src/cli-text.js";
 import { MISSING_ARCHIVE_ADVICE, parseLedger } from "../../src/ledger.js";
 import { built } from "../built.js";
 import { canonical, tempDir } from "../kit.js";
@@ -81,7 +82,10 @@ const sources = [canonical, generated(), ...Array.from({ length: 240 }, generate
 const real = process.env.ISSUEMD_REAL_LEDGERS?.split(":").filter(Boolean) ?? [];
 for (const path of real) sources.push(readFileSync(path, "utf8"));
 
-const normalized = (report: ReturnType<typeof checkLedgerWithIndex>) => legacyDiagnosticText(JSON.stringify(report));
+// The library leaves the ledger placeholder for run() to render; render it as
+// a caller without a file would see it, then compare under the old spelling.
+const normalized = (report: ReturnType<typeof checkLedgerWithIndex>) =>
+  legacyDiagnosticText(legacyLedgerArgument(renderLedgerArgument(JSON.stringify(report), undefined, true), "x.md"));
 
 describe("check is byte-identical to the frozen round-75 base", () => {
   test.skipIf(!hasBase)("full scope: counts, errors, warnings, ok and destinations", () => {
@@ -174,7 +178,7 @@ test.skipIf(!hasBase)("text folds only missing archive pointers while JSON prese
   expect(text.stdout).toContain("… (1 more, use --json for all)");
   // Only the recovery recipe may differ: the collapse, order, counts and
   // individual W278 facts are still compared with the frozen reader.
-  const advice = (value: string) => value.replace(/restore it \(for example from git\); (?:if this ledger was copied or renamed, copy |if this ledger was copied or renamed and you have the original companion, preview it with |archive adoption requires a platform)[^;\n]+; if it cannot be found, record the loss with issuemd sync (?:FILE|'[^']+') --archive-lost --dry-run/gu, "<ARCHIVE-RECOVERY>");
+  const advice = (value: string) => legacyLedgerArgument(value, path).replace(/restore it \(for example from git\); (?:if this ledger was copied or renamed, copy |if this ledger was copied or renamed and you have the original companion, preview it with |archive adoption requires a platform)[^;\n]+; if it cannot be found, record the loss with issuemd sync (?:FILE|'[^']+') --archive-lost --dry-run/gu, "<ARCHIVE-RECOVERY>");
   const baseText = cli(baseBin, args);
   expect({ ...text, stdout: advice(text.stdout) }).toEqual({ ...baseText, stdout: advice(baseText.stdout) });
   const currentJson = cli(candidate, [...args, "--json"]);

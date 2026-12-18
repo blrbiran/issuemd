@@ -1,5 +1,35 @@
 // Compatibility normalization for deliberate dogfood contract changes. Only the
 // named new diagnostics/preview presentation are compared under old spelling.
+import { ledgerArgument, shellQuote } from "../../src/cli-text.js";
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Suggested commands now spell the ledger with the caller's own argument
+ * (ledgerArgument) where older builds wrote `FILE`, a single-quoted path or
+ * the raw path. Map every spelling that follows `issuemd VERB ` back to
+ * `FILE`, also inside JSON strings (once or twice escaped). The replay
+ * (`next:`, `nextCommand`) keeps its path, spelled the current way. Apply it
+ * to both sides.
+ */
+export function legacyLedgerArgument(text: string, file: string): string {
+  const escaped = (form: string) => {
+    const once = JSON.stringify(form).slice(1, -1);
+    return [form, once, JSON.stringify(once).slice(1, -1)];
+  };
+  const pattern = (forms: string[]) => [...new Set(forms.flatMap(escaped))].filter((form) => form !== "FILE")
+    .sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
+  const end = "(?![\\w@%+=/-]|\\.\\w)";
+  // The `next:` replay and `nextCommand` always named the path: compare them
+  // under the current spelling instead of hiding the path.
+  const replay = new RegExp(`(next: |nextCommand(?:\\\\)*":(?:\\\\)*")(issuemd [a-z][a-z-]* )(?:${pattern([shellQuote(file)])})${end}`, "gu");
+  const command = new RegExp(`(?<!next: |nextCommand(?:\\\\)*":(?:\\\\)*")(issuemd [a-z][a-z-]* )(?:${pattern([shellQuote(file), ledgerArgument(file), file])})${end}`, "gu");
+  const current = escaped(ledgerArgument(file));
+  return text
+    .replace(replay, (_match, lead: string, verb: string) => `${lead}${verb}${lead.startsWith("next: ") ? current[0] : lead.includes("\\\\") ? current[2] : lead.includes("\\") ? current[1] : current[0]}`)
+    .replace(command, "$1FILE");
+}
+
 export function normalizePreviewReceipt(receipt: string, diff: unknown, noChanges: unknown): string {
   if (!receipt.startsWith("preview: ")) return receipt;
   if (diff === "(no changes)" || noChanges === true) return "preview: no changes";
@@ -47,7 +77,7 @@ export function legacyKeptBodyAdvice(text: string): string {
       "; remove with 'issuemd prune FILE ID' when reopen is no longer needed");
 }
 
-const legacyW261Advice = (text: string) => text.replace(/\. Write criteria as a Markdown list such as '- item' in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/gu, "");
+const legacyW261Advice = (text: string) => text.replace(/\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/gu, "");
 
 export function legacyDiagnosticText(text: string): string {
   return legacyKeptBodyAdvice(legacyW261Advice(text))

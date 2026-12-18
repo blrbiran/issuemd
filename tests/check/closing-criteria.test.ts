@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { closingCriteriaMismatch, normalizedCriteriaItems } from "../../src/ledger-edit.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -120,8 +121,8 @@ test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 point
   expect(warnings[0]!.id).toBe("2");
   expect(warnings[0]!.line).toBe(line);
   expect(warnings[0]!.message).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
-  expect(warnings[0]!.message).toContain(`issuemd show '${path}' 2 --body-only`);
-  expect(warnings[0]!.message).toContain(`issuemd criteria '${path}' 2 --criteria-file PATH --dry-run`);
+  expect(warnings[0]!.message).toContain(`issuemd show ${ledgerArgument(path)} 2 --body-only`);
+  expect(warnings[0]!.message).toContain(`issuemd criteria ${ledgerArgument(path)} 2 --criteria-file PATH --dry-run`);
   expect(warnings[0]!.message).not.toContain("--drop-block");
   const strict = await run(["check", path, "--strict"]);
   expect(strict.code).toBe(0);
@@ -146,8 +147,8 @@ test.skipIf(!archiveWrites)("close refuses while 关闭时判据 differs: defaul
     expect({ args: args.slice(2), code: result.code }).toEqual({ args: args.slice(2), code: 2 });
     expect(result.stderr).toContain(`L${line}: **关闭时判据** differs from **验收判据**`);
     // Final review Minor 4: the refusal names the real file and id.
-    expect(result.stderr).toContain(`issuemd criteria '${path}' 2 --criteria-file PATH --dry-run`);
-    expect(result.stderr).toContain(`issuemd show '${path}' 2 --body-only`);
+    expect(result.stderr).toContain(`issuemd criteria ${ledgerArgument(path)} 2 --criteria-file PATH --dry-run`);
+    expect(result.stderr).toContain(`issuemd show ${ledgerArgument(path)} 2 --body-only`);
     expect(result.stderr).not.toContain("FILE ID");
     expect(result.stderr).not.toContain("--drop-block");
     expect(result.stderr).toContain("--criteria");

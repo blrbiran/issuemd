@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, pinnedDate } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -30,7 +31,7 @@ test("A9: a cited removed row is retired by sync --expunged; W271 and W282 then 
   const path = fresh(citing("见 #5 的后续。", dropped));
   const [w271] = await warnings(path, "W271");
   expect(w271!.id).toBe("5");
-  expect(w271!.message).toContain(`issuemd sync '${path}' --expunged --ids 5 --dry-run`);
+  expect(w271!.message).toContain(`issuemd sync ${ledgerArgument(path)} --expunged --ids 5 --dry-run`);
   expect(w271!.message).toContain("add a source prefix");
   expect(w271!.message).not.toContain("(or expunged)");
   const preview = await run(["sync", path, "--expunged", "--dry-run"]);

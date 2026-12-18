@@ -6,6 +6,7 @@ import { STATUS_CLASSES } from "../../src/ledger-check.js";
 import { directoryEntries, prepareArchive, siblingArchives } from "../../src/archive-file.js";
 import { archivedPointers, parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { ledgerArgument, pathArgument } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -125,7 +126,7 @@ test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W
   expect(w278[0]).toContain("copied or renamed");
   expect(w278[0]).toContain("'x.archive.md'");
   expect(w278[0]).toContain("preview recovery: issuemd archive");
-  expect(w278[0]).toMatch(/--adopt '[^']+\/x\.archive\.md' --dry-run/u);
+  expect(w278[0]).toContain(`issuemd archive ${ledgerArgument(copy)} --adopt ${pathArgument(realpathSync(join(copy, "..", "x.archive.md")))} --dry-run`);
   // --json keeps one entry per pointer.
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   const entries = json.warnings.filter((warning: { code: string }) => warning.code === "W278");
@@ -163,7 +164,7 @@ test.skipIf(!archiveWrites)("#258: with no matching sibling the hint still says 
   expect(w278).toHaveLength(1);
   expect(w278[0]).toContain("copied or renamed");
   expect(w278[0]).toContain("restore it (for example from git)");
-  expect(w278[0]).toContain(`issuemd archive '${realpathSync(elsewhere)}' --adopt SOURCE --dry-run`);
+  expect(w278[0]).toContain(`issuemd archive ${ledgerArgument(elsewhere)} --adopt SOURCE --dry-run`);
   expect(w278[0]).not.toContain("preview recovery:");
 });
 

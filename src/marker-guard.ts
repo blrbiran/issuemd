@@ -14,6 +14,7 @@ import { CORE_SECTIONS, bodyBlocks, inPlaceMarkers, inPlacePointerLabels, isTabl
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
 import { err, type CliResult } from "./cli-result.js";
+import { LEDGER } from "./cli-text.js";
 
 /** A title in double quotes, as a person types it on the command line. */
 export const shellQuoteTitle = (title: string) => `"${title.replace(/(["\\$`])/g, "\\$1")}"`;
@@ -135,7 +136,7 @@ export const ARCHIVED_REMOVE = "(archived)";
  * The exits a marker refusal names, `--from-archive` first (spec §15.6). A
  * lost section marker names its section, found by position in `before`.
  */
-function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType<typeof parseLedger>): string {
+function archivedDropExits(lost: LostMarker[], before?: ReturnType<typeof parseLedger>): string {
   const owner = before && lost.some((marker) => marker.kind === "section") ? sectionOwners(before) : undefined;
   const sections = [...new Set(lost.filter((marker) => marker.kind === "section").map((marker) => {
     const heading = owner?.(marker.line);
@@ -144,12 +145,12 @@ function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType
     return heading && !ledgerSection ? (heading.level === 3 ? `### ${heading.title}` : heading.title) : "TITLE";
   }))];
   const sectionExit = sections.length === 0 ? "" :
-    `Put the moved section text back first with ${sections.map((title) => `'issuemd section ${file} ${shellQuoteTitle(title)} --from-archive'`).join(", ")} (then edit it)` +
+    `Put the moved section text back first with ${sections.map((title) => `'issuemd section ${LEDGER} ${shellQuoteTitle(title)} --from-archive'`).join(", ")} (then edit it)` +
     (lost.some((marker) => marker.kind === "evidence") ? "; " : "\n");
   if (!lost.some((marker) => marker.kind === "evidence")) return sectionExit;
   const id = lost.find((marker) => marker.kind === "evidence")?.id ?? "ID";
-  return sectionExit + `Put the archived text back first with 'issuemd body ${file} ${id} --from-archive' (then edit it), ` +
-    `or drop the pointer on purpose: 'issuemd body ${file} ${id} --body-file PATH --allow-archived-drop', ` +
+  return sectionExit + `Put the archived text back first with 'issuemd body ${LEDGER} ${id} --from-archive' (then edit it), ` +
+    `or drop the pointer on purpose: 'issuemd body ${LEDGER} ${id} --body-file PATH --allow-archived-drop', ` +
     "or a manifest item's allowRemove: [\"(archived)\"]\n";
 }
 
@@ -157,8 +158,8 @@ function archivedDropExits(file: string, lost: LostMarker[], before?: ReturnType
  * The gate's refusal: exit 2, each lost marker named, then the exits. `before`
  * (the ledger as read) lets the default hint name each lost section marker's section.
  */
-export function markerLossRefusal(file: string, lost: LostMarker[], hint?: string, before?: ReturnType<typeof parseLedger>): CliResult {
-  hint ??= archivedDropExits(file, lost, before);
+export function markerLossRefusal(lost: LostMarker[], hint?: string, before?: ReturnType<typeof parseLedger>): CliResult {
+  hint ??= archivedDropExits(lost, before);
   return err(
     `issuemd: refusing to write; the change would drop ${lost.length} archive marker(s), and the archived text they point at ` +
       `would become unreachable:\n${markerList(lost)}\n${hint}`,

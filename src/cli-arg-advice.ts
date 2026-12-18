@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { COMMANDS } from "./cli-help.js";
 import { isFindPattern, nearestMatch, OPTIONS } from "./cli-shared.js";
 import { shellWord } from "./cli-preview.js";
-import { shellQuote } from "./cli-text.js";
+import { pathArgument, shellQuote } from "./cli-text.js";
 
 const tokensFor = (args: string[]) => parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: false, tokens: true }).tokens;
 type Token = ReturnType<typeof tokensFor>[number];
@@ -18,7 +18,7 @@ function findPatternHint(argv: string[], tokens: readonly Token[], bad: readonly
   const retained = tokens.filter(isOption).filter(({ index }) => !indices.includes(index));
   if (retained.some(({ name }) => !allowed.includes(name))) return;
   const options = argv.filter((_, index) => index !== verb!.index && index !== file!.index && !indices.includes(index));
-  const prefix = ["issuemd", "find", ...options.map(shellWord), shellQuote(file!.value), "--"].join(" ");
+  const prefix = ["issuemd", "find", ...options.map(shellWord), (file!.value === "-" ? "-" : pathArgument(file!.value)), "--"].join(" ");
   if (indices.length > 1) {
     return `issuemd: Unknown option '${reported}'.\n` +
       `To search for a pattern starting with '-', put it after FILE and '--': ${prefix} 'PATTERN'\n` +

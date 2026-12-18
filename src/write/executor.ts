@@ -37,6 +37,7 @@ import { guardedRetirementOptions, replaceAfterArchiveFrames, ungatedRetirementO
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
+import { LEDGER } from "../cli-text.js";
 
 /** No guard: the verb applies directly, or through `--if-unchanged`. */
 export const UNGUARDED: ApplyPolicy = { guard: { kind: "none" } };
@@ -101,6 +102,9 @@ function writeOnce<I extends PlannerInput>(
   if ("done" in plan) return { result: context.gate?.reviewedEffect && plan.done.code === 0 ? reviewedEffectChanged(context) : plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
   if ("code" in plan) return { result: local && plan.code !== 4 ? reviewedEffectChanged(context) : stalePlanning(context, policy, wrap(plan)) };
+  // LEDGER is rendered on the way out of run(), never on the way to disk:
+  // persisted text stays path-free (cli-text.ts). A leak is a wiring bug.
+  if (persistsLedgerPlaceholder(plan)) misconfigured("a message placeholder (LEDGER) would be written to a file");
   // Check the declared destructive effect and the read set before publishing.
   const refusal = plannedReviewRefusal(plan, context, file, dryRun) ?? readSetRefusal(context, dryRun && !policy.plannedArchiveRead);
   if (refusal) return { result: wrap(refusal) };
@@ -120,6 +124,14 @@ function writeOnce<I extends PlannerInput>(
  */
 function misconfigured(what: string): never {
   throw new Error(`issuemd internal error: the write policy does not fit the plan: ${what}`);
+}
+
+function persistsLedgerPlaceholder(plan: WritePlan): boolean {
+  const has = (text: string) => text.includes(LEDGER);
+  const { change } = plan;
+  if ("edits" in change ? change.edits.some(({ text }) => has(text)) : "candidate" in change && change.candidate.some(has)) return true;
+  if (plan.frames?.some(({ payload, label, title }) => payload.some(has) || has(label ?? "") || has(title ?? ""))) return true;
+  return plan.files?.some(({ content }) => has(content)) ?? false;
 }
 
 const ungated = (plan: WritePlan): plan is Extract<WritePlan, { gate: NoGate }> => "none" in plan.gate;

@@ -29,6 +29,7 @@ import {
   strayEvidenceMarkers,
 } from "./ledger.js";
 import { criteriaBoundaryHints, criteriaItemsFromOccurrences, criteriaOccurrences } from "./ledger-edit.js";
+import { LEDGER } from "./cli-text.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -53,12 +54,11 @@ const rows = (ledger: Ledger, id: string, table: "open" | "closed") => {
 };
 
 /** The left reason for a marker frozen in a kept body (round 41 J1): only reopen gets it out. */
-function keptBodyLeftReason(quotedFile: string, id: string): string {
-  return `inside kept body #${id} (reopen it first: issuemd reopen ${quotedFile} ${id}, rerun --archive-lost, then close ${id} --keep-body again if you still want it kept)`;
+function keptBodyLeftReason(id: string): string {
+  return `inside kept body #${id} (reopen it first: issuemd reopen ${LEDGER} ${id}, rerun --archive-lost, then close ${id} --keep-body again if you still want it kept)`;
 }
 
-/** `quotedFile` is the ledger path as it pastes back into a shell, for the advice in `left` reasons. */
-export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiveName: string, today: string, quotedFile: string): ArchiveLostPlan {
+export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiveName: string, today: string): ArchiveLostPlan {
   const replace = new Map<number, string>();
   const remove = new Set<number>();
   const lost: LostPointer[] = [];
@@ -130,7 +130,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const label = labels.get(line);
     const entry = { ...(kind === "section" ? {} : { id }), kind, key: id, sha16, line };
     const count = copies.get(`${kind}\0${id}\0${sha16}`) ?? 0;
-    const why = marker.inKeptBody ? keptBodyLeftReason(quotedFile, marker.keptId ?? id)
+    const why = marker.inKeptBody ? keptBodyLeftReason(marker.keptId ?? id)
       : stray.has(line) ? `the evidence marker for #${id} sits outside #${id}'s own open body`
       : misplaced.has(line) ? "the section marker does not follow the heading of the section it was moved from"
       : count > 1 ? `the ${kind} marker appears ${count} times; keep one`

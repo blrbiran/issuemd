@@ -76,7 +76,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
   // adopt writes without gateCandidate, so it runs the marker guard itself
   // (spec §15.6; parked item 6): no evidence or section marker may be lost.
   const lostMarkers = lostArchiveMarkers(sourceLedger, convertedLedger);
-  if (lostMarkers.length > 0) return markerLossRefusal(file, lostMarkers, undefined, sourceLedger);
+  if (lostMarkers.length > 0) return markerLossRefusal(lostMarkers, undefined, sourceLedger);
   const checked = checkParsedLedger(convertedLedger, file);
   // Tables adopt keeps as text although they look like issue tables (W225):
   // say so, even when nothing else changes (#56/#57).

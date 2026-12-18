@@ -48,6 +48,7 @@ import {
 import { spanText } from "./ledger-read.js";
 import { closesTopLevelFence, openTopLevelFence } from "./scan.js";
 import { unifiedDiff } from "./write.js";
+import { LEDGER } from "./cli-text.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
@@ -82,8 +83,8 @@ type ExpungeSelection = Omit<ExpungePlan, "lines"> & { rowLines: number[]; wante
  * marker stays as it is. An id with no row that the marker names is "already
  * expunged" (exit 2).
  */
-export function planExpunge<F extends FrameIdentity>(ledger: Ledger, file: string, ids: readonly string[], archive: ExpungeArchive<F>, proveExport = false): ExpungePlan | ExpungeRefusal {
-  const selection = planExpungeSelection(ledger, file, ids, archive, proveExport);
+export function planExpunge<F extends FrameIdentity>(ledger: Ledger, ids: readonly string[], archive: ExpungeArchive<F>, proveExport = false): ExpungePlan | ExpungeRefusal {
+  const selection = planExpungeSelection(ledger, ids, archive, proveExport);
   if ("error" in selection) return selection;
   const { rowLines, wanted, marker, ...plan } = selection;
   const drop = deletionMask(ledger, plan.removed);
@@ -98,7 +99,7 @@ export function planExpunge<F extends FrameIdentity>(ledger: Ledger, file: strin
   return { lines: added.length > 0 ? setIdMarker(lines, ledger, "expunged", retired) : lines, ...plan };
 }
 
-function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, file: string, ids: readonly string[], archive: ExpungeArchive<F>,
+function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, ids: readonly string[], archive: ExpungeArchive<F>,
   proveExport: boolean, catalogFacts?: ArchivePhysicalFacts): ExpungeSelection | ExpungeRefusal {
   const marker = expungedIds(ledger);
   if (marker.problems.length > 0) {
@@ -149,7 +150,7 @@ function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, file: str
     }
     if (found.span.start !== found.span.end || found.row.ids.length !== 1) {
       const what = found.row.ids.length > 1 ? `shares a row with other ids (${found.row.ids.map(spanText).join(", ")})` : `is inside the range ${spanText(found.span)}`;
-      const remedy = rowMembers(found.row) <= SPLIT_ID_LIMIT ? `Split the row first: issuemd split ${file} ${id}` : "Separate the row by hand, preserving each exact id";
+      const remedy = rowMembers(found.row) <= SPLIT_ID_LIMIT ? `Split the row first: issuemd split ${LEDGER} ${id}` : "Separate the row by hand, preserving each exact id";
       return { error: `#${id} ${what}; expunge takes single-id rows. ${remedy}`, code: 2 };
     }
     if (ambiguous.has(id)) return { error: `#${id} appears in more than one row; repair its ownership before expunging it`, code: 3 };
@@ -266,7 +267,7 @@ function planExpungeSelection<F extends FrameIdentity>(ledger: Ledger, file: str
 class ExpungeSourceBudget extends Error {}
 
 /** A catalog selection can prepare an export, but never a source mutation. */
-export function planClosedCatalogExport(ledger: Ledger, file: string, ids: readonly string[], facts: ArchivePhysicalFacts): ExpungeExport | ExpungeRefusal {
+export function planClosedCatalogExport(ledger: Ledger, ids: readonly string[], facts: ArchivePhysicalFacts): ExpungeExport | ExpungeRefusal {
   let remaining = MAX_EXPORT_BYTES;
   const budget = { error: "source catalog export payload work budget exhausted", code: 3 } as const;
   let overBudget = false;
@@ -285,7 +286,7 @@ export function planClosedCatalogExport(ledger: Ledger, file: string, ids: reado
     physicalCount: ({ kind, key, sha256 }) => facts.exact(kind, key, sha256)?.count ?? 0,
   };
   try {
-    const plan = planExpungeSelection(ledger, file, ids, archive, true, { ...facts, loadPayload: load });
+    const plan = planExpungeSelection(ledger, ids, archive, true, { ...facts, loadPayload: load });
     if (overBudget) return budget; // The pure node verifier can report a failing read as an unavailable node.
     if ("error" in plan) return plan;
     const attachments = selectExpungeEnvelopes(plan, facts, { allowIssueCatalog: true });
@@ -357,7 +358,7 @@ function danglingMergeRefusal(ledger: Ledger, removed: readonly { line: number }
     const remedy = singleton
       ? `add ${idText(only)} to the ids, or keep ${merged}`
       : rowMembers(row) <= SPLIT_ID_LIMIT
-        ? `split ${row.ids.map(spanText).join(", ")} first (issuemd split FILE ${idText(only)}), then expunge it with the target, or keep ${merged}`
+        ? `split ${row.ids.map(spanText).join(", ")} first (issuemd split ${LEDGER} ${idText(only)}), then expunge it with the target, or keep ${merged}`
         : `split the source row into single ids by hand, preserving each exact id, then expunge it with the target, or keep #${merged}`;
     return `#${idText(only)} is merged into #${merged}; expunging #${merged} would leave it dangling (W210); ${remedy}`;
   });

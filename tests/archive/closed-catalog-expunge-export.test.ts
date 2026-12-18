@@ -121,7 +121,7 @@ test("physical source candidate refuses over-budget semantic payload before load
   const live = directory(id, [large, criteria]);
   const { file, source } = sourceFixture([...live.controls, large, criteria], live.sha256);
   const attempted: string[] = [];
-  const result = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), file, [id], {
+  const result = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), [id], {
     ...facts, loadPayload(meta) { attempted.push(meta.kind); return facts.loadPayload(meta); },
   }));
   expect(result).toMatchObject({ value: { error: expect.stringContaining("budget"), code: 3 } });
@@ -167,7 +167,7 @@ test("internal source selection seals only the live exact owner's original envel
   const { file, source, archive } = sourceFixture([...unrelated.controls, ...oldOnly, ...originalControls, ...members]);
   const archiveBefore = readFileSync(archive);
   const target = along(file, path);
-  const planned = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), file, [id], facts));
+  const planned = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), [id], facts));
   if (!("value" in planned) || "error" in planned.value) throw new Error(JSON.stringify(planned));
   const plan = planned.value;
   expect(plan.rows).toEqual([row]);
@@ -190,7 +190,7 @@ test("internal selection carries a catalog body's existing exclusive inline evid
   const linked = frame("body", id, [...body.lines.slice(3, -2), "", "**复核记录**： [移动证据](#issuemd-evidence-8a)"]);
   const live = directory(id, [linked, criteria, evidence]);
   const { file, source } = sourceFixture([...live.controls, linked, criteria, evidence], live.sha256, row, `${inlineEvidence.join("\n")}\n\n`);
-  const planned = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), file, [id], facts));
+  const planned = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), [id], facts));
   if (!("value" in planned) || "error" in planned.value) throw new Error(JSON.stringify(planned));
   expect(planned.value.attachments[0]?.chunks).toEqual([[catalogPtr(live.sha256)], inlineEvidence]);
   const prepared = expunge.prepareExpungeTarget(file, along(file, path), planned.value.header, planned.value.rows, planned.value.attachments, { allowIssueCatalog: true });
@@ -225,7 +225,7 @@ test("a retained inline note that corrects an older catalog member can be planne
   const kept = serializeKeptBodyV3(id, "exact suffix", ["**保留**：逐字正文。"]).join("\n");
   const inlineNote = note2.lines.slice(3, -2).join("\n");
   const { file, source } = sourceFixture([...live.controls, note1], live.sha256, row.replace("概要（全文已外移）", "逐字判据"), `${kept}\n\n${inlineNote}\n\n`);
-  const planned = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), file, [id], facts));
+  const planned = withArchivePhysicalFacts(file, (facts) => expunge.planClosedCatalogExport(parseLedger(source), [id], facts));
   if (!("value" in planned) || "error" in planned.value) throw new Error(JSON.stringify(planned));
   expect(planned.value.attachments[0]?.chunks).toEqual([[catalogPtr(live.sha256)], kept.split("\n"), inlineNote.split("\n")]);
   const target = along(file, path);

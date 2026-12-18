@@ -19,7 +19,7 @@ const withArchive = (frames: string[][]) => {
 const envelopes = (file: string) => archive.readSelectedArchiveEnvelopes(file, [identity]);
 
 function planWithProof(file: string, text: string) {
-  const result = archive.withArchivePhysicalFacts(file, ({ manifest, loadPayload, exact }) => planExpunge(parseLedger(text), file, ["1"], {
+  const result = archive.withArchivePhysicalFacts(file, ({ manifest, loadPayload, exact }) => planExpunge(parseLedger(text), ["1"], {
     frames: manifest.frames,
     load: loadPayload,
     physicalCount: ({ kind, key, sha256 }) => exact(kind, key, sha256)?.count ?? 0,

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { tempDir, writer } from "../kit.js";
 
 // #197: a pattern starting with '-' failed with Node's parseArgs message whose
@@ -18,9 +19,11 @@ const ledgerWithDash = () => fixture(
 test("the printed command actually runs and finds the match", async () => {
   const path = ledgerWithDash();
   const printed = await run(["find", path, "--file"]);
-  const match = /^ {2}issuemd find '(.+?)' -- '(.+?)'$/m.exec(printed.stderr);
+  const match = /^ {2}issuemd find (\S+) -- '(.+?)'$/m.exec(printed.stderr);
   expect(match).not.toBeNull();
   const [, printedPath, printedPattern] = match!;
+  // A plain path prints bare, the way the user would type it.
+  expect(printedPath).toBe(ledgerArgument(path));
   // The exact argv the printed command expands to.
   const ok = await run(["find", printedPath!, "--", printedPattern!]);
   expect(ok.code).toBe(0);

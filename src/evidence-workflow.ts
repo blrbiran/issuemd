@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { CompactIntentItem } from "./compact-intent.js";
 import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from "./archive-edit-plans.js";
 import { archiveFrameHeading, compatibilityFrameIdentities, frameIdentityKey, materializedFrameIdentities, payloadSha, serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
-import { clip, shellQuote } from "./cli-text.js";
+import { clip, LEDGER } from "./cli-text.js";
 import {
   applyEvidencePlans, applyPointerRuns, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
   planEvidenceMove, reuseEvidenceRuns, REVIEW_HEAD_WITHOUT_ORDER, roundBlocks, type EvidencePlan, type PlannedRun, type PointerRestoration,
@@ -215,7 +215,7 @@ type ArchivedFrames = () => ParsedArchive["frames"];
  * reads the archive's frames for that check, only when it needs them (a
  * write planner passes its snapshot's reader, `check` the archive file's).
  */
-export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file: string, keepLatest: number, keep: string[], pending: FrameInput[],
+export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, keepLatest: number, keep: string[], pending: FrameInput[],
   archived: ArchivedFrames):
   { plans: EvidencePlan[]; notes: string[] } | { error: string; code: number } {
   const plans: EvidencePlan[] = [];
@@ -230,7 +230,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
       const hasRounds = bodies
         .filter((body) => row.ids.some((span) => spanCovers(span, body.id)))
         .some((body) => roundBlocks(ledger, idText(body.id)).blocks.length > 0);
-      if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${shellQuote(file)} ID)`);
+      if (hasRounds) notes.push(`#${row.ids.map(spanText).join(", ")} skip: the ids share open row L${row.line}; split it first (issuemd split ${LEDGER} ID)`);
       continue;
     }
     const id = spanText(row.ids[0]!);
@@ -240,7 +240,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
     if (unmatched.size > 0) for (const label of planned.partition.labels.values()) unmatched.delete(label);
     if (planned.unordered) {
       notes.push(`#${id} order: ${orderLine(planned)}`);
-      notes.push(`#${id} skip: unordered — ${unorderedPair(planned)}; move its rounds by name: issuemd body ${file} ${id} --to-archive --block LABEL`);
+      notes.push(`#${id} skip: unordered — ${unorderedPair(planned)}; move its rounds by name: issuemd body ${LEDGER} ${id} --to-archive --block LABEL`);
       plans.push(planned);
       continue;
     }
@@ -248,7 +248,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
       const { key, groups } = planned.roundSplit;
       const span = groups > 1 ? ` spans ${groups} non-adjacent appends and` : ":";
       notes.push(`#${id} skip: ${key}${span} --keep-latest would move only part of it; ` +
-        `keep them together (a larger N) or move blocks by name: issuemd body ${shellQuote(file)} ${id} --to-archive --block LABEL`);
+        `keep them together (a larger N) or move blocks by name: issuemd body ${LEDGER} ${id} --to-archive --block LABEL`);
       plans.push(planned);
       continue;
     }
@@ -261,7 +261,7 @@ export function planAllOpenEvidence(ledger: ReturnType<typeof parseLedger>, file
   for (const [index, freed] of freeingPlans(ledger, plans, pending, archived)) {
     const plan = plans[index]!;
     notes.push(`#${plan.id} skip: moving its older rounds would free ids they reserve by reference (${freed.join(", ")}); ` +
-      `they stay in place (issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL moves the others by name)`);
+      `they stay in place (issuemd body ${LEDGER} ${plan.id} --to-archive --block LABEL moves the others by name)`);
     plans[index] = { ...plan, runs: [], freed };
   }
   return { plans, notes };

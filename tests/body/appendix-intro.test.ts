@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -102,5 +103,5 @@ test("intro text already displaced below a managed block stays W284 with a revie
   const found = await w284(path);
   expect(found).toHaveLength(1);
   expect(found[0]!.message).toEndWith(
-    `preview safe repairs with issuemd sync '${path}' --appendix-strays --dry-run; ambiguous ranges stay untouched`);
+    `preview safe repairs with issuemd sync ${ledgerArgument(path)} --appendix-strays --dry-run; ambiguous ranges stay untouched`);
 });

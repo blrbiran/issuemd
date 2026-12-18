@@ -25,7 +25,7 @@ test.skipIf(!archiveWrites)("G8: W278 points to reviewed adoption; W277 existing
   copyFileSync(path, copy);
   const checked = await run(["check", copy]);
   expect(checked.stdout).toContain("preview recovery: issuemd archive");
-  expect(checked.stdout).toContain("x.archive.md' --dry-run");
+  expect(checked.stdout).toMatch(/--adopt \S+\/x\.archive\.md --dry-run/u);
   // W277 rename scenario keeps its line-2 wording.
   const renamed = join(path, "..", "z.md");
   copyFileSync(path, renamed);

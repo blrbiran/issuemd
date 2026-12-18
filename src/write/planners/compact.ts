@@ -11,7 +11,6 @@ import { manifestRetryReason } from "../../cli-commit.js";
 import { receiptIds } from "../../cli-format.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { readSetDigest } from "../../cli-preview.js";
-import { shellQuote } from "../../cli-text.js";
 import { compactPlanToken, manifestPlanToken, parsePlanToken, type Captured } from "../../body-manifest.js";
 import {
   boundedCompactIntent, boundedEvidenceIntent, changedEvidenceIntent, compareCompactIntent, moveConflictSummary, verifyCompactIntent, verifyEvidenceIntent, type CompactIntentChange, type DecodedCompactIntent, type DecodedEvidenceIntent,
@@ -68,7 +67,7 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
     options: { ...options, sections: sections.map(sectionSelector) },
     manifest: captured ? manifestDigest(captured) : undefined,
   };
-  const stale = `${verb}: the ledger, the options or the manifest changed since the preview ${planBound(file)}\n`;
+  const stale = `${verb}: the ledger, the options or the manifest changed since the preview ${planBound()}\n`;
   const zeroToken = noteKeep === 0
     ? compactPlanToken(loaded.snapshot, { ...options, closedNoteScope: 1, pointerLayout: 2,
       ...(context.readSet ? { archive: readSetDigest(context) } : {}) }, binding.manifest, binding.ledger, date)
@@ -77,17 +76,17 @@ export const planCompact: Planner<CompactInput> = (snap, input) => {
   // appear in the preview's moves. A v3 selected-owner filter cannot prove it.
   if (zeroToken && given != null && given !== zeroToken) return snap.retryPreview(stale, "plan-changed");
   if (intent && !verifyCompactIntent(intent, binding)) {
-    return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
+    return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound()}\n`, "plan-changed");
   }
   if (review && (!onlyBodies || !verifyEvidenceIntent(review, binding))) {
-    return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound(file)}\n`, "plan-changed");
+    return snap.retryPreview(`${verb}: the file, options or manifest differ from the preview ${planBound()}\n`, "plan-changed");
   }
   const archive = snap.archive();
   if (review && !archive.writesSupported()) return err("issuemd compact: archive file writes are not supported on this platform; nothing written\n", 2);
   const selection = onlyBodies && archive.writesSupported() && (dry || review) ? archive.reviewedSelection(opened.ledger) : undefined;
   if (selection && "code" in selection) return selection;
   const candidate = planCompactCandidate({
-    opened, file, quotedFile: shellQuote(file), intent, date, dry, sections, keepLatest, keep, noteKeep, items: held?.items ?? [],
+    opened, file, intent, date, dry, sections, keepLatest, keep, noteKeep, items: held?.items ?? [],
     archive, evidenceSnapshot: selection,
     services: { quoteTitle: shellQuoteTitle, unserialisableCriteria, criteriaMoveLines, criteriaMoveItems, closeNoteMoveLines },
   });

@@ -5,6 +5,7 @@ import { run } from "../../src/cli.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { printedToken, canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 37 C, Task 10 (spec §10): `issuemd compact` — criteria, section and
 // body evidence moves in one preview and one commit.
@@ -258,7 +259,7 @@ test("review: a duplicate --section title names the section --occurrence route",
   const f = fresh(ledger().replace("## 附录\n", "## 复核记录\n\n第二份。\n\n## 附录\n"));
   const result = await run(["compact", f.path, "--section", "复核记录", "--dry-run"]);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain(`issuemd section '${f.path}' "复核记录" --to-archive --occurrence N`);
+  expect(result.stderr).toContain(`issuemd section ${ledgerArgument(f.path)} "复核记录" --to-archive --occurrence N`);
 });
 
 test.skipIf(!archiveWrites)("review: nothing to move still carries plan in --json; --keep repeats are one", async () => {

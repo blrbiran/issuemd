@@ -4,6 +4,7 @@ import { buildSections, ledgerLines, lowerBound, scanSections, type LineSpan, ty
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
+import { LEDGER } from "./cli-text.js";
 
 export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
 
@@ -420,7 +421,7 @@ function strayRows(
       // point at `#500` instead of only a line number (round 14).
       const first = ids[0]!;
       const id = first.start === first.end ? idText(first) : `${first.start}–${first.end}`;
-      const reason = `issue row under '## ${h2.title}' (outside 索引/已关闭) is not read; run 'issuemd adopt FILE' to move it`;
+      const reason = `issue row under '## ${h2.title}' (outside 索引/已关闭) is not read; run 'issuemd adopt ${LEDGER}' to move it`;
       errors.push({ code: "E124", line, id, message: reason });
       unreadable.push({ line, table: "stray", reason, ids });
     }
@@ -1865,8 +1866,8 @@ export function prunableArchive(
       const shown = row.ids.map((candidate) =>
         candidate.start === candidate.end ? `${candidate.start}${candidate.suffix}` : `${candidate.start}–${candidate.end}`).join(", ");
       const how = row.ids.length > 1
-        ? `row at L${owner.line} holds several ids (${shown}); split it first with \`issuemd split FILE ${id}\``
-        : `id ${id} is inside the range ${shown}; prune needs a row of its own; split it first with \`issuemd split FILE ${id}\``;
+        ? `row at L${owner.line} holds several ids (${shown}); split it first with \`issuemd split ${LEDGER} ${id}\``
+        : `id ${id} is inside the range ${shown}; prune needs a row of its own; split it first with \`issuemd split ${LEDGER} ${id}\``;
       return { refusal: { code: 2, reason: how, lines: [owner.line] } };
     }
   }

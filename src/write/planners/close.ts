@@ -31,7 +31,7 @@ import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
-import { shellQuote, shortenNote } from "../../cli-text.js";
+import { LEDGER, shortenNote } from "../../cli-text.js";
 import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
 import {
   planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
@@ -88,12 +88,12 @@ type CloseInput = {
  * compare (`bound`, at the point the token is made) and the executor's
  * (`WritePlan.token.stale`) print the same text.
  */
-const closeStaleWording = (file: string, bound?: true) =>
-  `issuemd close: --if-plan no longer matches the candidate${bound ? ` ${planBound(file)}` : ""}\n`;
+const closeStaleWording = (bound?: true) =>
+  `issuemd close: --if-plan no longer matches the candidate${bound ? ` ${planBound()}` : ""}\n`;
 
 /** What planOpenClose reads besides its input: the snapshot, and the stale-plan refusal (the snapshot's retryable refusal, in close's wording). */
 const closeServices = (snap: WriteSnapshot) =>
-  ({ snap, stalePlan: (tokenMismatch?: true) => snap.retryPreview(closeStaleWording(snap.file, tokenMismatch), "plan-changed") });
+  ({ snap, stalePlan: (tokenMismatch?: true) => snap.retryPreview(closeStaleWording(tokenMismatch), "plan-changed") });
 
 /** One frame's published or previewed shape in `extra.archive`. */
 const archiveOf = (frame: { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean }) => ({
@@ -167,7 +167,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   const destructiveGate = requiresFullToken ? { requiresFullToken } : {};
   // planOpenClose already compared a given token where it made it; the
   // executor's compare of the same token then always passes.
-  const token = plan ? { token: { value: plan, stale: closeStaleWording(file, true) } } : {};
+  const token = plan ? { token: { value: plan, stale: closeStaleWording(true) } } : {};
   if (backup && frame) {
     return {
       change: { candidate: lines },
@@ -228,7 +228,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
  * apply; every other write flag would mean "change the row" and is refused.
  */
 function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNoteText }, found: FoundRow, closeDate: string): WritePlan | CliResult {
-  const { file, dryRun } = snap;
+  const { dryRun } = snap;
   const { loaded, ledger } = snap.source;
   const { idText, v, note, supersedes } = input;
   if (v["criteria"] != null || v["criteria-file"] != null || v["criteria-from-body"] || v["no-criteria"] || v["keep-body"]) {
@@ -311,13 +311,12 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
       receipt: `#${idText} note ${key}`,
       apply: { kind: "if-plan", token: plan },
     },
-    token: { value: plan, stale: `issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound(file)}\n` },
+    token: { value: plan, stale: `issuemd close: --if-plan no longer matches the candidate for the note on closed #${idText} ${planBound()}\n` },
   };
 }
 
 /** A closed row without a note: the resumed close (no changes), or a criteria cell update. */
 function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow): WritePlan | CliResult {
-  const { file } = snap;
   const { loaded, ledger } = snap.source;
   const { idText, v, cellCriteria } = input;
   // A retried close must be a no-op when it asks for the state the row is
@@ -393,7 +392,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   const pointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
   const moved = pointer != null;
   if (pointer && !v["replace-archived-criteria"]) {
-    const quoted = shellQuote(file);
+    const quoted = LEDGER;
     return err(
       `issuemd close: #${idText}'s criteria are in the archive file (pointer L${pointer.line}, frame ${pointer.sha16}); ` +
         "rewriting the cell would drop the pointer and leave the frame an orphan. Nothing written. " +
@@ -616,7 +615,7 @@ type CriteriaToArchiveInput = { idText: string; summary: string | null };
 export const planCloseCriteriaToArchive: Planner<CriteriaToArchiveInput> = (snap, { idText, summary }) => {
   const verb = "issuemd close --criteria-to-archive";
   const { ledger } = snap.source;
-  const planned = planCriteriaMove(ledger, idText, summary, snap.dates().today, shellQuote(snap.file), snap.archive().onceArchive());
+  const planned = planCriteriaMove(ledger, idText, summary, snap.dates().today, snap.archive().onceArchive());
   if ("error" in planned) return err(`${verb}: ${planned.error}; nothing written\n`, planned.code);
   if ("unchanged" in planned) {
     const note = `note: #${idText}'s criteria are already in the archive file\n`;
@@ -652,7 +651,7 @@ export const planCloseCriteriaManifest: Planner<CriteriaManifestInput> = (snap, 
   const { manifest: first, items } = snap.input(manifest, { criteriaManifest: true });
   const { loaded, ledger } = snap.source;
   const dates = snap.dates();
-  const batch = planCriteriaBatch(ledger, loaded.doc, items, dates.given ?? dates.today, shellQuote(snap.file), snap.archive().onceArchive());
+  const batch = planCriteriaBatch(ledger, loaded.doc, items, dates.given ?? dates.today, snap.archive().onceArchive());
   const { moves, refusals, unchanged } = batch;
   if (refusals.length > 0) {
     const code = refusals.some((refusal) => refusal.code === 2) ? 2 : 3;

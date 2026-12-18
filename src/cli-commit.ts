@@ -28,6 +28,7 @@ import { relationTransitionRefusal } from "./issue-relations.js";
 import type { RetirementArchiveDependency } from "./write/retirement-dependency.js";
 import { createLockFile, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
 import type { ArchivePreview, ArchiveReceiptFacts } from "./write/types.js";
+import { LEDGER } from "./cli-text.js";
 
 /**
  * The write engine (round 67): the candidate gate, the ledger lock, and the
@@ -137,7 +138,7 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
     ? "\nThe history above is already damaged (W273). A write may add a block before it, or append one at the end of 附录, " +
       "but not change, move or delete bytes at or after it. Repair it by hand first: a hand-written `### 关闭复核记录 #N` " +
       "heading without its `<!-- issuemd:close-note:v1 … -->` frame is the usual cause — rename it (for example `### 复核记录 #N`) " +
-      "or remove it, then re-run 'issuemd check FILE'.\n"
+      `or remove it, then re-run 'issuemd check ${LEDGER}'.\n`
     : "\n";
   return err(
     "issuemd: refusing to write; close note history would change or its boundaries are ambiguous" +
@@ -317,7 +318,7 @@ function gateCandidateIn(
   if (loaded.doc.text.includes("<!-- issuemd:archived ")) {
     const lost = lostArchiveMarkers(source, parsed, archivedMarkers?.intoFrames);
     const refused = unexcusedMarkers(lost, archivedMarkers?.allowDrop);
-    if (refused.length > 0) return markerLossRefusal(file, refused, archivedMarkers?.hint, source);
+    if (refused.length > 0) return markerLossRefusal(refused, archivedMarkers?.hint, source);
     const warning = archivedMarkers?.warn ? orphanWarning(lost, archivedMarkers.warn) : "";
     if (warning) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${warning}` : warning;
   }
@@ -382,7 +383,7 @@ function gateCandidateIn(
     const kept = inventoryCloseNotes(parsed).problems;
     if (kept.length > 0) {
       const at = kept.slice(0, 3).map((problem) => `L${problem.line}`).join(", ") + (kept.length > 3 ? `, … ${kept.length - 3} more` : "");
-      const line = `note: existing W273 left unchanged (${at}); fix it by hand or see 'issuemd check FILE'\n`;
+      const line = `note: existing W273 left unchanged (${at}); fix it by hand or see 'issuemd check ${LEDGER}'\n`;
       report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${line}` : line;
     }
   }
@@ -417,7 +418,7 @@ function gateCandidateIn(
     if (lost.length > 0) {
       const detail = lost.map((diagnostic) => {
         const fix = diagnostic.code === "E106" && diagnostic.id
-          ? `; align its title with 'issuemd rename ${file} ${diagnostic.id} \"…\"' or 'issuemd sync ${file} --titles'`
+          ? `; align its title with 'issuemd rename ${LEDGER} ${diagnostic.id} \"…\"' or 'issuemd sync ${LEDGER} --titles'`
           : "; repair the existing error before closing (run 'issuemd check')";
         return `  L${diagnostic.line}${diagnostic.id ? ` #${diagnostic.id}` : ""} ${diagnostic.code}: ${diagnostic.message}${fix}`;
       }).join("\n");

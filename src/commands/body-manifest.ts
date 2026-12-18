@@ -32,7 +32,7 @@ export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Valu
   // The manifest is read with the ledger when the executor opens it; the
   // executor computes the plan token and compares it with --if-plan.
   const input = manifestInput("issuemd body --from-manifest", plan, manifest);
-  const stale = `issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound(file)}\n`;
+  const stale = `issuemd body --from-manifest: the ledger, manifest or a body changed since the preview ${planBound()}\n`;
   if (append && !dry && !("code" in input) && plan?.startsWith("v1:")) return retryPreview(context, stale, "plan-changed");
   return executeWrite(context, file, dry, {
     guard: dryRunOrIfPlan("issuemd body --from-manifest"),

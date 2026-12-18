@@ -205,7 +205,7 @@ const OPTION_HELP: Record<string, string> = {
   append: "--append                  body: add text at the end of the existing issue body",
   "drop-criteria":
     "--drop-criteria           body --body-file: allow the replacement to delete every criteria item (without it\n" +
-    "                            that exits 2; to keep them, include the original **验收判据** block in the new body;\n" +
+    "                            that exits 2; to keep them, include the original criteria block in the new body;\n" +
     "                            losing some items is written and named as W276; --append never needs it)",
   "allow-archived-drop":
     "--allow-archived-drop     body --body-file: allow the replacement to delete **外移记录** pointer blocks (their frames in\n" +
@@ -227,8 +227,8 @@ const OPTION_HELP: Record<string, string> = {
   "remove-item": "--remove-item <N>       criteria: remove one reviewed item without renumbering adjacent lines",
   "archive-patch": "--archive-patch           close: include the full archive diff instead of a frame summary in a body backup preview",
   "criteria-from-body":
-    "--criteria-from-body      close: lift the **验收判据** block into the column (the default\n" +
-    "                            when the body has one); refuses if it is missing or empty",
+    "--criteria-from-body      close: lift the criteria block (**验收判据** or **Acceptance criteria**) into\n" +
+    "                            the column (the default when the body has one); refuses if it is missing or empty",
   "no-criteria": "--no-criteria             close: leave the criteria cell empty and delete the body (unless kept)",
   "keep-body": "--keep-body               close: keep the body in 附录 instead of backing it up to <stem>.archive.md (W250;\n" +
     "                            reopen restores it; prune --to-archive moves it out later)",
@@ -280,7 +280,7 @@ const OPTION_HELP: Record<string, string> = {
   titles: "--titles                  sync: align body headings with index summaries",
   "criteria-labels": "--criteria-labels         sync: rename one unambiguous nearby criteria label per issue (--ids ID… limits it)",
   "merge-nearby":
-    "--merge-nearby            sync: fold nearby criteria blocks into **验收判据** (pointer/duplicate\n" +
+    "--merge-nearby            sync: fold nearby criteria blocks into the canonical criteria block (pointer/duplicate\n" +
     "                            blocks are removed, new items appended; prose blocks are refused).\n" +
     "                            With --ids, preview and apply the exact selection with S-I; a blocked issue refuses the batch.",
   "criteria-items":

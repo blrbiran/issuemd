@@ -7,7 +7,6 @@ import { bodyBlocksFor } from "../document-index.js";
 import { finalizeCandidate, type EditSource } from "../edit-plan.js";
 import { findRow } from "../ledger-read.js";
 import { planReopenCandidate } from "../reopen-workflow.js";
-import { shellQuote } from "../cli-text.js";
 import { perIdRefusal } from "./refusals.js";
 
 /** Prepare the ownership transfer in the verified descriptor scope. No ledger
@@ -43,7 +42,7 @@ export function prepareClosedCatalogReopen(source: EditSource, archive: ArchiveP
   if (criteriaFrame && !criteria) return { problem: `#${id}'s archived criteria could not be recovered` };
   const archived = criteriaFrame && { file: archiveNameOf(loaded.path) ?? "the archive file", sha256: criteriaFrame.sha256, frameLine: criteriaFrame.line };
   const reopen = planReopenCandidate({
-    source, found, idText: id, file: loaded.path, quotedFile: shellQuote(loaded.path),
+    source, found, idText: id,
     reopenStatus: ledger.statuses.defaults.open, skeleton: false,
     readCriteriaArchive: () => undefined,
     readBodyFrame: () => ({ problem: "no verified legacy body for this catalog entry" }),

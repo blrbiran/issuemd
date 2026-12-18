@@ -4,6 +4,7 @@ import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
 import { proseReferences } from "./ledger-search.js";
 import { parseStamp, stripSeqStamp } from "./round-stamps.js";
+import { LEDGER } from "./cli-text.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -101,7 +102,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
     return fail(`#${id} has ${matches.length} visible **${requestedLabel}** label${matches.length === 1 ? "" : "s"}; --occurrence ${occurrence} is out of range`);
   }
   if (matches.length > 1 && occurrence == null) {
-    return fail(`#${id} has ${matches.length} visible **${requestedLabel}** labels; pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body FILE ${id} --relabel "${requestedLabel}" --to "NEW" --occurrence N`);
+    return fail(`#${id} has ${matches.length} visible **${requestedLabel}** labels; pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body ${LEDGER} ${id} --relabel "${requestedLabel}" --to "NEW" --occurrence N`);
   }
   if (isCriteriaLabel(requestedLabel) || requestedLabel === "关闭时判据") {
     return fail(`**${requestedLabel}** is criteria and cannot be moved`);

@@ -10,6 +10,7 @@ import { parseLedger, type Diagnostic } from "./ledger.js";
 import { isAdvisoryWarning } from "./ledger-check.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
+import { LEDGER } from "./cli-text.js";
 
 export function formatDiagnostics(diagnostics: Diagnostic[]): string {
   return diagnostics
@@ -82,18 +83,18 @@ export function structureNote(errors: Diagnostic[], known: Set<number> = new Set
 export function criteriaCutNote(warnings: Diagnostic[], ids: Set<string>): string {
   return warnings.filter(({ code, id }) => (code === "W268" || code === "W281" || code === "W290") && id != null && ids.has(id))
     .map(({ code, id, line, message }) => {
-      if (code === "W290") return `note: #${id} has possible criteria at L${line} outside the canonical criteria (W290); review before closing — see 'issuemd check FILE'\n`;
+      if (code === "W290") return `note: #${id} has possible criteria at L${line} outside the canonical criteria (W290); review before closing — see 'issuemd check ${LEDGER}'\n`;
       if (code === "W281") {
-        return `note: #${id} criteria list continues at L${line} under another label (W281); that item is not criteria — see 'issuemd check FILE'\n`;
+        return `note: #${id} criteria list continues at L${line} under another label (W281); that item is not criteria — see 'issuemd check ${LEDGER}'\n`;
       }
       // Each W268 shape gets its own wording: only the bold-line ones have a
       // bold line to point at (round 38 review).
       if (message.includes("code fence after the criteria list")) {
-        return `note: #${id} has a code fence after the criteria list at L${line} (W268); review whether the fenced text belongs in the criteria — see 'issuemd check FILE'\n`;
+        return `note: #${id} has a code fence after the criteria list at L${line} (W268); review whether the fenced text belongs in the criteria — see 'issuemd check ${LEDGER}'\n`;
       }
       const after = message.includes("prose between criteria") ? "that prose and any list or fence after it may not be criteria"
         : "the list items after that bold line are not criteria";
-      return `note: #${id} criteria end at L${line} (W268); ${after} — see 'issuemd check FILE'\n`;
+      return `note: #${id} criteria end at L${line} (W268); ${after} — see 'issuemd check ${LEDGER}'\n`;
     })
     .join("");
 }

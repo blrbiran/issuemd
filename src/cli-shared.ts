@@ -17,7 +17,7 @@ import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, typ
 import type { ReadSetEntry } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
-import { shellQuote } from "./cli-text.js";
+import { LEDGER } from "./cli-text.js";
 import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
 import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
@@ -380,8 +380,8 @@ export function suggestLabel(wanted: string, available: string[]): string {
  * The one executable way to make a repeated label unique (dogfood #216): no
  * verb renames a label, so name the round trip instead of "rename one".
  */
-export function renameCopyHint(file: string, id: string, name = "NAME"): string {
-  return `rename one with issuemd body ${shellQuote(file)} ${id} --relabel "${name}" --to "NEW" --occurrence N`;
+export function renameCopyHint(id: string, name = "NAME"): string {
+  return `rename one with issuemd body ${LEDGER} ${id} --relabel "${name}" --to "NEW" --occurrence N`;
 }
 
 /**

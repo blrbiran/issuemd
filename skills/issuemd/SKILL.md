@@ -28,7 +28,7 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 
 ## Quick reference
 
-Use the ledger’s status names. In examples replace `FILE` with the current path, quoting it for your shell, and `ID` with the issue number.
+Use the ledger’s status names. In examples replace `FILE` with the current path, quoting it for your shell, and `ID` with the issue number. Commands issuemd prints already name your path (`FILE` only for stdin); pointer text stored in a ledger keeps `FILE`.
 
 | Task | Command | Read |
 |---|---|---|

@@ -27,8 +27,6 @@ import { reopenSkeletonBody } from "./reopen-skeleton.js";
 type ReopenCandidateInput = {
   source: EditSource;
   found: FoundRow;
-  file: string;
-  quotedFile: string;
   idText: string;
   reopenStatus: string;
   skeleton: boolean;
@@ -117,6 +115,7 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
  */
 export { REOPEN_HISTORY_LABEL } from "./labels.js";
 import { REOPEN_HISTORY_LABEL } from "./labels.js";
+import { LEDGER } from "./cli-text.js";
 
 const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
 /** Trailing `（…）` / `(…)` qualifiers of a label name, kept when it is renamed. */
@@ -237,7 +236,7 @@ function verifyRestoredPayload(
 
 /** Construct and prove the closed-row candidate from the original write snapshot. */
 export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | ReopenRefusal {
-  const { source, found, file, quotedFile, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame, catalog } = input;
+  const { source, found, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame, catalog } = input;
   const { ledger, loaded } = source;
   // "" is a legal priority (most open rows in real ledgers have none).
   const priority = found.row.priority;
@@ -247,13 +246,13 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   if (criteriaSource.unavailable) {
     return refuse(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
       "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
-      `If the frame is lost for good, rewrite the cell first: issuemd close ${quotedFile} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
+      `If the frame is lost for good, rewrite the cell first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
       "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
   }
   if (criteriaSource.lost) {
     // Round 41 E3: the summary is all that is left; it must not become the criteria.
     return refuse(`issuemd reopen: #${idText}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); ` +
-      `the summary is not the criteria. Write them first: issuemd close ${quotedFile} ${idText} --criteria "TEXT", then reopen\n`, 2);
+      `the summary is not the criteria. Write them first: issuemd close ${LEDGER} ${idText} --criteria "TEXT", then reopen\n`, 2);
   }
   const closedCell = criteriaSource.cell;
   const criteria = closedCell.trim();
@@ -309,7 +308,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       if (!skeleton) {
         return refuse(
           `issuemd reopen: #${idText}'s body was backed up${frame.name ? ` to '${frame.name}'` : ""} but cannot be restored: ${frame.problem}. ` +
-            `Restore the file (for example from git) and retry, or reopen with a skeleton body: issuemd reopen ${file} ${idText} --skeleton\n`,
+            `Restore the file (for example from git) and retry, or reopen with a skeleton body: issuemd reopen ${LEDGER} ${idText} --skeleton\n`,
           3,
         );
       }

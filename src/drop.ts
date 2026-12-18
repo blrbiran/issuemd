@@ -22,6 +22,7 @@ import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseRe
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
 import { isEscapedMarkdownChar, orderedItemStarts } from "./scan.js";
 import { IdSet, parseId, parseIds } from "./issue-id.js";
+import { LEDGER } from "./cli-text.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type DropPlan = { lines: string[]; from: number; to: number; removed: string[] };
@@ -425,9 +426,9 @@ function managedFrameError(wanted: string, verb: string): string {
   const note = /^关闭复核记录(?:[ \t]*#([1-9]\d*[a-z]?))?/u.exec(wanted);
   if (note) {
     const id = note[1] ?? "ID";
-    if (verb === "read") return `'### ${wanted}' is a close note frame; read it with 'issuemd show FILE ${id}'`;
+    if (verb === "read") return `'### ${wanted}' is a close note frame; read it with 'issuemd show ${LEDGER} ${id}'`;
     return `'### ${wanted}' is a close note frame; to shrink 附录, move older close notes with ` +
-      `'issuemd close FILE ${id} --notes-to-archive --keep-latest N' (this id) or 'issuemd compact FILE --close-notes keep-latest=N' (every id); the newest N stay`;
+      `'issuemd close ${LEDGER} ${id} --notes-to-archive --keep-latest N' (this id) or 'issuemd compact ${LEDGER} --close-notes keep-latest=N' (every id); the newest N stay`;
   }
   return `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave criteria records and moved evidence in place`;
 }
@@ -555,7 +556,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
   if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact FILE --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
+    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
   const { line: from, physicalEnd } = matches[0]!;
@@ -633,7 +634,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
     return { code: 2, error: `**${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range` };
   }
   if (matches.length > 1 && occurrence == null) {
-    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body FILE ${idText} --relabel "${wanted}" --to "NEW" --occurrence N` };
+    return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body ${LEDGER} ${idText} --relabel "${wanted}" --to "NEW" --occurrence N` };
   }
   const found = matches[(occurrence ?? 1) - 1]!;
   let last = found.lines.length;

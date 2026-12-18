@@ -3,6 +3,8 @@ import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
+import { LEDGER, shellWord } from "../cli-text.js";
+import { criteriaLabelName } from "../body-vocabulary.js";
 
 const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 
@@ -53,7 +55,7 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
 }
 
 /** Fold or rename the incoming head exactly as for a single append. */
-export function prepareAppend(currentBody: string[], incoming: string[], today: () => string, firstInputLine?: number) {
+export function prepareAppend(currentBody: string[], incoming: string[], idText: string, today: () => string, firstInputLine?: number) {
   let relabeled: { from: string; to: string } | undefined;
   const incomingLabels = [...bodyLabels(incoming, 1, incoming.length)];
   // A block that opens with its own bold heading needs no empty parent
@@ -64,7 +66,7 @@ export function prepareAppend(currentBody: string[], incoming: string[], today: 
   const incomingCriteria = incomingLabels.find(({ label }) => isCriteriaLabel(label));
   if (incomingCriteria) {
     return err(`issuemd body: append contains criteria label **${incomingCriteria.label}** at input L${incomingCriteria.line}; ` +
-      "put quoted criteria inside a code fence, or use issuemd criteria FILE ID --criteria-file - to replace the current criteria\n", 2);
+      `put quoted criteria inside a code fence, or use issuemd criteria ${LEDGER} ${idText} --criteria-file - to replace the current criteria\n`, 2);
   }
   const currentLabels = [...bodyLabels(currentBody, 1, currentBody.length)];
   const lastLabel = currentLabels.at(-1)?.label;
@@ -147,7 +149,7 @@ export function planTailAppend(
       ? "start the text with a review label ('**复核记录（YYYY-MM-DD）**：…') "
       : "start the text with a label line ('**复核记录（YYYY-MM-DD）**：…' or any '**名称**：…'), ";
     return err(`issuemd body: append would change or obscure criteria for #${idText}${where}: ${sentence}` +
-      way + "or insert it before the criteria with --before 验收判据\n", 2);
+      way + `or insert it before the criteria with --before ${shellWord(criteriaLabelName([...bodyLabels(currentBody, 1, currentBody.length)]))}\n`, 2);
   }
   const { protectedHead, ...stamp } = stamped;
   return { at, added: stamp.lines.slice(local, local + padded.length),

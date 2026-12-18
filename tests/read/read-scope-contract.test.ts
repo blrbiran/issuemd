@@ -1,5 +1,5 @@
 // Round 72 (S72-1): read verbs compute only the diagnostics they print.
-import { legacyDiagnosticText, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
+import { legacyDiagnosticText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
 // Plain `list` and text `counts` take the "errors" scope; text `show` takes
 // `{ criteriaFor: {id} }`. Every --json form stays "full". Two gates:
 // (1) in-process, on generated ledgers dense in W268/W281/W290, the narrow
@@ -81,12 +81,13 @@ test.skipIf(!existsSync(base))("read verbs print the same bytes as the round-72 
     // find: text takes the errors scope; its references come from the cached prose scan.
     for (const needle of ["#3", "3", "说明", "验收判据"]) cases.push([["find", path, needle]], [["find", path, needle, "--json"]], [["find", path, needle, "--positions"]]);
     for (const [args, input] of cases) {
-      const expected = cli(base, args, input);
+      const legacyFile = (result: ReturnType<typeof cli>) => ({ ...result, stdout: legacyLedgerArgument(result.stdout, args[1]!), stderr: legacyLedgerArgument(result.stderr, args[1]!) });
+      const expected = legacyFile(cli(base, args, input));
       // #325: the old fixture's open #2–4 print the same criteria again
       // in the body. Drop only the retired text summary, not closed/JSON data.
       if (args[0] === "show" && !args.includes("--json") && !args.includes("--body-only") &&
           /\n### Issue [234]:/.test(expected.stdout)) expected.stdout = expected.stdout.replace(/^判据: .*\n/m, "");
-      const actual = cli(built("bin/issuemd.js"), args, input);
+      const actual = legacyFile(cli(built("bin/issuemd.js"), args, input));
       if (args.includes("--json")) actual.stdout = legacyReadJson(actual.stdout, args[0] !== "find");
       actual.stderr = legacyDiagnosticText(actual.stderr);
       expect({ args, ...actual }).toEqual({ args, ...expected });

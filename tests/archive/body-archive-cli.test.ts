@@ -5,6 +5,7 @@ import { run } from "../../src/cli.js";
 import { __commitWithArchiveForTest } from "../commit-seam.js";
 import { ARCHIVE_HEADER, parseArchive } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 37 C, Task 4 (spec §5, §9, §11, §15): `body --to-archive`,
 // `--all-open` and `--from-archive` end to end.
@@ -306,7 +307,8 @@ test.skipIf(!archiveWrites)("all-open names a merged open row as skipped only wh
   const loud = fresh(merged(with2(canonical.replace(CRITERIA4, CRITERIA4 + "\n**第一轮复核（2026-11-01）**：旧。\n\n**第二轮复核（2026-11-10）**：新。\n"))));
   const named = await run(["body", loud.path, "--all-open", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   expect(named.code).toBe(0);
-  expect(named.stderr).toMatch(/#3, 4 skip: the ids share open row L\d+; split it first \(issuemd split '[^']+x\.md' ID\)/);
+  expect(named.stderr).toMatch(/#3, 4 skip: the ids share open row L\d+; split it first \(/);
+  expect(named.stderr).toContain(`split it first (issuemd split ${ledgerArgument(loud.path)} ID)`);
 });
 
 // Parked item 5 (T4d): an archive file that cannot even be looked up (the

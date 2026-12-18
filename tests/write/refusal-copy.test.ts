@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, pinnedDate } from "../kit.js";
+import { shellWord } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -34,7 +35,8 @@ test("sentence-form bold first line gets the label-or-before guidance", async ()
   const r = await run(["body", f.path, "2", "--append", "--body-file", bf(f, "**补充：字段本身没问题。**\n\n- 证据一")]);
   expect(r.code).toBe(2);
   expect(r.stderr).toContain("reads as a sentence, not a label");
-  expect(r.stderr).toContain("--before 验收判据");
+  // The hint names the body's own criteria label, quoted the way every suggested argument is.
+  expect(r.stderr).toContain(`--before ${shellWord("验收判据")}`);
   expect(sha(f.path)).toBe(before);
 });
 

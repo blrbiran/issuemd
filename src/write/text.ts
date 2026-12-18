@@ -5,10 +5,10 @@
  * W201 body budget and the plan-binding wording. No IO: the archive is
  * consulted only through the advisor a planner passes.
  */
-import { shellWord } from "../cli-preview.js";
+
 import { bodyBlocksFor } from "../document-index.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "../round-stamps.js";
-import { clip, shortenNote } from "../cli-text.js";
+import { clip, LEDGER, shortenNote } from "../cli-text.js";
 import { bodyVocabulary, criteriaLabelName } from "../body-vocabulary.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
@@ -128,35 +128,34 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
       if (hint.unreadable) return `${base}. ${hint.unreadable.message}\n`;
       // Do not recommend a rename the verb would refuse (a canonical label
       // already exists, or several candidates compete).
-      return `${base}; automatic label repair is unavailable because ${repair?.reason ?? "the body needs review"}; review the competing labels, then ${timing}write the current criteria with issuemd criteria ${shellWord(file)} ${id} --criteria-file -\n`;
+      return `${base}; automatic label repair is unavailable because ${repair?.reason ?? "the body needs review"}; review the competing labels, then ${timing}write the current criteria with issuemd criteria ${LEDGER} ${id} --criteria-file -\n`;
     }
-    const quotedFile = `'${file.replace(/'/g, "'\\''")}'`;
     const aliasBlock = labelBlock(bodyLines, repair.eligible.line - block.line + 1, bodyLines.length, repair.eligible.label);
     // Prose under **判据** is not criteria: `--criteria-labels --force` would
     // promote it as-is (dogfood #104), so ask for a real list instead.
     if (!blockHasListItems(aliasBlock)) {
       return `${base}. The **${repair.eligible.label}** block at L${repair.eligible.line} is prose, not a list of checks; ` +
-        `${timing}write real criteria with issuemd criteria ${quotedFile} ${id} --criteria-file - (one item per line)${also}\n`;
+        `${timing}write real criteria with issuemd criteria ${LEDGER} ${id} --criteria-file - (one item per line)${also}\n`;
     }
-    return `${base}. ${timing}${pending ? "preview" : "Preview"} the repair with ${criteriaLabelRepairCommand(file, id)}${also}\n`;
+    return `${base}. ${timing}${pending ? "preview" : "Preview"} the repair with ${criteriaLabelRepairCommand(id)}${also}\n`;
   }
   const uncovered = criteriaSupplements(occurrences);
   if (uncovered.length === 0) return "";
   const locations = uncovered.map(({ label, line }) => `L${line} **${label}**`).join(", ");
   const repair = nearbyCriteriaRepair(bodyLines, block.line - 1, criteriaRepairOwners(candidate)(id), blocks, uncovered);
   return `W264: #${id} has nearby criteria labels at ${locations}; ${pending ? "after applying this preview: " : ""}` +
-    formatNearbyCriteriaRepair(repair, file, id) + "\n";
+    formatNearbyCriteriaRepair(repair, id) + "\n";
 }
 
-export const planBound = (file: string) =>
-  `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${shellWord(file)})`;
+export const planBound = () =>
+  `(a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${LEDGER})`;
 
 /** Whether `body --to-archive` would take an oversized body (the W201 advisor in body-advice.ts, or a planner's snapshot). */
 type BodyAdvisor = (candidate: ReturnType<typeof parseLedger>, loadSource: () => ArchiveAdviceSource | undefined) => string | undefined;
 
 /** Add W201 and the over-limit JSON to a result; the archive is consulted only through `advise`. */
 export function withBodyBudget(
-  result: CliResult, file: string, before: Loaded, id: string,
+  result: CliResult, before: Loaded, id: string,
   budget: { ledger: ReturnType<typeof parseLedger>; errors: Diagnostic[] } | undefined,
   advise: BodyAdvisor,
 ): CliResult {
@@ -177,7 +176,7 @@ export function withBodyBudget(
     const text = lines.join("\n") + (candidate.finalNewline ? "\n" : "");
     const doc = { ...before.doc, text, finalNewline: candidate.finalNewline };
     return { loaded: { doc, lines, path: before.path }, errors };
-  }) ?? trimmedBodyAdvice(file, id);
+  }) ?? trimmedBodyAdvice(id);
   const message = `Issue body exceeds limits: ${dimensions.join("; ")}; ${advice}`;
   return {
     ...result,

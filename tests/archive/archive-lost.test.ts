@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
 
 // Round 41 B3/E3: `sync FILE --archive-lost` turns every pointer into a
@@ -66,7 +67,7 @@ async function lostFixture() {
 }
 
 const keptReason = (path: string) =>
-  `inside kept body #6 (reopen it first: issuemd reopen '${path}' 6, rerun --archive-lost, then close 6 --keep-body again if you still want it kept)`;
+  `inside kept body #6 (reopen it first: issuemd reopen ${ledgerArgument(path)} 6, rerun --archive-lost, then close 6 --keep-body again if you still want it kept)`;
 const markerLine = (text: string) => text.startsWith("<!-- issuemd:archived ");
 const keptBodyLines = (lines: string[]) => {
   const start = lines.findIndex((line) => line.startsWith("### #6 t6"));
@@ -153,7 +154,7 @@ test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body'
   expect(again.code).toBe(0);
   expect(again.stdout).toBe("(no changes)\n");
   expect(again.stderr).toContain(`left: ${keptReason(path)}: L`);
-  expect(again.stderr.trimEnd().split("\n").at(-1)).toBe(`next: issuemd reopen '${path}' 6`);
+  expect(again.stderr.trimEnd().split("\n").at(-1)).toBe(`next: issuemd reopen ${ledgerArgument(path)} 6`);
 
   // Everything but the rewritten lines is byte-identical.
   const outsideKept = (lines: string[]) => {
@@ -233,11 +234,11 @@ test.skipIf(!archiveWrites)("refusals: archive present exit 3, a sibling copy ex
 test.skipIf(!archiveWrites)("W278 and compaction.blocked name the --archive-lost exit", async () => {
   const { path } = await lostFixture();
   const text = (await run(["check", path])).stdout;
-  expect(text).toContain(`issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`);
+  expect(text).toContain(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(json.warnings.filter(({ code }: { code: string }) => code === "W278").every(({ message }: { message: string }) =>
-    message.includes(`issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`))).toBe(true);
-  expect(json.compaction.blocked).toContain(`issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`);
+    message.includes(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`))).toBe(true);
+  expect(json.compaction.blocked).toContain(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
   expect(json.compaction.blocked).toContain("6 frame(s)");
 });
 
@@ -256,14 +257,14 @@ test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --ar
   await applied(["sync", path, "--archive-lost"]);
   const text = (await run(["check", path])).stdout;
   const w278 = text.split("\n").find((line) => line.includes("which is missing"))!;
-  expect(w278).toContain(`issuemd reopen '${realpathSync(path)}' 6`);
+  expect(w278).toContain(`issuemd reopen ${ledgerArgument(path)} 6`);
   expect(w278).not.toContain("--archive-lost");
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.compaction.blocked).toContain(`issuemd reopen '${realpathSync(path)}' 6`);
+  expect(json.compaction.blocked).toContain(`issuemd reopen ${ledgerArgument(path)} 6`);
   expect(json.compaction.blocked).not.toContain("--archive-lost");
   const dry = JSON.parse((await run(["sync", path, "--archive-lost", "--dry-run", "--json"])).stdout);
   expect(dry.noChanges).toBe(true);
-  expect(dry.nextCommand).toBe(`issuemd reopen '${path}' 6`);
+  expect(dry.nextCommand).toBe(`issuemd reopen ${ledgerArgument(path)} 6`);
 
   await must(["reopen", path, "6"]);
   await applied(["sync", path, "--archive-lost"]);

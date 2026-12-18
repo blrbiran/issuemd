@@ -6,6 +6,7 @@ import { run } from "../../src/cli.js";
 import { inPlaceMarkers, parseLedger } from "../../src/ledger.js";
 import { built } from "../built.js";
 import { tempDir, archiveWrites } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 38 Task 6 (spec §4.4, §8 R10): `check` reports the issues whose older
 // review rounds `body --all-open --to-archive --keep-latest 1` would move, with
@@ -78,7 +79,7 @@ test.skipIf(!archiveWrites)("text check puts advisory compaction before the fina
   expect(text.code).toBe(0);
   const lines = text.stdout.trimEnd().split("\n");
   expect(lines.at(-1)).toMatch(/^0 errors, /);
-  expect(lines.at(-2)).toBe(`compaction: 2 issue(s) hold ${(bytes / 1024).toFixed(1)} KiB of older rounds — issuemd body '${path}' --all-open --to-archive --keep-latest 1 --dry-run`);
+  expect(lines.at(-2)).toBe(`compaction: 2 issue(s) hold ${(bytes / 1024).toFixed(1)} KiB of older rounds — issuemd body ${ledgerArgument(path)} --all-open --to-archive --keep-latest 1 --dry-run`);
   expect(text.stdout.split("compaction:").length).toBe(2);
 
   const quiet = await ledgerFile([unordered, single]);

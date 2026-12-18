@@ -7,6 +7,7 @@ import { parseArchive } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { built } from "../built.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 37 C, Task 9 (spec §4.3, §6.2, §6.3, §15): long closed criteria
 // cells move to the archive file; every read path keeps reading the original.
@@ -334,7 +335,7 @@ test.skipIf(!archiveWrites)("review: reopen's unreadable-frame message names the
   unlinkSync(f.archive);
   const reopen = await run(["reopen", f.path, "1"]);
   expect(reopen.code).toBe(3);
-  expect(reopen.stderr).toContain(`issuemd close '${f.path}' 1 --criteria "TEXT"`);
+  expect(reopen.stderr).toContain(`issuemd close ${ledgerArgument(f.path)} 1 --criteria "TEXT"`);
   expect(reopen.stderr).toContain("--skeleton does not cover criteria");
   expect(reopen.stderr).toContain(`--criteria "TEXT" --replace-archived-criteria`);
   // The named escape works.
@@ -349,7 +350,7 @@ test.skipIf(!archiveWrites)("review: a stale or unproven-split record refuses th
   const stale = await run(["close", f.path, "2", "--criteria-to-archive", "--dry-run"]);
   expect(stale.code).toBe(3);
   expect(stale.stderr).toContain("stale");
-  expect(stale.stderr).toContain(`issuemd sync '${f.path}' --criteria-items --drop-record 2`);
+  expect(stale.stderr).toContain(`issuemd sync ${ledgerArgument(f.path)} --criteria-items --drop-record 2`);
   // Unproven: a record matching the old splitter's cut inside code.
   const cell = "1. 用 `a；2. b` 测；2. 第二条";
   const g = fresh(base().replace(`| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`, `| 1 | 已修 | P3 | 登录页闪烁 | ${cell} |`));

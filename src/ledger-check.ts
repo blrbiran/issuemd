@@ -13,7 +13,7 @@ import { catalogFrameDomain, catalogProjection, isStreamingSource, materializedS
 import { catalogCloseNotes, closedIssueCatalogSource } from "./closed-issue-archive-claims.js";
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
-import { ledgerArgument } from "./cli-text.js";
+import { LEDGER } from "./cli-text.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archivePruneFacts } from "./ledger.js";
 import { keptReservationLosses } from "./drop.js";
@@ -276,7 +276,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
         for (const current of positions.slice(1)) {
           warnings.push(criteria
             ? { code: "W206", line: line + current - 1, id, message: `Duplicate body label: ${name}; occurrences at ${locations}${merged}` }
-            : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N, or rename one with issuemd body FILE ${id} --relabel "${name}" --to "NEW" --occurrence N` });
+            : { code: "W275", line: line + current - 1, id, message: `Duplicate label **${name}** (${locations}); show --label returns the first, --before/--move-evidence/--drop-block refuse unless given --occurrence N, or rename one with issuemd body ${LEDGER} ${id} --relabel "${name}" --to "NEW" --occurrence N` });
         }
       }
       const sourceBlocks = labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibility);
@@ -326,12 +326,12 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
           message: `Open issue has no non-empty **${label}**; \`close --criteria-from-body\` will refuse it` +
-            (hint ? `. ${hint.message}` : `. Write criteria as a Markdown list such as '- item' in a file, then preview with ${criteriaReplacementPreview(file, id)}`),
+            (hint ? `. ${hint.message}` : `. Write the criteria in a file, then preview with ${criteriaReplacementPreview(file, id)}`),
         });
       } else if (ids.open.has(span)) {
         const uncovered = criteriaSupplements(occurrences);
         const recovery = proseRepairFile != null && uncovered.length > 0
-          ? formatNearbyCriteriaRepair(nearbyCriteriaRepair(bodyLines, line - 1, (criteriaOwner ??= criteriaRepairOwners(ledger))(id), sourceBlocks, uncovered), proseRepairFile, id) : undefined;
+          ? formatNearbyCriteriaRepair(nearbyCriteriaRepair(bodyLines, line - 1, (criteriaOwner ??= criteriaRepairOwners(ledger))(id), sourceBlocks, uncovered), id) : undefined;
         for (const [index, occurrence] of uncovered.entries()) {
           warnings.push({
             code: "W264", line: occurrence.line, id,
@@ -574,7 +574,6 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   }
 }
 
-
 function checkGuide(ledger: Ledger) {
   const { lines, visible, sections, warnings } = ledger;
   const guide = sections.find((section) => section.level === 2 && section.title === "怎么用");
@@ -593,7 +592,7 @@ function checkGuide(ledger: Ledger) {
       // user prose that only a hand edit can fix.
       const inside = pair != null && line - 1 > pair.begin && line - 1 < pair.end;
       const next = inside
-        ? "this row is inside the controlled guide block; run 'issuemd sync FILE --guide' to rewrite it"
+        ? `this row is inside the controlled guide block; run 'issuemd sync ${LEDGER} --guide' to rewrite it`
         : "this line is outside the controlled guide block, so 'sync --guide' will not touch it; edit it by hand (correct the name or restore the section)";
       warnings.push({ code: "W203", line, message: `Guide refers to missing heading: ${match[1]}. ${next}` });
     }
@@ -769,7 +768,7 @@ function checkMovedCriteriaCells(ledger: Ledger, catalog?: CatalogProjection) {
     warnings.push({
       code: "W278", id, line: row.line,
       message: `#${row.ids.map(idText).join(", ")}'s criteria cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it, so the full criteria cannot be read and reopen refuses. ` +
-        `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in 附录 (for example from git), or rewrite the cell: issuemd close FILE ${id} --criteria "TEXT"`,
+        `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in 附录 (for example from git), or rewrite the cell: issuemd close ${LEDGER} ${id} --criteria "TEXT"`,
     });
   }
 }
@@ -802,7 +801,6 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveChe
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
   const { appendices } = archiveInventory(ledger);
-  const quotedFile = `'${file.replaceAll("'", "'\\''")}'`;
   let at = 0;
   for (const { anchor, line, archived } of missing) {
     while (blocks[at] && blocks[at]!.end < line) at++;
@@ -818,7 +816,7 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveChe
     const spans = matches[0]?.ids;
     const writable = matches.length === 1 && spans?.length === 1 && spans[0]!.start === spans[0]!.end;
     const advice = writable && file !== "-"
-      ? `append one with: issuemd body ${quotedFile} ${appendixId} --append --body-file -`
+      ? `append one with: issuemd body ${LEDGER} ${appendixId} --append --body-file -`
       : "move the definition back into its issue body, or re-link it by hand";
     ledger.warnings.push({
       code: "W289", line, ...(id === undefined ? {} : { id }),
@@ -1056,7 +1054,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, catalog?: CatalogProjection, file = "-"): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, catalog?: CatalogProjection): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1131,7 +1129,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       // The frame may hold text the open body no longer has (an older client
       // reopened it without restoring): never advise deleting it blind.
       w278(`#${id} is open but 附录 still has its archive pointer: the backed-up body is frame sha256 ${own[0]!.sha16} in ${name}; ` +
-        `compare it with the open body ('issuemd find FILE <text>') before restoring it by hand or removing the pointer`);
+        `compare it with the open body ('issuemd find ${LEDGER} <text>') before restoring it by hand or removing the pointer`);
       continue;
     }
     // A criteria pointer on an open id is a ledger-only finding (checkArchiveMarkers).
@@ -1201,7 +1199,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       (orphans.length > 8 ? `, … ${orphans.length - 8} more` : "");
     const searchHint = orphans.some(catalogFrameDomain(catalog))
       ? "the text is still there, but 'issuemd find' does not search catalog payloads without a verified claim"
-      : `the text is still there; to search it, replace TEXT in issuemd find ${ledgerArgument(file)} -- TEXT`;
+      : `the text is still there; to search it, replace TEXT in issuemd find ${LEDGER} -- TEXT`;
     warnings.push({
       code: "W279", line: anchor,
       message: `${orphans.length} archive frame(s) in ${name} have no marker in the ledger and were not restored (${shown}); ` +
@@ -1328,13 +1326,13 @@ export function missingIdsNotes(parsed: Ledger): string[] {
  * block (W284), and a blank run inside 附录 (W286). Same order as before the
  * round-75 extraction; the caller runs it only in the full scope.
  */
-function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[], file: string) {
+function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
   // Round 40 Task 6 (spec §6, §11 S4, dogfood #247): not advisory — --strict fails on it.
   for (const run of strayAppendixRuns(parsed)) {
     warnings.push({
       code: "W284", line: run.start,
       message: `L${run.start}–L${run.end}: ${run.totalLines} line(s) (${run.textLines} with text), ${run.totalBytes} bytes after ${run.after} belong to no block; ` +
-        `preview safe repairs with issuemd sync ${ledgerArgument(file)} --appendix-strays --dry-run; ` +
+        `preview safe repairs with issuemd sync ${LEDGER} --appendix-strays --dry-run; ` +
         "ambiguous ranges stay untouched",
     });
   }
@@ -1344,7 +1342,7 @@ function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[], file: strin
   for (const run of appendixBlankRuns(parsed)) {
     warnings.push({
       code: "W286", line: run.start, lines: run.lines,
-      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync FILE --blank-lines --dry-run`,
+      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync ${LEDGER} --blank-lines --dry-run`,
     });
   }
 }
@@ -1363,14 +1361,14 @@ function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warning
   for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
-        "Preview a replacement with 'issuemd sync FILE --criteria-items' and apply it with --confirm --if-unchanged; " +
-        `if the corrected cell has no provable split, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}'`,
+        `Preview a replacement with 'issuemd sync ${LEDGER} --criteria-items' and apply it with --confirm --if-unchanged; ` +
+        `if the corrected cell has no provable split, remove the record with 'issuemd sync ${LEDGER} --criteria-items --drop-record ${id}'`,
     });
   }
   for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
     warnings.push({ code: "W274", id, line,
       message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
-        `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync FILE --criteria-items --drop-record ${id}' ` +
+        `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync ${LEDGER} --criteria-items --drop-record ${id}' ` +
         "(preview first, then --confirm --if-unchanged SNAPSHOT)",
     });
   }
@@ -1381,7 +1379,7 @@ function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warning
     const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
     warnings.push({ code: "W274", line: unrecorded[0]!.line,
       message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
-        "item boundaries are guessed. Preview them with 'issuemd sync FILE --criteria-items', then apply with --confirm --if-unchanged",
+        `item boundaries are guessed. Preview them with 'issuemd sync ${LEDGER} --criteria-items', then apply with --confirm --if-unchanged`,
     });
   }
   // errors-scope: end
@@ -1430,7 +1428,7 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
             code: "W265",
             line: row.line,
             id,
-            message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge FILE ${id} --to PATH' ` +
+            message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge ${LEDGER} ${id} --to PATH' ` +
               "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
           });
         }
@@ -1485,7 +1483,7 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: 
   return { scope, keptBlocker, absentReservation };
 }
 
-function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], file: string, gapScope: GapScope) {
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope) {
 // Round 40 §11 S3: say why a number is taken. Expunged ids are not
 // reported; skipped ids and ids registered earlier (at or under the
 // allocation upper bound, no row) each get their own wording.
@@ -1504,13 +1502,13 @@ for (const { id, line, start } of proseReferences) {
     });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
-      message: `#${id} was registered and its row was removed; if that was on purpose, preview retirement with issuemd sync ${ledgerArgument(file)} --expunged --ids ${id} --dry-run; ` +
+      message: `#${id} was registered and its row was removed; if that was on purpose, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; ` +
         `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
     });
   } else {
     warnings.push({ code: "W271", id, line, column,
       message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
-        `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise preview filing it with issuemd new ${ledgerArgument(file)} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
+        `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
     });
   }
 }
@@ -1518,7 +1516,7 @@ for (const { id, line, start } of proseReferences) {
 // below the upper bound that no table, marker, citation or note holds.
 const missing = missingTableIds(parsed, new Set(proseReferences.map(({ id }) => Number(id))), framed);
 if (missing.length > 0) {
-  const path = ledgerArgument(file);
+  const path = LEDGER;
   const ranges = compactSortedIdRanges(missing, GAP_TEXT_BUDGET);
   const fullList = `issuemd check ${path} --json → diagnostics.warnings[].missingIds (W282)`;
   const incomplete = gapScope === "ledger-only" || gapScope === "archive-incomplete";
@@ -1683,7 +1681,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     // errors-scope: skip
     catalog = options.catalog ?? (options.archive || options.archiveSource || options.verifyCatalog ? catalogProjection(parsed, checkSource) : undefined);
     closeNotes = readCloseNotes(parsed, checkSource, warnings, catalog);
-    checkAppendixAdvice(parsed, warnings, file);
+    checkAppendixAdvice(parsed, warnings);
     // errors-scope: end
   }
   checkCriteriaItemsRecords(parsed, errors, warnings, full);
@@ -1703,7 +1701,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       if (checkSource && !checkSource.foreign && !checkSource.problem) {
         for (const span of archiveCloseNoteSpans(checkSource.frames)) framed.push(span);
       }
-      checkProseReferences(parsed, framed, warnings, file, companion.scope);
+      checkProseReferences(parsed, framed, warnings, companion.scope);
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
@@ -1812,7 +1810,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource || (file === "-" && hasRetirementSyntax(ledger))
-    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, catalog, file)
+    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, catalog)
     : undefined;
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole

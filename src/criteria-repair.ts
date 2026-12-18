@@ -6,7 +6,7 @@ import {
 import type { parseLedger } from "./ledger.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { IdSet, idText, parseId } from "./issue-id.js";
-import { ledgerArgument, shellQuote } from "./cli-text.js";
+import { LEDGER, shellQuote } from "./cli-text.js";
 import { diagnosticVisibilityOf, fencesOf, visibilityOf } from "./body-scope.js";
 
 function protectedHtml(body: string[]): (line: number) => boolean {
@@ -130,8 +130,8 @@ export function nearbyCriteriaRepair(body: string[], offset: number, allowed: bo
   return { kind: "review", why: "no lossless mechanical repair was found" };
 }
 
-export function formatNearbyCriteriaRepair(repair: CriteriaRepair, file: string, id: string): string {
-  const path = ledgerArgument(file);
+export function formatNearbyCriteriaRepair(repair: CriteriaRepair, id: string): string {
+  const path = LEDGER;
   if (repair.kind === "merge") return `Preview the scoped merge: issuemd sync ${path} --merge-nearby --ids ${id} --dry-run (preview only).`;
   if (repair.kind === "relabel") {
     const occurrence = repair.occurrence === undefined ? "" : ` --occurrence ${repair.occurrence}`;

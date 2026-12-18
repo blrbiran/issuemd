@@ -52,7 +52,7 @@ function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json }: ExpungeI
   const { file, context } = snap;
   const dry = snap.dryRun;
   const { loaded, ledger } = snap.source;
-  const plan = planExpunge(ledger, file, ids, archive, true);
+  const plan = planExpunge(ledger, ids, archive, true);
   if ("error" in plan) {
     return plan.code === 1 ? { code: 1, stdout: "", stderr: `${verb}: ${plan.error}\n` } :
       expungedRefusal(`${verb}: ${plan.error}; nothing written`, plan.code, plan.expungedTo, plan.notes);

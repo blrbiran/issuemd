@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, pinnedDate, writer } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");
@@ -56,7 +57,7 @@ test("#199 the label overflow hint points at a command that lists labels", async
   const path = fixture();
   expect((await run(["body", path, "2", "--body-file", write("many.md", `${many}\n**验收判据**：y\n`)])).code).toBe(0);
   const miss = await run(["body", path, "2", "--append", "--before", "不存在的", "--body-file", write("a.md", "z\n")]);
-  expect(miss.stderr).toContain(`issuemd show '${path}' 2 --json`);
+  expect(miss.stderr).toContain(`issuemd show ${ledgerArgument(path)} 2 --json`);
   expect(miss.stderr).not.toContain("--label NAME");
 });
 

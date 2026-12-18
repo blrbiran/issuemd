@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { tempDir, archiveWrites, printedToken } from "../kit.js";
 
 // Round 41 B2: a big ledger made mostly of open bodies says where the bytes
@@ -49,7 +50,7 @@ test.skipIf(!archiveWrites)("a big ledger of open bodies gets a size line after 
   expect(line.startsWith("size: open bodies hold ")).toBe(true);
   expect(line).toContain(`hold ${(openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(openBodies.share * 100)}%)`);
   expect(line).toContain(`largest #1 ${(openBodies.largest[0].bytes / 1024).toFixed(1)} KiB, #2 `);
-  expect(line).toContain(`closing a finished issue moves its body to ledger.archive.md (issuemd close '${path}' ID --dry-run)`);
+  expect(line).toContain(`closing a finished issue moves its body to ledger.archive.md (issuemd close ${ledgerArgument(path)} ID --dry-run)`);
 });
 
 test("without a compaction line the size line still precedes the final summary", async () => {
@@ -95,7 +96,7 @@ test.skipIf(!archiveWrites)("blocked archive writes without a compaction line: t
   expect(text.some((entry) => entry.startsWith("compaction:"))).toBe(false);
   const line = text.find((entry) => entry.startsWith("size:"))!;
   expect(line).toContain("; archive writes are blocked (the ledger points to 1 frame(s) in 'ledger.archive.md', but that file is missing; restore it (for example from git)");
-  expect(line).toContain(`record the loss with issuemd sync '${realpathSync(path)}' --archive-lost --dry-run`);
+  expect(line).toContain(`record the loss with issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
   expect(line.split("--archive-lost").length).toBe(2);
   expect(line.split("restore it").length).toBe(2);
   expect(line).toEndWith(", so closing issues will not shrink it");

@@ -23,19 +23,19 @@ import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { reopenSkeletonBody, sameReopenPayload } from "./reopen-skeleton.js";
-import { shortenNote } from "./cli-text.js";
+import { LEDGER, shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
 import type { WriteSnapshot } from "./write/snapshot.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
-function nearbyCloseAdvice(ledger: Ledger, file: string): (id: string) => string {
+function nearbyCloseAdvice(ledger: Ledger): (id: string) => string {
   let isOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
   return (id) => {
     const block = bodyBlocksFor(ledger, id)[0];
     const allowed = !!block && (isOwner ??= criteriaRepairOwners(ledger))(id);
     const body = block ? ledger.lines.slice(block.line - 1, block.end) : [];
-    return formatNearbyCriteriaRepair(nearbyCriteriaRepair(body, (block?.line ?? 1) - 1, allowed), file, id);
+    return formatNearbyCriteriaRepair(nearbyCriteriaRepair(body, (block?.line ?? 1) - 1, allowed), id);
   };
 }
 
@@ -358,7 +358,7 @@ export function planOpenClose(input: {
     const details = [...new Set(criteriaRisks.map(({ code, message }) =>
       `${code} ${continuation ? message.replace(/, or use --keep-body$/, "") : message}`))].join("; ");
     const advice = criteriaRisks.some(({ code }) => code === "W264")
-      ? (input.nearbyAdvice?.(idText) ?? nearbyCloseAdvice(ledger, file)(idText)) + " " : "";
+      ? (input.nearbyAdvice?.(idText) ?? nearbyCloseAdvice(ledger)(idText)) + " " : "";
     const extracted = criteriaRisks.some(({ code }) => code === "W290")
       ? `the closed cell would use only ${criteriaItemsFromOccurrences(bodyCriteria)?.length ?? 0} extracted item(s); ` : "";
     return err(
@@ -755,7 +755,7 @@ export function planCloseBatchSteps(input: {
 }) {
   const { opened, ids, file, v, noteFor, closeDate, services, find, gate } = input;
   const { loaded, warnings: baselineWarnings } = opened;
-  const nearbyAdvice = nearbyCloseAdvice(opened.ledger, file);
+  const nearbyAdvice = nearbyCloseAdvice(opened.ledger);
   const steps: BatchStep[] = [];
   const refused: { idText: string; result: CliResult }[] = [];
   // Each step starts from the previous step's gated candidate, as the next
@@ -768,7 +768,7 @@ export function planCloseBatchSteps(input: {
     const found = find(current.ledger, idText);
     if ("code" in found) { refuse(found); continue; }
     if (found.table === "closed") {
-      refuse(err(`issuemd close: #${idText} is already closed; several ids close open issues only (a note on a closed issue: 'issuemd close FILE ${idText} --note …')\n`, 2));
+      refuse(err(`issuemd close: #${idText} is already closed; several ids close open issues only (a note on a closed issue: 'issuemd close ${LEDGER} ${idText} --note …')\n`, 2));
       continue;
     }
     const plan = planOpenClose({ ...services, batchStatus: input.batchStatus,

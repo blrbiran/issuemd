@@ -43,8 +43,7 @@ export function reuseReport(shas: readonly string[]): string {
  * ids already moved are `unchanged`. `candidate` is the last move's lines.
  */
 export function planCriteriaBatch(
-  ledger: ReturnType<typeof parseLedger>, doc: Document, items: CriteriaManifestItem[], date: string,
-  quotedFile: string, readArchive: () => ArchiveRead | undefined,
+  ledger: ReturnType<typeof parseLedger>, doc: Document, items: CriteriaManifestItem[], date: string,readArchive: () => ArchiveRead | undefined,
 ) {
   const moves: PlannedCriteriaMove[] = [];
   const refusals: { line: string; code: number }[] = [];
@@ -54,7 +53,7 @@ export function planCriteriaBatch(
   // reviewing instead (#236).
   const original = inventoryCriteriaItemsRecords(ledger).records;
   for (const item of items) {
-    let planned = planCriteriaMove(ledger, item.id, item.summary, date, quotedFile, readArchive);
+    let planned = planCriteriaMove(ledger, item.id, item.summary, date, readArchive);
     if ("error" in planned) {
       refusals.push({ line: planned.error, code: planned.code });
       continue;

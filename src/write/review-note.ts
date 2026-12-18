@@ -68,7 +68,7 @@ export function insertNarrowReviewNote(
   if (reviewOnly && canonical && reviewBoundaryVisibility(lines, block.line - 1, block.end, block.line + canonical.line - 2) === "inline-code") {
     return err("issuemd narrow: the criteria label starts inside a multiline inline code span; no note inserted\n", 2);
   }
-  if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no **验收判据** block\n", 3);
+  if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no canonical criteria block\n", 3);
   const used = new Set(labels.map(({ label }) => label));
   const label = authorLabel && !used.has(authorLabel) ? authorLabel
     : authorLabel && (reviewOnly || copiedStamp) ? unusedReviewLabel(authorLabel.replace(/ [1-9]\d*$/u, ""), used)

@@ -23,7 +23,7 @@ import {
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { perIdRow } from "../refusals.js";
-import { ledgerArgument, shellQuote } from "../../cli-text.js";
+import { LEDGER } from "../../cli-text.js";
 import { criteriaReplacementPreview } from "../../ledger-edit.js";
 import { criteriaCutNote, receiptIds } from "../../cli-format.js";
 import { reconcileStamps, visibleStamp, type StampCounts, stampCountsLine } from "../../round-stamps.js";
@@ -251,7 +251,7 @@ function duplicateLabelNotice(id: string, body: string[], offset: number): strin
     "--before, --drop-block and --move-evidence refuse it until one copy is renamed in a body rewrite\n").join("");
 }
 
-function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: string, idText: string, label: string, flag: string, occurrence?: number): CliResult | undefined {
+function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, idText: string, label: string, flag: string, occurrence?: number): CliResult | undefined {
   if (!isPointerLabel(label)) return undefined;
   let chosen: number | undefined;
   if (occurrence !== undefined) {
@@ -268,7 +268,7 @@ function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, file: strin
     (chosen === undefined ? (ledger.lines[marker.line - 2] ?? "").startsWith(`**${label}**`) : marker.line - 1 === chosen));
   if (!pointer) return undefined;
   return err(`issuemd body ${flag}: **${label}** at L${pointer.line - 1} is an archive pointer (#${idText} evidence ${pointer.sha16}), not evidence; ` +
-    `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${file} ${idText} --from-archive', then edit them\n`, 2);
+    `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${LEDGER} ${idText} --from-archive', then edit them\n`, 2);
 }
 
 function labelListingDetail(labels: { label: string; line: number }[], blockLine: number, available: string[]): Map<string, string> {
@@ -281,19 +281,17 @@ function labelListingDetail(labels: { label: string; line: number }[], blockLine
   return detail;
 }
 
-
 /**
  * The row a `body --body-file`/`--append`/`--move-evidence` write edits, or
  * the refusal: missing, sharing a row, or closed.
  */
 function writableIssue(snap: WriteSnapshot, ledger: ReturnType<typeof parseLedger>, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
-  const { file } = snap;
   const found = perIdRow("body", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
     return err(`issuemd body: #${idText} is closed; a closed issue has no body. ` +
-      `To record a review or retest, append a note without reopening: issuemd close ${file} ${idText} --note TEXT (or --note-file PATH|-). ` +
-      `To edit the body itself: issuemd reopen ${file} ${idText}, edit, then close again; the default close backs the body up to ${snap.archiveNameHint()} ` +
+      `To record a review or retest, append a note without reopening: issuemd close ${LEDGER} ${idText} --note TEXT (or --note-file PATH|-). ` +
+      `To edit the body itself: issuemd reopen ${LEDGER} ${idText}, edit, then close again; the default close backs the body up to ${snap.archiveNameHint()} ` +
       `(reopen restores it; --keep-body only if you want it inline in 附录)\n`, 2);
   }
   return found;
@@ -313,7 +311,6 @@ type ReplaceInput = {
 };
 
 export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, before, occurrence, lines: read, firstInputLine, dropCriteria, allowArchivedDrop }) => {
-  const { file } = snap;
   const { loaded, ledger, warnings } = snap.source;
   const today = () => { const { given, today } = snap.dates(); return given ?? today; };
   let originalIncoming = read;
@@ -346,7 +343,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   if (block) {
     if (append) {
       const currentBody = lines.slice(block.line - 1, block.end);
-      const prepared = prepareAppend(currentBody, incoming, today, firstInputLine);
+      const prepared = prepareAppend(currentBody, incoming, idText, today, firstInputLine);
       if ("code" in prepared) return prepared;
       const { addition } = prepared;
       relabeled = prepared.relabeled;
@@ -369,7 +366,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
             detail.set(name, ` (${choices.join(", ")})`);
           }
           const near = available.find((name) => suggestion.includes(`**${name}**`));
-          const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`, detail);
+          const choices = labelMissChoices(suggestion, available, `issuemd show ${LEDGER} ${idText} --json`, detail);
           const hint = "--before LABEL inserts the new text just before that label" +
             (near && isSentenceLikeLabel(near) ? detail.get(near) : "");
           return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
@@ -378,7 +375,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
           return err(`issuemd body: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
         }
         if (matches.length > 1 && occurrence == null) {
-          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(file, idText, wanted)}\n`, 2);
+          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(idText, wanted)}\n`, 2);
         }
         const chosen = matches[(occurrence ?? 1) - 1]!;
         // Round 39 #155 (§12 item 1): an unstamped sentence bold is content,
@@ -386,7 +383,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         // block mid-prose. A stamped one is a review head and still anchors.
         if (!anchor(chosen)) {
           return err(`issuemd body: '${wanted}' is a sentence, not a label; --before needs a label\n` +
-            `labels of #${idText} (the labels field): issuemd show ${shellQuote(file)} ${idText} --json\n`, 2);
+            `labels of #${idText} (the labels field): issuemd show ${LEDGER} ${idText} --json\n`, 2);
         }
         const at = block.line - 1 + chosen.line;
         if (snap.dryRun) appendLocation = `append in #${idText} (heading L${block.line}) before **${wanted}** at L${at}\n`;
@@ -464,8 +461,8 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       if (lost.length > 0 && before.length > 0 && after.length === 0 && !dropCriteria) {
         return err(
           `issuemd body: would remove all ${before.length} criteria items for #${idText}: ${shownItems(lost)}. ` +
-            `To keep them, include the original **${originalCriteria()}** block in the new body (issuemd show ${ledgerArgument(file)} ${idText} --body-only prints it), ` +
-            `or preview editing only the criteria with ${criteriaReplacementPreview(file, idText)}; to delete them on purpose, pass --drop-criteria\n`,
+            `To keep them, include the original **${originalCriteria()}** block in the new body (issuemd show ${LEDGER} ${idText} --body-only prints it), ` +
+            `or preview editing only the criteria with ${criteriaReplacementPreview(snap.file, idText)}; to delete them on purpose, pass --drop-criteria\n`,
           2,
         );
       }
@@ -545,7 +542,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
     },
     finish(result) {
       if (result.code !== 0) return result;
-      const aliasHint = criteriaAliasWriteHint(file, written, idText, snap.dryRun);
+      const aliasHint = criteriaAliasWriteHint(snap.file, written, idText, snap.dryRun);
       const roundNote = roundStamp?.note ? `note: #${idText} round not stamped: ${roundStamp.note}; its order falls back to the label\n` : "";
       const stop = roundStamp?.protectedHead;
       const stopNote = !stop ? "" : `note: #${idText} ${snap.dryRun ? "candidate " : ""}L${stop.line} **${stop.label}** is a protected stop label; no round stamp added. ` +
@@ -563,7 +560,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         ? { ...result, meta: { ...result.meta, id: idText, ...(Object.keys(extra).length > 0 ? { extra } : {}) } }
         : result;
       const withNotes = notes ? { ...tagged, stderr: tagged.stderr + notes } : tagged;
-      return withStampCounts(withBodyBudget(withNotes, file, loaded, idText, budgetCandidate, (candidate, load) => snap.archive().bodyAdvice(idText, candidate, load)), stampCounts);
+      return withStampCounts(withBodyBudget(withNotes, loaded, idText, budgetCandidate, (candidate, load) => snap.archive().bodyAdvice(idText, candidate, load)), stampCounts);
     },
   };
 };
@@ -576,18 +573,17 @@ type MoveEvidenceInput = {
 };
 
 export const planBodyMoveEvidence: Planner<MoveEvidenceInput> = (snap, { idText, requested, occurrence }) => {
-  const { file } = snap;
   const { ledger, warnings } = snap.source;
   const found = writableIssue(snap, ledger, idText);
   if ("code" in found) return found;
-  const pointer = pointerBlockRefusal(ledger, file, idText, requested, "--move-evidence", occurrence);
+  const pointer = pointerBlockRefusal(ledger, idText, requested, "--move-evidence", occurrence);
   if (pointer) return pointer;
   const built = buildMoveEvidence(ledger, idText, requested, occurrence);
   if ("error" in built) {
     const owned = bodyBlocksFor(ledger, idText)[0];
     const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
     const miss = built.error.startsWith("no visible ") && available.length > 0
-      ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${shellQuote(file)} ${idText} --json`)}`
+      ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${LEDGER} ${idText} --json`)}`
       : "";
     return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
   }
@@ -624,16 +620,15 @@ export type RelabelInput = {
 };
 
 export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, next, occurrence }) => {
-  const { file } = snap;
   const { loaded, ledger } = snap.source;
   const found = perIdRow("body", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
-    return err(`issuemd body --relabel: #${idText} is closed; a closed issue has no body. Reopen it first: issuemd reopen ${file} ${idText}\n`, 2);
+    return err(`issuemd body --relabel: #${idText} is closed; a closed issue has no body. Reopen it first: issuemd reopen ${LEDGER} ${idText}\n`, 2);
   }
   const block = bodyBlocksFor(ledger, idText)[0];
   if (!block) return err(`issuemd body --relabel: #${idText} has no body block\n`, 2);
-  const pointer = pointerBlockRefusal(ledger, file, idText, wanted, "--relabel", occurrence);
+  const pointer = pointerBlockRefusal(ledger, idText, wanted, "--relabel", occurrence);
   if (pointer) return pointer;
   const lines = loaded.lines;
   const currentBody = lines.slice(block.line - 1, block.end);
@@ -643,7 +638,7 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   if (matches.length === 0) {
     const available = [...new Set(labels.map(({ label }) => label))];
     const suggestion = suggestLabel(wanted, available);
-    const choices = labelMissChoices(suggestion, available, `issuemd show ${shellQuote(file)} ${idText} --json`, labelListingDetail(labels, block.line, available));
+    const choices = labelMissChoices(suggestion, available, `issuemd show ${LEDGER} ${idText} --json`, labelListingDetail(labels, block.line, available));
     const hint = "--relabel OLD renames one existing label line";
     return err(`issuemd body --relabel: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
   }
@@ -667,7 +662,7 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
     !isPointerLabel(next) && !historicalCriteriaLabel(next) && !!criteriaTextFromOccurrences(sources!);
   if (isCriteriaLabel(wanted) !== isCriteriaLabel(next) && !safeDemotion) {
     return err(`issuemd body --relabel: **${wanted}** → **${next}** would ${isCriteriaLabel(wanted) ? "turn criteria into plain text" : "make plain text criteria"}; ` +
-      `changing which block is the criteria goes through issuemd body ${shellQuote(file)} ${idText} --body-file PATH (review it there)\n`, 2);
+      `changing which block is the criteria goes through issuemd body ${LEDGER} ${idText} --body-file PATH (review it there)\n`, 2);
   }
   const repair = isCanonicalCriteriaLabel(next) ? criteriaAliasRepair(currentBody, block.line - 1) : undefined;
   if (repair?.reason === "multiple nearby criteria labels need review") {
@@ -677,7 +672,7 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
   const index = block.line - 1 + chosen.line - 1;
   const changed = relabelLine(lines[index]!, wanted, next);
   if (changed === undefined) {
-    return err(`issuemd body --relabel: ${at(chosen.line)} is not a line this verb can rename; use issuemd body ${shellQuote(file)} ${idText} --body-file PATH\n`, 3);
+    return err(`issuemd body --relabel: ${at(chosen.line)} is not a line this verb can rename; use issuemd body ${LEDGER} ${idText} --body-file PATH\n`, 3);
   }
   // The renamed line must read back as exactly this one label with the new name.
   const after = currentBody.slice();
@@ -705,18 +700,17 @@ type DropBlockInput = {
 };
 
 export const planBodyDropBlock: Planner<DropBlockInput> = (snap, { idText, block, occurrence }) => {
-  const { file } = snap;
   const { ledger } = snap.source;
   const found = perIdRow("body", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") return err(`issuemd body: #${idText} is closed; a closed issue has no body\n`, 2);
   const label = labelName(block.trim().replace(/^\*+|\*+$/g, "").trim());
-  const pointer = pointerBlockRefusal(ledger, file, idText, label, "--drop-block", occurrence);
+  const pointer = pointerBlockRefusal(ledger, idText, label, "--drop-block", occurrence);
   if (pointer) return pointer;
   const plan = planBlockDrop(ledger, idText, block, occurrence, snap.archive().reservations().archive);
   if ("error" in plan) {
     const suggestion = plan.candidates?.length ? suggestLabel(label, plan.candidates) : "";
-    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${shellQuote(file)} ${idText} --json`)}` : "";
+    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${LEDGER} ${idText} --json`)}` : "";
     return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const kept = plan.removed.filter((line) => line.trim() !== "");
@@ -735,13 +729,13 @@ export type FromArchiveInput = { idText: string };
 
 export const planBodyFromArchive: Planner<FromArchiveInput> = (snap, { idText }) => {
   const verb = "issuemd body --from-archive";
-  const { file, dryRun } = snap;
+  const { dryRun } = snap;
   const { loaded, ledger } = snap.source;
   const found = findRow(ledger, idText);
   if (!found) return missingIssue("body", idText);
   if (found.table === "closed") {
     return err(`${verb}: #${idText} is closed; its body, pointer blocks included, is in its body frame. ` +
-      `Reopen it first (issuemd reopen ${file} ${idText}), then run --from-archive\n`, 2);
+      `Reopen it first (issuemd reopen ${LEDGER} ${idText}), then run --from-archive\n`, 2);
   }
   const pointers = inPlaceMarkers(ledger).filter((marker) => marker.kind === "evidence" && marker.id === idText && !marker.inKeptBody);
   if (pointers.length === 0) return { done: noChanges({ preview: dryRun, diff: false, snapshotNote: true }, snap.context, loaded) };
@@ -773,7 +767,7 @@ export type ToArchiveInput = {
   review?: DecodedEvidenceIntent;
 };
 
-function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
+function reviewHeadsNote(plans: EvidencePlan[]): string {
   return plans.flatMap((plan) => {
     const labels = plan.skipped.filter(({ reason }) => reason === REVIEW_HEAD_WITHOUT_ORDER).map(({ label }) => label);
     const count = labels.length;
@@ -781,13 +775,13 @@ function reviewHeadsNote(plans: EvidencePlan[], file: string): string {
     const repeated = new Set(labels).size < count ? " (add --occurrence N for a label that appears more than once)" : "";
     const heads = count === 1 ? "1 review head carries" : `${count} review heads carry`;
     return [`#${plan.id} note: ${heads} no stamp, date or round number, so --keep-latest cannot rank ${count === 1 ? "it" : "them"} and ` +
-      `${count === 1 ? "it stays" : "they stay"} in place; move one by name: issuemd body ${shellQuote(file)} ${plan.id} --to-archive --block LABEL${repeated}\n`];
+      `${count === 1 ? "it stays" : "they stay"} in place; move one by name: issuemd body ${LEDGER} ${plan.id} --to-archive --block LABEL${repeated}\n`];
   }).join("");
 }
 
 export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, select, json, given, intent, review }) => {
   const verb = "issuemd body --to-archive";
-  const { context, file, dryRun: dry } = snap;
+  const { context, dryRun: dry } = snap;
   const { loaded, ledger } = snap.source;
   const { today, given: priorDate } = snap.dates();
   const date = review?.date ?? intent?.date ?? priorDate ?? today;
@@ -824,7 +818,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     if ("error" in planned) return err(`${planned.error}\n`, planned.code);
     if (planned.unordered) {
       const refused = err(`${verb}: #${idText}: order: ${orderLine(planned)} — ${unorderedPair(planned)}; ` +
-        `--keep-latest cannot pick the newest. Name the blocks to move instead: issuemd body ${file} ${idText} --to-archive --block LABEL (repeatable)\n`, 3);
+        `--keep-latest cannot pick the newest. Name the blocks to move instead: issuemd body ${LEDGER} ${idText} --to-archive --block LABEL (repeatable)\n`, 3);
       return { ...refused, meta: { id: idText, dryRun: dry, snapshot: loaded.snapshot, warnings: [], order: planned.order!, orderReason: planned.orderReason! } };
     }
     if (planned.roundSplit) {
@@ -835,7 +829,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     plans.push(planned);
   } else {
     const { keepLatest, keep } = select as { keepLatest: number; keep: string[] };
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, [], () => selected?.frames ?? snap.archive().reservations().archive?.frames ?? []);
+    const all = planAllOpenEvidence(ledger, keepLatest, keep, [], () => selected?.frames ?? snap.archive().reservations().archive?.frames ?? []);
     if ("error" in all) return err(`${all.error}; nothing written\n`, all.code);
     // Loops, not `push(...x)`: one entry per open issue can exceed a call's argument limit.
     for (const plan of all.plans) plans.push(plan);
@@ -855,7 +849,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
   const batchLine = batch?.line;
   const extra = { items, ...(batch ? { batch: batch.totals } : {}) };
   if (frames.length === 0) {
-    const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: (report ?? "") + reviewHeadsNote(plans, file), snapshotNote: true, report }, snap.context, loaded);
+    const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: (report ?? "") + reviewHeadsNote(plans), snapshotNote: true, report }, snap.context, loaded);
     return { done: { ...none, meta: { ...none.meta!, extra, batchLine } } };
   }
 
@@ -914,7 +908,7 @@ export function manifestPlanTokenOf(snap: WriteSnapshot, manifest: string, given
 }
 
 export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifest }) => {
-  const { file, dryRun: dry } = snap;
+  const { dryRun: dry } = snap;
   const captured = snap.input(manifest, { manifest: true });
   const { loaded, ledger, warnings: checked } = snap.source;
   const { doc, lines } = loaded;
@@ -1054,7 +1048,7 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
   const lostMarkers = lostArchiveMarkers(ledger, candidateDoc);
   const unexcused = unexcusedMarkers(lostMarkers, archivedAllowed);
   if (unexcused.length > 0) {
-    const refusal = markerLossRefusal(file, unexcused, undefined, ledger);
+    const refusal = markerLossRefusal(unexcused, undefined, ledger);
     return { ...refusal, stderr: refusal.stderr.replace(/^issuemd:/, "issuemd body --from-manifest:") };
   }
   const orphaned = orphanWarning(lostMarkers, 'allowRemove: ["(archived)"]');

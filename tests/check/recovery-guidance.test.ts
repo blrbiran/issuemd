@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
 import { archiveWrites, canonical, tempDir, writer } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 const fixture = writer(tempDir("issuemd-readable-recovery-"));
 
@@ -29,7 +30,7 @@ test("W261 without a candidate label names the criteria input workflow", async (
   const path = fixture(canonical.replace("**验收判据**：重启后保持上次宽度。", "**根因**：暂无判据。"));
   const result = await run(["check", path, "--json"]);
   const warning = JSON.parse(result.stdout).warnings.find((d: { code: string }) => d.code === "W261");
-  expect(warning.message).toContain(`issuemd criteria '${path}' 2 --criteria-file PATH --dry-run`);
+  expect(warning.message).toContain(`issuemd criteria ${ledgerArgument(path)} 2 --criteria-file PATH --dry-run`);
   expect(warning.message).toContain("Markdown list such as '- item'");
   expect(warning.message).not.toContain("--criteria-labels");
   const list = fixture("- first\n- second\n");
@@ -42,7 +43,7 @@ test("closed criteria redirections describe the one-line correction input", asyn
   for (const verb of ["criteria", "narrow"]) {
     const refused = await run([verb, path, "1", "--criteria", "replacement", "--dry-run"]);
     expect(refused.code).toBe(2);
-    expect(refused.stderr).toContain(`issuemd close '${path}' 1 --criteria-file PATH --dry-run`);
+    expect(refused.stderr).toContain(`issuemd close ${ledgerArgument(path)} 1 --criteria-file PATH --dry-run`);
     expect(refused.stderr).toContain("one-line file: close stores one table cell");
     expect(refused.stderr).not.toContain("Markdown list");
   }

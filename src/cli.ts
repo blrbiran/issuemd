@@ -23,7 +23,7 @@ import { INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from
 import { parseErrorAdvice, unsupportedOptionAdvice } from "./cli-arg-advice.js";
 import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
-import { shellQuote } from "./cli-text.js";
+import { renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep, shellQuote } from "./cli-text.js";
 import { parseId } from "./issue-id.js";
 import { parseArgs } from "node:util";
 import { lstatSync, readFileSync } from "node:fs";
@@ -345,9 +345,18 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   const batchLine = dispatched.meta?.batchLine;
   const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
   const result = isWrite ? withNextCommand(context, reported) : reported;
-  if (!values.json) return withRetrySnapshot(result);
-  if (!isWrite && !acceptsJson(head)) return result;
-  return renderEnvelope(head, result, isWrite ? "write" : "read", envelopeId(head, positionals[2]));
+  // The one place a message's LEDGER placeholder becomes the caller's path.
+  const rendered = (out: BinResult, json = false): BinResult => {
+    const stdout = renderLedgerArgument(out.stdout, context.file, json);
+    const stderr = renderLedgerArgument(out.stderr, context.file, false);
+    const meta = out.meta && renderLedgerArgumentDeep(out.meta, context.file);
+    const chunks = out.stdoutChunks && renderLedgerArgumentChunks(out.stdoutChunks, context.file, json);
+    return stdout === out.stdout && stderr === out.stderr && meta === out.meta && !chunks ? out
+      : { ...out, stdout, stderr, ...(meta ? { meta } : {}), ...(chunks ? { stdoutChunks: chunks } : {}) };
+  };
+  if (!values.json) return rendered(withRetrySnapshot(result));
+  if (!isWrite && !acceptsJson(head)) return rendered(result);
+  return rendered(renderEnvelope(head, result, isWrite ? "write" : "read", envelopeId(head, positionals[2])), true);
 }
 
 // ---- write commands ---------------------------------------------------

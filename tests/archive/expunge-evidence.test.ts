@@ -41,7 +41,7 @@ async function historicExport(cell = "1-1") {
   const before = read(f.ledger).replace(/^\| 1 \|/m, `| ${cell} |`);
   const withoutDefinition = parseLedger(before.replace(evidence, ""));
   const frames = readArchiveFor(f.ledger).parsed!.frames;
-  const legacy = planExpunge(withoutDefinition, f.ledger, ["1"], { frames, load: (frame) => frame.payload });
+  const legacy = planExpunge(withoutDefinition, ["1"], { frames, load: (frame) => frame.payload });
   if ("error" in legacy) throw new Error(legacy.error);
   const retired = parseLedger(legacy.lines.join("\n"));
   const lines = setExpungeTo(legacy.lines, inventoryExpungeTo(retired), { ids: [1], path: "closed.md" })!;

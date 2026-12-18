@@ -1,4 +1,4 @@
-import { shellQuote } from "./cli-text.js";
+import { shellWord } from "./cli-text.js";
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readlinkSync, realpathSync, type BigIntStats } from "node:fs";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { type Loaded } from "./edit-plan.js";
@@ -19,11 +19,7 @@ export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind:
 const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
 const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm", "--archive-patch"]);
 
-/**
- * A word that pastes back unchanged in sh, bash and zsh stays bare; anything
- * else is single-quoted. A leading `=` is quoted too: zsh expands `=cmd` to a path.
- */
-export const shellWord = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$/.test(value) ? value : shellQuote(value);
+export { shellWord } from "./cli-text.js";
 
 /**
  * The command that applies exactly this preview (#242): the preview's argv

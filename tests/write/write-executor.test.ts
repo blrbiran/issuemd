@@ -7,6 +7,7 @@ import { __setTestHook, type TestHook } from "../../src/io.js";
 import { lockPath } from "../../src/lock.js";
 import type { CliResult } from "../../src/cli-result.js";
 import type { RunContext } from "../../src/cli-preview.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { executeWrite } from "../../src/write/executor.js";
 import { openWriteSnapshot } from "../../src/write/snapshot.js";
 import { planCell } from "../../src/write/planners/issue.js";
@@ -16,7 +17,7 @@ import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { inventoryExpungeTo } from "../../src/expunge-to.js";
 import { parseLedger } from "../../src/ledger.js";
 import { archiveWrites, pinnedDate, tempDir, skipOnWin32, WIN32 } from "../kit.js";
-import { legacyKeptBodyAdvice, normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
+import { legacyKeptBodyAdvice, legacyLedgerArgument, normalizePreviewReceipt } from "../oracles/reviewed-contract-normalize.js";
 import { BASE_PINS } from "../oracles/executor-base-pins-r74.js";
 
 // Round 73 Task 7 (spec §6, §13 I8): status, priority and rename run through
@@ -107,7 +108,10 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     .replace("to close it with supplied criteria pass --status S explicitly (e.g. --status 已修); ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace("to close it with supplied criteria, pass a closed status explicitly (for example --status 已修) together with --criteria TEXT; ", "to close it with supplied criteria: <CLOSE-STATUS>; ")
     .replace(/\. Write one criterion per line with issuemd criteria FILE [\da-z]+ --criteria-file -/g, "")
-    .replace(/\. Write criteria as a Markdown list such as '- item' in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/g, "")
+    // The --move-progress hint names the real id.
+    .replace(/use 'issuemd rename (.+?) \d+[a-z]? <title>', then preserve the progress note with 'issuemd body (.+?) \d+[a-z]? --append/g,
+      "use 'issuemd rename $1 ID <title>', then preserve the progress note with 'issuemd body $2 ID --append")
+    .replace(/\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/g, "")
     .replace(/issuemd criteria: #(\d+) is closed; preview correcting its table cell with issuemd close .*? --criteria-file PATH --dry-run \(use a one-line file: close stores one table cell\)/g,
       "issuemd criteria: #$1 is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell")
     .replace(/issuemd narrow: #(\d+) is closed; preview correcting its table cell with issuemd close .*? --criteria-file PATH --dry-run \(use a one-line file: close stores one table cell\)/g,
@@ -168,7 +172,7 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   // /private prefix, which an opened path names and the pinned sessions must not.
   const real = realpathSync(dir);
   if (value && typeof value === "object" && "stdout" in value && "stderr" in value) value = reviewedPresentation(value as CliResult, criteriaWipe);
-  const text = JSON.stringify(value ?? null);
+  const text = legacyLedgerArgument(JSON.stringify(value ?? null), path);
   let out = (real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
     // Task 10d: a compact v3 intent's checksum binds the ledger's identity too.
@@ -740,7 +744,7 @@ test.skipIf(noBase || !archiveWrites)("sync --archive-lost with only a kept body
   const { path } = fresh("review-round.md");
   await then(archivedEvidence, closed("2", "--keep-body", true))(await loadBase(), path);
   const preview = await run(["sync", path, "--archive-lost", "--dry-run", "--json"]);
-  expect((JSON.parse(preview.stdout) as { nextCommand?: string }).nextCommand).toBe(`issuemd reopen '${path}' 2`);
+  expect((JSON.parse(preview.stdout) as { nextCommand?: string }).nextCommand).toBe(`issuemd reopen ${ledgerArgument(path)} 2`);
 });
 test.skipIf(noBase || !archiveWrites)("sync --criteria-items --drop-record retried after it landed (no changes) matches the round-73 base build", async () => {
   const base = await loadBase();

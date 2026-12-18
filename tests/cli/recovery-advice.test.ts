@@ -49,7 +49,7 @@ test("an option belonging to another verb does not ask for a value it cannot acc
   expect(list.stderr).toContain("--id is not supported by 'list'");
   const find = await run(["find", "--json", "-", "--status"]);
   expect(find.code).toBe(2);
-  expect(JSON.parse(find.stdout).error).toContain("issuemd find --json '-' -- '--status'");
+  expect(JSON.parse(find.stdout).error).toContain("issuemd find --json - -- '--status'");
   const legitimate = await run(["list", file, "--status"]);
   expect(legitimate.stderr).toContain("argument missing");
 });
@@ -94,7 +94,7 @@ for (const pattern of ["--file", "--archived"]) {
   test(`find keeps stdin and JSON when a dash pattern is missing (${pattern})`, async () => {
     const result = await run(["find", "--json", "-", pattern]);
     expect(result.code).toBe(2);
-    expect(JSON.parse(result.stdout).error).toContain(`issuemd find --json '-' -- '${pattern}'`);
+    expect(JSON.parse(result.stdout).error).toContain(`issuemd find --json - -- '${pattern}'`);
   });
 }
 

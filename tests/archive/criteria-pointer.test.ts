@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 40 C, Task 5 (spec §5, §11 B3/S6, dogfood #249): an archived-criteria
 // pointer is never dropped silently; a re-move claims the frame it lost.
@@ -53,8 +54,8 @@ test.skipIf(!archiveWrites)("close --criteria on a moved cell exits 2, writes no
   const refused = await run(["close", f.path, "1", "--criteria", "1. 甲；2. 乙"]);
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("--replace-archived-criteria");
-  expect(refused.stderr).toContain(`issuemd show '${f.path}' 1 --archived`);
-  expect(refused.stderr).toContain(`issuemd reopen '${f.path}' 1`);
+  expect(refused.stderr).toContain(`issuemd show ${ledgerArgument(f.path)} 1 --archived`);
+  expect(refused.stderr).toContain(`issuemd reopen ${ledgerArgument(f.path)} 1`);
   expect(refused.stderr).not.toContain("--criteria-from-archive");
   expect(read(f.path)).toBe(before);
   // --criteria-file (one line) takes the same branch.

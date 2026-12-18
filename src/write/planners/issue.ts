@@ -21,7 +21,7 @@ import type { CellReceiptFacts, Planner } from "../types.js";
 import { checkGapArchive } from "../../archive-gap-proof.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
-import { shellQuote } from "../../cli-text.js";
+import { LEDGER } from "../../cli-text.js";
 import { DEFAULT_STATUSES, malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
@@ -179,7 +179,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   if (category === "closed") {
     const argument = DEFAULT_STATUSES.classOf.has(status) ? status : shellWord(status);
     return err(`issuemd new: '${status}' is a closed status; create the issue open, then run ` +
-      `'issuemd close FILE ID --status ${argument} --criteria "…"'\n`, 2);
+      `'issuemd close ${LEDGER} ID --status ${argument} --criteria "…"'\n`, 2);
   }
 
   // A retried `new` (the first call landed, its reply was lost) is the usual
@@ -192,7 +192,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     return {
       ...err(`issuemd new: open issue #${ids.join(", ")} already has this summary ('${twin.summary}'); nothing written. ` +
         "Use --allow-duplicate-title only to create a separate issue.\n" +
-        `Inspect the existing issue: issuemd show ${shellQuote(file)} ${showId}\n`, 2),
+        `Inspect the existing issue: issuemd show ${LEDGER} ${showId}\n`, 2),
       meta: { dryRun, snapshot: loaded.snapshot, warnings: [], existing: { ids, summary: twin.summary } },
     };
   }
@@ -292,7 +292,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
       return err(
         `issuemd new: id ${idText} is reserved: a table in archived ${framed.archived.kind} frame ${framed.archived.key} cites it; ` +
           (rowHolding(ledger.rows.open, framed.archived.key.replace(/\.\d+$/, ""))
-            ? `to put that round back first: issuemd body ${shellQuote(file)} ${framed.archived.key.replace(/\.\d+$/, "")} --from-archive --dry-run (then --if-unchanged S), then edit the table or pick another id\n`
+            ? `to put that round back first: issuemd body ${LEDGER} ${framed.archived.key.replace(/\.\d+$/, "")} --from-archive --dry-run (then --if-unchanged S), then edit the table or pick another id\n`
             : "pick another id\n"),
         2,
       );
@@ -418,7 +418,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
           }
         }
         if (jumpsTooFar || jumpOverflow) warnings.push(`note: --id ${idText} jumps over too many ids for the skipped marker (at most ${MAX_JUMPED_IDS}); they are not recorded\n`);
-        if (jumped.length > 0) warnings.push(`note: skipped ${formatIdRanges(jumped).replaceAll("-", "–").replaceAll(",", ", ").replace(/(^|, )/g, "$1#")} (jumped over by --id ${idText}); file one later with issuemd new FILE --id N\n`);
+        if (jumped.length > 0) warnings.push(`note: skipped ${formatIdRanges(jumped).replaceAll("-", "–").replaceAll(",", ", ").replace(/(^|, )/g, "$1#")} (jumped over by --id ${idText}); file one later with issuemd new ${LEDGER} --id N\n`);
       }
       if (result.code === 0 && registersNote) warnings.push(registersNote);
       if (reusedNumber) {
@@ -434,7 +434,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
         if (duplicate) warnings.push(duplicate);
       }
       const withWarnings = result.code === 0 && warnings.length > 0 ? { ...result, stderr: result.stderr + warnings.join("") } : result;
-      return withStampCounts(withBodyBudget(withWarnings, file, loaded, idText, budgetCandidate,
+      return withStampCounts(withBodyBudget(withWarnings, loaded, idText, budgetCandidate,
         (candidate, loadSource) => snap.archive().bodyAdvice(idText, candidate, loadSource)), stampCounts);
     },
   };
@@ -496,14 +496,14 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
         : `#${duplicateIds[0]} … #${duplicateIds.at(-1)} (${duplicateIds.length} ids)`;
       const duplicateNote = addedW212.length > 0
         ? `issuemd split: introduced ${addedW212.length} W212 duplicate-summary warning(s) for ${namedIds}; ` +
-          "run 'issuemd rename FILE ID \"…\"' to distinguish them; details: 'issuemd check FILE --json'\n"
+          `run 'issuemd rename ${LEDGER} ID \"…\"' to distinguish them; details: 'issuemd check ${LEDGER} --json'\n`
         : "";
       if (missing.length === 0) return duplicateNote ? { ...result, stderr: result.stderr + duplicateNote } : result;
       const ids = missing.length <= 3
         ? missing.map((id) => `#${id}`).join(", ")
         : `${missing.length} ids (#${missing[0]}, … (${missing.length - 2} more), #${missing.at(-1)})`;
       const note = `issuemd split: no body block for ${ids}; ` +
-        "nothing was invented — write one with 'issuemd body FILE ID --body-file -'\n";
+        `nothing was invented — write one with 'issuemd body ${LEDGER} ID --body-file -'\n`;
       return { ...result, stderr: result.stderr + duplicateNote + note };
     },
   };
@@ -619,7 +619,7 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, wanted, skeleto
   if (badSummary) {
     return err(
       `issuemd reopen: #${idText}'s summary cannot be a body heading: ${badSummary}\n` +
-        `rename it first: issuemd rename ${file} ${idText} "…"\n`,
+        `rename it first: issuemd rename ${LEDGER} ${idText} "…"\n`,
       2,
     );
   }
@@ -630,14 +630,14 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, wanted, skeleto
     if (twin) {
       return err(
         `issuemd reopen: open issue #${twin.ids.map(spanText).join(", ")} already has this summary ('${twin.summary}'); ` +
-          `nothing written. Rename one of them (issuemd rename ${file} ${idText} "…") or add --allow-duplicate-title\n`,
+          `nothing written. Rename one of them (issuemd rename ${LEDGER} ${idText} "…") or add --allow-duplicate-title\n`,
         2,
       );
     }
   }
 
   const plan = planReopenCandidate({
-    source: snap.source, found, file, quotedFile: shellQuote(file), idText, reopenStatus, skeleton,
+    source: snap.source, found, idText, reopenStatus, skeleton,
     readCriteriaArchive: () => snap.archive().archiveForCheck(),
     readBodyFrame: (sha16) => snap.archive().readArchivedFrame("body", idText, sha16),
   });
@@ -655,7 +655,7 @@ export const planReopen: Planner<ReopenInput> = (snap, { idText, wanted, skeleto
       if (committed.code !== 0) return committed;
       const promotedNote = criteriaPromoted
         ? `note: #${idText} criteria in the table differ from the body; the table's ${criteriaPromoted.to.length} item${criteriaPromoted.to.length === 1 ? "" : "s"} ` +
-          `${dryRun ? "would become" : "are now"} 验收判据, the old block is kept as **${REOPEN_HISTORY_LABEL}**\n`
+          `${dryRun ? "would become" : "are now"} ${bodyVocabulary(snap.source.ledger.statuses).criteria}, the old block is kept as **${REOPEN_HISTORY_LABEL}**\n`
         : "";
       const result = promotedNote ? { ...committed, stderr: committed.stderr + promotedNote } : committed;
       // With no kept-body archive the reopened body is a skeleton rebuilt from the

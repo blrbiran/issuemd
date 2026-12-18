@@ -6,6 +6,7 @@ import { run } from "../../src/cli.js";
 import { __commitWithArchiveForTest } from "../commit-seam.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { canonical, tempDir, archiveWrites, printedToken } from "../kit.js";
+import { ledgerArgument, renderLedgerArgument } from "../../src/cli-text.js";
 
 // Round 37 C, Task 8 (spec §4.2, §6.1, §15.7): `section --to-archive`,
 // `section --from-archive` and `read --archived`.
@@ -273,7 +274,8 @@ test.skipIf(!archiveWrites)("a write that drops a section marker names section -
     frames: [],
   }), true);
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain(`issuemd section ${f.path} "复核记录" --from-archive`);
+  // The commit layer leaves the ledger placeholder; run() renders it with the caller's argument.
+  expect(renderLedgerArgument(result.stderr, f.path, false)).toContain(`issuemd section ${ledgerArgument(f.path)} "复核记录" --from-archive`);
 });
 
 test.skipIf(!archiveWrites)("ids cited only in the moved section stay reserved", async () => {

@@ -25,7 +25,7 @@ import { criteriaRepairOwners, planScopedNearbyMerge } from "../../criteria-repa
 import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
-import { ledgerArgument, shellQuote } from "../../cli-text.js";
+import { LEDGER } from "../../cli-text.js";
 import { bodyVocabulary } from "../../body-vocabulary.js";
 import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
@@ -129,7 +129,7 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
       if (progress) unmoved.push(
         `issuemd sync --titles --move-progress: #${id} still has W260 progress text ` +
         `${JSON.stringify(progress.cue)} at summary column ${progress.column}. ` +
-        "Review the issue, use 'issuemd rename FILE ID <title>', then preserve the progress note with 'issuemd body FILE ID --append --body-file -'.\n",
+        `Review the issue, use 'issuemd rename ${LEDGER} ${id} <title>', then preserve the progress note with 'issuemd body ${LEDGER} ${id} --append --body-file -'.\n`,
       );
       continue;
     }
@@ -325,7 +325,6 @@ function criteriaSelectionError(verb: string, ledger: ReturnType<typeof parseLed
 type SyncCriteriaLabelsInput = { force: boolean; selected?: Set<string> };
 
 export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, { force, selected }) => {
-  const { file } = snap;
   const { loaded, ledger } = snap.source;
   // The unscoped mode preserves its existing last-body behavior for repeated ids.
   const bodies = bodyIdsOf(ledger);
@@ -345,8 +344,8 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
     if (!repair) continue;
     if (!repair.eligible) {
       // With a canonical label present, the nearby block is merged, not renamed (dogfood #104).
-      const merge = repair.canonical ? `; review whether to merge it with issuemd sync ${ledgerArgument(file)} --merge-nearby --ids ${id} --dry-run` : "";
-      const relabel = repair.qualified ? `; ${relabelAdvice(file, id, repair.qualified.label, words.criteria)}` : "";
+      const merge = repair.canonical ? `; review whether to merge it with issuemd sync ${LEDGER} --merge-nearby --ids ${id} --dry-run` : "";
+      const relabel = repair.qualified ? `; ${relabelAdvice(id, repair.qualified.label, words.criteria)}` : "";
       skipped.push(`#${id}: ${repair.reason ?? "nearby criteria labels need review"}${merge}${relabel}`);
       continue;
     }
@@ -356,7 +355,7 @@ export const planSyncCriteriaLabels: Planner<SyncCriteriaLabelsInput> = (snap, {
     const aliasBlock = labelBlock(bodyLines, candidate.line - body.line + 1, bodyLines.length, candidate.label);
     if (!blockHasListItems(aliasBlock) && !force) {
       skipped.push(`#${id}: the **${candidate.label}** block has no list items (prose is not criteria); write real criteria with ` +
-        `issuemd criteria ${shellQuote(file)} ${id} --criteria-file - (--force renames the prose anyway)`);
+        `issuemd criteria ${LEDGER} ${id} --criteria-file - (--force renames the prose anyway)`);
       continue;
     }
     const source = loaded.lines[candidate.line - 1]!;
@@ -573,7 +572,6 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
 };
 
 export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
-  const { file } = snap;
   const { loaded, ledger } = snap.source;
   const relied = reliedPointers(ledger);
   if (relied.length === 0) return { change: { candidate: loaded.lines }, gate: { receipt: "sync --archive-lost" } };
@@ -600,12 +598,12 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
   if (recovery.available) {
     return err(`issuemd sync --archive-lost: a matching companion may still be available; ${recovery.hint} (see 'issuemd check' W278). Nothing written\n`, 2);
   }
-  const plan = planArchiveLost(ledger, loaded.lines, name, snap.dates().today, shellQuote(file));
+  const plan = planArchiveLost(ledger, loaded.lines, name, snap.dates().today);
   // Final review C1: recording a loss must never change how an open issue's criteria read.
   const moved = criteriaProjectionChanges(ledger, plan.lines);
   if (moved.length > 0) {
     return err(`issuemd sync --archive-lost: the rewrite would change how the criteria of ${moved.map((id) => `#${id}`).join(", ")} read ` +
-      `(criteriaItems, boundaries or W206/W261/W264/W268/W281/W285); nothing written. Review those bodies (issuemd check ${shellQuote(file)}) and report this\n`, 3);
+      `(criteriaItems, boundaries or W206/W261/W264/W268/W281/W285); nothing written. Review those bodies (issuemd check ${LEDGER}) and report this\n`, 3);
   }
   const leftLines = plan.left.map((entry) => `left: ${entry.reason}: L${entry.line} ${describeLostPointer(entry)}\n`).join("");
   const extra = { lost: plan.lost, left: plan.left };
@@ -618,7 +616,7 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
       // Its own next command (spec §6.5): the reopen, not an apply.
       finish(result) {
         if (result.code !== 0 || kept === undefined) return result;
-        const nextCommand = `issuemd reopen ${shellQuote(file)} ${kept}`;
+        const nextCommand = `issuemd reopen ${LEDGER} ${kept}`;
         return { ...result, stderr: result.stderr + `next: ${nextCommand}\n`, meta: { ...result.meta!, nextCommand } };
       },
     };

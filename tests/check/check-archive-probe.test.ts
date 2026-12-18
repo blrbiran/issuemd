@@ -54,7 +54,7 @@ function checkWithCounts(name: string) {
 test.skipIf(!archiveWrites)("check coalesces compaction and size probes; a standalone move needs no reservation read", () => {
   const result = checkWithCounts("ledger.md");
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain("; move older rounds out with: issuemd body 'ledger.md' 2");
+  expect(result.stdout).toContain("; move older rounds out with: issuemd body ledger.md 2");
   expect(result.stdout).toContain("\ncompaction: 1 issue(s)");
   expect(result.stdout).toContain("\nsize: open bodies hold ");
   expect(JSON.parse(result.stderr)).toEqual({ opens: 3, fullReads: 0 });
@@ -72,7 +72,7 @@ test.skipIf(!archiveWrites)("check coalesces compaction and size probes but inde
   writeFileSync(join(directory, "linked.archive.md"), archive.replaceAll("ledger.md", "linked.md"));
   const result = checkWithCounts("linked.md");
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain("; move older rounds out with: issuemd body 'linked.md' 2");
+  expect(result.stdout).toContain("; move older rounds out with: issuemd body linked.md 2");
   expect(result.stdout).toContain("\ncompaction: 1 issue(s)");
   expect(result.stdout).toContain("\nsize: open bodies hold ");
   expect(readFileSync(join(directory, "linked.archive.md"), "utf8")).toBe(archive.replaceAll("ledger.md", "linked.md"));

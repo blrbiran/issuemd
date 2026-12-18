@@ -18,7 +18,7 @@ import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixIntroEnd } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
-import { ledgerArgument, shellQuote } from "./cli-text.js";
+import { LEDGER, shellQuote } from "./cli-text.js";
 import { bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { diagnosticVisibilityOf, type DiagnosticEntry } from "./body-scope.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
@@ -388,7 +388,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     const usable = "edit" in merged && merged.edit?.canonical ? merged.edit.removals.find(({ reason }) => reason === "merged") : undefined;
     if (usable) {
       const at = usable.line + offset;
-      return { line: at, message: `L${at}: merge **${usable.label}** into the empty **${canonical}**; preview with issuemd sync ${criteriaFileArgument(target.file)} --merge-nearby --ids ${target.id} --dry-run` };
+      return { line: at, message: `L${at}: merge **${usable.label}** into the empty **${canonical}**; preview with issuemd sync ${LEDGER} --merge-nearby --ids ${target.id} --dry-run` };
     }
   }
   const eligible = repair?.eligible;
@@ -396,13 +396,13 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
     const block = blocks.find(({ line }) => line + offset === eligible.line);
     if (block && blockHasListItems(block)) return {
       line: eligible.line,
-      message: `L${eligible.line}: rename **${eligible.label}** to **${canonical}** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.file, target.id)})`,
+      message: `L${eligible.line}: rename **${eligible.label}** to **${canonical}** if this block contains acceptance criteria (preview with ${criteriaLabelRepairCommand(target.id)})`,
     };
   }
   if (repair && repair.reason === "multiple nearby criteria labels need review") {
     const locations = repair.candidates.map(({ line, label }) => `L${line} **${label}**`).join(", ");
     return { line: repair.candidates[0]!.line,
-      message: `Competing criteria at ${locations}; reconcile these blocks in a body copy, then preview replacing it with issuemd body ${criteriaFileArgument(target.file)} ${target.id} --body-file PATH --dry-run` };
+      message: `Competing criteria at ${locations}; reconcile these blocks in a body copy, then preview replacing it with issuemd body ${LEDGER} ${target.id} --body-file PATH --dry-run` };
   }
   const likely = blocks.find(({ label }) => !isCanonicalCriteriaLabel(label) && !historicalCriteriaLabel(label) &&
     (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
@@ -488,7 +488,7 @@ export function missingCriteriaHint(
   const repair = criteriaAliasRepair(lines, offset, fenced);
   let label = criteriaLabelHint(lines, offset, fenced, repair, target);
   if (repair?.qualified) {
-    label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.file, target.id, repair.qualified.label, target.label)}` };
+    label = { line: repair.qualified.line, message: `L${repair.qualified.line}: ${relabelAdvice(target.id, repair.qualified.label, target.label)}` };
   }
   if (!unreadable) return label;
   if (label && (repair?.eligible || repair?.qualified)) {
@@ -497,24 +497,20 @@ export function missingCriteriaHint(
   return { ...unreadable, unreadable };
 }
 
-function criteriaFileArgument(file: string): string {
-  return file === "FILE" ? file : ledgerArgument(file);
-}
-
 /** Preview the repair on the issue that needs it. */
-export function criteriaLabelRepairCommand(file: string, id: string): string {
-  return `issuemd sync ${criteriaFileArgument(file)} --criteria-labels --ids ${id} --dry-run`;
+export function criteriaLabelRepairCommand(id: string): string {
+  return `issuemd sync ${LEDGER} --criteria-labels --ids ${id} --dry-run`;
 }
 
 /** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
-function relabelCommand(file: string, id: string, label: string, to: string): string {
-  return `issuemd body ${criteriaFileArgument(file)} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${to === "验收判据" ? to : shellQuote(to)}`;
+function relabelCommand(id: string, label: string, to: string): string {
+  return `issuemd body ${LEDGER} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${to === "验收判据" ? to : shellQuote(to)}`;
 }
 
 /** The one sentence `check`, the write receipts and `sync --criteria-labels` share for a qualified criteria label. */
-export function relabelAdvice(file: string, id: string, label: string, to = "验收判据"): string {
+export function relabelAdvice(id: string, label: string, to = "验收判据"): string {
   const qualifier = label.slice(label.search(/[（(]/));
-  return `preview with ${relabelCommand(file, id, label, to)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
+  return `preview with ${relabelCommand(id, label, to)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
 }
 
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
@@ -926,7 +922,6 @@ export function extractCriteria(
   return criteriaTextFromOccurrences(criteriaOccurrences(bodyLines, 0, fenced, visibility));
 }
 
-
 export type CriteriaOccurrence = {
   line: number;
   label: string;
@@ -1127,12 +1122,12 @@ export function closingHistoryItems(block: LabelBlock): string[] {
 }
 
 export const criteriaReplacementPreview = (file: string, id: string, closed = false) =>
-  `issuemd ${closed ? "close" : "criteria"} ${ledgerArgument(file)} ${id} --criteria-file PATH --dry-run (${closed ? "use a one-line file: close stores one table cell" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
+  `issuemd ${closed ? "close" : "criteria"} ${LEDGER} ${id} --criteria-file PATH --dry-run (${closed ? "use a one-line file: close stores one table cell" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
 
 /** Render W285 and the close refusal from the same actual current label. */
 export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous = false): string {
   const current = ambiguous ? "the current criteria blocks" : `**${label}**`;
-  const read = file === "-" ? "Read the issue body from the named ledger" : `Read both with issuemd show ${ledgerArgument(file)} ${id} --body-only`;
+  const read = file === "-" ? "Read the issue body from the named ledger" : `Read both with issuemd show ${LEDGER} ${id} --body-only`;
   const reconcile = ambiguous
     ? "reconcile the competing labels or boundaries before editing; alternatively preview close with an explicit closed --status and reviewed --criteria text"
     : `If ${current} is unambiguous and needs correction, preview it with ${criteriaReplacementPreview(file, id)}; otherwise reconcile competing blocks or preview close with an explicit closed --status and reviewed --criteria text`;

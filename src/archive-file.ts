@@ -24,7 +24,7 @@ import { writeIndexFromManifest, type ManifestFacts } from "./archive-index-brid
 import { envAllowsArchiveIndex } from "./archive-index-config.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
-import { shellQuote } from "./cli-text.js";
+import { LEDGER, pathArgument } from "./cli-text.js";
 
 // ---- names -------------------------------------------------------------
 
@@ -678,7 +678,7 @@ export function missingArchiveRecovery(
   const { dir, ledgerName } = location;
   const ledger = dir && ledgerName ? join(dir, ledgerName) : undefined;
   const safePath = (path: string) => !/[\u0000-\u001f\u007f]/u.test(path);
-  const target = ledger && safePath(ledger) ? shellQuote(ledger) : "FILE";
+  const target = LEDGER;
   const available = holders.length > 0;
   const kept = pointers.length > 0 && pointers.every(({ inKeptBody }) => inKeptBody) ? pointers[0]!.keptId ?? pointers[0]!.id : undefined;
   const lost = available ? "" : kept !== undefined
@@ -692,7 +692,7 @@ export function missingArchiveRecovery(
   if (dir && ledger && candidates.length === 1 && supported) {
     const source = join(dir, candidates[0]!.name);
     if (safePath(ledger) && safePath(source)) {
-      return { available, hint: `${found}if this ledger was copied or renamed, preview recovery: issuemd archive ${shellQuote(ledger)} --adopt ${shellQuote(source)} --dry-run; otherwise ${restore}${lost}` };
+      return { available, hint: `${found}if this ledger was copied or renamed, preview recovery: issuemd archive ${LEDGER} --adopt ${pathArgument(source)} --dry-run; otherwise ${restore}${lost}` };
     }
   }
   const advice = !supported ? "archive adoption requires a platform that supports archive writes"
@@ -1429,7 +1429,6 @@ function archiveLineCount(raw: Buffer): number {
   for (let lf = raw.indexOf(10); lf !== -1; lf = raw.indexOf(10, lf + 1)) lines++;
   return lines + Number(raw.length > 0 && raw.at(-1) !== 10);
 }
-
 
 function appendArchiveBytes(prefix: Buffer | undefined, suffix: Buffer): Buffer {
   return prefix ? Buffer.concat([prefix, suffix]) : suffix;

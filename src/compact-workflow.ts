@@ -10,6 +10,7 @@ import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-s
 import type { EditSource } from "./edit-plan.js";
 import { parseArchivedMarker, structuralView } from "./ledger.js";
 import type { ArchiveView } from "./write/snapshot.js";
+import { LEDGER } from "./cli-text.js";
 
 type Refusal = { line: string; code: number };
 
@@ -41,7 +42,6 @@ export const sectionSelector = (title: string) => {
 export function planCompactCandidate(input: {
   opened: EditSource;
   file: string;
-  quotedFile: string;
   intent: DecodedCompactIntent | undefined;
   date: string;
   dry: boolean;
@@ -60,7 +60,7 @@ export function planCompactCandidate(input: {
     closeNoteMoveLines: (moves: readonly CloseNoteMove[], archiveName: string, dry: boolean) => string[];
   };
 }) {
-  const { opened, file, quotedFile, intent, date, dry, sections, keepLatest, keep, noteKeep, archive, services } = input;
+  const { opened, intent, date, dry, sections, keepLatest, keep, noteKeep, archive, services } = input;
   const { loaded } = opened;
   let { items } = input;
   const verb = "issuemd compact";
@@ -85,7 +85,7 @@ export function planCompactCandidate(input: {
   // 1. criteria
   let unchanged: string[] = [];
   if (items.length > 0) {
-    const batch = planCriteriaBatch(ledger, loaded.doc, items, date, quotedFile, criteriaArchiveReader());
+    const batch = planCriteriaBatch(ledger, loaded.doc, items, date, criteriaArchiveReader());
     unchanged = batch.unchanged;
     for (const refusal of batch.refusals) refusals.push(refusal);
     const unserialisable = services.unserialisableCriteria(batch.moves);
@@ -119,7 +119,7 @@ export function planCompactCandidate(input: {
       let message = move.error.replace(/^issuemd section --to-archive: /, "");
       // compact takes no --occurrence: name the single-section route instead.
       message = message.replace(/; pick one with --occurrence N \(1-based, in document order\)$/,
-        `; move that section first with: issuemd section ${quotedFile} ${services.quoteTitle(title)} --to-archive --occurrence N (then --if-unchanged)`);
+        `; move that section first with: issuemd section ${LEDGER} ${services.quoteTitle(title)} --to-archive --occurrence N (then --if-unchanged)`);
       const more = move.candidates?.length ? ` (sections: ${move.candidates.map((name) => `'${name}'`).join(", ")})` : "";
       refusals.push({ line: `section "${title}": ${message}${more}`, code: move.code });
       continue;
@@ -147,7 +147,7 @@ export function planCompactCandidate(input: {
   // 3. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {
     // The options select all open issues, including owners that had no moves at preview.
-    const all = planAllOpenEvidence(ledger, file, keepLatest, keep, frames, () => snapshot?.frames ?? archive.reservations().archive?.frames ?? []);
+    const all = planAllOpenEvidence(ledger, keepLatest, keep, frames, () => snapshot?.frames ?? archive.reservations().archive?.frames ?? []);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
       const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
@@ -208,7 +208,7 @@ export function planCompactCandidate(input: {
   }
 
   const prove = (final: string[]) => compactConservation(steps, loaded.lines, final, (target) => {
-    const batch = planCriteriaBatch(asLedger(target), loaded.doc, items, date, quotedFile, criteriaArchiveReader());
+    const batch = planCriteriaBatch(asLedger(target), loaded.doc, items, date, criteriaArchiveReader());
     return batch.refusals.length === 0 ? batch.candidate : undefined;
   });
   return { logical, lines, frames, report, jsonItems, unchanged, refusals, snapshot, archiveSnapshot, archiveName, prove, skippedCloseNotes };

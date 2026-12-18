@@ -18,6 +18,7 @@ import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, ok, CliResult, RetryMeta } from "../cli-result.js";
 import { youngDeadHolderWaitMs, describeSentinel, readLock, removeCheckedLock, unlockChecks, legacyUnlockChecks, LEGACY_UNLOCK_MIN_AGE_MS } from "../lock.js";
+import { LEDGER } from "../cli-text.js";
 
 export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliResult {
   const [file] = rest;
@@ -58,7 +59,7 @@ export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliRe
     // conditions instead of sending the user to `rm` (round 37 B3).
     const legacyHint = !legacy && info.legacy
       ? "This is a pid-only lock from an older issuemd: it records no host, so a writer on another machine sharing this disk cannot be ruled out. " +
-        `If no writer runs anywhere, 'issuemd unlock FILE --confirm --legacy' removes it when its pid is not running on this host and its mtime is at least ${LEGACY_UNLOCK_MIN_AGE_MS / 60_000} min old (preview with --dry-run --legacy)\n`
+        `If no writer runs anywhere, 'issuemd unlock ${LEDGER} --confirm --legacy' removes it when its pid is not running on this host and its mtime is at least ${LEGACY_UNLOCK_MIN_AGE_MS / 60_000} min old (preview with --dry-run --legacy)\n`
       : "If you are sure no writer is running anywhere, remove the lock by hand\n";
     const waitMs = legacy ? undefined : youngDeadHolderWaitMs(info);
     if (waitMs != null) {

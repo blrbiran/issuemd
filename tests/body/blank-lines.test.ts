@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { lostRecordLine } from "../../src/ledger.js";
 import { canonical, tempDir, writer, archiveWrites } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 const dir = tempDir("issuemd-r42-blank-lines-");
 const fixture = writer(dir, (n) => `ledger ${n}.md`, () => canonical);
@@ -105,7 +106,7 @@ test("five blanks between plain prose in 附录 report W286, pass --strict, and 
   const path = fixture(`${canonical}\nFirst prose line\n${blanks}\nSecond prose line\n`);
   const before = await w286(path);
   expect(before).toEqual([expect.objectContaining({ code: "W286", line: expect.any(Number), lines: 5 })]);
-  expect(before[0].message).toContain("collapse it with: issuemd sync FILE --blank-lines --dry-run");
+  expect(before[0].message).toContain(`collapse it with: issuemd sync ${ledgerArgument(path)} --blank-lines --dry-run`);
   // Advisory: --strict still exits 0.
   expect((await run(["check", path, "--strict"])).code).toBe(0);
   expect((await checkJson(path)).size.blankRunLines).toBe(5);

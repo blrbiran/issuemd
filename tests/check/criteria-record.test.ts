@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { criteriaCellFingerprint } from "../../src/criteria-items-record.js";
 import { canonical, tempDir } from "../kit.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 
 // Round 37 B2 (#211 criterion 3 and the missing exit): a record written by the
 // pre-#211 splitter can be removed mechanically with
@@ -41,7 +42,7 @@ test("B2 W274 for a wrong-split record names the drop command", async () => {
   const [path] = await wrongSplit();
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
   const w = report.warnings.find((d: { code: string; id?: string }) => d.code === "W274" && d.id === "2");
-  expect(w.message).toContain("issuemd sync FILE --criteria-items --drop-record 2");
+  expect(w.message).toContain(`issuemd sync ${ledgerArgument(path)} --criteria-items --drop-record 2`);
   expect(w.message).not.toContain("by hand");
   expect(w.message).toContain("unproven split");
 });

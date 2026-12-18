@@ -16,6 +16,7 @@ import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
 import { isThematicBreak, scanFences } from "./scan.js";
+import { LEDGER } from "./cli-text.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds
 // (spec §5.1 as revised by §15.3/§15.4/§15.9). This is the only place the
@@ -709,12 +710,12 @@ function openBody(ledger: Ledger, id: string, verb: string): OpenBody | PlanErro
   const row = rowCovering(ledger.rows.open, id);
   if (!row) return { error: `${verb}: #${id} is not an open issue`, code: 2 };
   if (row.ids.length > 1 || row.ids.some((span) => covers(span) && span.start !== span.end)) {
-    return { error: `${verb}: #${id} shares open row L${row.line} with other ids; split the row first: issuemd split FILE ${id}`, code: 2 };
+    return { error: `${verb}: #${id} shares open row L${row.line} with other ids; split the row first: issuemd split ${LEDGER} ${id}`, code: 2 };
   }
   const bodies = bodyBlocksFor(ledger, id);
   if (bodies.length === 0) return { error: `${verb}: #${id} has no body`, code: 2 };
   if (bodies.length > 1) {
-    return { error: `${verb}: #${id} has ${bodies.length} bodies (L${bodies.map((body) => body.line).join(", L")}); split first: issuemd split FILE ${id}`, code: 2 };
+    return { error: `${verb}: #${id} has ${bodies.length} bodies (L${bodies.map((body) => body.line).join(", L")}); split first: issuemd split ${LEDGER} ${id}`, code: 2 };
   }
   return { id, start: bodies[0]!.line, end: bodies[0]!.end };
 }

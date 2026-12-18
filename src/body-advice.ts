@@ -7,7 +7,7 @@ import { decodeDocument, joinDocument, sha256Hex } from "./io.js";
 import { SiblingScan, archiveWritesSupported, probeArchive } from "./archive-file.js";
 import { freedIdsWithArchiveFacts, movesFreeNothing } from "./drop.js";
 import { archiveForReservations, readArchiveReservationFacts } from "./archive-reservations.js";
-import { shellQuote } from "./cli-text.js";
+import { LEDGER } from "./cli-text.js";
 import { planEvidenceCandidate, EvidenceCandidate } from "./evidence-workflow.js";
 import { conservationProblem, planEvidenceMove } from "./compaction.js";
 import { effectiveLimits, parseLedger, Diagnostic } from "./ledger.js";
@@ -58,7 +58,7 @@ export function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLed
   let remaining = Math.min(3, Math.floor(byteBudget / Math.max(1, raw.length)));
   let source: ArchiveAdviceSource | undefined;
   return (id: string, baseline: AdviceBaseline): string => {
-    if (remaining <= 0) return trimmedBodyAdvice(file, id);
+    if (remaining <= 0) return trimmedBodyAdvice(id);
     remaining--;
     return archiveBodyAdvice(file, id, ledger, () => {
       if (source) return source;
@@ -73,7 +73,7 @@ export function checkBodyAdvice(file: string, ledger: ReturnType<typeof parseLed
       const loaded = { doc, path, lines: ledger.lines, normalized: { content: doc.text, parsed: ledger } };
       source = { loaded, errors: baseline.errors };
       return source;
-    }, siblings) ?? trimmedBodyAdvice(file, id);
+    }, siblings) ?? trimmedBodyAdvice(id);
   };
 }
 
@@ -135,8 +135,8 @@ export function archiveBodyAdvice(
     const grouped = latest && plan.rounds?.find(({ key }) => key === latest.roundKey);
     const note = grouped ? `the newest round spans ${grouped.appends} appends and stays whole; ` : "";
     return `archive net body change: ${netBytes} UTF-8 bytes, ${signed(netLines)} ${lineUnit}; ${note}` +
-      `move older rounds out with: issuemd body ${bodyFileArgument(file)} ${id} --to-archive --keep-latest 1 --dry-run` +
-      (stillOver ? `; still over after archiving: ${stillOver}; ${trimmedBodyAdvice(file, id)}` : "");
+      `move older rounds out with: issuemd body ${LEDGER} ${id} --to-archive --keep-latest 1 --dry-run` +
+      (stillOver ? `; still over after archiving: ${stillOver}; ${trimmedBodyAdvice(id)}` : "");
   } catch {
     // An advisory must not turn a read or a successful write into a refusal.
     return undefined;
@@ -144,8 +144,7 @@ export function archiveBodyAdvice(
 }
 
 const signed = (delta: number) => delta > 0 ? `+${delta}` : String(delta);
-const bodyFileArgument = (file: string) => shellQuote(file.startsWith("-") ? `./${file}` : file);
 
-export function trimmedBodyAdvice(file: string, id: string): string {
-  return `save the original evidence, then review a trimmed copy with: issuemd body ${bodyFileArgument(file)} ${id} --body-file REVIEWED.md --dry-run`;
+export function trimmedBodyAdvice(id: string): string {
+  return `save the original evidence, then review a trimmed copy with: issuemd body ${LEDGER} ${id} --body-file REVIEWED.md --dry-run`;
 }

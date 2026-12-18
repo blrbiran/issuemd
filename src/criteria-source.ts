@@ -41,6 +41,7 @@ import {
 } from "./ledger-edit.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { archiveInventory, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
+import { LEDGER } from "./cli-text.js";
 
 export { CRITERIA_LOST_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
 
@@ -219,7 +220,6 @@ export function planCriteriaMove(
   summary: string | null,
   date: string,
   /** The ledger as a copy-paste hint names it, already shell-quoted by the caller. */
-  quotedFile = "FILE",
   /** The archive file, read on demand: a lost pointer's frame is claimed from it (round 40 §11 B3). */
   archive?: () => ArchiveRead | undefined,
 ): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
@@ -233,7 +233,7 @@ export function planCriteriaMove(
   if (owners.length > 1) return { error: `#${id} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them first`, code: 2 };
   const row = owners[0]!;
   if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
-    return { error: `#${id} shares closed row L${row.line} with other ids; split it first (issuemd split FILE ${id})`, code: 2 };
+    return { error: `#${id} shares closed row L${row.line} with other ids; split it first (issuemd split ${LEDGER} ${id})`, code: 2 };
   }
   const moved = archivedCriteriaPointers(ledger).get(id);
   if (moved && moved.length > 1) {
@@ -241,10 +241,10 @@ export function planCriteriaMove(
   }
   if (moved) return { unchanged: true };
   if (row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
-    return { error: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${quotedFile} ${id} --criteria "TEXT"`, code: 3 };
+    return { error: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 3 };
   }
   if (row.criteria.trimEnd().endsWith(CRITERIA_LOST_SUFFIX)) {
-    return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); there is nothing to move. Write them first: issuemd close ${quotedFile} ${id} --criteria "TEXT"`, code: 2 };
+    return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); there is nothing to move. Write them first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 2 };
   }
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
   // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
@@ -281,7 +281,7 @@ export function planCriteriaMove(
   const record = inventory.records.find((candidate) => candidate.id === id);
   // A record that no longer fingerprints the cell, or that freezes an
   // unproven split, would move into the frame as if it were truth.
-  const dropFirst = `review it, then drop it first: issuemd sync ${quotedFile} --criteria-items --drop-record ${id}`;
+  const dropFirst = `review it, then drop it first: issuemd sync ${LEDGER} --criteria-items --drop-record ${id}`;
   if (record && record.cell !== criteriaCellFingerprint(row.criteria)) {
     return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; ${dropFirst}`, code: 3 };
   }

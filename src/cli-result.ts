@@ -11,6 +11,7 @@
 import type { Diagnostic } from "./ledger.js";
 import { parseId, parseIds } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
+import { LEDGER } from "./cli-text.js";
 
 type WriteMeta = {
   id?: string;
@@ -90,10 +91,10 @@ export function badIdText(verb: string, id: string): CliResult | undefined {
   if (spans && spans.length > 1) {
     const spelled = spans.map(spanText).join(", ");
     const hint = verb === "show"
-      ? "pass one id, or use 'issuemd list FILE --expand'"
+      ? `pass one id, or use 'issuemd list ${LEDGER} --expand'`
       : verb === "priority" || verb === "status"
         ? `pass ids as separate arguments (issuemd ${verb} FILE ${spans.map(spanText).join(" ")} VALUE), or split the row first if one row holds them`
-        : `pass one id, or split that row first with 'issuemd split FILE ${spanText(spans[0]!)}'`;
+        : `pass one id, or split that row first with 'issuemd split ${LEDGER} ${spanText(spans[0]!)}'`;
     return err(
       `issuemd ${verb}: '${id}' looks like one row holding ${spans.length} ids (${spelled}), not a single issue; ${hint}\n`,
       2,
