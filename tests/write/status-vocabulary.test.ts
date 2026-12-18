@@ -171,12 +171,21 @@ test("adopt reads the longest exact declared status before a verdict delimiter",
   expect(readFileSync(path, "utf8")).toContain("| 1 | 观察:移交 | P3 | 登录页闪烁 | 保留关闭理由 |");
 });
 
-test("adopt preserves hidden headings and their content once around the declaration", async () => {
+// Heading model (2026-12-19): only a code fence quotes a heading. A heading
+// that raw HTML hides from rendering is structure to issuemd and text to the
+// reader, so adopt refuses rather than pick one reading; a fenced one converts.
+test("adopt refuses a heading hidden in raw HTML around the declaration, and converts a fenced one", async () => {
   const example = "<pre>\n## Hidden sample\nopaque source text\n</pre>";
   const path = fixture(custom.replace(begin, `${example}\n\n${begin}`).replace("## 索引", "## 待处理"));
-  await command("adopt", path);
-  const adopted = readFileSync(path, "utf8");
-  expect(adopted).toContain(`${example}\n\n${begin}`);
+  const refused = await refusal("adopt", path, 3);
+  expect(refused.stderr).toContain('hides L');
+  expect(refused.stderr).toContain('"## Hidden sample"');
+  expect(refused.stderr).toContain("code fence");
+  const fenced = "```md\n## Hidden sample\nopaque source text\n```";
+  const quoted = fixture(custom.replace(begin, `${fenced}\n\n${begin}`).replace("## 索引", "## 待处理"));
+  await command("adopt", quoted);
+  const adopted = readFileSync(quoted, "utf8");
+  expect(adopted).toContain(`${fenced}\n\n${begin}`);
   expect(adopted.match(/opaque source text/g)).toHaveLength(1);
 });
 

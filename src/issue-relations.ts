@@ -1,5 +1,5 @@
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
-import { expungedIds, physicalSectionLayout, retirementId, type Diagnostic, type LedgerRow, type parseLedger } from "./ledger.js";
+import { expungedIds, physicalSectionLayout, preambleEnd, retirementId, type Diagnostic, type LedgerRow, type parseLedger } from "./ledger.js";
 import { inlineCodeRangesInDocument } from "./scan.js";
 import { err } from "./cli-result.js";
 
@@ -36,7 +36,7 @@ export function inventoryRelations(ledger: Ledger): Inventory {
 }
 
 export function relationPreambleEnd(ledger: Ledger): number {
-  return (physicalSectionLayout(ledger).sections.find(({ level }) => level === 2)?.line_start ?? ledger.lines.length + 1) - 1;
+  return preambleEnd(ledger.lines, physicalSectionLayout(ledger).sections);
 }
 
 function readInventory(ledger: Ledger): Inventory {

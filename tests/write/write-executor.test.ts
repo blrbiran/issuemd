@@ -340,6 +340,14 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
         "'x.old.archive.md' beside the ledger holds every frame it points to, so nothing is lost: copy 'x.old.archive.md' to 'x.archive.md' and edit its first two lines to `# x.md 归档` and `<!-- issuemd:archive-file:v1 ledger=x.md -->`");
       return { ...result, stdout: oldAdvice(result.stdout), stderr: oldAdvice(result.stderr) };
     }
+    // Heading model (2026-12-19): a kept body wrapped in a comment is a
+    // structural heading whose frame is refused for that reason; the base
+    // build did not see the heading at all. Same refusal, same exit.
+    if (args[0] === "close" && result.stderr.includes("refusing to write v3 archive")) {
+      const base = (text: string) => text.replace(/(refusing to write v3 archive for #(\w+): )archive heading is hidden by (?:a code fence|raw HTML|an HTML comment)/gu,
+        "$1expected one visible archive for #$2; found 0");
+      return { ...result, stdout: base(result.stdout), stderr: base(result.stderr) };
+    }
     if (args[0] !== "sync" || !args.includes("--expunged") || !args.includes("--dry-run")) return result;
     const jsonOutput = args.includes("--json") ? JSON.parse(result.stdout) : undefined;
     const retirement = result.meta?.extra?.retirement ?? jsonOutput?.retirement;

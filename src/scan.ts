@@ -112,6 +112,11 @@ export type Heading = {
  * Runs in a single pass; O(n) in source length, O(headings) in space.
  */
 export function scan(src: string, outsideFence?: (line: number) => void): Heading[] {
+  return scanDocument(src, outsideFence).headings;
+}
+
+/** `scan`, plus the line of a fence left open at the end (the size report's "sections complete"). */
+export function scanDocument(src: string, outsideFence?: (line: number) => void): { headings: Heading[]; unclosedFence?: number } {
   // A UTF-8 BOM is an encoding marker, not content; without this the first
   // heading is invisible and the file appears to have none.
   if (src.charCodeAt(0) === 0xfeff) src = src.slice(1);
@@ -127,6 +132,7 @@ export function scan(src: string, outsideFence?: (line: number) => void): Headin
   let inFence = false;
   let fenceChar = 0; // charCode of ` or ~
   let fenceLen = 0;
+  let fenceLine = 0;
 
   while (i <= len) {
     // Slice one line without the trailing newline. A trailing \r from CRLF
@@ -145,6 +151,7 @@ export function scan(src: string, outsideFence?: (line: number) => void): Headin
         inFence = true;
         fenceChar = fence.char;
         fenceLen = fence.len;
+        fenceLine = lineNo;
       } else if (inFence && fence.char === fenceChar && fence.len >= fenceLen && /^[ \t]*$/.test(fence.rest)) {
         inFence = false;
       }
@@ -158,7 +165,7 @@ export function scan(src: string, outsideFence?: (line: number) => void): Headin
     i++; // skip the \n
   }
 
-  return out;
+  return inFence ? { headings: out, unclosedFence: fenceLine } : { headings: out };
 }
 
 /**
@@ -628,7 +635,7 @@ const HTML_TAG_NAME = /^ {0,3}<\/?([a-z][a-z0-9-]*)/i;
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 
 /** A CommonMark raw HTML block start (types 1, 3–7) on this line, if any. */
-function htmlBlockStart(line: string): { end: RegExp | "blank" | null; literal: boolean; type7: boolean } | undefined {
+export function htmlBlockStart(line: string): { end: RegExp | "blank" | null; literal: boolean; type7: boolean } | undefined {
   const end = rawHtmlBlockEnd(line);
   if (end === undefined) return undefined;
   const name = end === "blank" ? HTML_TAG_NAME.exec(line)?.[1]?.toLowerCase() : undefined;

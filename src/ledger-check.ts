@@ -19,7 +19,7 @@ import { archivePruneFacts } from "./ledger.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, type GapScope } from "./ledger.js";
-import { ARCHIVE_HEADING, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, namedHeadings, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
@@ -439,10 +439,30 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
  * heading is the only way `check` can tell a kept body apart from prose, so it
  * is what W250 keys on. Fenced lookalikes are not data.
  */
+/**
+ * W292 (heading model D3, 2026-12-19): raw HTML that hides structural
+ * headings from rendering. issuemd reads them as structure (only a code
+ * fence quotes one), so the reader of the rendered file and every command
+ * would otherwise disagree in silence. Comments are W262's.
+ */
+function checkRenderHiddenStructure(ledger: Ledger, masks: ReturnType<typeof archiveInventory>["masks"]) {
+  const { lines, warnings } = ledger;
+  for (const [at, heads] of renderHiddenStructure(lines, ledger.sections, masks).raw) {
+    const opener = masks.rawOpeners.get(at)!;
+    const them = heads.length === 1 ? "it" : "them";
+    warnings.push({
+      code: "W292", line: at + 1,
+      message: `raw HTML block ${/^<\/?[A-Za-z]/.test(opener.tag) ? `${opener.tag}>` : opener.tag} hides ${namedHeadings(lines, heads)} from rendering, but ${them === "it" ? "it is" : "they are"} still structure to issuemd. ` +
+        `Quote examples in a code fence, or ${opener.endsAtBlank ? `put a blank line before ${them}` : `close the block before ${them}`}`,
+    });
+  }
+}
+
 function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, companion: ArchiveInspection) {
   const { lines, warnings, rows } = ledger;
   const inventory = archiveInventory(ledger);
   const { appendices, archives, hiddenArchives, masks } = inventory;
+  checkRenderHiddenStructure(ledger, masks);
   for (const candidate of hiddenArchives) {
     warnings.push({ code: "W269", line: candidate.line, id: candidate.id, message: hiddenArchiveReason(candidate) });
   }
@@ -455,7 +475,8 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   }
   // The same judgement the archive writers refuse on (round 41 E1), so a
   // refused close always has a matching check line.
-  for (const line of hiddenAppendixHeadings(ledger)) warnings.push({
+  // A structural 附录 that rendering hides is W262/W292's (they name it); W266 keeps the fenced one.
+  for (const line of hiddenAppendixHeadings(ledger).filter((line) => masks.fenced[line - 1])) warnings.push({
     code: "W266", line,
     message: `${hiddenAppendixReason(ledger, line, false)}; archive writes refuse until it is moved out or removed`,
   });

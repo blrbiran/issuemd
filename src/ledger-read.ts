@@ -8,8 +8,7 @@
 
 import { compareIds, idText, IdSet, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, bodyBytesOf, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
-import { bodyFences, fencedLines } from "./scan.js";
-import { scanSizeHeadings } from "./size-scan.js";
+import { bodyFences, fencedLines, scanDocument } from "./scan.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
 import type { StatusDeclaration } from "./statuses.js";
@@ -716,7 +715,10 @@ function sizeSections(src: string, raw: Buffer): Omit<LedgerSizeReport, keyof Le
   const lines = src === "" ? [] : src.split("\n");
   if (src.endsWith("\n")) lines.pop();
   const physical = lines.map((line) => line.endsWith("\r") ? line.slice(0, -1) : line);
-  const { headings, unclosedAt } = scanSizeHeadings(physical);
+  // The main parse's headings (only a code fence quotes one); an unclosed fence leaves the rest unsectioned.
+  const scanned = scanDocument(physical.join("\n"));
+  const headings = scanned.headings.filter((heading) => heading.level <= 2);
+  const unclosedAt = scanned.unclosedFence;
   const bom = raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf ? 3 : 0;
   const byteAt = (line: number) => line === 1 ? bom : offsets[line - 1] ?? raw.length;
   let end = unclosedAt == null ? raw.length : byteAt(unclosedAt);

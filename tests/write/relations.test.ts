@@ -87,11 +87,14 @@ test("multiline code cannot become active and an unfinished visible marker is di
   expect((await run(["list", broken, "--json", "--relations"])).code).toBe(3);
 });
 
-test("an HTML example H2 neither ends the preamble nor attracts new relations", async () => {
+// Heading model (2026-12-19): an H2 inside raw HTML is still the first
+// section (W292 names it), so the preamble ends before the block that hides
+// it, and the relations block is written there, never inside the block.
+test("an H2 hidden in raw HTML ends the preamble; relations go before the block", async () => {
   const example = "<div>\n## 示例\n</div>\n\n";
   const file = make(canonical.replace("## 怎么用", `${example}## 怎么用`));
   expect((await run(["relate", file, "2", "--depends-on", "8"])).code).toBe(0);
-  expect(readFileSync(file, "utf8")).toContain(`${example}${begin}\n${edge("2", "8")}\n${end}`);
+  expect(readFileSync(file, "utf8")).toContain(`${begin}\n${edge("2", "8")}\n${end}\n\n${example}## 怎么用`);
   expect(await relations(file)).toEqual([]);
 });
 

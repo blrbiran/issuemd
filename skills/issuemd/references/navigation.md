@@ -114,3 +114,4 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `W289` | evidence anchor never referenced | [check-codes.md#w289](check-codes.md#w289) |
 | `W290` | list omitted from criteria | [check-codes.md#w290](check-codes.md#w290) |
 | `W291` | v2 export verification incomplete | [check-codes.md#w291](check-codes.md#w291) |
+| `W292` | raw HTML hides a structural heading | [check-codes.md#w292](check-codes.md#w292) |

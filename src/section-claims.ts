@@ -3,6 +3,7 @@ import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import {
   APPENDIX_AUTO, CORE_SECTIONS, archiveMarkerScope, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
   isTableSection, parseArchivedMarker, physicalSectionLayout, sectionOwners, type parseLedger,
+  retirementShape,
 } from "./ledger.js";
 import { lowerBound, sectionSpan, type LineSpan } from "./sections.js";
 
@@ -99,7 +100,9 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
     if (level === 3 && footer !== undefined && line < footer) span.end = Math.min(span.end, footer);
     const boundary: Boundary = { line, raw, level, title, ordinal, physicalEnd, span, ...(appendix && { appendix }) };
     if (managedSlots.has(line)) boundary.managed = "retired";
-    else if (appendix && level === 3 && MANAGED_APPENDIX_H3.test(title)) boundary.managed = "appendix";
+    // A slot-shaped heading that is not a managed slot (quoted in a comment or
+    // raw HTML, malformed) is a protected boundary, never a user section.
+    else if (appendix && level === 3 && (MANAGED_APPENDIX_H3.test(title) || retirementShape(raw))) boundary.managed = "appendix";
     boundaries.push(boundary);
     if (level === 2 && title === "附录") {
       appendix = boundary;

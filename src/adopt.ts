@@ -21,7 +21,7 @@
 
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { archiveEnvelopeDiagnostics, archiveInventory, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { checkParsedLedger } from "./ledger-check.js";
@@ -530,6 +530,16 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     );
   }
   const sourceArchiveIndex = archiveInventory(sourceLedger);
+  // Only a code fence quotes a heading (heading model, 2026-12-19). A heading
+  // that a comment or raw HTML block hides from rendering is structure to
+  // issuemd and text to the reader; converting would pick one reading.
+  const renderHidden = renderHiddenStructure(original, sourceLedger.sections, sourceArchiveIndex.masks);
+  const [hiddenAt, hiddenHeads] = [...renderHidden.raw, ...renderHidden.comment].sort((a, b) => a[0] - b[0])[0] ?? [];
+  if (hiddenHeads) {
+    const block = renderHidden.raw.has(hiddenAt!) ? "a raw HTML block" : "an HTML comment";
+    throw Object.assign(new Error(`refusing to convert: ${block} at source L${hiddenAt! + 1} hides ${namedHeadings(original, hiddenHeads)} from rendering; ` +
+      "quote examples in a code fence or close the block before them, then retry"), { code: "lost-content" });
+  }
   const legacyGroups = new Set(sourceLedger.sections.filter(({ level, parent, title }) =>
     level === 3 && parent?.level === 2 && isTableSection(parent.title) && statuses.classOf.has(title))
     .map(({ line_start }) => line_start));
@@ -585,13 +595,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     changes.push(`去掉标题里的（N）计数：${stripped.count} 处` + (named ? `（${named}${renames.size > 5 ? "…" : ""}）` : ""));
   }
 
-  const { fenced, rawHtml, comments } = sourceArchiveIndex.masks;
-  const headings = scan(lines.join("\n")).filter(({ line }) => {
-    const source = sourceLineOf(line);
-    if (!statusScope || source <= statusScope.line_start || source > statusScope.line_end) return true;
-    const index = source - 1;
-    return !fenced[index] && !rawHtml[index] && !comments[index];
-  });
+  const headings = scan(lines.join("\n"));
   const sections = buildSections(headings, lines.length);
   const ownsStatus = (section: Section) => section.level === 2 && sourceLineOf(section.line_start) === statuses.section?.line_start;
   const knownSection = (section: Section) => KNOWN_SECTION.test(section.title) || ownsStatus(section);

@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, scanSections, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -366,10 +366,15 @@ function strayRows(
   boundaries: Map<number, boolean>,
   fenced: boolean[],
   statuses: ReadonlyMap<string, StatusClass>,
+  commentHides: ReadonlyMap<number, number[]>,
 ) {
   const comments = commentSpans(lines, visible, boundaries, fenced);
   for (const line of comments.unclosedOpeners) {
-    warnings.push({ code: "W262", line, message: "Unclosed HTML comment; following free-form issue tables remain reserved" });
+    const hides = commentHides.get(line - 1);
+    const them = hides?.length === 1 ? "it" : "them";
+    warnings.push({ code: "W262", line, message: hides
+      ? `Unclosed HTML comment hides ${namedHeadings(lines, hides)} from rendering, but ${them === "it" ? "it is" : "they are"} still structure to issuemd. Close the comment with a line starting with --> before ${them}`
+      : "Unclosed HTML comment; following free-form issue tables remain reserved" });
   }
   for (const block of blocks) {
     const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
@@ -610,7 +615,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, visible) : [];
   const masks = missing.length === 0 || hasStatusSection ? archiveMasks(lines) : undefined;
   const hidden = (line: number) => !!(masks?.fenced[line - 1] || masks?.rawHtml[line - 1] || masks?.comments[line - 1]);
-  const visibleTop = hasStatusSection ? sections.filter(({ level, line_start }) => level <= 2 && !hidden(line_start)) : [];
+  // Headings are structure unless fenced (heading model D1); `hidden` is for the declaration's content lines.
+  const visibleTop = hasStatusSection ? sections.filter(({ level }) => level <= 2) : [];
   const statusSections = visibleTop.flatMap((section, index) => section.level === 2 && section.title === "状态口径"
     ? [{ ...section, line_end: (visibleTop[index + 1]?.line_start ?? lines.length + 1) - 1 }]
     : []);
@@ -675,9 +681,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   }
   const rows = readLedgerTables(h2s, blocks, errors, warnings, unreadable, true);
   const commentBoundaries = new Map<number, boolean>();
-  const hiddenHeading = (line: number) => masks!.fenced[line - 1] || masks!.rawHtml[line - 1];
   for (const section of sections) {
-    if (hiddenHeading(section.line_start)) continue;
     if (section.level <= 2) commentBoundaries.set(section.line_start, false);
     if (section.level !== 3) continue;
     if (section.parent?.title === "正文" && ISSUE_HEADING.test(section.title)) {
@@ -687,7 +691,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
       commentBoundaries.set(section.line_start, true);
     }
   }
-  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf);
+  const commentHides = renderHiddenStructure(lines, sections, masks!).comment;
+  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides);
   return { lines, finalNewline, visible, sections, rows, statuses, unreadable, cited, blocks, errors, warnings };
 }
 
@@ -925,13 +930,34 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
  * where its reader would not see it (dogfood #399). One rule for every writer.
  */
 export function preambleInsertionLine(lines: readonly string[], ledger: ReturnType<typeof parseLedger>): number {
-  const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
+  const firstH2 = preambleEnd(lines, ledger.sections) + 1;
   if (!(firstH2 > 1 && lines[firstH2 - 2]?.trim() === "")) return firstH2;
   const masks = archiveMasks(lines as string[]);
   return firstH2 > 2 && masks.rawHtml[firstH2 - 3] && !masks.comments[firstH2 - 3] ? firstH2 : firstH2 - 1;
 }
 
-type ArchiveMasks = { fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlyMap<number, number> };
+/**
+ * The last line of the preamble: the line before the first H2, or, when a raw
+ * HTML block hides that H2 from rendering (it is still the first section:
+ * heading model, W292), the line before the block's opener, so nothing
+ * written to the preamble lands inside the block.
+ */
+export function preambleEnd(lines: readonly string[], sections: readonly Section[]): number {
+  const firstH2 = sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
+  if (firstH2 > lines.length) return firstH2 - 1;
+  const { rawHtml, rawOpeners } = archiveMasks(lines as string[]);
+  if (!rawHtml[firstH2 - 1]) return firstH2 - 1;
+  let at = firstH2 - 1;
+  while (at > 0 && rawHtml[at - 1] && !rawOpeners.has(at)) at--;
+  return at;
+}
+
+/** Where a raw HTML block opens (0-based line): its tag as written, and whether a blank line ends it (types 6-7). */
+export type RawHtmlOpener = { tag: string; endsAtBlank: boolean };
+type ArchiveMasks = {
+  fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlyMap<number, number>;
+  rawOpeners: ReadonlyMap<number, RawHtmlOpener>;
+};
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
 type BoundaryCodeScan = {
@@ -976,42 +1002,58 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
   const rawHtml = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
   const commentOpeners = new Map<number, number>();
+  const rawOpeners = new Map<number, RawHtmlOpener>();
+  const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
+    tag: /^ {0,3}(<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<", endsAtBlank,
+  });
+  // A type-7 start (a lone tag, a custom element) cannot interrupt a
+  // paragraph (CommonMark): `text` / `<img src=x>` / `### H` renders the H.
+  let paragraph = false;
   let state: { kind: "comment" } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
   // A raw HTML block whose line also left a comment open: it stays raw to the
   // next blank line while the comment runs on to its `-->`.
   let rawUntilBlank = false;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
+    const blank = /^[ \t]*$/.test(line);
     if (rawUntilBlank) {
-      if (/^[ \t]*$/.test(line)) rawUntilBlank = false;
+      if (blank) rawUntilBlank = false;
       else rawHtml[index] = true;
     }
     if (state?.kind === "comment") {
       comments[index] = true;
       if (line.includes("-->")) state = undefined;
+      paragraph = false;
       continue;
     }
     if (rawUntilBlank) continue;
     if (state?.kind === "raw") {
       rawHtml[index] = true;
       if (state.end.test(line)) state = undefined;
+      paragraph = false;
       continue;
     }
     if (state?.kind === "blank") {
-      if (/^[ \t]*$/.test(line)) {
+      paragraph = false;
+      if (blank) {
         state = undefined;
         continue;
       }
       rawHtml[index] = true;
       continue;
     }
-    if (fenced[index]) continue;
+    if (fenced[index]) {
+      paragraph = false;
+      continue;
+    }
 
     const startsInCode = code?.through !== undefined && index <= code.through.line;
     const literal = startsInCode ? undefined : rawHtmlBlockEnd(line, true);
     if (literal !== undefined) {
       rawHtml[index] = true;
+      opens(index, false);
       if (literal instanceof RegExp) state = { kind: "raw", end: literal };
+      paragraph = false;
       continue;
     }
     const visibleCode = code && visibleCodeOnLine(line, index, code);
@@ -1038,20 +1080,28 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         range = 0;
         let first = line.indexOf("<!--");
         while (first >= 0 && skip(first)) first = line.indexOf("<!--", first + 4);
-        if (!startsInCode && open !== first && rawHtmlBlockEnd(line) === "blank") {
+        const start = !startsInCode && open !== first ? htmlBlockStart(line) : undefined;
+        if (start?.end === "blank" && !(start.type7 && paragraph)) {
           rawHtml[index] = true;
           rawUntilBlank = true;
+          opens(index, true);
         }
+        paragraph = false;
         continue;
       }
     }
 
-    const html = startsInCode ? undefined : rawHtmlBlockEnd(line);
+    const start = startsInCode ? undefined : htmlBlockStart(line);
+    const html: RegExp | "blank" | null | undefined = start && !(start.type7 && paragraph) ? start.end : undefined;
     // The archive marker scan also masks inline tags at the start of a line.
     rawHtml[index] = !startsInCode && (html !== undefined || /^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i.test(line));
-    if (html === "blank") state = { kind: "blank" };
+    if (html === "blank") {
+      state = { kind: "blank" };
+      opens(index, true);
+    }
+    paragraph = !blank && html === undefined && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line);
   }
-  return { rawHtml, comments, commentOpeners };
+  return { rawHtml, comments, commentOpeners, rawOpeners };
 }
 
 export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {
@@ -1064,12 +1114,54 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
   return masks;
 }
 
+/**
+ * Structural headings that rendering hides (heading model D3, 2026-12-19),
+ * grouped by the 0-based line of the raw HTML block or comment that hides
+ * them. Structural: H1/H2, `### Issue N:` under 正文, any H3 under 附录.
+ * One pass over the masks; the caller names the headings in W292/W262.
+ */
+export function renderHiddenStructure(lines: readonly string[], sections: readonly Section[], masks: ArchiveMasks): { raw: Map<number, number[]>; comment: Map<number, number[]> } {
+  const structural = new Set<number>();
+  for (const section of sections) {
+    const parent = section.parent?.level === 2 ? section.parent.title : undefined;
+    if (section.level <= 2 || (section.level === 3 && (parent === "附录" || (parent === "正文" && ISSUE_HEADING.test(section.title))))) {
+      structural.add(section.line_start - 1);
+    }
+  }
+  const raw = new Map<number, number[]>();
+  const comment = new Map<number, number[]>();
+  if (structural.size === 0) return { raw, comment };
+  let rawOpener: number | undefined;
+  let commentOpener: number | undefined;
+  for (let index = 0; index < lines.length; index++) {
+    if (masks.rawOpeners.has(index)) rawOpener = index;
+    else if (!masks.rawHtml[index]) rawOpener = undefined;
+    if (masks.commentOpeners.has(index)) commentOpener = index;
+    else if (!masks.comments[index]) commentOpener = undefined;
+    if (!structural.has(index)) continue;
+    const add = (map: Map<number, number[]>, at: number) => (map.get(at) ?? map.set(at, []).get(at)!).push(index + 1);
+    if (masks.rawHtml[index] && rawOpener !== undefined) add(raw, rawOpener);
+    else if (masks.comments[index] && !masks.commentOpeners.has(index) && commentOpener !== undefined) add(comment, commentOpener);
+  }
+  return { raw, comment };
+}
+
+/** `L70 "### Issue 3: …", L77 "## 附录"` (at most three, then `and N more`). */
+export function namedHeadings(lines: readonly string[], heads: readonly number[]): string {
+  const shown = heads.slice(0, 3).map((line) => {
+    const text = lines[line - 1]!.trim();
+    return `L${line} "${text.length > 60 ? `${text.slice(0, 59)}…` : text}"`;
+  });
+  return shown.join(", ") + (heads.length > 3 ? ` and ${heads.length - 3} more` : "");
+}
+
 // A candidate's grammar is deliberately wider than the exact slot spelling.
 // An exposed reserved opener is still a boundary when its own comment is broken.
 const retirementComment = String.raw`<!--[ \t]*issuemd:section-retired(?=[: \t]|-->|$)`;
 const sectionRetirementOpener = new RegExp(String.raw`^[ \t]*###[ \t]+.*?(${retirementComment})`, "u");
 const retirementCommentAtStart = new RegExp(`^${retirementComment}`, "u");
-const retirementShape = (text: string) => sectionRetirementOpener.test(text);
+/** A line shaped like a managed retirement slot (`### … <!-- issuemd:section-retired…`), managed or not. */
+export const retirementShape = (text: string) => sectionRetirementOpener.test(text);
 function hasVisibleRetirementOpener(text: string, code: readonly [number, number][]): boolean {
   let comment = false;
   let range = 0;
@@ -1082,7 +1174,8 @@ function hasVisibleRetirementOpener(text: string, code: readonly [number, number
   }
   return false;
 }
-const hiddenByBlocks = (masks: ArchiveMasks, index: number) =>
+/** Content (markers, payload lines) that a fence, comment or raw HTML block hides; never used for headings. */
+const renderHidden = (masks: ArchiveMasks, index: number) =>
   masks.fenced[index] || masks.rawHtml[index] || masks.comments[index];
 
 type LedgerText = { lines: string[]; finalNewline: boolean };
@@ -1121,6 +1214,11 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
   const endMarkers: number[] = [];
   const slotLines = new Set<number>();
   const openSlotComments = new Set<number>();
+  // Headings are the main parse's (spec 2026-12-19 heading model D1): an ATX
+  // heading outside a code fence. This walk only finds what rendering decides:
+  // managed slots (authority, so they must be visible) and kept-body end markers.
+  const scanned = scan(lines.join("\n"));
+  const scannedLines = new Set(scanned.map(({ line }) => line));
   for (const [index, text] of lines.entries()) {
     const line = index + 1;
     if (masks.fenced[index] || masks.rawHtml[index] || (masks.comments[index] && !masks.commentOpeners.has(index))) continue;
@@ -1138,11 +1236,17 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
     }
     if (masks.comments[index] && !prospective) continue;
     if (text.trim() === KEPT_BODY_END) endMarkers.push(line);
-    const heading = matchHeading(prospective ? text.trimStart() : text, line);
-    if (!heading) continue;
+    // An indented slot is still the slot (its own refusal names the indent).
+    if (prospective && !scannedLines.has(line)) {
+      const heading = matchHeading(text.trimStart(), line);
+      if (heading) scanned.push(heading);
+    }
+  }
+  scanned.sort((a, b) => a.line - b.line);
+  for (const heading of scanned) {
     provisional.push(heading);
-    if (heading.level <= 2) topLines.push(line);
-    if (heading.level <= 3) cutLines.push(line);
+    if (heading.level <= 2) topLines.push(heading.line);
+    if (heading.level <= 3) cutLines.push(heading.line);
   }
 
   const headings: Heading[] = [];
@@ -1203,7 +1307,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
 }
 
 type ArchiveSection = { appendix: Section; section: Section; id: string };
-type HiddenArchive = { id: string; line: number; mask: "code fence" | "HTML comment" | "raw HTML" };
+type HiddenArchive = { id: string; line: number; mask: "code fence" };
 type KeptPayload = { id: string; start: number; end: number; version: ArchivePayloadVersion; disputed: boolean };
 type ArchiveInventory = {
   appendices: Section[];
@@ -1246,7 +1350,7 @@ export function parseArchivedMarker(text: string): { kind: ArchivedKind; id: str
 export function archiveMarkerScope(ledger: ReturnType<typeof parseLedger>) {
   const inventory = archiveInventory(ledger);
   const { masks, payloads } = inventory;
-  const hidden = (line: number) => hiddenByBlocks(masks, line - 1);
+  const hidden = (line: number) => renderHidden(masks, line - 1);
   const payloadAt = (line: number) => {
     const at = payloads[lowerBound(payloads, line + 1, ({ start }) => start) - 1];
     return at && line <= at.end ? at : undefined;
@@ -1412,8 +1516,7 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly =
   const inventory = scope?.inventory ?? archiveInventory(ledger);
   const backupHeadings = scope && new Set(inventory.archives.map(({ section }) => section.line_start));
   const physical = liveOnly || ledger.lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
-  const { masks } = inventory;
-  const headings = physical?.sections ?? ledger.sections.filter((section) => !hiddenByBlocks(masks, section.line_start - 1));
+  const headings = physical?.sections ?? ledger.sections;
   const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
   const boundaries: { line: number; owner?: OwnerHeading }[] = [];
   let inAppendix = false;
@@ -1456,8 +1559,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   const { lines } = ledger;
   const strict = lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
   const masks = strict?.masks ?? archiveMasks(lines);
-  const sections = strict?.sections ?? buildSections(ledger.sections.filter((section) => !hiddenByBlocks(masks, section.line_start - 1))
-    .map(({ level, title, line_start: line }) => ({ level, title, line })), lines.length);
+  const sections = strict?.sections ?? ledger.sections;
   const appendices: Section[] = [];
   const archives: ArchiveSection[] = [];
   const payloads: KeptPayload[] = [];
@@ -1482,7 +1584,9 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   let payloadIndex = 0;
   for (const appendix of appendices) {
     for (let line = appendix.line_start + 1; line + 2 <= appendix.line_end; line++) {
-      if (!hiddenByBlocks(masks, line - 1) || lines[line + 1]!.trim() !== KEPT_BODY_START) continue;
+      // Only a fence quotes a frame; one under a comment or raw HTML is a
+      // structural heading whose frame locateArchivePayload refuses.
+      if (!masks.fenced[line - 1] || lines[line + 1]!.trim() !== KEPT_BODY_START) continue;
       const version = lines[line]!.trim();
       if (version !== KEPT_BODY_VERSION_V2 && version !== KEPT_BODY_VERSION_V3) continue;
       const match = ARCHIVE_HEADING.exec(lines[line - 1]!);
@@ -1490,8 +1594,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
       while (payloads[payloadIndex] && payloads[payloadIndex]!.end < line) payloadIndex++;
       const range = payloads[payloadIndex];
       if (range && !range.disputed && range.version !== "legacy" && line >= range.start && line + 2 <= range.end) continue;
-      const mask = masks.fenced[line - 1] ? "code fence" : masks.rawHtml[line - 1] ? "raw HTML" : "HTML comment";
-      hiddenArchives.push({ id: match[1]!, line, mask });
+      hiddenArchives.push({ id: match[1]!, line, mask: "code fence" });
     }
   }
   return { appendices, archives, hiddenArchives, payloads, masks };
@@ -1500,44 +1603,31 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
 const APPENDIX_HEADING_LINE = /^ {0,3}##[ \t]+附录(?:[ \t]+#+)?[ \t]*$/;
 
 /**
- * 1-based lines shaped like `## 附录` that a fence / HTML comment / raw HTML
- * block hides from every reader, *and* that the archive writers must refuse
- * on (round 41 E1). A hidden line is exempt when its masking block opens and
- * closes inside one visible unit: an issue body, a kept-body payload, a
- * close-note or criteria-items frame, or the stretch between two visible
- * headings (preamble, `## 怎么用`, an appendix `###`). A masked block cannot
- * contain a visible heading, so every block that ends is already inside one
- * such stretch; what is left to refuse is a block that never closes — an
- * unclosed fence or comment that runs to the end of the file and swallows
- * the real heading.
+ * 1-based lines shaped like `## 附录` that archive writers refuse on (round 41
+ * E1; heading model D2, 2026-12-19).
  *
- * With no visible `## 附录` at all there is nothing to tell a quoted example
- * from the real heading wrapped in a closed block, and a write would create a
- * second appendix next to it; every hidden line counts then (the pre-round-41
- * contract, kept).
+ * - A fenced one is a quoted example. It counts when the ledger has no
+ *   structural `## 附录` at all (nothing tells the example from a real heading
+ *   wrapped in a fence, and a write would create a second appendix next to
+ *   it), or when an unclosed fence runs over it to the end of the file.
+ * - Any other one is the structural appendix (only a fence quotes a heading).
+ *   It counts while rendering hides it in a comment or raw HTML block: frames
+ *   written there would carry markers every marker scan ignores.
  */
 export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, lines: string[] = ledger.lines): number[] {
   const inventory = lines === ledger.lines ? archiveInventory(ledger) : archiveInventory(parseLedger(lines.join("\n")));
   const { masks } = inventory;
-  const strict = inventory.appendices.length === 0;
-  const unclosedFence = scanFences(lines, true).unclosed?.line;
-  const last = lines.length - 1;
-  const commentRunsToEnd = (at: number) => {
-    for (let index = at; index <= last; index++) if (!masks.comments[index]) return false;
-    return !(lines[last] ?? "").includes("-->");
-  };
+  const lone = inventory.appendices.length === 0;
+  let unclosedFence: number | null | undefined;
   const hidden: number[] = [];
   lines.forEach((line, at) => {
     if (!APPENDIX_HEADING_LINE.test(line)) return;
-    if (!masks.fenced[at] && !masks.comments[at] && !masks.rawHtml[at]) return;
-    if (strict) hidden.push(at + 1);
-    else if (masks.fenced[at]) {
-      if (unclosedFence != null && unclosedFence <= at + 1) hidden.push(at + 1);
-    } else if (masks.comments[at]) {
-      if (commentRunsToEnd(at)) hidden.push(at + 1);
+    if (masks.fenced[at]) {
+      unclosedFence ??= scanFences(lines, true).unclosed?.line ?? null;
+      if (lone || (unclosedFence != null && unclosedFence <= at + 1)) hidden.push(at + 1);
+    } else if (masks.rawHtml[at] || (masks.comments[at] && !masks.commentOpeners.has(at))) {
+      hidden.push(at + 1);
     }
-    // Raw HTML blocks end at the next blank line or the end of the file;
-    // they never stay open past a unit.
   });
   return hidden;
 }
@@ -1572,7 +1662,11 @@ export function locateArchivePayload(
     refusal: { line, reason, recognized },
   });
   const visibleLine = (line: number) => line >= 1 && line <= lines.length && !hidden(line);
-  if (hidden(section.line_start)) return refusal(section.line_start, "archive heading is hidden inside a literal block", false);
+  if (hidden(section.line_start)) {
+    const at = section.line_start - 1;
+    const mask = fenced[at] ? "a code fence" : rawHtml[at] ? "raw HTML" : "an HTML comment";
+    return refusal(section.line_start, `archive heading is hidden by ${mask}`, false);
+  }
 
   const headingLine = section.line_start;
   const versionLine = headingLine + 1;

@@ -55,7 +55,7 @@ Span writers (`section --to-archive`, `drop`, `prune`, `expunge`) already refuse
 
 One message shape for both causes, naming the hidden structural headings (at most 3, then `and N more`), at the opening line of the block:
 
-- **W292** (new, integrity), raw HTML: `raw HTML block <pre> hides L70 "### Issue 3: …" from rendering; issuemd still reads it as structure. Quote examples in a code fence, or close the block before it`; for a block that a blank line ends (types 6–7) the hint is `put a blank line before it`.
+- **W292** (new, integrity), raw HTML: `raw HTML block <pre> hides L70 "### Issue 3: …" from rendering, but it is still structure to issuemd. Quote examples in a code fence, or close the block before it`; for a block that a blank line ends (types 6–7) the hint is `put a blank line before it`.
 - **W262** (existing, integrity), comment: when the open comment hides structural headings, its message names them the same way (`Unclosed HTML comment hides L… from rendering; …close it with a line starting with --> before it`); at EOF it keeps today's text.
 
 Structural headings here: H1/H2, `### Issue N:` under 正文, any H3 under 附录. Messages name other lines only (location-free rule).
@@ -85,3 +85,11 @@ New: "raw HTML 或注释里的 `##`/`### Issue N:` 不会被静默改读：正�
 ## Tooling (same round)
 
 `scripts/golden.mjs` gains the audit and re-record steps that so far lived in throwaway scripts: `audit OLD NEW (--only IDS | --report FILE) --out DIR` replays both builds (posix and win32) and writes a full unified diff per differing case plus a summary; `record … --rebless-retired` re-records retired cases (observed = expected, faithful) instead of refusing, for a reviewed, owner-approved criteria rewrite only.
+
+## Implementation notes (found while implementing)
+
+- `adopt`: the status-scope heading filter is gone (one heading source). A source whose raw HTML or comment hides structural headings is refused (`refusing to convert: a raw HTML block at source L… hides L… "## …" from rendering; quote examples in a code fence …`): converting would pick one of two readings. A fenced example converts as before.
+- Preamble writers (`preambleInsertionLine`, the relations block): when the first H2 is hidden in a raw HTML block, the preamble ends before the block's opener (`preambleEnd`), so nothing lands inside the block.
+- `locateSection` (section move/drop): a range that ends while a fence, comment or raw HTML block is still open is refused (`it ends inside an unclosed fence, comment or HTML block`) even when no heading inside the range is hidden: the next heading now ends the range, and moving it would cut the block in two (review I2).
+- `locateArchivePayload` names the mask: `archive heading is hidden by a code fence | raw HTML | an HTML comment`.
+- Messages avoid `issuemd <word>` so the skill-doc command lint does not read them as commands: `…, but it is still structure to issuemd.`

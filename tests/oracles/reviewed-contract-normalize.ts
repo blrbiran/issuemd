@@ -114,6 +114,9 @@ export function legacyDiagnosticText(text: string): string {
 
 function legacyDiagnosticBody(text: string): string {
   return legacyKeptBodyAdvice(legacyW261Advice(text))
+    // Heading model (2026-12-19): W262 names the structural headings it hides.
+    .replace(/Unclosed HTML comment hides .*? from rendering, but (?:it is|they are) still structure to issuemd\. Close the comment with a line starting with --> before (?:it|them)/gu,
+      "Unclosed HTML comment; following free-form issue tables remain reserved")
     .replace(/L(\d+): \*\*关闭时判据\*\* differs from .*$/gmu,
       (_line, line: string) => `L${line}: **关闭时判据** differs from **验收判据**; closing from the body would use 验收判据 — update 验收判据 (issuemd criteria FILE ID --criteria-file F), preview dropping the old line (issuemd body FILE ID --drop-block 关闭时判据 --dry-run), or close with reviewed --criteria TEXT`)
     .replace(/outside the canonical criteria \(W290\)/gu, "outside 验收判据 (W290)")

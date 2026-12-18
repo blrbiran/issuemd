@@ -91,7 +91,7 @@ function scanStrayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun
       if (lines[line - 1] === APPENDIX_AUTO && !hidden(line)) owned.add(line);
     }
   }
-  const headings = new Map(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start, level }) => [line_start, level]));
+  const headings = new Map(ledger.sections.map(({ line_start, level }) => [line_start, level]));
   const runs: StrayRun[] = [];
   const appendixAt = orderedAppendixLookup(appendices);
   for (const { end, after } of ends.sort((a, b) => a.end - b.end)) {
@@ -146,7 +146,7 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
   for (const record of inventoryCriteriaItemsRecords(ledger).records) own(record.start, record.end);
   for (const { section } of archives) own(section.line_start, section.line_end);
   for (const { line } of [...notes.pointers, ...archivedPointers(ledger), ...appendixLostRecords(ledger)]) managed.add(line);
-  const headings = new Set(ledger.sections.filter(({ line_start }) => !hidden(line_start)).map(({ line_start }) => line_start));
+  const headings = new Set(ledger.sections.map(({ line_start }) => line_start));
   let end: number | undefined;
   for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
     const text = lines[line - 1] ?? "";
