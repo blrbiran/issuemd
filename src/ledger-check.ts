@@ -1064,7 +1064,8 @@ function checkRecordFrames(
   for (const row of recorded) {
     const id = row.record!.id;
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });
-    if (mixed.has(id)) {
+    // The merge reads the record, so it is advised only once the archive can be read.
+    if (mixed.has(id) && !archive.missing && find && facts) {
       w278(`#${id} has a closed record and also close notes or pointers in 附录; an older issuemd, which cannot see records, added them, ` +
         `and writes on #${id} refuse until they are merged; ${mergeAdvice(id, LEDGER)}`);
     }

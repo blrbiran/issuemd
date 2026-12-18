@@ -27,11 +27,6 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   const { ledger, loaded } = snap.source;
   const recorded = ledger.rows.closed.filter((row) => row.record && singleRecordRow(row) && wanted.has(idText(row.ids[0]!)));
   if (recorded.length === 0) return undefined;
-  const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
-  if (mixed) {
-    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in 附录 that an older issuemd added; ` +
-      `${mergeAdvice(mixed, LEDGER)}; nothing written\n`, 3);
-  }
   const read = snap.archive().archiveForCheck(false);
   const members = recordMembers(ledger, read, wanted);
   const unread = recorded.find((row) => !members.has(row.record!.id));
@@ -39,6 +34,12 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
     const why = read?.problem ?? (read?.parsed ? "its record frame is missing, ambiguous or damaged (see W278)" : "the archive file is missing (see W278)");
     return err(`${verb}: #${unread.record!.id}'s closed record cannot be read: ${why}; nothing written. ` +
       `If the archive is lost for good, record that with 'issuemd sync ${LEDGER} --archive-lost --dry-run'\n`, 3);
+  }
+  // Checked after the read: the merge itself needs the record.
+  const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
+  if (mixed) {
+    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in 附录 that an older issuemd added; ` +
+      `${mergeAdvice(mixed, LEDGER)}; nothing written\n`, 3);
   }
   const lines = expandRecords(loaded.lines, members);
   const text = lines.join("\n") + (loaded.doc.finalNewline ? "\n" : "");

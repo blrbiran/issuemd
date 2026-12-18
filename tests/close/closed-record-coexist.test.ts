@@ -4,7 +4,7 @@
 // writes on that id point at the merge, and `compact --closed-records`
 // merges the two (renumbering the newer notes) into one fresh record.
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
@@ -47,6 +47,21 @@ test.skipIf(!archiveWrites)("check reports a record that an older writer's close
   expect(w).toHaveLength(1);
   expect(w[0].message).toContain("older issuemd");
   expect(w[0].message).toContain(`issuemd compact ${file} --closed-records --ids 1 --dry-run`);
+});
+
+test.skipIf(!archiveWrites)("with the archive missing, check names only the missing archive, not a merge that must fail", async () => {
+  const file = await recorded();
+  olderWriterNote(file, "1.1", "second");
+  renameSync(file.replace(/\.md$/u, ".archive.md"), join(dirname(file), "moved-away.md"));
+  const report = await json("check", file);
+  const w = report.warnings.filter((d: any) => d.code === "W278" && d.id === "1");
+  expect(w).toHaveLength(1);
+  expect(w[0].message).not.toContain("--closed-records");
+  expect(w[0].message).toContain("closed record");
+  const refused = await run(["close", file, "1", "--note", "third", "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("cannot be read");
+  expect(refused.stderr).not.toContain("--closed-records");
 });
 
 test.skipIf(!archiveWrites)("a write on that id refuses with the merge command instead of an opaque W273", async () => {
