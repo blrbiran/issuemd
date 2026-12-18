@@ -1758,3 +1758,16 @@ export function publishFrames(
     newFile: !prepared.current || parsed.frames.every((frame) => described.some((own) => own.kind === frame.kind && own.key === frame.key && own.sha256 === frame.sha256)),
   };
 }
+
+/**
+ * Why issuemd must not write a file of its own (a report, an export) at
+ * `path`: names it reserves for companions (#398). One rule for every
+ * output path: an archive file, its index, a lock file.
+ */
+export function reservedCompanionName(path: string): string | undefined {
+  const base = basename(path).toLowerCase();
+  if (base.startsWith(".") && base.endsWith(".issuemd-lock")) return "the path is reserved for an issuemd lock";
+  if (base.endsWith(".archive.md")) return "it is an archive file (*.archive.md), which holds issuemd frames";
+  if (base.endsWith(".archive.md.idx")) return "it is an archive file's index (*.archive.md.idx)";
+  return undefined;
+}

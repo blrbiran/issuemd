@@ -91,7 +91,8 @@ test("suffix IDs and reordered equivalent selectors share one exact operation", 
 test.each(["1", "99"])("a closed or absent selected ID does not let another issue write: %s", async (id) => {
   const file = fixture(two);
   const refused = await json([...scope(file, `2,${id}`), "--dry-run"]);
-  expect(refused.code).toBe(2);
+  // A closed id is in the wrong state (2); an absent one is a missing target (1, #393).
+  expect(refused.code).toBe(id === "99" ? 1 : 2);
   expect(refused.body.error).toContain(`#${id}`);
   expect(refused.body.nextCommand).toBeUndefined();
   expect(readFileSync(file, "utf8")).toBe(two);

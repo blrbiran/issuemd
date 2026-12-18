@@ -14,7 +14,7 @@ import { unescapeCell } from "../ledger-edit.js";
 import { findRow } from "../ledger-read.js";
 import { COMMANDS } from "../cli-help.js";
 import { jsonPayload } from "../cli-envelope.js";
-import { badIdText, err, ok, CliResult } from "../cli-result.js";
+import { badIdText, err, missingIssue, ok, CliResult } from "../cli-result.js";
 import { normalizeNewTitle, titleProblem } from "../write/refusals.js";
 import { extraArguments } from "./write-shared.js";
 import { cmdNewManifest } from "./new-manifest.js";
@@ -33,8 +33,10 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
   const found = findRow(ledger, id);
   const block = found?.table === "open" ? bodyBlocksFor(ledger, id)[0] : undefined;
   if (!block) {
-    const reason = found ? `#${id} has no open body` : `no such issue: ${id}`;
-    return { ...err(`issuemd limits: ${reason}\n`, 3), meta: { id } };
+    // A missing target is 1 on every verb (#393); a closed one has no body to measure.
+    return found
+      ? { ...err(`issuemd limits: #${id} has no open body\n`, 2), meta: { id } }
+      : { ...missingIssue("limits", id), meta: { id } };
   }
   const { bodyBytes, bodyLines } = measureBody(ledger.lines, block.line, block.end);
   const { bodyBytes: maxBytes, bodyLines: maxLines } = effectiveLimits(ledger);
@@ -135,6 +137,12 @@ export function cmdCell(context: RunContext, verb: "priority" | "status", rest: 
   const next = rest.at(-1);
   if (file == null || next == null || rest.length < 3) return err(`usage: ${COMMANDS[verb].usage}\n`, 2);
   const ids = rest.slice(1, -1);
+  // A batch names all its ids, on success and on every failure (#394).
+  const result = cellWrite(context, verb, file, ids, next, v);
+  return ids.length > 1 && !result.meta?.ids ? { ...result, meta: { ...result.meta, ids } } : result;
+}
+
+function cellWrite(context: RunContext, verb: "priority" | "status", file: string, ids: string[], next: string, v: Values): CliResult {
   const batch = ids.length > 1;
   if (batch && new Set(ids).size !== ids.length) return err(`issuemd ${verb}: an id is repeated in ${ids.join(" ")}\n`, 2);
   if (verb === "priority" && !PRIORITIES.includes(next)) {

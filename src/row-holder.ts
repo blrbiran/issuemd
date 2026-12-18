@@ -2,7 +2,7 @@
 // Kept out of ledger-read.ts, whose declaration was a frozen package-root file until 0.2.0.
 import type { IdSpan } from "./issue-id.js";
 import type { parseLedger } from "./ledger.js";
-import { spanText } from "./ledger-read.js";
+import { rowName, spanText } from "./ledger-read.js";
 
 /**
  * `(id) => findRow(ledger, id) !== undefined`, answered from a one-time
@@ -22,7 +22,8 @@ export function rowHolder(ledger: ReturnType<typeof parseLedger>): (id: string) 
       }
     }
   }
-  return (id) => {
+  return (given) => {
+    const id = rowName(given);
     if (exact.has(id)) return true;
     if (!/^\d+$/.test(id) || ranges.length === 0) return false;
     const bare = Number(id);

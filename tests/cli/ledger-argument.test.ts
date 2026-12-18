@@ -49,7 +49,9 @@ test("source guard: runtime messages never spell a literal FILE in a suggested c
     if (allowed.has(name)) continue;
     readFileSync(path, "utf8").split("\n").forEach((line, index) => {
       if (/^\s*(\/\/|\*|\/\*)/u.test(line)) return;
-      if (!/issuemd [a-z-]+(?: --?[a-z-]+)* FILE\b/u.test(line)) return;
+      // Any spelling of a command before FILE (#395): issuemd VERB, a template
+      // verb (${verb}), or a bare verb in prose ('show FILE ID', use read FILE).
+      if (!/(?:issuemd [a-z-]+|\$\{[^}]+\}|\b(?:show|read|body|new|close|check|sync|criteria|prune|split|expunge|adopt))(?: --?[a-z-]+)* FILE\b/u.test(line)) return;
       if (name === "compaction.ts" && /已外移到归档文件/u.test(line) && allowed.has("compaction.ts:pointer")) return;
       if (name === "close-notes.ts" && /已外移到归档文件/u.test(line) && allowed.has("close-notes.ts:label")) return;
       if (name === "ledger-edit.ts" && /^\s*"\| /u.test(line) && allowed.has("ledger-edit.ts:guide")) return;

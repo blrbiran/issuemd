@@ -30,7 +30,7 @@ test("check notes a committed archive index with the untrack command; an untrack
   const noted = await run(["check", file, "--strict"]);
   expect(noted.code).toBe(0);
   expect(noted.stdout).toContain("note: ledger.archive.md.idx is tracked by git");
-  expect(noted.stdout).toContain("git rm --cached -- ");
+  expect(noted.stdout).toContain("git --literal-pathspecs rm --cached -- ");
   const json = JSON.parse((await run(["check", file, "--json"])).stdout);
   expect(json.notes.some((note: string) => note.startsWith("ledger.archive.md.idx is tracked by git"))).toBe(true);
   expect(json.warnings).toEqual([]);

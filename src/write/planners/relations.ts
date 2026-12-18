@@ -19,7 +19,7 @@ export const planRelate: Planner<{ from: string; to: string; remove: boolean }> 
     const { nodes } = relationView(ledger, [from, to]);
     for (const id of [from, to]) {
       const state = nodes.get(id)?.state;
-      if (state !== "live") return err(`${verb}: endpoint #${id} is ${state ?? "missing"}; use two registered, unambiguous IDs\n`, 2);
+      if (state !== "live") return err(`${verb}: endpoint #${id} is ${state ?? "missing"}; use two registered, unambiguous IDs\n`, state === undefined || state === "missing" ? 1 : 2);
     }
   }
   const edges = remove ? current.edges.filter((entry) => entry.from !== from || entry.to !== to) : [...current.edges, { from, to }];

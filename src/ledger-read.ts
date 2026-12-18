@@ -618,13 +618,22 @@ export function withBody(
     // Only scan labels when this row will actually expose a preamble; an
     // unconditional scan made the 12,800-row --expand --with-body benchmark
     // cross its 1s budget (all archived rows, no labels).
-    const payloadBlocks = payload.some((line) => line.startsWith("**")) ? labelBlocksIn(payload, 1, payload.length) : [];
+    // The label views come from the same scan as show's (#397): a closed
+    // row answers --fields like an open one.
+    const hasLabels = payload.some((line) => line.startsWith("**"));
+    const fenced = hasLabels ? fencedLines(payload, true) : [];
+    const visibility = hasLabels ? bodyVisibility(payload, fenced) : undefined;
+    const payloadBlocks = hasLabels ? labelBlocksIn(payload, 1, payload.length, fenced, visibility!) : [];
+    const views = labelViews(payload, payloadBlocks, visibility ?? { hidden: [], text: [] });
     return {
       ...issue,
       criteriaSource: "table",
       body: archived,
+      labels: views.labels,
+      labelBlocks: views.labelBlocks,
+      sentenceLabels: views.sentenceLabels,
       criteriaBlocks: criteriaBlockViews(occurrences),
-      ...preambleOf(payload, payloadBlocks, false),
+      ...preambleOf(payload, views.blocks, false),
       ...sourceFields,
       ...closedCriteriaItems(source, occurrences),
     };
@@ -829,16 +838,24 @@ export type FoundRow = {
 };
 
 /** Locate an issue by exact id, or by a bare number covered by a range row. */
+/** A row's name as the tables print it: a range however the caller spells it (7-20, 7~20, 7 – 20) reads as 7–20 (#404). */
+export function rowName(id: string): string {
+  if (!/[–~-]/u.test(id)) return id;
+  const spans = parseIds(id);
+  return spans?.length === 1 ? spanText(spans[0]!) : id;
+}
+
 export function findRow(
   ledger: ReturnType<typeof parseLedger>,
   id: string,
 ): FoundRow | undefined {
   const bare = /^\d+$/.test(id) ? Number(id) : undefined;
+  const wanted = rowName(id);
   for (const table of ["open", "closed"] as const) {
     for (const row of ledger.rows[table]) {
       for (const span of row.ids) {
-        if (spanText(span) === id) {
-          return { row, table, span, id, inRange: span.start !== span.end };
+        if (spanText(span) === wanted) {
+          return { row, table, span, id: wanted, inRange: span.start !== span.end };
         }
         if (bare !== undefined && span.start !== span.end && span.start <= bare && bare <= span.end) {
           return { row, table, span, id: String(bare), inRange: true };

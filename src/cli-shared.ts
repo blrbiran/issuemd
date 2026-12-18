@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
 import type { ReadSetEntry } from "./cli-preview.js";
-import { err, type CliResult } from "./cli-result.js";
+import { cannotOpen, err, type CliResult } from "./cli-result.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { LEDGER } from "./cli-text.js";
 import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
@@ -241,10 +241,7 @@ export function loadFile(file: string): LedgerDocument | CliResult {
     const archived = file === "-" ? undefined : archiveFileRefusal(file, document.src);
     return archived ?? document;
   } catch (e) {
-    const msg = (e as NodeJS.ErrnoException).code === "ENOENT"
-      ? `issuemd: cannot open '${file}': not found\n`
-      : `issuemd: cannot open '${file}': ${(e as Error).message}\n`;
-    return err(msg, 2);
+    return cannotOpen(file, e);
   }
 }
 

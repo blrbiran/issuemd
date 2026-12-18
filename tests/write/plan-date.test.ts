@@ -199,7 +199,8 @@ test("a reviewed body token cannot be truncated or combined with a second gate",
   const legacy = reviewed.slice(0, 65);
   for (const tokens of [[legacy], [legacy, reviewed], [reviewed, legacy]]) {
     const result = await run([...args, ...tokens.flatMap((token) => ["--if-unchanged", token]), "--json"]);
-    expect(result.code).toBe(4);
+    // Two different gates are a usage error before anything is read (#403); one truncated gate is stale (4).
+    expect(result.code).toBe(tokens.length > 1 ? 2 : 4);
     expect(read(f.path)).toBe(canonical);
   }
   const forgedDate = reviewed.replace("-2026-12-01-", "-2026-12-02-");

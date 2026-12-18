@@ -1,5 +1,5 @@
 import { bodyBlocks, type BodyBlock, type parseLedger } from "./ledger.js";
-import { bodyForIssue, findRow, spanText, type FoundRow } from "./ledger-read.js";
+import { bodyForIssue, findRow, rowName, spanText, type FoundRow } from "./ledger-read.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { scanFences, type FenceScan } from "./scan.js";
 import { testStage } from "./io.js";
@@ -29,7 +29,8 @@ function indexRows(ledger: Ledger): RowLookup {
     if (ranges[i - 1]!.span.end >= ranges[i]!.span.start) return orderedLookup;
   }
 
-  return (id) => {
+  return (given) => {
+    const id = rowName(given);
     let match = exact.get(id);
     let resolved = id;
     if (ranges.length > 0 && /^\d+$/.test(id)) {

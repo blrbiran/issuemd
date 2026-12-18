@@ -318,7 +318,7 @@ function criteriaSelectionError(verb: string, ledger: ReturnType<typeof parseLed
     if (isOwner(id)) continue;
     const row = findRow(ledger, id);
     const why = row?.table === "closed" ? "is closed" : !row ? "is missing" : "needs one open row and one body";
-    return err(`${verb}: #${id} ${why}; nothing written\n`, 2);
+    return err(`${verb}: #${id} ${why}; nothing written\n`, row ? 2 : 1);
   }
 }
 

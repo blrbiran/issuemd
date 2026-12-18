@@ -14,7 +14,8 @@ import { parsePlanToken } from "../body-manifest.js";
 export function readBodyFile(context: RunContext, spec: string, verb: "body" | "narrow", flag: InputFlag = "body-file") {
   const bytes = readInputBytes(context, flag, spec, verb);
   if (!Buffer.isBuffer(bytes)) return bytes;
-  return verb === "body" ? normaliseBodyInput(bytes, verb) : normaliseBody(bytes.toString("utf8"), verb);
+  // The message names the option the caller used (#396).
+  return verb === "body" ? normaliseBodyInput(bytes, verb) : normaliseBody(bytes.toString("utf8"), verb, `--${flag}`);
 }
 
 export function readCriteriaFile(context: RunContext, spec: string, verb: string): { lines: string[] } | CliResult {

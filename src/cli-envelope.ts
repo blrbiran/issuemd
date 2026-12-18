@@ -24,8 +24,8 @@ function jsonReadFailure(command: string, result: CliResult): CliResult {
 function jsonWriteResult(command: string, result: CliResult): CliResult {
   if (result.code !== 0) {
     const body: Record<string, unknown> = { ok: false, code: result.code, command, error: result.stderr.trimEnd() };
-    if (result.meta?.id) body.id = result.meta.id;
     if (result.meta?.ids) body.ids = result.meta.ids;
+    else if (result.meta?.id) body.id = result.meta.id;
     if (result.meta?.prose) body.prose = result.meta.prose;
     if (result.meta?.conflict) body.conflict = result.meta.conflict;
     if (result.meta?.existing) {

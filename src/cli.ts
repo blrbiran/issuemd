@@ -23,7 +23,8 @@ import { INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from
 import { parseErrorAdvice, unsupportedOptionAdvice } from "./cli-arg-advice.js";
 import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
-import { renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep, shellQuote } from "./cli-text.js";
+import { targetBeforeInput } from "./cli-target.js";
+import { ledgerArgument, renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep, shellQuote } from "./cli-text.js";
 import { parseId } from "./issue-id.js";
 import { parseArgs } from "node:util";
 import { lstatSync, readFileSync } from "node:fs";
@@ -184,7 +185,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       options: OPTIONS,
       allowPositionals: true,
       strict: true,
-      tokens: argv.some((argument) => /-r\d+-/i.test(argument)),
+      tokens: true,
     });
   } catch (e) {
     const error = e as Error;
@@ -208,7 +209,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     let message = advice ?? `issuemd: ${error.message}\n${hint}Try 'issuemd --help'.\n`;
     if (inline && (word === "body" || word === "new")) {
       message = `issuemd ${word}: there is no ${inline} option; body text comes from a file or stdin with --body-file PATH|-, e.g.\n` +
-        `  printf '%s\\n' 'text' | issuemd ${word === "body" ? "body FILE ID --append" : "new FILE --title T"} --body-file -\n`;
+        `  printf '%s\\n' 'text' | issuemd ${word} ${ledgerArgument(positionals[1] ?? "-")} ${word === "body" ? `${positionals[2] ?? "ID"} --append` : "--title T"} --body-file -\n`;
     }
     const refusal = err(message, 2);
     if (word == null || !acceptsJson(word) || flags.json !== true) return refusal;
@@ -221,6 +222,14 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
 
   const { values, positionals } = parsed;
   const head = positionals[0];
+  // #403: a single-value option given twice must not silently keep the last
+  // value. The same value twice is harmless; two different values are refused.
+  const repeated = repeatedOption(parsed.tokens);
+  if (repeated && head != null) {
+    const refusal = err(`issuemd ${head}: --${repeated.name} is given more than once with different values (${repeated.values.map((value) => `'${value}'`).join(", ")}); pass it once\n`, 2);
+    return values.json && Object.hasOwn(COMMANDS, head) && acceptsJson(head)
+      ? renderEnvelope(head, refusal, commandMode(head, values.id != null) === "write" ? "write" : "read") : refusal;
+  }
   if (head == null) {
     if (values.version) return ok(`${VERSION} (build: ${BUILD_DIR}) (source: ${buildSource()})\n`);
     return values.help ? ok(HELP) : err("issuemd: missing command. Try 'issuemd list FILE' or 'issuemd --help'\n", 2);
@@ -269,7 +278,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   // token is checked when the target ledger is opened (round 42 B3, #213).
   if (gate) values["if-unchanged"] = gate.ledger;
   if (reversedFileAndId(head, positionals[1], positionals[2])) {
-    const refusal = err(`issuemd ${head}: FILE is the first argument, followed by the issue ID. Use 'issuemd ${head} FILE ID ...'.\n`, 2);
+    const refusal = err(`issuemd ${head}: the ledger is the first argument, followed by the issue ID. Use 'issuemd ${head} ${ledgerArgument(positionals[2]!)} ${positionals[1]} ...'.\n`, 2);
     return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;
   }
   const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
@@ -341,7 +350,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       return unknownCommand(head, values.json === true);
   }
   };
-  const dispatched = withInputSnapshot(context, await dispatch());
+  const dispatched = withInputSnapshot(context, targetBeforeInput(head, positionals, values, await dispatch()));
   const batchLine = dispatched.meta?.batchLine;
   const reported = batchLine ? { ...dispatched, stderr: dispatched.stderr + batchLine } : dispatched;
   const result = isWrite ? withNextCommand(context, reported) : reported;
@@ -360,3 +369,18 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
 }
 
 // ---- write commands ---------------------------------------------------
+
+/** The first single-value option the command line gives two different values. */
+function repeatedOption(tokens: readonly { kind: string; name?: string; value?: string }[] | undefined): { name: string; values: string[] } | undefined {
+  const seen = new Map<string, string[]>();
+  for (const token of tokens ?? []) {
+    if (token.kind !== "option" || token.value === undefined || !token.name) continue;
+    const spec = (OPTIONS as Record<string, { type: string; multiple?: boolean }>)[token.name];
+    if (!spec || spec.type !== "string" || spec.multiple) continue;
+    const values = seen.get(token.name) ?? [];
+    if (!values.includes(token.value)) values.push(token.value);
+    seen.set(token.name, values);
+    if (values.length > 1) return { name: token.name, values };
+  }
+  return undefined;
+}

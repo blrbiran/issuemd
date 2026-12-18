@@ -136,12 +136,12 @@ describe("cli: read", () => {
   });
 
   test("matches the title exactly, not by substring", async () => {
-    expect((await run(["read", fixture, "附"])).code).toBe(2);
+    expect((await run(["read", fixture, "附"])).code).toBe(1);
   });
 
-  test("a missing heading exits 2 and lists the H2s", async () => {
+  test("a missing heading exits 1 (a missing target, #393) and lists the H2s", async () => {
     const result = await run(["read", fixture, "附录X"]);
-    expect(result.code).toBe(2);
+    expect(result.code).toBe(1);
     expect(result.stderr).toContain("附录");
     expect(result.stderr).toContain("索引");
   });

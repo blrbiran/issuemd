@@ -75,6 +75,11 @@ export function ok(s: string): CliResult {
 export function noMatch(s: string): CliResult {
   return { code: 1, stdout: s, stderr: "" };
 }
+/** The one wording of a ledger that cannot be opened, for reads and writes alike (#405): no raw ENOENT. */
+export function cannotOpen(file: string, e: unknown): CliResult {
+  const code = (e as NodeJS.ErrnoException).code;
+  return err(`issuemd: cannot open '${file}': ${code === "ENOENT" ? "not found" : (e as Error).message}\n`, 2);
+}
 /** A write verb's "no such issue": stderr, so it never mixes into a --dry-run diff on stdout. */
 export function missingIssue(verb: string, id: string): CliResult {
   const bad = badIdText(verb, id);
@@ -88,12 +93,14 @@ export function badIdText(verb: string, id: string): CliResult | undefined {
   // the natural script mistake. Name the ids and the way forward instead of
   // only "not an issue id" (dogfood #71).
   const spans = parseIds(id);
+  // `show` reads a whole range row by the range it is named by (#404).
+  if (verb === "show" && spans?.length === 1 && spans[0]!.start !== spans[0]!.end) return undefined;
   if (spans && spans.length > 1) {
     const spelled = spans.map(spanText).join(", ");
     const hint = verb === "show"
       ? `pass one id, or use 'issuemd list ${LEDGER} --expand'`
       : verb === "priority" || verb === "status"
-        ? `pass ids as separate arguments (issuemd ${verb} FILE ${spans.map(spanText).join(" ")} VALUE), or split the row first if one row holds them`
+        ? `pass ids as separate arguments (issuemd ${verb} ${LEDGER} ${spans.map(spanText).join(" ")} VALUE), or split the row first if one row holds them`
         : `pass one id, or split that row first with 'issuemd split ${LEDGER} ${spanText(spans[0]!)}'`;
     return err(
       `issuemd ${verb}: '${id}' looks like one row holding ${spans.length} ids (${spelled}), not a single issue; ${hint}\n`,

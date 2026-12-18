@@ -6,7 +6,8 @@
 import type { RunContext } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";
 import { lstatSync, realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
+import { reservedCompanionName } from "../archive-file.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import { executeWrite, UNGUARDED } from "../write/executor.js";
@@ -25,8 +26,8 @@ export function cmdAdopt(context: RunContext, rest: string[], v: Values): CliRes
 
 /** Why `--report` cannot take the report (lent to the planner as `snap.peek`), or null. */
 function reportTargetProblem(ledgerPath: string, reportPath: string): string | null {
-  const base = basename(reportPath).toLowerCase();
-  if (base.startsWith(".") && base.endsWith(".issuemd-lock")) return "the path is reserved for an issuemd lock";
+  const reserved = reservedCompanionName(reportPath);
+  if (reserved) return reserved;
   const real = (path: string) => {
     try {
       return realpathSync(path);

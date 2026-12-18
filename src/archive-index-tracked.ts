@@ -18,11 +18,12 @@ export function trackedArchiveIndexNote(ledgerPath: string): string | undefined 
   if (!name) return undefined;
   const index = indexPath(join(dirname(ledgerPath), name));
   if (!existsSync(index)) return undefined;
-  const result = spawnSync("git", ["ls-files", "--error-unmatch", "--", basename(index)], {
+  // Literal pathspecs (#413): `*`, `?` and `[` in a file name are not globs.
+  const result = spawnSync("git", ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", basename(index)], {
     cwd: dirname(index), encoding: "utf8",
     env: { ...process.env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
   });
   if (result.error || result.status !== 0) return undefined;
   return `${basename(index)} is tracked by git; it is a rebuildable cache, and committing it makes parallel closes conflict. ` +
-    `Untrack it with: git rm --cached -- ${shellQuote(index)} (and add *.archive.md.idx to .gitignore)`;
+    `Untrack it with: git --literal-pathspecs rm --cached -- ${shellQuote(index)} (and add *.archive.md.idx to .gitignore)`;
 }

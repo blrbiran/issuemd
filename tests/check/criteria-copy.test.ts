@@ -106,7 +106,7 @@ test("a scoped repair changes only the selected issue and needs the reviewed tok
   expect(otherIssue.body.content).toContain("**验收标准**");
   expect(otherIssue.criteriaItems).toEqual([]);
   const unchanged = readFileSync(path);
-  expect((await run(["sync", path, "--criteria-labels", "--ids", `2,${other},999`, "--dry-run"])).code).toBe(2);
+  expect((await run(["sync", path, "--criteria-labels", "--ids", `2,${other},999`, "--dry-run"])).code).toBe(1);
   expect(readFileSync(path)).toEqual(unchanged);
 });
 

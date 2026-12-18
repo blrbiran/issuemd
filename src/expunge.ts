@@ -30,7 +30,7 @@ import { randomUUID } from "node:crypto";
 import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
-import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, type FrameIdentity } from "./archive-file.js";
+import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, reservedCompanionName, type FrameIdentity } from "./archive-file.js";
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
@@ -548,8 +548,9 @@ export function prepareExpungeTarget(
     // Absent: compared by its directory's real path above.
   }
   if (sameAsLedger) return { refusal: `--to '${target}' is the ledger itself; name a separate Markdown file`, code: 2 };
-  if (/\.archive\.md$/i.test(basename(path))) {
-    return { refusal: `--to '${target}' is an archive file (*.archive.md), which holds issuemd frames; name a plain Markdown file`, code: 2 };
+  const reserved = reservedCompanionName(path);
+  if (reserved) {
+    return { refusal: `--to '${target}': ${reserved}; name a plain Markdown file`, code: 2 };
   }
   let read: ReturnType<typeof readBytesNoFollow>;
   try {

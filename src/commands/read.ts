@@ -964,7 +964,7 @@ function cmdRead(rest: string[], v: Values): CliResult {
   const matches = h2s.filter((section) => section.title === title);
   const candidates = h2s.map(({ line_start, title: name }) => `  L${line_start}  ## ${name}`).join("\n");
   if (matches.length === 0) {
-    return err(`issuemd read: no H2 heading '${title}' in '${file}'\n${candidates}\n`, 2);
+    return err(`issuemd read: no H2 heading '${title}' in '${file}'\n${candidates}\n`, 1);
   }
   if (matches.length > 1) {
     const listed = matches.map(({ line_start }) => `  L${line_start}  ## ${title}`).join("\n");
@@ -999,7 +999,7 @@ function readOrphanSection(rest: string[], v: Values): CliResult {
         const exact = sectionFrameIdentity(physical.meta);
         if (state.controls.has(exact)) return err(`${verb}: ${key} is a retirement layout proof; choose an active slot with --retired-section\n`, 3);
         const owner = state.active.find(({ children }) => children.some((child) => sectionFrameIdentity(child) === exact));
-        if (owner) return err(`${verb}: ${key} is claimed by a retired section at L${owner.record.line}; use read FILE --retired-section ${owner.record.identity.key} ${owner.record.identity.sha256}\n`, 3);
+        if (owner) return err(`${verb}: ${key} is claimed by a retired section at L${owner.record.line}; use issuemd read ${LEDGER} --retired-section ${owner.record.identity.key} ${owner.record.identity.sha256}\n`, 3);
       }
       const frame = physical.meta;
       const payload = facts.loadPayload(frame);

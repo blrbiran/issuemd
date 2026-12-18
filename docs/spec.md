@@ -411,6 +411,17 @@ error 28, warning 2。exit 3。
 
 ## 7. 台账写操作
 
+**命令契约（2026-12-18，#393/#394/#396/#398/#403/#404/#405）**：
+
+- 目标不存在一律 exit 1：issue id（含 `limits --id`、`sync --ids`、`relate` 的端点）、`read`/`section` 的标题。目标存在但状态不对（已关闭、区间行、合并行等）是 exit 2。
+- 目标先于输入：`close`/`body`/`criteria`/`narrow` 读输入文件失败（exit 2）时，若命令点名的 id 不在台账里，改报 `no such issue`（exit 1）；成功路径不多读一次台账。
+- 多 id 的 `priority`/`status`/`close`，`--json` 失败信封在任何阶段都给 `ids`（不再给 `id`）。
+- 同一个单值选项给了两个不同的值时 exit 2：`--title is given more than once with different values ('A', 'B'); pass it once`；同一个值重复视为一次。显式多值选项与 `list --status/--priority` 的并集不变。
+- 读写命令打开台账失败用同一措辞：`cannot open 'FILE': not found`（不再泄漏 `ENOENT`/`lstat`）。
+- 输入文件的格式错误点名调用者实际用的选项（`narrow --note-file` 不再说 `--body-file`）。
+- `show` 接受表里任意写法的区间（`7-20`、`7~20`、`7 – 20`），按 `7–20` 读。
+- issuemd 自己写出的普通文件（`adopt --report`、`expunge --to`）不能占用伴档名：`*.archive.md`、`*.archive.md.idx`、锁文件名，exit 2。
+
 三条共同约束：
 
 1. **原子**：算新内容 → 写同目录临时文件 → `fsync` → `rename`。任一校验失败不落盘。
@@ -451,7 +462,7 @@ error 28, warning 2。exit 3。
 
 `issuemd limits FILE --body-bytes N --body-lines N` 在首个 H2 之前写入 `<!-- issuemd:limits: body-bytes=N body-lines=N -->`。每个值为正安全整数，可只设置一维。`--clear` 删除标记并恢复默认值。支持 `--dry-run` 和 `--if-unchanged`。只有前言中可见、独立成行、且不在 fence、多行注释或 raw HTML block 里的标记才生效；示例内容（如 `<div>` 中的标记）保持用户原文，`limits --clear` 不会删除。`limits` 可按台账配置。行数更贴近阅读篇幅，UTF-8 字节数约束输入体积；文本密度会让两个维度在不同语料上先触发：英文约 34 B/行，300 行约 10 KiB；中文约 113 B/行，300 行约 33 KiB。它们不是等价尺度，读取 `--strict` 结果时应同时看 `size` 和生效 `limits`。
 
-`issuemd limits FILE --id ID [--json]` 只读取一个开放项正文的预算，可从 `-` 读取台账。JSON 返回 `{file, snapshot, id, bodyBytes, bodyLines, limits: {bodyBytes, bodyLines}, remaining: {bodyBytes, bodyLines}}`。字节和行数与 W201 同口径，不含标题行；剩余量为限额减用量，可以为负。id 不存在或没有开放正文时 exit 3，`--json` 返回 `{ok:false, code:3, command:"limits", id, error}`。与 `--body-bytes`、`--body-lines`、`--clear`、`--dry-run` 或 `--if-unchanged` 合用时 exit 2。
+`issuemd limits FILE --id ID [--json]` 只读取一个开放项正文的预算，可从 `-` 读取台账。JSON 返回 `{file, snapshot, id, bodyBytes, bodyLines, limits: {bodyBytes, bodyLines}, remaining: {bodyBytes, bodyLines}}`。字节和行数与 W201 同口径，不含标题行；剩余量为限额减用量，可以为负。id 不存在时 exit 1（与所有动词的「目标不存在」同码，#393），id 是已关闭项（没有开放正文）时 exit 2；`--json` 返回 `{ok:false, code, command:"limits", id, error}`。与 `--body-bytes`、`--body-lines`、`--clear`、`--dry-run` 或 `--if-unchanged` 合用时 exit 2。
 
 `check --json` 提供 `limits: {bodyBytes, bodyLines, source}`（`source` 为 `default` 或 `ledger`）与 `size`。既有 `bytes` 是 UTF-8 解码后字符串的字节数，遇无效 UTF-8 可能与原文件不同；`rawBytes` 始终是输入的原始字节。`preambleBytes`、`unsectionedBytes`、`unattributedBytes` 与 `sections[].bytes` 相加等于 `rawBytes`；每节还给出标题及 1-based 起止行。BOM 归前言，末尾 LF 不生成虚构行；未闭合围栏或明确终止符的 HTML/注释使 `sectionsComplete: false`，无法确认的区域计入 `unattributedBytes`。分节使用独立的可见标题扫描，不改变旧正文/归档行数或 check 的退出码。第三十六轮起 `size` 另含 `archiveFile: {name, bytes, frames}`（台账旁归档文件的名字、原始字节数与去重后的帧数，§7.2a）；文件不存在时省略，不计入 `rawBytes`。`check` 的文本摘要也显示体积。`new --body-file`、`body --body-file` 与 `body --append` 的预演及写入在结果超限时都给出 `after / limit / over by`；JSON 增加 `wouldExceed: true` 以及 `after`、`limit`、`over`，三者各含 `bodyBytes` 和 `bodyLines`，未超限维度的 `over` 为 0。W201 仍是 advisory，写入照常应用。外移候选可验证、能改善至少一项超限量且不加重另一项时，提示预演 `body FILE ID --to-archive --keep-latest 1 --dry-run`；仍超限会列余量和裁剪出口。`check` 的 W201 同口径。无法验证外移预演或它不能改善超限时，超限写入与台账文件开放正文的 `check` 均提示用 `body FILE ID --body-file REVIEWED.md --dry-run` 审阅精简副本。`close --keep-body` 在归档 payload 超限时也提示。
 

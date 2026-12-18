@@ -648,6 +648,21 @@ for (const [label, argv, setup, writesFrames] of PRUNE_CASES) {
     await sameAsBase("canonical-clean.md", argv, setup, writesFrames ?? false, ["--confirm"]);
   });
 }
+/** `argv` with its `option` value replaced, or the option appended when it has none. */
+const withOption = (argv: readonly string[], option: string, value: string) => {
+  const at = argv.indexOf(option);
+  return at < 0 ? [...argv, option, value] : [...argv.slice(0, at + 1), value, ...argv.slice(at + 2)];
+};
+
+test.skipIf(noBase)("expunge --to an archive file is refused", async () => {
+  const { path } = fresh("canonical-clean.md");
+  const before = readFileSync(path);
+  const refused = await run(["expunge", path, "1", "--to", join(dirname(path), "x.archive.md"), "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("it is an archive file (*.archive.md), which holds issuemd frames");
+  expect(readFileSync(path)).toEqual(before);
+});
+
 test.skipIf(noBase)("prune's guard refusals match the round-73 base build", async () => {
   const base = await loadBase();
   const session = async (runner: Run) => {
@@ -655,10 +670,13 @@ test.skipIf(noBase)("prune's guard refusals match the round-73 base build", asyn
     return Promise.all([
       runner(["prune", path, "2"]), runner(["prune", path, "2", "--dry-run", "--confirm"]), runner(["prune", path, "2", "--confirm"]),
       runner(["prune", path, "2", "--dry-run", "--if-unchanged", "0123456789abcdef"]), runner(["prune", path]), runner(["prune", path, "2", "--json"]),
-      runner(["prune", join(root, "missing.md"), "2", "--dry-run"]),
     ]);
   };
   expect((await session(run)).map((result) => reviewedPresentation(result))).toEqual((await session(base)).map((result) => reviewedPresentation(result)));
+  // #405 (2026-12-18): a missing ledger reads 'not found' on writes as on reads, no longer the base's raw lstat error.
+  const missing = await run(["prune", join(root, "missing.md"), "2", "--dry-run"]);
+  expect(missing.code).toBe(2);
+  expect(missing.stderr).toBe(`issuemd: cannot open '${join(root, "missing.md")}': not found\n`);
 });
 
 // Task 11: every sync mode. Setups edit the ledger directly (or run the base
@@ -1172,10 +1190,11 @@ for (const [label, name, argv, setup] of COMPACT_CASES) {
       await runner([...at, "--dry-run", "--if-plan", "v1:x"]),
       await runner([...at, "--if-plan", "v1:x"]),
       await runner([...at, "--if-plan", OLD_INTENT]),
-      await runner([...at, "--if-plan", OLD_INTENT, "--bodies", "keep-latest=x"]),
-      await runner([...at, "--dry-run", "--bodies", "keep-latest=0"]),
+      // A second, different --bodies is refused since #403; the probes replace the value instead.
+      await runner([...withOption(at, "--bodies", "keep-latest=x"), "--if-plan", OLD_INTENT]),
+      await runner([...withOption(at, "--bodies", "keep-latest=0"), "--dry-run"]),
       await runner(["compact", shared.path, "--dry-run", "--keep", "x"]),
-      await runner([...at, "--dry-run", "--close-notes", "latest"]),
+      await runner([...withOption(at, "--close-notes", "latest"), "--dry-run"]),
       // Well-formed tokens that are not this plan's: a v1/v2 whole-ledger token, and a v3 intent with a bad checksum.
       await runner([...at, "--if-plan", `v1:${"0".repeat(64)}`]),
       await runner([...at, "--if-plan", `v2:${planOf((await runner([...at, "--dry-run"])).stderr)?.split(":")[1] ?? "2026-01-01"}:${"0".repeat(64)}`]),
@@ -1471,7 +1490,6 @@ const EXPUNGE_CASES: [string, (path: string) => string[], Setup?][] = [
   ["expunge of a missing id (refusal)", expungeOf("99")],
   ["expunge of an expunged id (refusal)", expungeOf("1"), then(expunged("1"), async (_runner, path) => rmSync(toOf(path)))],
   ["expunge --to the ledger itself (refusal)", (path) => ["expunge", path, "1", "--to", path]],
-  ["expunge --to an archive file (refusal)", (path) => ["expunge", path, "1", "--to", join(dirname(path), "x.archive.md")]],
   ["expunge --to a ledger (refusal)", (path) => ["expunge", path, "1", "--to", beside(path, "other.md", fixture("canonical-clean.md").toString("utf8"))]],
   ["expunge --to a file with another table (refusal)", (path) => ["expunge", path, "1", "--to", beside(path, "gone.md", "# x\n\n| a | b |\n|---|---|\n")]],
   ["expunge --to in a missing directory (refusal)", (path) => ["expunge", path, "1", "--to", join(dirname(path), "nope", "gone.md")]],

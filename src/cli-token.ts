@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { err, type CliResult, type RetryDetail, type RetryReason } from "./cli-result.js";
+import { cannotOpen, type CliResult, type RetryDetail, type RetryReason } from "./cli-result.js";
 import { readBytesNoFollow } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
 import { isCalendarDate } from "./body-manifest.js";
@@ -117,5 +117,5 @@ export function openFailure(file: string, e: unknown): CliResult {
   if (message.startsWith("E130")) {
     return retryResult(`issuemd: E130 '${file}' changed while it was being read; re-read and retry\n`, { snapshot: currentSnapshot(file), reason: "ledger-changed" });
   }
-  return err(`issuemd: cannot open '${file}': ${message}\n`, 2);
+  return cannotOpen(file, e);
 }

@@ -98,7 +98,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
     }
     if (rest.length > 2) return err("issuemd close: --supersedes applies to one id; close the others separately\n", 2);
     if (!/^[1-9]\d*[a-z]?\.[1-9]\d*$/.test(supersedes)) {
-      return err(`issuemd close: --supersedes takes a close note key (ID.N, for example ${rest[1] ?? "14"}.1); 'show FILE ID' lists them\n`, 2);
+      return err(`issuemd close: --supersedes takes a close note key (ID.N, for example ${rest[1] ?? "14"}.1); 'issuemd show ${LEDGER} ${rest[1] ?? "ID"}' lists them\n`, 2);
     }
   }
   // Several ids (round 40 §5): every flag that names one id's content is refused.

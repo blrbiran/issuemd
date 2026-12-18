@@ -120,7 +120,7 @@ describe("#299 command and argument discovery", () => {
     for (const command of ["show", "close", "body", "expunge"]) {
       const result = await run([command, "1", path, "--json"]);
       expect(result.code).toBe(2);
-      expect(result.stderr).toContain("FILE is the first argument");
+      expect(result.stderr).toContain("the ledger is the first argument");
       expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, code: 2, command });
       expect(text(path)).toBe(before);
     }
