@@ -916,7 +916,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
                 or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-plan TOKEN | --if-unchanged S-I) [--json]
                 or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-plan TOKEN | --if-unchanged S-I) [--json]
                 or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]
-  issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--dry-run | --if-unchanged S-I] [--json]
+  issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--replace-archived-criteria] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd criteria FILE ID (--add-item TEXT | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]
   issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH|-] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) [--dry-run | --if-unchanged S-I] [--json]

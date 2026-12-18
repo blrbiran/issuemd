@@ -387,7 +387,8 @@ const CASES: [string, (path: string) => string[]][] = [
   ["limits clear", (path) => ["limits", path, "--clear"]],
   ["criteria", (path) => ["criteria", path, "2", "--criteria", "重启后保持；拖拽流畅"]],
   ["criteria dropping items", (path) => ["criteria", path, "3", "--criteria-file", beside(path, "c.md", "1. 一\n2. 二\n")]],
-  ["criteria on a closed id", (path) => ["criteria", path, "1", "--criteria", "x"]],
+  // 2026-12-18: `criteria` on a closed id and `close --criteria` without
+  // --status changed on purpose (#188 overturned); tests/close/closed-criteria.test.ts.
   ["narrow with a note and a status", (path) => ["narrow", path, "2", "--criteria", "只看重启", "--note", "复核：范围收窄", "--status", "观察"]],
   ["narrow with an authored label", (path) => ["narrow", path, "4", "--criteria", "1000 行即可", "--note", "**复核记录**：缩小"]],
   // Task 9a: the ledger-only body verbs.
@@ -446,7 +447,6 @@ const CASES: [string, (path: string) => string[]][] = [
   ["close --drop-body", (path) => ["close", path, "2", "--drop-body"]],
   ["close --keep-body (W250)", (path) => ["close", path, "2", "--keep-body"]],
   ["close --no-criteria --drop-body", (path) => ["close", path, "3", "--no-criteria", "--drop-body"]],
-  ["close with --criteria and no --status (refusal)", (path) => ["close", path, "2", "--criteria", "x"]],
   ["close with an escaped pipe in --criteria", (path) => ["close", path, "2", "--status", "已修", "--criteria", "宽度 | 记忆", "--drop-body"]],
   ["close --keep-body with a pipe in --criteria", (path) => ["close", path, "4", "--status", "延后", "--criteria", "a \\| b", "--keep-body"]],
   ["close with an open --status (refusal)", (path) => ["close", path, "2", "--status", "未决", "--drop-body"]],

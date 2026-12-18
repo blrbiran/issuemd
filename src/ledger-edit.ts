@@ -1130,7 +1130,7 @@ export function closingHistoryItems(block: LabelBlock): string[] {
 }
 
 export const criteriaReplacementPreview = (file: string, id: string, closed = false) =>
-  `issuemd ${closed ? "close" : "criteria"} ${LEDGER} ${id} --criteria-file PATH --dry-run (${closed ? "use a one-line file: close stores one table cell" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
+  `issuemd criteria ${LEDGER} ${id} --criteria-file PATH --dry-run (${closed ? "a closed issue keeps one table cell: list items join with ；" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
 
 /** Render W285 and the close refusal from the same actual current label. */
 export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous = false): string {

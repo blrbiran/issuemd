@@ -14,7 +14,7 @@ import { joinDocument } from "./io.js";
 import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
 import { malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
-  bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaReplacementPreview, criteriaItemsFromOccurrences, criteriaOccurrences,
+  bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, escapeCell, formatRow,
   insertBlock, insertLines, labelBlocksIn, missingCriteriaHint,
   removeArchivedPointer, removeLines, serializeKeptBodyV3, setArchivedPointer, tableRange, unescapeCell,
@@ -268,18 +268,9 @@ export function planOpenClose(input: {
   stalePlan: (tokenMismatch?: true) => CliResult;
 }): CliResult | OpenClosePlan {
   const { file, v, idText, found, ledger, loaded, baselineWarnings, note, cellCriteria, closeDate, supersedes, withPlan, snap, stalePlan } = input;
-  if (cellCriteria != null && v.status == null) {
-    // Lead with the command that does what the caller asked for: close WITH
-    // criteria, which needs an explicit status. Only then mention the
-    // criteria-only verb (dogfood #188).
-    return err(
-      `issuemd close: #${idText} is open; to close it with supplied criteria, pass a closed status explicitly ` +
-        `(for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT; a body with prose is backed up to ${snap.archiveNameHint()} by default (reopen restores it), ` +
-        `--keep-body keeps it inline in 附录 instead, --drop-body deletes it without a backup. ` +
-        `To edit its criteria without closing, preview with ${criteriaReplacementPreview(file, idText)}.\n`,
-      2,
-    );
-  }
+  // `close ID --criteria TEXT` closes with the default closed status like a
+  // bare close does (#188 overturned 2026-12-18: the flag says what the
+  // criteria are, not whether to close).
   const status = input.batchStatus ?? resolveCloseStatus(ledger.statuses, v.status);
   if (typeof status !== "string") return status;
 

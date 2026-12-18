@@ -37,15 +37,11 @@ test("W261 without a candidate label names the criteria input workflow", async (
   expect((await run(["criteria", path, "2", "--criteria-file", list, "--dry-run"])).code).toBe(0);
 });
 
-test("closed criteria redirections describe the one-line correction input", async () => {
+test("narrow on a closed issue redirects to the criteria verb, which corrects the cell", async () => {
   const path = fixture(canonical);
-  const one = fixture("reviewed cell\n");
-  for (const verb of ["criteria", "narrow"]) {
-    const refused = await run([verb, path, "1", "--criteria", "replacement", "--dry-run"]);
-    expect(refused.code).toBe(2);
-    expect(refused.stderr).toContain(`issuemd close ${ledgerArgument(path)} 1 --criteria-file PATH --dry-run`);
-    expect(refused.stderr).toContain("one-line file: close stores one table cell");
-    expect(refused.stderr).not.toContain("Markdown list");
-  }
-  expect((await run(["close", path, "1", "--criteria-file", one, "--dry-run"])).code).toBe(0);
+  const refused = await run(["narrow", path, "1", "--criteria", "replacement", "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain(`issuemd criteria ${ledgerArgument(path)} 1 --criteria-file PATH --dry-run`);
+  expect(refused.stderr).toContain("a closed issue keeps one table cell");
+  expect((await run(["criteria", path, "1", "--criteria", "replacement", "--dry-run"])).code).toBe(0);
 });

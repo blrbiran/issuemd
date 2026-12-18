@@ -154,15 +154,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
       2,
     ) };
   }
-  if (found.table === "closed") {
-    // #385: a recorded row plans on its legacy form and collapses again; a legacy row stays legacy (migration converts it).
-    const recorded = found.row.record ? [idText] : [];
-    return planOnLegacyForm(snap, "issuemd close", recorded, recorded, (legacy) => {
-      const row = findRow(legacy.source.ledger, idText);
-      if (!row) return missingIssue("close", idText);
-      return note ? planClosedNote(legacy, { ...input, note }, row, closeDate) : planClosedRow(legacy, input, row);
-    });
-  }
+  if (found.table === "closed") return planClosedIssue(snap, input, found, closeDate);
   if (v["replace-archived-criteria"]) {
     return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
   }
@@ -232,6 +224,31 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
       return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
     },
   };
+}
+
+/** A closed id: a review note, or a criteria/status correction of its row. */
+function planClosedIssue(snap: WriteSnapshot, input: CloseInput, found: FoundRow, closeDate: string): WritePlan | CliResult | { done: CliResult } {
+  const { idText, note } = input;
+  // #385: a recorded row plans on its legacy form and collapses again; a legacy row stays legacy (migration converts it).
+  const recorded = found.row.record ? [idText] : [];
+  return planOnLegacyForm(snap, "issuemd close", recorded, recorded, (legacy) => {
+    const row = findRow(legacy.source.ledger, idText);
+    if (!row) return missingIssue("close", idText);
+    return note ? planClosedNote(legacy, { ...input, note }, row, closeDate) : planClosedRow(legacy, input, row);
+  });
+}
+
+/**
+ * `criteria ID` on a closed issue (2026-12-18): the same correction as
+ * `close ID --criteria TEXT`, so the criteria verb works whatever the
+ * issue's state. `cell` is the one-line table text.
+ */
+export function planClosedCriteria(snap: WriteSnapshot, idText: string, cell: string, replaceArchived: boolean): WritePlan | CliResult | { done: CliResult } {
+  const found = findRow(snap.source.ledger, idText);
+  if (!found) return missingIssue("criteria", idText);
+  const dates = snap.dates();
+  return planClosedIssue(snap, { idText, v: (replaceArchived ? { "replace-archived-criteria": true } : {}) as Values, note: undefined, cellCriteria: cell, criteriaFileLines: undefined, supersedes: undefined },
+    found, dates.given ?? dates.today);
 }
 
 /**

@@ -12,13 +12,11 @@ const noPlaceholder = (stderr: string) => {
   expect(stderr).toMatch(/closed status|--status 已修/u);
 };
 
-test("close --criteria on an open issue names a real status", async () => {
+test("close --criteria on an open issue closes with the default closed status (#188 overturned)", async () => {
   const path = fixture();
-  const args = ["close", path, "2", "--criteria", "x", "--dry-run"];
-  const result = await run(args);
-  expect(result.code).toBe(2);
-  noPlaceholder(result.stderr);
-  expect((await run([...args, "--status", "已修", "--keep-body"])).code).toBe(0);
+  const result = await run(["close", path, "2", "--criteria", "x", "--keep-body", "--dry-run"]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toMatch(/^\+\| 2 \| 已修 \|/mu);
 });
 
 test("close with ambiguous criteria boundaries names a real status", async () => {

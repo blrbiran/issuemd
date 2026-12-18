@@ -116,7 +116,7 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   if (file == null || idText == null || rest.length !== 2) {
     return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
   }
-  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCriteria, { idText, edit: input });
+  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planCriteria, { idText, edit: input, replaceArchived: !!v["replace-archived-criteria"] });
 }
 
 export function cmdNarrow(context: RunContext, rest: string[], v: Values): CliResult {

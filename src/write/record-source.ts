@@ -58,6 +58,11 @@ export function planOnLegacyForm(
   if (expanded && "code" in expanded) return expanded;
   const planning = expanded?.snap ?? snap;
   const plan = inner(planning);
+  if ("code" in plan && expanded && plan.code !== 0 && /\bL\d+/u.test(plan.stderr)) {
+    // The inner plan read the expanded view: say so where it cites lines.
+    const ids = [...expanded.members.keys()].map((id) => `#${id}`).join(", ");
+    return { ...plan, stderr: `${plan.stderr}note: line numbers above count ${ids}'s closed record expanded into 附录 (as reopen would write it)\n` };
+  }
   if ("done" in plan || "code" in plan) return plan;
   if (!("gate" in plan) || "none" in plan.gate) return expanded ? err(`${verb}: internal error: a closed record cannot be planned for this write\n`, 3) : plan;
   if ("unchanged" in plan.change) return plan;

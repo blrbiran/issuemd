@@ -9,6 +9,8 @@ import { criteriaLoss, needsFullToken, type CriteriaLoss } from "../text.js";
 import { criteriaLossReport, criteriaReview } from "../criteria-effect.js";
 import { insertNarrowReviewNote, reviewNoteLanded, type ReviewNoteDraft } from "../review-note.js";
 import { perIdRow } from "../refusals.js";
+import { planClosedCriteria } from "./close.js";
+import { LEDGER } from "../../cli-text.js";
 import type { Planner } from "../types.js";
 import type { TailAppendScope } from "../local-append-effect.js";
 import { malformedStatusMessage, statusChoices } from "../../statuses.js";
@@ -24,15 +26,26 @@ function withBackslashPipeNote<T extends { report?: string }>(id: string, items:
   return notes.length ? { ...result, report: (result.report ?? "") + notes.join("") } : result;
 }
 
-type CriteriaInput = { idText: string; edit: { lines: string[]; note?: string } | { item: CriteriaItemMutation } };
+type CriteriaInput = {
+  idText: string;
+  edit: { lines: string[]; note?: string } | { item: CriteriaItemMutation };
+  /** `--replace-archived-criteria`: a closed issue only, as on close. */
+  replaceArchived?: boolean;
+};
 
-export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input }) => {
+export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input, replaceArchived }) => {
   const { loaded, ledger } = snap.source;
   const found = perIdRow("criteria", ledger, idText);
   if ("code" in found) return found;
   if (found.table === "closed") {
-    return err(`issuemd criteria: #${idText} is closed; preview correcting its table cell with ${criteriaReplacementPreview(snap.file, idText, true)}\n`, 2);
+    // A closed issue's criteria are its table cell: whole replacement only,
+    // planned exactly as `close ID --criteria` (list items join with ；).
+    if ("item" in input) {
+      return err(`issuemd criteria: #${idText} is closed; its criteria are one table cell, so replace them whole: issuemd criteria ${LEDGER} ${idText} --criteria TEXT --dry-run\n`, 2);
+    }
+    return planClosedCriteria(snap, idText, input.lines.map((line) => line.replace(/^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim()).filter(Boolean).join("；"), !!replaceArchived);
   }
+  if (replaceArchived) return err(`issuemd criteria: --replace-archived-criteria applies to a closed issue; #${idText} is open\n`, 2);
   const bodies = bodyBlocksFor(ledger, idText);
   const owners = [...ledger.rows.open, ...ledger.rows.closed].filter(({ ids }) => ids.some((span) =>
     span.suffix === found.span.suffix && span.start <= found.span.start && found.span.start <= span.end));
