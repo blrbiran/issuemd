@@ -593,10 +593,15 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     if (swallowed >= 0) {
       return { code: 3, error: `an unclosed fence, comment or HTML block in it hides L${from + swallowed} ('${range[swallowed]!.trim()}'); close it first` };
     }
-    // Still open after the range: the block runs on into what follows (only a
-    // fence quotes a heading, so the next heading ends the range), and moving
-    // the range would cut it in two (heading model, 2026-12-19).
-    return { code: 3, error: "it ends inside an unclosed fence, comment or HTML block; close it first" };
+  }
+  // The block runs on over the heading that ends the range (only a fence
+  // quotes a heading, so that heading still ends it): moving the range would
+  // cut the block in two (heading model, 2026-12-19).
+  if (to <= ledger.lines.length) {
+    const real = archiveMasks(ledger.lines);
+    if (real.rawHtml[to - 1] || (real.comments[to - 1] && !real.commentOpeners.has(to - 1))) {
+      return { code: 3, error: `an unclosed comment or HTML block in it hides L${to} ('${ledger.lines[to - 1]!.trim()}') from rendering; close it first` };
+    }
   }
   // At the end of the file or of 附录 nothing after the range re-checks it
   // (seamKept compares a suffix only when there is one): what follows a seam

@@ -116,7 +116,7 @@ test.skipIf(skipOnWin32(WIN32.manifest))("any part refused → nothing written, 
   const bad = await run(["compact", g.path, "--criteria-manifest", g.manifest, "--section", "坏节", "--dry-run"]);
   expect(bad.code).toBe(3);
   expect(bad.stderr).toContain("#2 is open");
-  expect(bad.stderr).toContain("unclosed fence, comment or HTML block");
+  expect(bad.stderr).toContain("unclosed comment or HTML block in it hides");
 
   // A manifest that cannot be read is named alongside the other refusals.
   writeFileSync(f.manifest, "[{\"id\": 5}]");

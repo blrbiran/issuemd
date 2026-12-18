@@ -120,72 +120,30 @@ export function scanDocument(src: string, outsideFence?: (line: number) => void)
   // A UTF-8 BOM is an encoding marker, not content; without this the first
   // heading is invisible and the file appears to have none.
   if (src.charCodeAt(0) === 0xfeff) src = src.slice(1);
-
-  const out: Heading[] = [];
-  const len = src.length;
-
-  let i = 0;
-  let lineNo = 0;
-
-  // Fence state: when inFence is true every line is ignored until we see a
-  // matching closing fence (same char, length >= opening length).
-  let inFence = false;
-  let fenceChar = 0; // charCode of ` or ~
-  let fenceLen = 0;
-  let fenceLine = 0;
-
-  while (i <= len) {
-    // Slice one line without the trailing newline. A trailing \r from CRLF
-    // is stripped below.
-    const start = i;
-    while (i < len && src.charCodeAt(i) !== 10 /* \n */) i++;
-    let line = src.slice(start, i);
-    if (line.length > 0 && line.charCodeAt(line.length - 1) === 13 /* \r */) {
-      line = line.slice(0, line.length - 1);
-    }
-    lineNo++;
-
-    const fence = matchFence(line);
-    if (fence) {
-      if (!inFence && !(fence.char === 96 && fence.rest.includes("`"))) {
-        inFence = true;
-        fenceChar = fence.char;
-        fenceLen = fence.len;
-        fenceLine = lineNo;
-      } else if (inFence && fence.char === fenceChar && fence.len >= fenceLen && /^[ \t]*$/.test(fence.rest)) {
-        inFence = false;
-      }
-    } else if (!inFence) {
-      outsideFence?.(lineNo);
-      const h = matchHeading(line, lineNo);
-      if (h) out.push(h);
-    }
-
-    if (i >= len) break;
-    i++; // skip the \n
+  const lines = src.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (line.endsWith("\r")) lines[index] = line.slice(0, -1);
   }
-
-  return inFence ? { headings: out, unclosedFence: fenceLine } : { headings: out };
+  return scanHeadings(lines, outsideFence);
 }
 
 /**
- * If `line` opens or closes a fenced code block, return the fence char code
- * (` or ~) and the number of fence characters. Otherwise null.
- *
- * A fence is 0–3 spaces, then 3+ of a single fence char, then optional info
- * string. The caller uses the remaining text to distinguish a closer from
- * a fence-like line inside the block.
+ * The headings of `lines` (heading model, 2026-12-19): every ATX heading
+ * outside a code fence, with one fence rule for the whole document (the
+ * CommonMark fence, one indented into a list item included). The fence scan
+ * is the cached one every whole-ledger view shares.
  */
-function matchFence(line: string): { char: number; len: number; rest: string } | null {
-  // Skip up to 3 leading spaces.
-  let p = 0;
-  while (p < 3 && line.charCodeAt(p) === 32) p++;
-  const ch = line.charCodeAt(p);
-  if (ch !== 96 /* ` */ && ch !== 126 /* ~ */) return null;
-  let run = 0;
-  while (line.charCodeAt(p + run) === ch) run++;
-  if (run < 3) return null;
-  return { char: ch, len: run, rest: line.slice(p + run) };
+export function scanHeadings(lines: string[], outsideFence?: (line: number) => void): { headings: Heading[]; unclosedFence?: number } {
+  const fences = plainBodyFences(lines);
+  const out: Heading[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    if (fences.fenced[index]) continue;
+    outsideFence?.(index + 1);
+    const heading = matchHeading(lines[index]!, index + 1);
+    if (heading) out.push(heading);
+  }
+  return fences.unclosed ? { headings: out, unclosedFence: fences.unclosed.line } : { headings: out };
 }
 
 /**

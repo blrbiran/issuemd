@@ -8,7 +8,15 @@
  */
 import type { Diagnostic } from "./ledger.js";
 
-const diagnosticKey = (d: Diagnostic) => `${d.code}|${d.id ?? ""}|${d.message.replace(/\bL\d+\b/gu, "L#")}`;
+/**
+ * W262/W292 name the headings a block hides from rendering (heading model,
+ * 2026-12-19); which headings, and their text, is detail. The problem is the
+ * open block, so their identity is the code alone.
+ */
+const NAMES_HIDDEN_HEADINGS = new Set(["W262", "W292"]);
+const diagnosticKey = (d: Diagnostic) => NAMES_HIDDEN_HEADINGS.has(d.code)
+  ? `${d.code}|${d.id ?? ""}`
+  : `${d.code}|${d.id ?? ""}|${d.message.replace(/\bL\d+\b/gu, "L#")}`;
 
 /**
  * `list` minus `base` as multisets of keys, in `list` order. Count, don't set:

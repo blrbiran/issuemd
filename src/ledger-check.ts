@@ -463,7 +463,8 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   const inventory = archiveInventory(ledger);
   const { appendices, archives, hiddenArchives, masks } = inventory;
   checkRenderHiddenStructure(ledger, masks);
-  for (const candidate of hiddenArchives) {
+  // A frame under a comment or raw HTML is a structural heading that W262/W292 name.
+  for (const candidate of hiddenArchives.filter(({ mask }) => mask === "code fence")) {
     warnings.push({ code: "W269", line: candidate.line, id: candidate.id, message: hiddenArchiveReason(candidate) });
   }
   const isVisible = (line: number) => ledger.visible.has(line) && !masks.rawHtml[line - 1] && !masks.comments[line - 1];
@@ -711,9 +712,12 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
     bodyOwners.push({ start: block.line, end: block.end, id });
   }
   let bodyOwnerIndex = 0;
+  // W240 verifies hashes in list-item fences (spec §6, W202 row); only a
+  // top-level fence (the margin-free scan) is out of its scope.
+  const topLevelFenced = scanFences(ledger.lines, false).fenced;
   ledger.lines.forEach((source, index) => {
     const lineNo = index + 1;
-    if (!ledger.visible.has(lineNo)) return;
+    if (topLevelFenced[index]) return;
     // A closed row's record pointer digest is tool data, not a commit (#385).
     const line = closedLines.has(lineNo) ? maskRecordPointers(source) : source;
     // A lost-record line's sha prefix and section key are tool data (round 41 E3).

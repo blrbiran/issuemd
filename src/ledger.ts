@@ -1,6 +1,6 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
-import { buildSections, ledgerLines, lowerBound, scanSections, type LineSpan, type Section } from "./sections.js";
+import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -603,7 +603,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const finalNewline = src.endsWith("\n");
   const lines = ledgerLines(src);
   const visible = new Set<number>();
-  const sections = ledgerSections(src, lines, finalNewline, visible);
+  const sections = ledgerSections(lines, finalNewline, visible);
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -1189,13 +1189,11 @@ type PhysicalSectionLayout = {
 };
 const physicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
 
-function ledgerSections(src: string, lines: string[], finalNewline: boolean, visible: Set<number>): Section[] {
+function ledgerSections(lines: string[], finalNewline: boolean, visible: Set<number>): Section[] {
   // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
-  if (lines.some(retirementShape)) {
-    scan(src, (line) => visible.add(line));
-    return physicalSectionLayout({ lines, finalNewline }).sections;
-  }
-  return scanSections(src, lines.length, (line) => visible.add(line));
+  const { headings } = scanHeadings(lines, (line) => visible.add(line));
+  if (lines.some(retirementShape)) return physicalSectionLayout({ lines, finalNewline }).sections;
+  return buildSections(headings, lines.length);
 }
 
 /** Shared physical walk for appendix discovery, selectors and claim inventory. */
@@ -1217,7 +1215,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
   // Headings are the main parse's (spec 2026-12-19 heading model D1): an ATX
   // heading outside a code fence. This walk only finds what rendering decides:
   // managed slots (authority, so they must be visible) and kept-body end markers.
-  const scanned = scan(lines.join("\n"));
+  const scanned = [...scanHeadings(lines).headings];
   const scannedLines = new Set(scanned.map(({ line }) => line));
   for (const [index, text] of lines.entries()) {
     const line = index + 1;
@@ -1307,7 +1305,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
 }
 
 type ArchiveSection = { appendix: Section; section: Section; id: string };
-type HiddenArchive = { id: string; line: number; mask: "code fence" };
+type HiddenArchive = { id: string; line: number; mask: "code fence" | "HTML comment" | "raw HTML" };
 type KeptPayload = { id: string; start: number; end: number; version: ArchivePayloadVersion; disputed: boolean };
 type ArchiveInventory = {
   appendices: Section[];
@@ -1568,7 +1566,10 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
     const appendix = section.parent;
     if (section.level !== 3 || appendix?.level !== 2 || appendix.title !== "附录") continue;
     const match = ARCHIVE_HEADING.exec(lines[section.line_start - 1]!);
-    if (!match) continue;
+    // A frame is authority, so rendering must show its heading: one under a
+    // comment or raw HTML is a section boundary (structure) but no frame; it
+    // is listed in hiddenArchives below (heading model D2, like managed slots).
+    if (!match || renderHidden(masks, section.line_start - 1)) continue;
     const id = match[1]!;
     archives.push({ appendix, section, id });
     // The legacy marker fold protects references even when a hidden v3 tail
@@ -1584,9 +1585,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   let payloadIndex = 0;
   for (const appendix of appendices) {
     for (let line = appendix.line_start + 1; line + 2 <= appendix.line_end; line++) {
-      // Only a fence quotes a frame; one under a comment or raw HTML is a
-      // structural heading whose frame locateArchivePayload refuses.
-      if (!masks.fenced[line - 1] || lines[line + 1]!.trim() !== KEPT_BODY_START) continue;
+      if (!renderHidden(masks, line - 1) || lines[line + 1]!.trim() !== KEPT_BODY_START) continue;
       const version = lines[line]!.trim();
       if (version !== KEPT_BODY_VERSION_V2 && version !== KEPT_BODY_VERSION_V3) continue;
       const match = ARCHIVE_HEADING.exec(lines[line - 1]!);
@@ -1594,7 +1593,8 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
       while (payloads[payloadIndex] && payloads[payloadIndex]!.end < line) payloadIndex++;
       const range = payloads[payloadIndex];
       if (range && !range.disputed && range.version !== "legacy" && line >= range.start && line + 2 <= range.end) continue;
-      hiddenArchives.push({ id: match[1]!, line, mask: "code fence" });
+      const mask = masks.fenced[line - 1] ? "code fence" : masks.rawHtml[line - 1] ? "raw HTML" : "HTML comment";
+      hiddenArchives.push({ id: match[1]!, line, mask });
     }
   }
   return { appendices, archives, hiddenArchives, payloads, masks };
@@ -1634,8 +1634,14 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
 
 /** Why `line` (from `hiddenAppendixHeadings`) blocks archive writes. */
 export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number, located = true): string {
-  const lone = archiveInventory(ledger).appendices.length === 0;
-  return `## 附录${located ? ` at L${line}` : ""} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
+  const inventory = archiveInventory(ledger);
+  const at = located ? ` at L${line}` : "";
+  if (!inventory.masks.fenced[line - 1]) {
+    // The structural appendix, hidden by a comment or raw HTML (W262/W292 name the block).
+    return `## 附录${at} is hidden from rendering by an open comment or raw HTML block above it`;
+  }
+  const lone = inventory.appendices.length === 0;
+  return `## 附录${at} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
 }
 
 type ArchivePayloadVersion = "v2" | "v3" | "legacy";
@@ -1647,7 +1653,7 @@ type ArchivePayloadRange = {
   payloadLineCount: number;
   framingEnd: number;
 };
-type ArchivePayloadRefusal = { line: number; reason: string; recognized: boolean };
+type ArchivePayloadRefusal = { line: number; reason: string; recognized: boolean; masked?: boolean };
 type ArchivePayloadResult = { range?: ArchivePayloadRange; refusal?: ArchivePayloadRefusal };
 
 export function locateArchivePayload(
@@ -1665,7 +1671,7 @@ export function locateArchivePayload(
   if (hidden(section.line_start)) {
     const at = section.line_start - 1;
     const mask = fenced[at] ? "a code fence" : rawHtml[at] ? "raw HTML" : "an HTML comment";
-    return refusal(section.line_start, `archive heading is hidden by ${mask}`, false);
+    return { refusal: { line: section.line_start, reason: `archive heading is hidden by ${mask}`, recognized: false, masked: true } };
   }
 
   const headingLine = section.line_start;
@@ -2392,7 +2398,7 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   // the array ends with a blank. Match that extent exactly.
   const text = lines.join("\n") + (finalNewline ? "\n" : "");
   lines = ledgerLines(text);
-  const sections = ledgerSections(text, lines, finalNewline, visible);
+  const sections = ledgerSections(lines, finalNewline, visible);
   const blocks = pipeBlocks(lines, visible);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -2408,7 +2414,8 @@ export function hiddenArchiveNote(inventory: ArchiveInventory, id: string, ledge
   const visible = inventory.archives.filter((archive) => archive.id === id);
   const malformed = visible
     .map(({ section }) => locateArchivePayload(ledger, section, inventory.masks).refusal)
-    .find((refusal) => refusal?.recognized);
+    // A frame whose heading rendering hides is structure with an unusable frame (heading model D2).
+    .find((refusal) => refusal?.recognized || refusal?.masked);
   if (malformed) return `#${id}: ${malformed.reason} (L${malformed.line})`;
   if (visible.length > 0) return undefined;
   const refusal = hiddenArchiveRefusal(inventory, id);

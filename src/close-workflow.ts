@@ -151,8 +151,9 @@ export function hiddenAppendixGuard(source: ReturnType<typeof parseLedger>, plan
   if (hidden.length === 0) return;
   const fromSource = hiddenAppendixHeadings(source)[0];
   const [ledger, line] = fromSource != null ? [source, fromSource] : [planned, hidden[0]!];
-  if (discoverArchives(ledger).appendices.length === 0) {
-    return err(`issuemd close: ${hiddenAppendixReason(ledger, line)}; move it out or remove it, then retry\n`, 3);
+  const structural = !discoverArchives(ledger).masks.fenced[line - 1];
+  if (structural || discoverArchives(ledger).appendices.length === 0) {
+    return err(`issuemd close: ${hiddenAppendixReason(ledger, line)}; ${structural ? "close that block before it" : "move it out or remove it"}, then retry\n`, 3);
   }
   return err(`issuemd close: ## 附录 at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
 }
