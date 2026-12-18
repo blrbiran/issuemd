@@ -476,8 +476,14 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   }
   // The same judgement the archive writers refuse on (round 41 E1), so a
   // refused close always has a matching check line.
-  // A structural 附录 that rendering hides is W262/W292's (they name it); W266 keeps the fenced one.
-  for (const line of hiddenAppendixHeadings(ledger).filter((line) => masks.fenced[line - 1])) warnings.push({
+  // A structural 附录 that rendering hides is W262/W292's when they name it
+  // (one report per cause); W266 keeps the fenced one and any other, so a
+  // refused archive write always has a matching check line.
+  const hidden = renderHiddenStructure(lines, ledger.sections, masks);
+  const commentWarned = new Set(warnings.filter(({ code }) => code === "W262").map(({ line }) => line));
+  const named = new Set([...hidden.raw.values()].flat());
+  for (const [at, heads] of hidden.comment) if (commentWarned.has(at + 1)) for (const head of heads) named.add(head);
+  for (const line of hiddenAppendixHeadings(ledger).filter((line) => masks.fenced[line - 1] || !named.has(line))) warnings.push({
     code: "W266", line,
     message: `${hiddenAppendixReason(ledger, line, false)}; archive writes refuse until it is moved out or removed`,
   });

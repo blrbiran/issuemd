@@ -189,7 +189,7 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
     }
     block = undefined;
   };
-  const fenced = fencedLines(lines);
+  const fenced = fencedLines(lines, true);
   lines.forEach((text, index) => {
     // A table quoted inside a fence is an example, not data.
     if (!fenced[index] && /^ {0,3}\|/.test(text)) {
@@ -397,7 +397,7 @@ function neutralizePreserved(content: string[]): string[] {
 /** `#### 现象` inside a body becomes `**现象**`; H3 is the issue heading. */
 function demoteHeadings(lines: string[], protectedArchiveLines: ReadonlySet<number> = new Set()): { lines: string[]; count: number } {
   let count = 0;
-  const fenced = fencedLines(lines);
+  const fenced = fencedLines(lines, true);
   // Only body blocks have their H4s demoted: from an `Issue` heading (H1–H3;
   // old cafe ledgers use `## Issue N:` with `### 期望` subsections) to the next
   // heading at its level or above. A foreign section's H4 stays verbatim.
@@ -434,7 +434,7 @@ function fixSeparators(lines: string[], protectedArchiveLines: ReadonlySet<numbe
   const out: string[] = [];
   const origin: number[] = [];
   const synthetic = new Set<number>();
-  const fenced = fencedLines(lines);
+  const fenced = fencedLines(lines, true);
   let count = 0;
   let index = 0;
   while (index < lines.length) {
@@ -474,7 +474,7 @@ function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>
 } {
   let count = 0;
   const renames: { line: number; before: string; after: string }[] = [];
-  const fenced = fencedLines(lines);
+  const fenced = fencedLines(lines, true);
   const out = lines.map((line, index) => {
     if (protectedArchiveLines.has(index) || fenced[index] || !/^ {0,3}#{1,6}[ \t]/.test(line)) return line;
     // check reads the title without ATX closing hashes (`## 旧（3） ##`) and
@@ -1333,7 +1333,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     const statusBlock = name === "状态口径";
     const section = sections.find((candidate) => statusBlock ? ownsStatus(candidate) : isCanonical(candidate, name));
     if (!section) return { before: [] as string[], after: [] as string[], block: undefined };
-    const fenced = fencedLines(lines);
+    const fenced = fencedLines(lines, true);
     const inside = (target: string) => {
       for (let line = section.line_start + 1; line <= section.line_end; line++) {
         if (!fenced[line - 1] && lines[line - 1]!.trim() === target) return line;

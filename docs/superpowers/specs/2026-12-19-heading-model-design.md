@@ -101,3 +101,9 @@ New: "raw HTML 或注释里的 `##`/`### Issue N:` 不会被静默改读：正�
 - **Section moves:** the refusal checks the real document: the heading that ends the range is hidden by an open comment or raw HTML block → `an unclosed comment or HTML block in it hides L88 ('### 下一节') from rendering; close it first`. (Probing the range on its own refused a trailing `<div>` at EOF: golden `769b8abb`.)
 - **Hidden appendix reason** for a structural 附录: `## 附录 at L76 is hidden from rendering by an open comment or raw HTML block above it; close that block before it, then retry`.
 - **Diagnostic identity:** W262/W292 are keyed by code (and id) alone; the named headings are detail, so a write that changes which headings an existing open block hides does not list the block as new.
+
+## Code review (independent, same day)
+
+Fixed: a comment opened on a table row (masked, but invisible to the W262 scan) made an archive write refuse with no check line — W266 now covers a hidden structural 附录 that W262/W292 do not name; `preambleEnd` also walks back over a comment that hides the first H2 (relate refused before); the type-7 paragraph flag is not set by a thematic break, a setext underline or indented code; a heading under both an open comment and a raw HTML block is the comment's (W262), not W292's; adopt's other fence uses take the same list-aware fence as `scan`; `renderHiddenStructure` returns early without any opener.
+
+Accepted: W262/W292 identity is the code alone, so a write that closes one block and opens another (count unchanged) is not "introduced" (the gate is a multiset count; `check` still reports the new block). Retirement-shaped ledgers with backticks use code-span-aware masks for W292/archive refusal while W262 naming uses the plain masks: a rare naming difference, no structural one.

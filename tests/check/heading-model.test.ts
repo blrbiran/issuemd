@@ -140,3 +140,28 @@ test("a slot-shaped heading inside a comment is a protected boundary, never a us
   expect(locateSection(ledger, slot)).toMatchObject({ code: 2 });
   expect(locateSection(ledger, "### Real")).toMatchObject({ title: "Real" });
 });
+
+// Code review follow-ups (2026-12-19).
+test("a type-7 block can start after a thematic break or a setext underline", () => {
+  expect(archiveMasks(["***", "<x-y>", "## 附录"]).rawHtml).toEqual([false, true, true]);
+  expect(archiveMasks(["Title", "===", "<x-y>", "## 附录"]).rawHtml).toEqual([false, false, true, true]);
+});
+
+test("a refused archive write always has a check line: a comment the W262 scan does not see is W266", async () => {
+  const text = canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：重启后保持上次宽度。\n\n| x <!-- y | z |\n|---|---|");
+  const path = fixture(text);
+  const close = await run(["close", path, "4", "--status", "已修", "--criteria-from-body", "--keep-body", "--dry-run"]);
+  expect(close.code).toBe(3);
+  expect(close.stderr).toContain("hidden from rendering");
+  const report = await check(path);
+  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W266").map((warning: { message: string }) => warning.message))
+    .toEqual([expect.stringContaining("hidden from rendering")]);
+});
+
+test("relations go before a comment that hides the first H2", async () => {
+  const path = fixture(canonical.replace("## 怎么用", "<!--\n## 怎么用").replace("<!-- issuemd:guide:begin -->", "-->\n<!-- issuemd:guide:begin -->"));
+  const result = await run(["relate", path, "3", "--depends-on", "4"]);
+  expect(result.code, result.stderr).toBe(0);
+  const written = readFileSync(path, "utf8");
+  expect(written.indexOf("<!-- issuemd:relations:begin v1 -->")).toBeLessThan(written.indexOf("<!--\n## 怎么用"));
+});

@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -937,18 +937,23 @@ export function preambleInsertionLine(lines: readonly string[], ledger: ReturnTy
 }
 
 /**
- * The last line of the preamble: the line before the first H2, or, when a raw
- * HTML block hides that H2 from rendering (it is still the first section:
- * heading model, W292), the line before the block's opener, so nothing
- * written to the preamble lands inside the block.
+ * The last line of the preamble: the line before the first H2, or, when a
+ * comment or raw HTML block hides that H2 from rendering (it is still the
+ * first section: heading model, W262/W292), the line before the block's
+ * opener, so nothing written to the preamble lands inside the block.
  */
 export function preambleEnd(lines: readonly string[], sections: readonly Section[]): number {
   const firstH2 = sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
   if (firstH2 > lines.length) return firstH2 - 1;
-  const { rawHtml, rawOpeners } = archiveMasks(lines as string[]);
-  if (!rawHtml[firstH2 - 1]) return firstH2 - 1;
+  const { rawHtml, rawOpeners, comments, commentOpeners } = archiveMasks(lines as string[]);
   let at = firstH2 - 1;
-  while (at > 0 && rawHtml[at - 1] && !rawOpeners.has(at)) at--;
+  if (comments[at] && !commentOpeners.has(at)) {
+    while (at > 0 && !commentOpeners.has(at)) at--;
+  } else if (rawHtml[at]) {
+    while (at > 0 && rawHtml[at - 1] && !rawOpeners.has(at)) at--;
+  } else {
+    return at;
+  }
   return at;
 }
 
@@ -1099,7 +1104,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
       state = { kind: "blank" };
       opens(index, true);
     }
-    paragraph = !blank && html === undefined && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line);
+    // Paragraph text only: not a heading, thematic break, setext underline or
+    // a line of indented code (which cannot start a paragraph).
+    paragraph = !blank && html === undefined && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) && !isThematicBreak(line) &&
+      !/^ {0,3}(?:=+|-+)[ \t]*$/.test(line) && (paragraph || !/^(?: {4}|\t)/.test(line));
   }
   return { rawHtml, comments, commentOpeners, rawOpeners };
 }
@@ -1130,7 +1138,7 @@ export function renderHiddenStructure(lines: readonly string[], sections: readon
   }
   const raw = new Map<number, number[]>();
   const comment = new Map<number, number[]>();
-  if (structural.size === 0) return { raw, comment };
+  if (structural.size === 0 || masks.rawOpeners.size + masks.commentOpeners.size === 0) return { raw, comment };
   let rawOpener: number | undefined;
   let commentOpener: number | undefined;
   for (let index = 0; index < lines.length; index++) {
@@ -1140,8 +1148,10 @@ export function renderHiddenStructure(lines: readonly string[], sections: readon
     else if (!masks.comments[index]) commentOpener = undefined;
     if (!structural.has(index)) continue;
     const add = (map: Map<number, number[]>, at: number) => (map.get(at) ?? map.set(at, []).get(at)!).push(index + 1);
-    if (masks.rawHtml[index] && rawOpener !== undefined) add(raw, rawOpener);
-    else if (masks.comments[index] && !masks.commentOpeners.has(index) && commentOpener !== undefined) add(comment, commentOpener);
+    // A heading under both (a block tag line that also left a comment open):
+    // the comment is what keeps it hidden past the blank line.
+    if (masks.comments[index] && !masks.commentOpeners.has(index) && commentOpener !== undefined) add(comment, commentOpener);
+    else if (masks.rawHtml[index] && rawOpener !== undefined) add(raw, rawOpener);
   }
   return { raw, comment };
 }
