@@ -29,6 +29,18 @@ export function ledgerIdentity(path: string): { real: string; parent: string } {
     const real = realpathSync(path);
     return { real, parent: identity(statSync(dirname(real))) };
   } catch {
+    // A ledger `new --create` has not created yet resolves through its real
+    // directory, as the created file will (first-run spec §3).
+    try {
+      lstatSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        try {
+          const directory = realpathSync(dirname(path));
+          return { real: join(directory, basename(path)), parent: identity(statSync(directory)) };
+        } catch { /* fall through */ }
+      }
+    }
     return { real: resolve(path), parent: "" };
   }
 }

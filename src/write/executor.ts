@@ -241,7 +241,7 @@ function isRefusal(input: unknown): input is CliResult {
 
 /** The plain diff of a candidate against the opened ledger, in the ledger's own line endings and BOM. */
 function ledgerDiff(file: string, loaded: Loaded, lines: readonly string[], insertions?: CommitOptions["previewInsertions"]): string {
-  return unifiedDiff(loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "", insertions);
+  return unifiedDiff(loaded.diffBase ?? loaded.lines, [...lines], file, loaded.doc.finalNewline, loaded.doc.eol, loaded.doc.bom ? "\uFEFF" : "", insertions);
 }
 
 type ResultMeta = { emptyPreviewReceipt?: string; previewReceipt?: string; receipt: string | undefined; report: string | undefined; warnings: Diagnostic[]; extra?: Record<string, unknown> };

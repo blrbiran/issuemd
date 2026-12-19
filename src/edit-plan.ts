@@ -42,6 +42,13 @@ export type Loaded = {
   serialized?: ParsedText;
   /** Parse of the normalized text, usable only when its text still matches the document. */
   normalized?: ParsedText;
+  /**
+   * A ledger laid out from the template (first-run spec §3): `lines` are the
+   * template's, these are the file's own (empty) lines, which a diff shows.
+   */
+  diffBase?: string[];
+  /** The ledger file does not exist yet (`new --create`): the commit creates it. */
+  absent?: true;
 };
 
 export type EditSource = {

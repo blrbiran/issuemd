@@ -10,7 +10,7 @@ import { newManifestStale, planNewManifest } from "../write/planners/new-manifes
 const verb = "issuemd new --from-manifest";
 export function cmdNewManifest(context: RunContext, file: string, values: Values) {
   const input = values["from-manifest"]!;
-  const conflicts = (["title", "status", "priority", "id", "body-file", "allow-empty-body", "allow-duplicate-title", "if-unchanged"] as const)
+  const conflicts = (["title", "status", "priority", "id", "body-file", "allow-empty-body", "allow-duplicate-title", "if-unchanged", "create"] as const)
     .filter((key) => values[key] != null);
   if (conflicts.length) return err(`${verb}: cannot combine with ${conflicts.map((flag) => `--${flag}`).join(", ")}\n`, 2);
   const token = values["if-plan"];

@@ -82,8 +82,7 @@ export function archiveNameFor(
     const names = own.map(({ name }) => `'${name}'`).join(", ");
     return { refusal: `'${ledgerBase}' has several names in its directory (${names}); a hard-linked ledger cannot own an archive file`, code: 3 };
   }
-  const real = own[0]!.name;
-  const name = `${real.endsWith(".md") ? real.slice(0, -3) : real}.archive.md`;
+  const name = companionName(own[0]!.name);
   if (reservedName(name)) return { refusal: `the archive file name '${name}' is reserved for issuemd's own files`, code: 3 };
   const twins = entries.filter((entry) => entry.name !== name && fold(entry.name) === fold(name));
   if (twins.length > 0) {
@@ -91,6 +90,22 @@ export function archiveNameFor(
     return { refusal: `archive file name '${name}' is ambiguous: ${names} differs only in case or Unicode normalisation; rename it`, code: 3 };
   }
   return { name };
+}
+
+/** `<stem>.archive.md`: the archive file name a ledger file name owns. */
+function companionName(ledgerName: string): string {
+  return `${ledgerName.endsWith(".md") ? ledgerName.slice(0, -3) : ledgerName}.archive.md`;
+}
+
+/**
+ * Whether the directory holds an archive for this ledger name (any case or
+ * Unicode spelling of it): an empty or missing ledger with one was most
+ * likely truncated or moved (first-run spec §3). Works for a ledger that does
+ * not exist yet.
+ */
+export function archiveCompanionPresent(ledgerPath: string): string | undefined {
+  const name = companionName(basename(ledgerPath));
+  return directoryEntries(dirname(ledgerPath)).find((entry) => fold(entry.name) === fold(name))?.name;
 }
 
 /** The archive file name for a ledger path, or undefined when it cannot be derived. */

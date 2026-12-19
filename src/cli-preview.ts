@@ -195,6 +195,13 @@ export type RunContext = {
    */
   readSet?: () => readonly ReadSetEntry[];
   ledgerMissing?: true;
+  /**
+   * Set by `new` (first-run spec §3): an empty ledger file is planned against
+   * the packaged template, and with `create` so is a missing one.
+   */
+  startsLedger?: { create: boolean };
+  /** Set when this run's ledger was laid out from the template. */
+  freshLedger?: true;
   target?: { file: string; path: string };
   preview?: ApplyMode;
   previewToken?: string;

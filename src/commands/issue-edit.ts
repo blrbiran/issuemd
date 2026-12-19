@@ -4,7 +4,7 @@
  */
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
-import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
+import { type RunContext, checkPreviewInputs, replayCommand } from "../cli-preview.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { archiveNameHint, loadFile, unusableLedger, Values } from "../cli-shared.js";
 import { parseId } from "../issue-id.js";
@@ -76,6 +76,29 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
+  // `new` starts a ledger in an empty file, and with --create in a missing one (first-run spec §3).
+  context.startsLedger = { create: v.create === true };
+  return startedLedger(context, cmdNewOne(context, file, v));
+}
+
+/** The first-run notes of `new`: the template note, or how to create a missing file. */
+function startedLedger(context: RunContext, result: CliResult): CliResult {
+  if (result.code === 0 && context.freshLedger) {
+    return { ...result, stderr: `${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title\n` };
+  }
+  // A directory-shaped path (`dir/`) is never offered as a file to create.
+  if (result.code === 0 || !context.ledgerMissing || context.startsLedger?.create || directoryShaped(context.file)) return result;
+  const nextCommand = replayCommand(context.argv, new Set(), "--create");
+  return {
+    ...result,
+    stderr: `${result.stderr}To start a new ledger here, rerun with --create (an existing empty file is laid out too).\nnext: ${nextCommand}\n`,
+    meta: { ...result.meta, nextCommand },
+  };
+}
+
+const directoryShaped = (file: string | undefined) => file == null || file.endsWith("/") || (process.platform === "win32" && file.endsWith("\\"));
+
+function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   if (v["from-manifest"] != null) return cmdNewManifest(context, file, v);
   if (v["if-plan"] != null) return err("issuemd new: --if-plan requires --from-manifest; use --if-unchanged for one issue\n", 2);
   if (v.title != null) {

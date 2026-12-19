@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 import { __setTestHook, type TestHook } from "../../src/io.js";
@@ -1418,10 +1418,12 @@ test("compact's identity binding comes from the opened path, as before", () => {
   const snap = openWriteSnapshot(context, link, true);
   if ("code" in snap) throw new Error(snap.stderr);
   expect(snap.source.loaded.path).toBe(realpathSync(path));
-  // With the given path gone, ledgerIdentity falls back to its resolved spelling; the opened path still resolves.
+  // With the given path gone, ledgerIdentity resolves it through its real
+  // directory (where `new --create` would put it, first-run spec §3); the
+  // opened path still resolves to the target.
   rmSync(link);
   expect(snap.openedIdentityKey().real).toBe(realpathSync(path));
-  expect(snap.identityKey().real).toBe(resolve(link));
+  expect(snap.identityKey().real).toBe(join(realpathSync(dir), "link.md"));
 });
 
 // Task 12: expunge publishes its --to target before the ledger (phase

@@ -216,6 +216,7 @@ export const OPTIONS = {
   // adopt
   report: { type: "string" },
   "status-class": { type: "string", multiple: true },
+  create: { type: "boolean" },
   // list
   expand: { type: "boolean" },
   "ids-only": { type: "boolean" },

@@ -17,6 +17,12 @@ type ExpectedStat = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "ctimeMs">;
  */
 type SnapshotIdentity = ExpectedStat & { sha256: string };
 
+/**
+ * The stat of a ledger that does not exist yet (`new --create`, first-run
+ * spec §3). `writeAtomically` creates the file when handed this one.
+ */
+export const ABSENT_STAT: SnapshotIdentity = Object.freeze({ dev: -1, ino: -1, size: -1, mtimeMs: -1, ctimeMs: -1, sha256: "" });
+
 export type Document = {
   /** Source with BOM removed and CRLF normalised to LF. */
   text: string;
@@ -103,6 +109,7 @@ export function writeAtomically(
   /** Last dependency check, after source CAS and lock ownership but before rename. */
   finalDependencies?: () => boolean,
 ): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
+  if (expected === ABSENT_STAT) return createAtomically(path, content, stillOwned, verifyDependencies, finalDependencies);
   // The bytes, not the stat fields, decide: on real Windows the stat fields
   // can match a different file of the same size and mtime (CI run
   // 48796360314). stat stays as a cheap pre-filter; the digest is read once,
@@ -142,6 +149,66 @@ export function writeAtomically(
     return { ok: true };
   } finally {
     if (!renamed) unlinkSync(temp);
+  }
+}
+
+/**
+ * Create a ledger that did not exist (`new --create`): claim the name
+ * exclusively (`wx`, so a file someone else created in the meantime is never
+ * replaced; the mode comes from the umask), then atomically replace the empty
+ * claim with the content. A replace that does not happen removes the claim,
+ * which this writer made under its lock moments before. A crash in between
+ * leaves an empty file, which `new` treats as a ledger to lay out.
+ */
+function createAtomically(
+  path: string,
+  content: string,
+  stillOwned?: () => boolean,
+  verifyDependencies?: () => boolean,
+  finalDependencies?: () => boolean,
+): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
+  let claim: number;
+  try {
+    claim = openSync(path, "wx", 0o666);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return { ok: false, stale: true };
+    throw error;
+  }
+  let claimed: Stats;
+  try {
+    claimed = fstatSync(claim);
+  } finally {
+    closeSync(claim);
+  }
+  const temp = join(dirname(path), `.issuemd-${randomUUID()}.tmp`);
+  let renamed = false;
+  try {
+    const fd = openSync(temp, "wx", 0o600);
+    try {
+      writeFileSync(fd, content, "utf8");
+      fchmodSync(fd, claimed.mode & 0o7777);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    const refused = replaceFile(temp, path, () => {
+      if (verifyDependencies && !verifyDependencies()) return { ok: false as const, lockLost: true as const };
+      // Still the empty file this writer claimed.
+      const now = currentFile(path);
+      if (!now?.isFile() || now.ino !== claimed.ino || now.dev !== claimed.dev || now.size !== 0) return { ok: false as const, stale: true as const };
+      if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
+      if (finalDependencies && !finalDependencies()) return { ok: false as const, lockLost: true as const };
+      return undefined;
+    });
+    if (refused) return refused;
+    renamed = true;
+    return { ok: true };
+  } finally {
+    if (!renamed) {
+      try { unlinkSync(temp); } catch { /* never written */ }
+      const now = currentFile(path);
+      if (now?.isFile() && now.ino === claimed.ino && now.dev === claimed.dev && now.size === 0) unlinkSync(path);
+    }
   }
 }
 

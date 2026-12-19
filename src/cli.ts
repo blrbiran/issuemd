@@ -25,11 +25,12 @@ import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
 import { targetBeforeInput } from "./cli-target.js";
 import { shownAfterWrite } from "./diagnostic-classes.js";
-import { ledgerArgument, renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep, shellQuote } from "./cli-text.js";
+import { ledgerArgument, renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep } from "./cli-text.js";
 import { parseId } from "./issue-id.js";
+import { installedPackage } from "./package-root.js";
 import { parseArgs } from "node:util";
 import { lstatSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expungeOperationDestination, expungeTargetState, resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
@@ -61,16 +62,6 @@ function withRetrySnapshot(result: CliResult): CliResult {
 }
 
 const BUILD_DIR = dirname(fileURLToPath(import.meta.url));
-const installedPackage = (() => {
-  for (const root of [resolve(BUILD_DIR, ".."), resolve(BUILD_DIR, "../..")]) {
-    try {
-      const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as { name?: string; version?: string };
-      if (pkg.name === "@blrbiran/issuemd" && pkg.version) return { root, version: pkg.version };
-    } catch {
-      // Try the package root relative to the other supported runtime layout.
-    }
-  }
-})();
 /** The package version `--version` prints (the public API re-exports it). */
 export const VERSION: string = installedPackage?.version ?? "unknown";
 
@@ -84,28 +75,6 @@ function buildSource(): string {
     }
   } catch { /* Raw source and older builds may have no witness. */ }
   return "unknown";
-}
-
-function withTemplateHint(file: string, result: CliResult): CliResult {
-  if (!installedPackage) return result;
-  const windows = process.platform === "win32";
-  if (file.endsWith("/") || (windows && file.endsWith("\\"))) return result;
-  const template = resolve(installedPackage.root, "TEMPLATE.md");
-  // Anchor the destination without collapsing POSIX symlink/.. components.
-  const target = windows ? resolve(file) : isAbsolute(file) ? file : `${process.cwd()}/${file}`;
-  // POSIX shell quotes are not safe in cmd.exe. On Windows pass shell-neutral
-  // ASCII operands and decode them in Node, leaving the template path visible above the command.
-  const arg = windows ? (path: string) => Buffer.from(path, "utf8").toString("base64") : shellQuote;
-  const paths = windows
-    ? "...process.argv.slice(1).map(p => Buffer.from(p, 'base64').toString('utf8'))"
-    : "process.argv[1], process.argv[2]";
-  const copy = `const fs = require('node:fs'); fs.copyFileSync(${paths}, fs.constants.COPYFILE_EXCL)`;
-  const nextCommand = `node -e "${copy}" -- ${arg(template)} ${arg(target)}`;
-  return {
-    ...result,
-    stderr: result.stderr + `To start a new ledger, make sure its parent directory exists, copy the packaged template (${template}), then retry 'issuemd new'.\nnext: ${nextCommand}\n`,
-    meta: { ...result.meta, nextCommand },
-  };
 }
 
 function unknownCommand(word: string, json: boolean): CliResult {
@@ -308,10 +277,8 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
       return (await issueVerbs()).cmdLimits(context, positionals.slice(1), values);
     case "read":
       return (await readModule()).readCommands.read(positionals.slice(1), values);
-    case "new": {
-      const result = (await issueVerbs()).cmdNew(context, positionals.slice(1), values);
-      return context.ledgerMissing && context.file != null ? withTemplateHint(context.file, result) : result;
-    }
+    case "new":
+      return (await issueVerbs()).cmdNew(context, positionals.slice(1), values);
     case "close":
       return (await closeVerbs()).cmdClose(context, positionals.slice(1), values);
     case "reopen":

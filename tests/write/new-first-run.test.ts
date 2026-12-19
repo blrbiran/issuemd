@@ -1,0 +1,133 @@
+/**
+ * `new` starts a ledger (first-run spec §3): an empty file is laid out from the
+ * packaged TEMPLATE.md; a missing file needs --create, is planned on a virtual
+ * empty source in preview and apply alike, and is created only at commit.
+ */
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { run } from "../../src/cli.js";
+import { printedToken, skipOnWin32, tempDir, WIN32 } from "../kit.js";
+
+const dir = tempDir("issuemd-first-run-");
+const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+let counter = 0;
+const fresh = (name = `l-${counter++}.md`) => join(dir, name);
+const text = (path: string) => readFileSync(path, "utf8");
+
+test("an empty file is laid out from the template with the new issue", async () => {
+  for (const initial of ["", "\n \n"]) {
+    const path = fresh();
+    writeFileSync(path, initial);
+    const preview = await run(["new", path, "--title", "第一条", "--dry-run"]);
+    expect(preview.code).toBe(0);
+    expect(preview.stdout).toContain("+## 索引");
+    expect(preview.stdout).toContain("+### Issue 1: 第一条");
+    expect(preview.stderr).toContain("laid out a new ledger from TEMPLATE.md");
+    expect(text(path)).toBe(initial);
+    const applied = await run(["new", path, "--title", "第一条"]);
+    expect(applied.code).toBe(0);
+    expect(applied.stdout.trim()).toBe("1");
+    expect(applied.stderr).toContain("rename its '<项目名>' title");
+    const out = text(path);
+    expect(out).toContain(template.slice(template.indexOf("## 怎么用"), template.indexOf("## 索引")));
+    expect(out).toContain("| 1 | Open | P2 | 第一条 |");
+    expect(out.endsWith("\n")).toBe(true);
+    expect((await run(["check", path])).code).toBe(0);
+  }
+});
+
+test("other verbs keep E120 on an empty file", async () => {
+  const path = fresh();
+  writeFileSync(path, "");
+  expect((await run(["status", path, "1", "Fixed"])).code).toBe(3);
+  expect(text(path)).toBe("");
+});
+
+test("an empty ledger with a live archive companion is refused as probably truncated", async () => {
+  const path = fresh("trunc.md");
+  writeFileSync(path, "");
+  writeFileSync(join(dir, "trunc.archive.md"), "# trunc.md 归档\n");
+  const result = await run(["new", path, "--title", "x"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("probably truncated");
+  expect(text(path)).toBe("");
+  const created = await run(["new", fresh("trunc2.md"), "--title", "x", "--create"]);
+  expect(created.code).toBe(0);
+  writeFileSync(join(dir, "gone.archive.md"), "# gone.md 归档\n");
+  const missing = await run(["new", fresh("gone.md"), "--title", "x", "--create"]);
+  expect(missing.code).toBe(3);
+  expect(existsSync(join(dir, "gone.md"))).toBe(false);
+});
+
+test("a missing file is refused without --create, with the same command plus --create as the next step", async () => {
+  const path = fresh();
+  const result = await run(["new", path, "--title", "第一条"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--create");
+  expect(result.stderr).toMatch(/next: issuemd new .* --title '?第一条'? --create\n/);
+  expect(result.stderr).not.toContain("node -e");
+  expect(existsSync(path)).toBe(false);
+});
+
+test("--create: the preview creates nothing, its token applies, and the file is created at commit", async () => {
+  const path = fresh();
+  const preview = await run(["new", path, "--title", "第一条", "--create", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).toContain("+# <项目名> Issue 台账");
+  expect(existsSync(path)).toBe(false);
+  const applied = await run(["new", path, "--title", "第一条", "--create", "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
+  expect(applied.code).toBe(0);
+  expect(text(path)).toContain("### Issue 1: 第一条");
+  expect((await run(["check", path])).code).toBe(0);
+  // On an existing file --create changes nothing.
+  const again = await run(["new", path, "--title", "第二条", "--create"]);
+  expect(again.code).toBe(0);
+  expect(again.stdout.trim()).toBe("2");
+});
+
+test.skipIf(skipOnWin32(WIN32.posixModes))("--create through a symlinked parent directory: the token still applies", async () => {
+  const real = join(dir, `real-${counter++}`);
+  mkdirSync(real);
+  const link = join(dir, `link-${counter++}`);
+  symlinkSync(real, link);
+  const path = join(link, "ledger.md");
+  const preview = await run(["new", path, "--title", "x", "--create", "--dry-run"]);
+  const applied = await run(["new", path, "--title", "x", "--create", "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
+  expect(applied.code).toBe(0);
+  expect(existsSync(join(real, "ledger.md"))).toBe(true);
+});
+
+test("--create leaves nothing behind when the write is refused, and never creates directories", async () => {
+  const path = fresh();
+  const bad = await run(["new", path, "--title", "x", "--status", "nonsense", "--create"]);
+  expect(bad.code).not.toBe(0);
+  expect(existsSync(path)).toBe(false);
+  const nested = join(dir, "no-such-dir", "ledger.md");
+  const result = await run(["new", nested, "--title", "x", "--create"]);
+  expect(result.code).toBe(2);
+  expect(existsSync(join(dir, "no-such-dir"))).toBe(false);
+});
+
+test.skipIf(skipOnWin32(WIN32.posixModes))("--create refuses a dangling symlink", async () => {
+  const path = fresh();
+  symlinkSync(join(dir, "nowhere.md"), path);
+  const result = await run(["new", path, "--title", "x", "--create"]);
+  expect(result.code).toBe(2);
+  expect(existsSync(join(dir, "nowhere.md"))).toBe(false);
+});
+
+test.skipIf(skipOnWin32(WIN32.manifest))("new --from-manifest lays out an empty file, and its plan token applies", async () => {
+  const path = fresh();
+  writeFileSync(path, "");
+  const manifest = join(dir, `m-${counter++}.json`);
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ title: "甲" }, { title: "乙" }] }));
+  const preview = await run(["new", path, "--from-manifest", manifest, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const plan = /plan: (\S+)/.exec(preview.stderr)![1]!;
+  const applied = await run(["new", path, "--from-manifest", manifest, "--if-plan", plan]);
+  expect(applied.code).toBe(0);
+  expect(text(path)).toContain("### Issue 2: 乙");
+  expect((await run(["check", path])).code).toBe(0);
+});

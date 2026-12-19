@@ -38,7 +38,8 @@ async function closedCriteria(path: string, id = "1") {
 }
 
 describe("#298 missing ledger discovery", () => {
-  test("new refuses and reports the template copy command in text and JSON", async () => {
+  // First-run spec §3: the next step is the same command with --create (it replaced a template copy command).
+  test("new refuses and names the same command with --create, in text and JSON", async () => {
     const path = join(dir, "missing ledger.md");
     const argv = ["new", path, "--title", "example"];
     const result = await run(argv);
@@ -46,25 +47,21 @@ describe("#298 missing ledger discovery", () => {
     expect(result.code).toBe(2);
     expect(json.code).toBe(2);
     expect(existsSync(path)).toBe(false);
-    expect(result.stderr).toContain("TEMPLATE.md");
+    expect(result.stderr).not.toContain("node -e");
     const next = result.stderr.split("\n").find((line) => line.startsWith("next: "))?.slice(6);
-    expect(next).toBeDefined();
-    expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, code: 2, command: "new", nextCommand: next });
+    expect(next).toBe(`issuemd new '${path}' --title example --create`);
+    expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, code: 2, command: "new", nextCommand: `issuemd new '${path}' --title example --json --create` });
   });
 
-  test("the printed command copies the packaged bytes and refuses an existing destination", async () => {
+  test("following the next step lays out the packaged template with the issue", async () => {
     const path = join(dir, "brand new & 'ledger'.md");
-    const result = await run(["new", relative(process.cwd(), path), "--title", "example", "--json"]);
-    const { nextCommand } = JSON.parse(result.stdout);
-    expect(typeof nextCommand).toBe("string");
-    if (process.platform !== "win32") expect(nextCommand).toMatch(/\.md' '\//);
-    const copy = () => spawnSync(nextCommand, { shell: true, cwd: dir }).status;
-    expect(copy()).toBe(0);
-    expect(text(path)).toBe(readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8"));
-    expect((await run(["check", path, "--strict"])).code).toBe(0);
-    writeFileSync(path, "existing user bytes\n");
-    expect(copy()).not.toBe(0);
-    expect(text(path)).toBe("existing user bytes\n");
+    const result = await run(["new", relative(process.cwd(), path), "--title", "example"]);
+    expect(result.stderr).toMatch(/next: issuemd new .*'\\''ledger'\\''\.md' --title example --create\n/);
+    expect((await run(["new", relative(process.cwd(), path), "--title", "example", "--create"])).code).toBe(0);
+    const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+    expect(text(path)).toContain(template.slice(template.indexOf("## 怎么用"), template.indexOf("## 索引")));
+    expect(text(path)).toContain("### Issue 1: example");
+    expect((await run(["check", path])).code).toBe(0);
   });
 
   test("a directory-shaped missing new path is never offered as a file-copy destination", async () => {
