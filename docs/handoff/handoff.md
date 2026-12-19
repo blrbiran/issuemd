@@ -46,7 +46,7 @@
 - **E120 与开账（用户批准 D3）。** E120 消息在 `parseLedger` 一处给下一步（空文件 → `new`，其余 → `adopt --dry-run`）；读命令对空文件仍报 E120（截断的台账照样显眼）。`new`（含 manifest）对只有空白的文件按模板规划，diff 对真实空文件、回执提示改 `<项目名>`；伴档存在（截断/移动）或路径是归档/锁的保留名时拒绝。缺失文件默认仍 exit 2，提示原命令加 `--create`；`--create` 预演与应用都走虚拟空源（缺失条目身份经真实父目录解析，令牌可用），提交时在锁内 `wx` 占名再原子替换，失败删占位；不建目录。`withTemplateHint`（node -e 复制命令）删除。
 - **验证。** typecheck；全量 **3,711 过 / 5 跳过 / 0 失败**；win32 模拟 **2,994 / 712 / 0**；黄金 **9,346/9,346**（102 例 × 2 平台有意改写：E120 90 例、状态词 5、原表格列 3、no-rows 提示 2、`--help` 2，审计逐例分类写进提交说明，cases/inputs 逐字节不变）；增长门禁对 `.dist-first-base` 4 项 PASS（close-dry 17,600 项约 3.0 s）；`real-ledger-probe` 三份真实台账 45/45 逐字相同，四份真实台账 `adopt --dry-run` 新旧逐字相同。两次独立审阅：规格（1 阻断 5 重要 8 次要，全部并入）、代码（0 阻断 3 重要 7 次要，修 9 条，M7「提交窗口内伴档出现不复查」写为接受的限制）。CI 见本节末。
 - **踩到的坑。** ① Python 在超长的含中文行上分词报 Non-UTF-8，用 `exec(compile(open(f, encoding='utf-8').read(), …))` 跑补丁脚本。② `npm test` 的写入族模块有行数天花板（`tests/tools/layering.test.ts`）：新功能先找归属模块，不要直接抬天花板。③ 冻结 round-75 基线对照（`tests/check/check-order-contract.test.ts`）比较构建产物：改诊断文案要在 `tests/oracles/reviewed-contract-normalize.ts` 登记归一化（文本与 `--json` 两条路径）。④ `rm -rf` 被权限拒绝，审计 `--out` 用新目录名即可。
-- **推送后 CI。** 见「推送后 CI（第七轮）」一行。
+- **推送后 CI。** 第一次 run 50451386573 的原生 Windows job 失败：`tests/cli/e120-next-step.test.ts` 写死了未加引号的路径，而 `LEDGER` 占位在 Windows 上给反斜杠路径加引号；测试改用 `ledgerArgument(path)` 后，run 50452112276 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。教训：断言里的路径一律用渲染器 `ledgerArgument` 拼。
 
 ### 交给测试者的意见（第七轮）
 
