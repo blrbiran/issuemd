@@ -500,7 +500,7 @@ issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 
 成功写入后 stdout 只有一行：分配到的编号（如 `16`、`393b`），调用方不必再 `list` 猜「最新一行」（多个写者时会猜错）。`--dry-run` 的 stdout 仍只有 diff。
 
-**原子批量登记（#388）**：`new FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]` 接受 `{ "version": 1, "items": [{ "title": "…", "file": "body.md", "status": "Open", "priority": "P3" }] }`。只有 `title` 必填；省略正文用骨架，其他默认与单条一致。`file` 相对于清单目录或为绝对路径。使用可重放的正规非符号链接文件，不接受 stdin、显式编号、重复标题覆盖或非此模式的选项。限制 1–1,000 项、清单 1 MiB、正文合计 32 MiB；缺少安全捕获能力的平台（含原生 Windows）明确拒绝，单条不变。
+**原子批量登记（#388）**：`new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]` 接受 `{ "version": 1, "items": [{ "title": "…", "file": "body.md", "status": "Open", "priority": "P3" }] }`。只有 `title` 必填；省略正文用骨架，其他默认与单条一致。`file` 相对于清单目录或为绝对路径。使用可重放的正规非符号链接文件，不接受 stdin、显式编号、重复标题覆盖或非此模式的选项。限制 1–1,000 项、清单 1 MiB、正文合计 32 MiB；缺少安全捕获能力的平台（含原生 Windows）明确拒绝，单条不变。
 
 按清单顺序依次分配默认编号，先前条目的散文和引用表只在下一个逻辑前缀生效。本项的编号搜索使用开始时的引用上界；跳表格号段不会中途升高上界。不能证明独立边界的正文或本项的自引 W225 表拒绝整批。预演的 JSON 带最终 `ids`、统一 diff 和 `nextCommand`，成功应用一次原子替换，stdout 逐行打印 ID；JSON 中仍为 `ids`。令牌绑定源台账身份与字节、清单及正文、影响编号的同次伴档读证据或已验证缺席及候选；最终发布前在锁中重验实际输入及伴档，失败不提交，过期 exit 4。使用已验证的恢复入口处理损坏、外来或缺失但有依赖的伴档。
 
@@ -936,7 +936,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd limits FILE --id ID [--json]
   issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] [--dry-run | --if-unchanged S-I] [--json]
-                or: issuemd new FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
+                or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]
   issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--dry-run [--archive-patch] | --if-unchanged S-I | --if-plan TOKEN] [--json]
                 or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]
                 or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]
