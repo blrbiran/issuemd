@@ -15,7 +15,7 @@
  * catch a regression that the ratio would miss on a small fixture.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +43,10 @@ const CEILING_MS = { check: 12_000, list: 5_000, "close-dry": 9_000, "body-all-o
 // A tier may not regress beyond this factor against the baseline build.
 const MAX_REGRESSION = 1.5;
 
-const template = readFileSync(join(root, "TEMPLATE.md"), "utf8");
+// The workload is a Chinese ledger every compared build reads: the zh
+// starter of round 10, frozen here (TEMPLATE.md is the English starter since
+// round 10, which builds before it cannot read).
+const template = "# <项目名> Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 查看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n| 改状态 | `issuemd status FILE ID 状态` |\n| 重命名 | `issuemd rename FILE ID \"新标题\"` |\n| 校验 | `issuemd check FILE` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n\n## 正文\n\n## 附录\n";
 const tableEnd = "|---|---|---|---|\n\n## 已关闭";
 if (!template.includes(tableEnd)) throw new Error("TEMPLATE.md lost its index table head");
 
