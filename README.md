@@ -22,6 +22,8 @@ issuemd --help
 
 The version check prints `@blrbiran/issuemd@0.1.0`, and the CLI prints its usage.
 
+Changes on `main` since 0.1.0, including the breaking ones, are collected in the [0.2.0 draft release notes](CHANGELOG.md).
+
 ## Quickstart from source
 
 ### Example issues.md

@@ -1,0 +1,109 @@
+# Changelog
+
+## 0.2.0 — unreleased (draft)
+
+> Draft release notes, kept current on `main` until the release is cut. The
+> published package is still `0.1.0`; its README and skill live at tag
+> [`v0.1.0`](https://github.com/blrbiran/issuemd/tree/v0.1.0).
+
+0.2.0 is a large release (more than 1,100 commits since 0.1.0). The ledger
+format stays plain Markdown, and 0.1.0 ledgers read without conversion, but
+several command, exit-code and library contracts changed. Read **Upgrade
+notes** before you upgrade scripts or agents.
+
+### Upgrade notes (breaking)
+
+- **Node.js 22 or later.** `engines` is `>=22` (0.1.0: `>=20`). CI runs Node
+  24 and replays the golden corpus on Node 22.
+- **Library API is a small facade.** The package root exports `run(argv)`,
+  `query(command, file, options)`, `VERSION` and the JSON result types. The
+  0.1.0 parser, checker, ID and I/O exports (`parseLedger`, `checkLedger`,
+  `scan`, `IdSet`, `writeAtomically`, …) are internal now. `query` returns
+  `{ ok, data | error, stderr, code }` and refuses stdin inputs. See
+  [docs/library.md](docs/library.md); the public declarations are frozen in
+  [api/issuemd.d.ts.snap](api/issuemd.d.ts.snap).
+- **Exit codes.**
+  - `1` now means the named target does not exist (issue ID, section, heading,
+    archived frame), and every command decides this before it reads other
+    inputs. A missing `--body-file` for a missing ID is exit `1`, not `2`.
+  - `4` now covers a stale preview as well as changed content: the ledger
+    changed (E130), or the preview token, file, operation or inputs no longer
+    match (E132), or the write lock changed. The JSON envelope carries a
+    `reason`; see the
+    [exit 4 recovery table](skills/issuemd/references/concurrency.md#exit-4-recovery).
+- **Reviewed writes use the preview's token.** `--dry-run` prints a `next:`
+  command whose `--if-unchanged S-I` binds the file identity, the operation,
+  its target and its input bytes (`--if-plan TOKEN` for manifest and
+  multi-step plans). A preview of one copy of a ledger no longer applies to
+  another copy. A bare `S` still checks ledger content only. Destructive
+  forms (`prune`, `expunge`, `compact`, `section --retire`, batch manifests,
+  `sync --expunged`, …) require a preview first.
+- **`close` keeps records in a companion file.** Where archive writes are
+  supported (not on native Windows, where companions are read-only), the
+  default `close` writes the body backup, criteria record and close notes as
+  frames in `<stem>.archive.md` next to the ledger and leaves one hidden
+  pointer in the closed row. Commit the companion with the ledger. `show`,
+  `list --with-body`, `read` and `find` read it back; `reopen` restores the
+  body byte for byte. Older ledgers: `issuemd compact FILE --closed-records
+  --dry-run`.
+- **Write gate.** A write that would introduce a new structural-integrity
+  problem is refused with exit `3` and no change. A new content warning is
+  written and printed (`warning:` lines in text mode). The classes live in one
+  registry; `check --strict` fails on everything except the advisory set
+  listed in `issuemd --help`.
+- **Diagnostic messages no longer repeat their own line number.** Text output
+  prints `Lnn` in front, and JSON has `line` (and `column` where it applies).
+  Parse the fields, not the message.
+- **Raw HTML in a body is not Markdown structure.** Lines inside a raw HTML
+  block (`<pre>`, `<div>`, `<details>`, …) are not labels, status lines or
+  criteria items, but the block still ends a criteria list. A body input that
+  ends inside an unclosed comment or raw HTML block is refused (exit `2`).
+- **Only a code fence hides a heading.** A Markdown heading outside a fence is
+  ledger structure for every command, even inside raw HTML or a comment. When
+  a renderer would hide such a heading, `check` reports W292 (raw HTML) or
+  W262 (comment) and names it; `adopt` refuses a source with such a block.
+  Quote example headings in a fenced code block.
+
+### New commands and options
+
+- Reading: `find` (search, including archived frames and verified exports),
+  `list --all`, `list --json --with-body [--fields]`, `list --json --ids-only`,
+  `list --relations`, `show --archived`, `show --body-only`,
+  `read FILE "TITLE" --archived`, `counts --markdown`, `--version` (prints the
+  build directory and source commit).
+- Editing: `criteria` (set, add, edit or remove items), `narrow` (record a
+  review, optionally with new criteria or status), `body --append`,
+  `body --move-evidence`, `body --relabel`, `body --drop-block`,
+  `status` and `priority` on several IDs at once, `relate --depends-on`.
+- Batches: `new --from-manifest`, `body --from-manifest`,
+  `close --criteria-manifest`, multi-ID `close` with notes manifests.
+- Size and history: `limits` (per-ledger W201 thresholds), `body --to-archive`
+  / `--from-archive`, `section --to-archive | --from-archive | --drop |
+  --retire`, `compact` (one previewed plan for bodies, sections, criteria and
+  closed records), `prune`, `expunge --to` (retire closed rows into an export
+  file), `archive --adopt` (attach a companion after a copy or rename).
+- Maintenance: `sync --criteria-labels`, `--merge-nearby`, `--fix-hashes`,
+  `--blank-lines`, `--archive-lost`, `--expunged`, `--skipped`,
+  `--statuses --add`, `--appendix-strays`, `--repair-export`; `unlock` for a
+  stale write lock.
+- Every write accepts `--json` and returns a one-line receipt envelope.
+
+### Diagnostics
+
+- Many new codes (W2xx for content, integrity and advisory findings; E1xx for
+  errors). Every code, its class and its fix are listed in
+  [check-codes.md](skills/issuemd/references/check-codes.md).
+- `check` reports ID gaps (W282), unknown references (W271) and why a number
+  is taken (expunged, skipped, registered). A suffixed reference such as
+  `#646e` names a part of #646 and is not reported when #646 is tracked and
+  has no suffixed rows (dogfood #320).
+- `check` summarises warnings by bucket (`format`, `artifacts`, `strict`,
+  `other`) and prints ledger size and body budget.
+
+### Ledger compatibility
+
+0.1.0 ledgers open unchanged. issuemd adds hidden markers (`<!-- issuemd:… -->`)
+only when a command needs them: allocation high-water, expunged and skipped
+IDs, limits, archive pointers and review stamps. Do not edit them by hand. A
+0.1.0 writer does not understand companion frames: keep every writer on one
+version.
