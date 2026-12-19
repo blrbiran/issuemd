@@ -78,6 +78,23 @@ The preview hint (`--status-class`) is unchanged. `reclass` no longer
 carries ids; `reclassHint` loses the id listing, the 20-id cut and the
 `list --status` fallback.
 
+**Review B1 (folded in).** The move is not part of the message: the write
+gate compares errors by `code|id|message`, and a move that depends on the
+body's criteria would make `criteria`/`body` writes on a misplaced issue
+"introduce" an error. The move goes in a new `Diagnostic.next` field: the
+renderers (`check` text, `formatDiagnostics`, the close lost-error refusal)
+print it after the message through one helper, `--json` carries it as
+`next`, and `diagnosticKey` ignores it. The E112 message itself is
+unchanged.
+
+Review I5/M2/M4: when W is the ledger's merge status (`并入`/`Merged`), the
+move is `close … --status W --criteria "并入 #N" --dry-run` (close needs the
+target; W210). A range wider than split's limit (`SPLIT_ID_LIMIT`) says to
+split the row by hand. The criteria predicate is W261's (close's own
+promotion can still refuse a body W261 accepts — mixed labels — and then
+close names its next step); the hint never names `--no-criteria` for a body
+that has criteria.
+
 Rejected: a reclass verb (`sync --statuses --set W --class closed`) that
 edits the vocabulary and moves every row in one step. It would re-implement
 close's criteria and body handling and split's row handling for a rare path,
@@ -112,6 +129,22 @@ the same token) and the replayed next command drops and re-adds it.
 The `startedLedger` failure branch (append a hint to any failure) is
 deleted; `startedLedger` only adds notes to a success.
 
+Review I2–I4, M5, M7 (folded in): `loadWritable` uses the virtual source
+whenever `context.startsLedger` is set (only `new` sets it), so other verbs
+still report "not found". `readOnlyRefusal` takes the context: it is the one
+pre-write check of all three commit paths, and the refusal needs the argv
+and `startsLedger.create`. `--create` joins `APPLY_GATE_SWITCHES` (dropped
+from the replay; `replayCommand`'s drop set is for value flags) and
+`PRESENTATION` (out of the operation digest); `nextCommandFor` re-adds it
+before the gate when the plan ran on the virtual source. The preview's
+`--json` meta carries `creates: true`, and the note is the first stderr
+line, so an agent sees that the path is new before following
+`nextCommand` (a mistyped path is visible, never silent). `ledgerMissing`
+loses its last reader and is removed. An absent file's snapshot equals an
+empty file's (`e3b0c442…`); harmless, both are laid out from the template.
+Docs to update: `docs/spec.md` (开账), `skills/issuemd/SKILL.md`,
+`skills/issuemd/references/format-and-adopt.md`, README.
+
 ### 3. `--status-class` folds case in one place (fixes #420)
 
 The parser checks syntax only and returns the pairs in order. In
@@ -120,11 +153,13 @@ The parser checks syntax only and returns the pairs in order. In
 - names that fold together and give different classes: usage error (exit 2)
   `--status-class gives 「shipped」 and 「Shipped」 two classes`; the same class
   is accepted;
-- the candidates are the new words read on deciding rows (computed before
-  the check); a name that folds to none of them is the existing usage error,
-  listing those candidates as `the new words it reads: …`, or `it reads no
-  new status words`. A candidate that ends up deciding nothing stays
-  accepted with the 「未生效」 change (round 8 M3).
+- a name may still be any new word the conversion reads (round 8 M3: one
+  that ends up deciding nothing is accepted with the 「未生效」 change; the
+  tester's #420 criterion 3 keeps this). A name that folds to none of them is
+  the existing usage error, now checked after the final statuses are known
+  so it tells the two lists apart: `the words it adds: …` (or `it adds no
+  status words`) and `(other new words it reads: …)`. A losing copy's word is
+  never called a word the conversion adds.
 
 ### 4. A summary-less issue table is named (fixes #421)
 
@@ -136,6 +171,13 @@ their heading and line, and says to add a 摘要 column with each issue's
 title. The false generic sentence is used only when there is no table with
 an id column at all. One extra parameter of `pipeBlocks` collects these
 tables; the no-rows path makes one pass for both lists.
+
+Review I1 (folded in): a conversion that succeeds while such a table sits
+elsewhere reports it too, as a `titleless-table` decision (「…的表有编号和
+状态列但没有摘要列，没有迁移；加「摘要」列后重跑」), from the same collection —
+the main `pipeBlocks` pass collects these tables under any heading but
+正文/附录/状态口径/怎么用 and issue bodies, independent of which headings
+hold issue tables.
 
 ## Out of scope
 
