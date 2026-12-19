@@ -338,8 +338,8 @@ export function planOpenClose(input: {
     : undefined;
   if (closingMismatch) {
     const advice = fromBody
-      ? closingCriteriaAdvice(file, idText, activeCriteriaLabel, false, vocabulary.criteriaAtClose)
-      : `**${vocabulary.criteriaAtClose}** is historical, not current **${activeCriteriaLabel}**. Add current criteria or use reviewed --criteria TEXT or --no-criteria`;
+      ? closingCriteriaAdvice(file, idText, activeCriteriaLabel, false, closingMismatch.label)
+      : `**${closingMismatch.label}** is historical, not current **${activeCriteriaLabel}**. Add current criteria or use reviewed --criteria TEXT or --no-criteria`;
     return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${advice}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;

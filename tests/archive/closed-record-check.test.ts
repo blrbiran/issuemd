@@ -6,13 +6,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
-import { archiveWrites, legacyCloseForm, tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, legacyCloseForm, tempDir, writerInDirs, zhStarter } from "../kit.js";
 import { recordPointerText, splitRecordCell, withRecordPointer } from "../../src/record-pointer.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
 
-const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const starter = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-record-check-"), "ledger.md", starter);
 const archiveOf = (file: string) => file.replace(/\.md$/u, ".archive.md");
 
@@ -21,7 +21,7 @@ async function closedWithBackup() {
   const body = join(dirname(file), "b.md");
   writeFileSync(body, "**Problem**: p\n\nmore prose\n\n**Acceptance criteria**: done\n");
   expect((await run(["new", file, "--title", "one", "--body-file", body])).code).toBe(0);
-  expect((await run(["close", file, "1", "--status", "Fixed", "--criteria", "done"])).code).toBe(0);
+  expect((await run(["close", file, "1", "--status", "已修", "--criteria", "done"])).code).toBe(0);
   return file;
 }
 
@@ -39,7 +39,7 @@ function recordize(file: string, mutate: (payload: string[]) => string[] = (payl
   const end = lines.findIndex((line) => line === "<!-- issuemd:criteria-items:end -->");
   if (start >= 0) lines.splice(start, end - start + 1);
   const out = lines.filter((line) => !pointers.includes(line))
-    .map((line) => /^\| 1 \| Fixed \|/u.test(line) ? line.replace(/ \|$/u, ` ${recordPointerText("1", sha16)} |`) : line);
+    .map((line) => /^\| 1 \| 已修 \|/u.test(line) ? line.replace(/ \|$/u, ` ${recordPointerText("1", sha16)} |`) : line);
   writeFileSync(file, out.join("\n"));
   return sha16;
 }

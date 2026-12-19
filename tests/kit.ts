@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { archiveWritesSupported } from "../src/archive-file.js";
+import { starterLines } from "../src/start-ledger.js";
 import { envAllowsArchiveIndex } from "../src/archive-index-config.js";
 
 /** The token a preview printed for the next command: full S-I when present, else the bare snapshot. */
@@ -179,3 +180,14 @@ export function indexSmallArchives(): void {
   beforeEach(() => { previous = process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = "0"; });
   afterEach(() => { if (previous === undefined) delete process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; else process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = previous; });
 }
+
+/** Round 10: the Chinese starter `new` lays out for Chinese input. */
+export const zhStarter = `${starterLines("zh").join("\n")}\n`;
+/**
+ * The 2026-12-14 to round-10 starter: zh structure, English statuses (W293
+ * advises converting it). Tests written against TEMPLATE.md before round 10
+ * keep their exact ledger with it.
+ */
+export const starter1214 = zhStarter.replace(/<!-- issuemd:statuses:begin -->[\s\S]*?<!-- issuemd:statuses:end -->/u,
+  () => starterLines("en").join("\n").match(/<!-- issuemd:statuses:begin english -->[\s\S]*?<!-- issuemd:statuses:end -->/u)![0]
+    .replace("| Status | Class |", "| 状态 | 分类 |"));

@@ -1,6 +1,6 @@
 /**
  * `new` starts a ledger (first-run spec §3): an empty file is laid out from the
- * packaged TEMPLATE.md; a missing file needs --create, is planned on a virtual
+ * starter — English (TEMPLATE.md), or Chinese for Chinese input (round 10); a missing file needs --create, is planned on a virtual
  * empty source in preview and apply alike, and is created only at commit.
  */
 import { expect, test } from "bun:test";
@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 
 import { run } from "../../src/cli.js";
-import { printedToken, skipOnWin32, tempDir, WIN32 } from "../kit.js";
+import { printedToken, skipOnWin32, tempDir, WIN32, zhStarter } from "../kit.js";
 
 const dir = tempDir("issuemd-first-run-");
 const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
@@ -24,15 +24,15 @@ test("an empty file is laid out from the template with the new issue", async () 
     expect(preview.code).toBe(0);
     expect(preview.stdout).toContain("+## 索引");
     expect(preview.stdout).toContain("+### Issue 1: 第一条");
-    expect(preview.stderr).toContain("laid out a new ledger from TEMPLATE.md");
+    expect(preview.stderr).toContain("laid out a new ledger (the Chinese starter, from the Chinese title or criteria)");
     expect(text(path)).toBe(initial);
     const applied = await run(["new", path, "--title", "第一条"]);
     expect(applied.code).toBe(0);
     expect(applied.stdout.trim()).toBe("1");
     expect(applied.stderr).toContain("rename its '<项目名>' title");
     const out = text(path);
-    expect(out).toContain(template.slice(template.indexOf("## 怎么用"), template.indexOf("## 索引")));
-    expect(out).toContain("| 1 | Open | P2 | 第一条 |");
+    expect(out).toContain(zhStarter.slice(zhStarter.indexOf("## 怎么用"), zhStarter.indexOf("## 索引")));
+    expect(out).toContain("| 1 | 未决 | P2 | 第一条 |");
     expect(out.endsWith("\n")).toBe(true);
     expect((await run(["check", path])).code).toBe(0);
   }
@@ -165,7 +165,7 @@ test("an empty file with a BOM or CRLF keeps it", async () => {
   expect((await run(["new", path, "--title", "x"])).code).toBe(0);
   const raw = readFileSync(path, "utf8");
   expect(raw.startsWith("\uFEFF# ")).toBe(true);
-  expect(raw).toContain("\r\n## 索引\r\n");
+  expect(raw).toContain("\r\n## Index\r\n");
   expect((await run(["check", path])).code).toBe(0);
 });
 

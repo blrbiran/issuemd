@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { zhStarter } from "../kit.js";
 import { archivePruneFacts, archiveInventory, parseLedger } from "../../src/ledger.js";
 import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
 
 test("overlapping closed ranges retain bounded archive-owner facts", () => {
   const size = 600;
-  const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+  const template = zhStarter;
   const closedTable = "|---|---|---|---|---|\n\n## 正文";
   const rows = Array.from({ length: size }, (_, index) =>
     `| 1000–${999 + size} | 已修 | P2 | Duplicate range ${index} | retained |`);

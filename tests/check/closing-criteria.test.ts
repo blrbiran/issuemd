@@ -106,11 +106,11 @@ test("normalizedCriteriaItems: cell escapes, hash wrapping, `；`, list markers 
 test("closingCriteriaMismatch compares the last non-empty **关闭时判据** with 验收判据, outside fences", () => {
   const body = (...lines: string[]) => ["### Issue 2: t", "", ...lines];
   expect(closingCriteriaMismatch(body("**验收判据**：a；b", "", "**关闭时判据**：a；b"), 10)).toBeUndefined();
-  expect(closingCriteriaMismatch(body("**验收判据**：a；b", "", "**关闭时判据**：c"), 10)).toEqual({ line: 15 });
+  expect(closingCriteriaMismatch(body("**验收判据**：a；b", "", "**关闭时判据**：c"), 10)).toMatchObject({ line: 15 });
   expect(closingCriteriaMismatch(body("**验收判据**：a", "", "**关闭时判据**："), 0)).toBeUndefined();
   // The last non-empty one counts.
   expect(closingCriteriaMismatch(body("**验收判据**：a", "", "**关闭时判据**：c", "", "**关闭时判据**：a"), 0)).toBeUndefined();
-  expect(closingCriteriaMismatch(body("**验收判据**：a", "", "**关闭时判据**：a", "", "**关闭时判据**：c", "", "**关闭时判据**："), 0)).toEqual({ line: 7 });
+  expect(closingCriteriaMismatch(body("**验收判据**：a", "", "**关闭时判据**：a", "", "**关闭时判据**：c", "", "**关闭时判据**："), 0)).toMatchObject({ line: 7 });
   // A fenced example is not a label.
   expect(closingCriteriaMismatch(body("**验收判据**：a", "", "```", "**关闭时判据**：c", "```"), 0)).toBeUndefined();
   // The canonical side may be a list; hash wrapping is undone.

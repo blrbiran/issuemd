@@ -5,7 +5,7 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
-import { bothSpellings, declareLanguage, escapeRegExp, type Lang, ledgerVocabulary, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, declareLanguage, escapeRegExp, type Lang, ledgerVocabulary, sectionRoles, spellingsOf, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
@@ -151,17 +151,25 @@ export type Mapping = {
 };
 
 /** Columns that explain why an issue is closed; criteria when there is no 判据. */
-const VERDICT_COLUMNS = ["裁决", "说明", "理由", "原因", "结论", "备注"];
+const VERDICT_COLUMNS = ["裁决", "说明", "理由", "原因", "结论", "备注", "Resolution", "Reason", "Notes", "Note"];
+
+/** Header names of the ledger columns, in either vocabulary (round 10). */
+export const COLUMN_NAMES = {
+  status: [...spellingsOf((v) => v.columns.status)],
+  priority: ["P", "优先级", "Priority"],
+  summary: [...spellingsOf((v) => v.columns.summary), "标题", "Title"],
+  criteria: [...spellingsOf((v) => v.columns.criteria)],
+} as const;
 
 export function mappingFor(header: string[] | undefined, width: number): Mapping | undefined {
   if (header) {
     const index = (...names: string[]) => header.findIndex((cell) => names.includes(cell));
     const id = index(...ID_COLUMN);
     if (id < 0) return undefined; // a header that names no id column is not an issue table
-    const status = index("状态");
-    const priority = index("P", "优先级");
-    const named = index("摘要", "标题");
-    let criteria = index("判据");
+    const status = index(...COLUMN_NAMES.status);
+    const priority = index(...COLUMN_NAMES.priority);
+    const named = index(...COLUMN_NAMES.summary);
+    let criteria = index(...COLUMN_NAMES.criteria);
     const taken = new Set([id, status, priority, named, criteria].filter((at) => at >= 0));
     if (criteria < 0) criteria = header.findIndex((cell, at) => !taken.has(at) && VERDICT_COLUMNS.includes(cell));
     if (criteria >= 0) taken.add(criteria);
@@ -399,11 +407,11 @@ function strayRows(
     if (freeform || !isTableSection(h2.title)) {
       // Pipe lines without a separator render as a paragraph, not a table.
       if (!block.header || (freeform && !block.separator)) continue;
-      const statusAt = header?.indexOf("状态") ?? -1;
+      const statusAt = header ? header.findIndex((cell) => COLUMN_NAMES.status.includes(cell)) : -1;
       const idAt = header ? header.findIndex((cell) => ID_COLUMN.includes(cell)) : 0;
       if (idAt < 0) continue;
       const warn = header
-        ? header.length === 2 || header.some((cell) => cell === "摘要" || cell === "标题")
+        ? header.length === 2 || header.some((cell) => COLUMN_NAMES.summary.includes(cell))
         : !!mappingFor(undefined, width);
       if (!warn && (!block.separator || statusAt < 0)) continue;
       const commentOpener = comments.unclosed.get(block.line);
@@ -547,7 +555,10 @@ function readRows(
 ): LedgerRow[] {
   const columns = tableColumns(vocabulary, kind);
   const header = block.rows[0];
-  if (block.header && (header.length !== columns.length || columns.some((name, i) => header[i] !== name))) {
+  // Either language's header reads (generated structure, review B1); the
+  // ledger's own is the one the error names.
+  const spelled = (names: readonly string[]) => header.length === names.length && names.every((name, i) => header[i] === name);
+  if (block.header && !spelled(columns) && !Object.values(VOCABULARIES).some((other) => spelled(tableColumns(other, kind)))) {
     errors.push({ code: "E112", line: block.line, message: `Expected table columns ${columns.join(" | ")}` });
     return [];
   }
@@ -1230,11 +1241,24 @@ function ledgerSections(lines: string[], finalNewline: boolean, visible: Set<num
  * language (round 10 §1.3): the one place a heading's text becomes a role.
  */
 export function withRoles(sections: Section[], lines: readonly string[]): Section[] {
-  const roles = sectionRoles(ledgerVocabulary(lines));
+  const vocabulary = ledgerVocabulary(lines);
+  const roles = sectionRoles(vocabulary);
+  const taken = new Set<SectionRole>();
   for (const section of sections) {
     if (section.level !== 2) continue;
     const role = roles.get(section.title);
-    if (role) section.role = role;
+    if (role) { section.role = role; taken.add(role); }
+  }
+  // An English-declared ledger whose structure is still spelled in zh (the
+  // starter of 2026-12-14 to round 10): a role whose English heading is
+  // absent falls back to its zh heading; W293 asks to convert (review B1).
+  if (vocabulary.lang === "en") {
+    const zh = sectionRoles(ZH_VOCABULARY);
+    for (const section of sections) {
+      if (section.level !== 2 || section.role) continue;
+      const role = zh.get(section.title);
+      if (role && !taken.has(role)) section.role = role;
+    }
   }
   return sections;
 }

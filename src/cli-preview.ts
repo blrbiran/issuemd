@@ -201,7 +201,7 @@ export type RunContext = {
    * planned against the packaged template, and so is a missing one (`absent`,
    * set by the load); `create` permits committing a missing one.
    */
-  startsLedger?: { create: boolean; absent?: true };
+  startsLedger?: { create: boolean; absent?: true; lang?: "zh" | "en" };
   /** Set when this run's ledger was laid out from the template. */
   freshLedger?: true;
   target?: { file: string; path: string };

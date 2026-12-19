@@ -81,6 +81,11 @@ type Words = {
     /** Reads a section frame's title back from its heading. */
     readonly sectionTitle: RegExp;
   };
+  /** adopt's notes in a converted body or cell (never read back). */
+  readonly originalStatus: string;
+  readonly tableCriteria: string;
+  readonly leftoverColumns: string;
+  readonly originalTitle: string;
   readonly h1Placeholder: string;
   readonly templateProject: string;
   readonly preamble: readonly string[];
@@ -131,6 +136,10 @@ const ZH: Words = {
     evidence: (key, label, blocks) => `### #${key} 外移的旧轮次：${label}（${blocks} 块；issuemd 外置，勿手改）`,
     sectionTitle: /^### 外移的小节「(.*)」（issuemd 外置，勿手改）$/,
   },
+  originalStatus: "原状态",
+  tableCriteria: "原表格判据",
+  leftoverColumns: "原表格列",
+  originalTitle: "原正文标题",
   h1Placeholder: "# <项目名> Issue 台账",
   templateProject: "<项目名>",
   preamble: [
@@ -150,22 +159,82 @@ const ZH: Words = {
   ],
 };
 
-/**
- * The English starter. Until round 10 phase C only the status words and the
- * body skeleton labels were English; structure kept the zh spellings.
- */
+/** The English starter (round 10 phase C): every format word in English. */
 const EN: Words = {
-  ...ZH,
   lang: "en",
   colon: ":",
   symptom: "Symptom", rootCause: "Root cause", expected: "Expected behavior", criteria: "Acceptance criteria",
+  sections: { guide: "How to use", statuses: "Statuses", index: "Index", closed: "Closed", body: "Details", appendix: "Appendix" },
+  columns: { status: "Status", priority: "P", summary: "Summary", criteria: "Criteria" },
+  statusHeader: ["Status", "Class"],
+  closingReason: "Closing reason",
+  criteriaPromotion: (label) => `the closed table's criteria column is promoted only from the body's **${label}** label`,
+  reopenHistory: "Criteria before reopen",
+  criteriaAtClose: "Criteria at close",
+  review: "Review",
+  retest: "Retest",
+  open: " (",
+  close: ")",
+  pointer: "Archive pointer",
+  roundsMoved: (blocks, id) => `${blocks} old round block(s) moved to the archive file (verbatim; read with \`issuemd show FILE ${id} --archived\`)`,
+  sectionMoved: (count, bytes, section) => `${count} line(s) (${bytes} bytes) of this section moved to the archive file (verbatim; read with \`issuemd read FILE "${section}" --archived\`)`,
+  framesMoved: (frames, tail) => `${frames} frame(s) moved to the archive file${tail}`,
+  generatedPointerLine: /^(\*\*Archive pointer(?: [1-9]\d*)?\*\*): (?:\d+ old round block\(s\)|\d+ line\(s\) \([\d,]+ bytes\) of this section|\d+ frame\(s\)) moved to the archive file( \(verbatim; read with `issuemd .+ --archived`\))$/u,
+  closeNote: "Close review",
+  closeNotesMoved: (count, id) => `${count} close review(s) moved to the archive file (verbatim; read with issuemd show FILE ${id})`,
+  criteriaRecord: "Closing criteria record",
+  keptBodySuffix: " (closed, body kept)",
+  movedSuffix: " (full text in archive)",
+  movedCount: (count) => `${count} criteria`,
+  lostSuffix: " (full text lost)",
+  lostRecordPrefix: "Archived content lost: ",
+  lostRecordOpen: " (",
+  lostRecordTail: (archive, date) => ` (${archive} missing; recorded on ${date} by issuemd sync --archive-lost)`,
+  retiredSection: "Retired section",
+  evidenceLink: "moved evidence",
+  unsortedAppendix: "Unsorted appendix",
+  retiredLayoutTitle: "Retired section layout v1",
+  archiveTitleWord: "archive",
+  frameHeadings: {
+    body: (key) => `### #${key} closed body (managed by issuemd; do not edit)`,
+    criteria: (key) => `### #${key} archived criteria (managed by issuemd; do not edit)`,
+    closeNote: (key) => `### #${key} archived close reviews (managed by issuemd; do not edit)`,
+    record: (key) => `### #${key} close record (managed by issuemd; do not edit)`,
+    section: (title) => `### archived section "${title}" (managed by issuemd; do not edit)`,
+    evidence: (key, label, blocks) => `### #${key} archived rounds: ${label} (${blocks} block(s); managed by issuemd; do not edit)`,
+    sectionTitle: /^### archived section "(.*)" \(managed by issuemd; do not edit\)$/,
+  },
+  originalStatus: "Original status",
+  tableCriteria: "Table criteria",
+  leftoverColumns: "Table columns",
+  originalTitle: "Original body title",
+  h1Placeholder: "# <Project> Issue Ledger",
+  templateProject: "<Project>",
+  preamble: [
+    "> One ledger, one body per issue. Status lives only in the tables below; bodies never state it. Ids are never reused.",
+    "> Read with `issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`",
+  ],
+  guideRows: [
+    "| Task | Command |",
+    "|---|---|",
+    "| List open issues | `issuemd list FILE` |",
+    "| Read one | `issuemd show FILE ID` |",
+    "| Add | `issuemd new FILE --title \"…\" --criteria \"…\"` |",
+    "| Close | `issuemd close FILE ID` |",
+    "| Change status | `issuemd status FILE ID STATUS` |",
+    "| Rename | `issuemd rename FILE ID \"New title\"` |",
+    "| Check | `issuemd check FILE` |",
+  ],
 };
 
 export type Vocabulary = Words;
 
 /** A generated label line: `**X**：rest` (zh) / `**X**: rest` (en); no rest gives `**X**：` / `**X**:`. */
-export const labelLine = (vocabulary: Vocabulary, label: string, rest = "") =>
-  `**${label}**${vocabulary.colon}${rest !== "" && vocabulary.colon === ":" ? " " : ""}${rest}`;
+export const labelLine = (vocabulary: Vocabulary, label: string, rest = "") => `**${label}**${plainLabel(vocabulary, "", rest)}`;
+
+/** `label：rest` / `label: rest`, unbolded (a cell note such as adopt's original status). */
+export const plainLabel = (vocabulary: Vocabulary, label: string, rest: string) =>
+  `${label}${vocabulary.colon}${rest !== "" && vocabulary.colon === ":" ? " " : ""}${rest}`;
 
 /** The body line `move-evidence` leaves where the evidence was: `**X**： [移动证据](#anchor)`. */
 export const evidenceLinkLine = (vocabulary: Vocabulary, label: string, anchor: string) =>

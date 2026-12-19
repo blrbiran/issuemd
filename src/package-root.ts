@@ -1,8 +1,8 @@
 /**
- * The installed package this code runs from, and the starter ledger it ships
- * (TEMPLATE.md). `--version` reads the version; `new` lays the template out
- * in an empty ledger file (first-run spec §3). The template file is the only
- * copy of the starter layout: nothing about it is repeated in code.
+ * The installed package this code runs from: `--version` reads its version.
+ * (Round 10: `new` lays its starter out from the vocabulary — `starterLines`
+ * in start-ledger.ts; the shipped TEMPLATE.md is the English one, kept equal
+ * by a test.)
  */
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -21,17 +21,3 @@ export const installedPackage = (() => {
     }
   }
 })();
-
-let template: { text: string } | { problem: string } | undefined;
-
-/** TEMPLATE.md's text (read once), or why it cannot be read. */
-export function packagedTemplate(): { text: string } | { problem: string } {
-  if (template) return template;
-  if (!installedPackage) return template = { problem: "the issuemd package root (and its TEMPLATE.md) cannot be found" };
-  const path = resolve(installedPackage.root, "TEMPLATE.md");
-  try {
-    return template = { text: readFileSync(path, "utf8") };
-  } catch (error) {
-    return template = { problem: `cannot read the packaged template '${path}': ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}` };
-  }
-}

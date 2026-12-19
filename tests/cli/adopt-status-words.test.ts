@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { run } from "../../src/cli.js";
-import { printedToken, tempDir } from "../kit.js";
+import { printedToken, tempDir, starter1214 } from "../kit.js";
 
 const dir = tempDir("issuemd-adopt-words-");
 let counter = 0;
@@ -179,7 +179,7 @@ test("sentences, pairs, placeholders and priorities are not coined; a known word
 });
 
 test("a different letter case reads as the vocabulary word (review M1)", async () => {
-  const english = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8")
+  const english = starter1214
     .replace("## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n", "## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | open | P2 | one |\n| 2 | fixed | P2 | two |\n");
   const path = file(english);
   const result = await run(["adopt", path]);
@@ -268,7 +268,7 @@ test("a known open word: in 已关闭 itself it reopens with a decision; from th
 });
 
 test("#418: case and emphasis are neutral; a priority in any case is never a word", async () => {
-  const english = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8")
+  const english = starter1214
     .replace("## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
       "## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | open | P2 | one |\n| 2 | OPEN | P2 | two |\n| 3 | **Open** | P2 | three |\n| 4 | p2 | P2 | four |\n");
   const path = file(english);
@@ -280,7 +280,7 @@ test("#418: case and emphasis are neutral; a priority in any case is never a wor
   expect(out).not.toContain("原状态：OPEN");
   expect(out).not.toContain("原状态：**Open**");
   expect(out).not.toContain("| p2 | open |");
-  expect(out).toContain("原状态：p2");
+  expect(out).toContain("Original status: p2");
   expect(result.stdout).not.toContain("去掉格式后");
   const chinese = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | fixed | 一 |\n| 2 | **未决** | 二 |\n| 3 | 未决（50%） | 三 |\n");
   const report = await run(["adopt", chinese]);

@@ -43,6 +43,18 @@ const ENGLISH_STATUSES = vocabulary([
 ], english);
 const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));
 
+/** The starter status vocabulary of a language. */
+export const starterStatuses = (lang: "zh" | "en") => (lang === "en" ? ENGLISH_STATUSES : DEFAULT_STATUSES);
+
+/**
+ * The starter vocabulary in the output language when nothing is declared
+ * (round 10: adopt writes English unless the input reads as Chinese).
+ */
+export function withStarter<S extends StatusDeclaration>(statuses: S, lang: "zh" | "en"): S {
+  if (statuses.state === "declared" || lang === "zh") return statuses;
+  return { ...statuses, ...ENGLISH_STATUSES };
+}
+
 /**
  * A starter vocabulary's word (either profile, any letter case) with its own
  * spelling and class: adopt reads `fixed` in a Chinese ledger as `Fixed`, closed.

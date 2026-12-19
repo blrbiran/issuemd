@@ -30,7 +30,7 @@ const WARNINGS: Readonly<Record<string, DiagnosticClass>> = {
   W275: "advisory", W276: "write-only", W277: "integrity", W278: "integrity", W279: "advisory",
   W280: "write-only", W281: "content", W282: "advisory", W283: "advisory", W284: "content",
   W285: "advisory", W286: "advisory", W287: "advisory", W288: "advisory", W289: "content",
-  W290: "content", W291: "content", W292: "integrity",
+  W290: "content", W291: "content", W292: "integrity", W293: "advisory",
 };
 
 /** Every warning code the code base emits (a test compares this list with src/). */

@@ -21,13 +21,15 @@
 
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { labelLine, ledgerVocabulary, plainLabel, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type Lang, type Vocabulary } from "./vocabulary.js";
+import { respellStructure } from "./respell.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
 import { hintWord, ledgerArgument } from "./cli-text.js";
 import {
-  DEFAULT_STATUSES, STATUS_END, commonWordClass, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
+  DEFAULT_STATUSES, STATUS_END, commonWordClass, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses, withStarter,
   type StatusClass, type StatusDeclaration, type StatusEntry,
 } from "./statuses.js";
 
@@ -122,7 +124,12 @@ const KNOWN_SECTION = /^(怎么用|索引|已关闭|正文|附录)(?:\s*[（(][^
  * bare name only made adopt copy the whole section to 附录 *and* use its
  * bodies, duplicating every open issue.
  */
-const canonicalName = (title: string) => title.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
+/** An English section title reads as its role's internal (zh) name (round 10). */
+const ROLE_NAMES = new Map([...sectionRoles(VOCABULARIES.en)].map(([title, role]) => [title, ZH_VOCABULARY.sections[role]]));
+const canonicalName = (title: string) => {
+  const bare = title.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
+  return ROLE_NAMES.get(bare) ?? bare;
+};
 const isStatusHeadingExample = (title: string) => title !== "状态口径" &&
   (canonicalName(title) === "状态口径" || stripCountSuffixes(title) === "状态口径");
 const isCanonical = (section: Section, name: string) => section.level === 2 && canonicalName(section.title) === name;
@@ -183,7 +190,7 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
     const width = (header ?? block.cells[0] ?? []).length;
     const mapping = mappingFor(header, width);
     const rowStatus = !header && width === 3;
-    const idColumn = !mapping && summaryless && header?.includes("状态") ? header.findIndex((cell) => ID_COLUMN.includes(cell)) : -1;
+    const idColumn = !mapping && summaryless && header?.some((cell) => COLUMN_NAMES.status.includes(cell)) ? header.findIndex((cell) => ID_COLUMN.includes(cell)) : -1;
     const titleless = idColumn >= 0 && block.cells.slice(1).some((cells) => !isSeparator(cells) && parseIds((cells[idColumn] ?? "").trim()) != null);
     if (mapping || titleless) {
       const h2 = sections.filter((s) => s.level === 2 && s.line_start < start).at(-1);
@@ -442,7 +449,7 @@ type ResolvedStatus = { status?: string; closed: boolean; deciding?: Row; messag
  * vocabulary and each issue's status.
  */
 function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string, Row[]>, statuses: S, classes: StatusClasses,
-  decisions: Decision[], changes: string[]): { statuses: S; issues: Map<string, ResolvedStatus> } {
+  decisions: Decision[], changes: string[], words: Vocabulary): { statuses: S; issues: Map<string, ResolvedStatus> } {
   // 1. Read every cell; new words fold to their first spelling (`Doing`/`doing`).
   const spelling = new Map<string, string>();
   for (const group of groups.values()) {
@@ -535,7 +542,7 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
     for (const copy of group) {
       if (copy.reading == null) continue;
       const neutral = "word" in copy.reading && !copy.reading.lossy && copy.reading.word === resolved.status;
-      if (!neutral) copy.statusNote = `原状态：${copy.cell ?? copy.status}`;
+      if (!neutral) copy.statusNote = plainLabel(words, words.originalStatus, `${copy.cell ?? copy.status}`);
     }
     issues.set(id, resolved);
   }
@@ -755,6 +762,29 @@ function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>
   return { lines: out, count, renames };
 }
 
+const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
+
+/**
+ * Round 10 §3: the language adopt writes. A declaration decides; otherwise
+ * English, unless the input reads as Chinese — CJK in an H1/H2 title, a
+ * pipe-table header cell or a status cell.
+ */
+function outputLanguage(source: ReturnType<typeof parseLedger>): Lang {
+  if (source.statuses.state === "declared") return ledgerVocabulary(source.lines).lang;
+  if (source.sections.some(({ level, title }) => level <= 2 && CJK.test(title))) return "zh";
+  const fenced = fencedLines(source.lines);
+  const row = (at: number) => (!fenced[at] && source.lines[at]?.trimStart().startsWith("|") ? splitCells(source.lines[at]!) : undefined);
+  for (let at = 0; at < source.lines.length; at++) {
+    const header = row(at);
+    const separator = row(at + 1);
+    if (!header || !separator || !isSeparator(separator)) continue;
+    if (header.some((cell) => CJK.test(cell))) return "zh";
+    const status = mappingFor(header, header.length)?.status;
+    for (let next = at + 2; status !== undefined && row(next); next++) if (CJK.test(row(next)![status] ?? "")) return "zh";
+  }
+  return "en";
+}
+
 export function adopt(src: string, sourceLedger = parseLedger(src), options: { statusClasses?: StatusClasses } = {}): AdoptResult {
   const decisions: Decision[] = [];
   const changes: string[] = [];
@@ -762,8 +792,11 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   if (declared.state === "malformed") {
     throw Object.assign(new Error(malformedStatusMessage(declared)), { code: "lost-content" });
   }
+  // Round 10: the output's format words — the declared language, else English
+  // unless the input reads as Chinese.
+  const words = VOCABULARIES[outputLanguage(sourceLedger)];
   // Extended with the ledger's own words once the rows are read (extendVocabulary).
-  let statuses = declared;
+  let statuses = withStarter(declared, words.lang);
 
   // A ledger that already passes `check` has nothing mechanical left to do.
   // Re-running the conversion on it used to delete an empty `## 附录` and
@@ -773,6 +806,9 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // reports on, so such a ledger still goes through the conversion.
   if (precheck.errors.length === 0 && !precheck.warnings.some(({ code }) => code === "W220")) {
     if (options.statusClasses?.length) throw unaddedClasses(options.statusClasses.map(([name]) => name), [], []);
+    // W293: the structure takes the declared language's spelling (round 10).
+    const respelled = respellStructure(sourceLedger);
+    if (respelled) return { lines: respelled.lines, decisions: [], changes: [respelled.change] };
     // A W225 table is not converted, but it is still there: saying only
     // "nothing to convert" hid the retained table from the reader (#56/#57).
     const cited = precheck.warnings.filter(({ code }) => code === "W225").length;
@@ -865,7 +901,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const ownsStatus = (section: Section) => section.level === 2 && sourceLineOf(section.line_start) === statuses.section?.line_start;
   const knownSection = (section: Section) => KNOWN_SECTION.test(section.title) || ownsStatus(section);
   const h1 = sections.find((section) => section.level === 1);
-  const title = h1?.title ?? "Issue 台账";
+  const title = h1?.title ?? (words.lang === "en" ? "Issue Ledger" : "Issue 台账");
   const appendix = sections.find((section) => isCanonical(section, "附录"));
   const bodySection = sections.find((section) => isCanonical(section, "正文"));
   const annotated = sections.filter((section) =>
@@ -944,7 +980,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     groups.set(row.idText, group);
   }
   // From here on the vocabulary includes the ledger's own words (first-run spec §1).
-  const resolution = resolveStatuses(groups, statuses, options.statusClasses ?? [], decisions, changes);
+  const resolution = resolveStatuses(groups, statuses, options.statusClasses ?? [], decisions, changes, words);
   statuses = resolution.statuses;
 
   const open: Row[] = [];
@@ -1317,19 +1353,19 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       const out = [`### Issue ${id}: ${row.summary}`, ""];
       // The heading must carry the row summary; the old title stays as text.
       const retitled = multi && body != null && fold(body.title) !== fold(row.summary);
-      if (retitled) out.push(`**原正文标题**：${body!.title}`, "");
+      if (retitled) out.push(labelLine(words, words.originalTitle, body!.title), "");
       // `body.line` is the heading itself; the slice starts one line later.
       const content = body
         ? trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line))
-        : ["**现象**：", "", "**根因**：", "", "**期望**：", "", `**验收判据**：${row.criteria}`];
+        : [labelLine(words, words.symptom, ""), "", labelLine(words, words.rootCause, ""), "", labelLine(words, words.expected, ""), "", labelLine(words, words.criteria, row.criteria)];
       // The index has no criteria column. Criteria (or extra columns) an open
       // row carried in the old table go into its body instead of vanishing.
       // Extra columns and the status cell are never 验收判据: a later `close`
       // would promote them, so they sit under their own label (first-run spec §1).
       const criteriaLeft = body && row.criteria !== "" && !content.some((line) => line.includes(row.criteria)) ? row.criteria : "";
       const columnsLeft = [row.extras, row.statusNote ?? ""].filter((value) => value !== "").join("；");
-      if (criteriaLeft !== "") content.push("", `**原表格判据**：${criteriaLeft}`);
-      if (columnsLeft !== "") content.push("", `**原表格列**：${columnsLeft}`);
+      if (criteriaLeft !== "") content.push("", labelLine(words, words.tableCriteria, criteriaLeft));
+      if (columnsLeft !== "") content.push("", labelLine(words, words.leftoverColumns, columnsLeft));
       // The status note is reported by the status decision; this one names table columns.
       if ((criteriaLeft !== "" || row.extras !== "") && !leftoverReported) {
         const labels = [criteriaLeft !== "" ? "**原表格判据**" : "", row.extras !== "" ? "**原表格列**" : ""].filter(Boolean).join("、");
@@ -1557,7 +1593,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     }
     const payload = content.length ? content : ["（空）"];
     archivePayloads.push({ id: row.idText, lines: payload });
-    for (const line of serializeKeptBodyV3(row.idText, row.summary, payload)) appendixOut.push(line);
+    for (const line of serializeKeptBodyV3(row.idText, row.summary, payload, words)) appendixOut.push(line);
   }
   // A body that lives inside preserved text is already copied with it; do not
   // archive a second copy.
@@ -1649,40 +1685,40 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     ...header,
     "",
     ...around([...leadingLimits].map((line) => lines[line - 1]!)),
-    "## 怎么用",
+    `## ${words.sections.guide}`,
     "",
     ...around(guide.before),
     "<!-- issuemd:guide:begin -->",
-    ...guideBlockLines(),
+    ...guideBlockLines(words),
     "<!-- issuemd:guide:end -->",
     "",
     ...around(guide.after),
-    "## 状态口径",
+    `## ${words.sections.statuses}`,
     "",
     ...around(statusText.before),
     statuses.defaults.marker,
-    ...statusBlockLines(statuses.entries),
+    ...statusBlockLines(statuses.entries, words),
     STATUS_END,
     "",
     ...around(statusText.after),
-    "## 索引",
+    `## ${words.sections.index}`,
     "",
-    formatRow(["#", "状态", "P", "摘要"]),
+    formatRow([...tableColumns(words, "open")]),
     "|---|---|---|---|",
     ...sortedOpen.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.open, row.priority, row.summary])),
     "",
-    "## 已关闭",
+    `## ${words.sections.closed}`,
     "",
-    formatRow(["#", "状态", "P", "摘要", "判据"]),
+    formatRow([...tableColumns(words, "closed")]),
     "|---|---|---|---|---|",
     ...closed.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.unclassified, row.priority, row.summary,
       [row.criteria, row.extras, row.statusNote ?? ""].filter((value) => value !== "").join("；")])),
     "",
-    "## 正文",
+    `## ${words.sections.body}`,
     "",
     ...bodyOut,
     // An existing (even empty) 附录 is kept: deleting it is not a mechanical fix.
-    ...(appendixOut.length > 0 || appendix ? ["## 附录", "", ...appendixOut] : []),
+    ...(appendixOut.length > 0 || appendix ? [`## ${words.sections.appendix}`, "", ...appendixOut] : []),
   ];
   while (out.at(-1) === "") out.pop();
 

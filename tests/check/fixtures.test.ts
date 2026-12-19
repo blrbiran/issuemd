@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { checkLedger } from "../../src/ledger-check.js";
 import { run } from "../../src/cli.js";
+import { starterLines } from "../../src/start-ledger.js";
 
 function fixture(name: string) {
   return readFileSync(new URL(`../../fixtures/${name}`, import.meta.url));
@@ -69,8 +70,10 @@ test("TEMPLATE.md is an empty ledger that already passes check", async () => {
   expect(report.errors).toEqual([]);
   expect(report.counts).toMatchObject({ open: 0, closed: 0 });
   // It must be usable as a base: `new` should work against it untouched.
-  expect(template).toContain("## 索引");
-  expect(template).toContain("## 正文");
+  // Round 10: TEMPLATE.md is the English starter, generated from the vocabulary.
+  expect(template).toBe(`${starterLines("en").join("\n")}\n`);
+  expect(template).toContain("## Index");
+  expect(template).toContain("## Details");
   expect(template).toContain("<!-- issuemd:statuses:begin english -->");
 
   const dir = mkdtempSync(join(tmpdir(), "issuemd-template-"));

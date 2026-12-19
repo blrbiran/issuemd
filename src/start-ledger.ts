@@ -14,8 +14,36 @@ import { isLocalReview, retryPreview } from "./cli-token.js";
 import type { Loaded } from "./edit-plan.js";
 import { ABSENT_STAT, currentFile, joinDocument, type Document } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
-import { packagedTemplate } from "./package-root.js";
-import { ledgerLanguage, VOCABULARIES } from "./vocabulary.js";
+import { formatRow } from "./ledger-edit.js";
+import { STATUS_END, starterStatuses, statusBlockLines } from "./statuses.js";
+import { tableColumns, VOCABULARIES, type Lang } from "./vocabulary.js";
+
+const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
+
+/** The starter's language for `new` on an empty file: Chinese input starts a Chinese ledger, anything else English (round 10). */
+export const inputLanguage = (...texts: readonly (string | undefined)[]): Lang => (texts.some((text) => text !== undefined && CJK.test(text)) ? "zh" : "en");
+
+/**
+ * The starter ledger of a language, from the vocabulary — the only copy of
+ * the layout (round 10); TEMPLATE.md is the English one, kept equal by a test.
+ */
+export function starterLines(lang: Lang): string[] {
+  const words = VOCABULARIES[lang];
+  const statuses = starterStatuses(lang);
+  const table = (kind: "open" | "closed") => {
+    const columns = tableColumns(words, kind);
+    return [formatRow([...columns]), `|${columns.map(() => "---").join("|")}|`];
+  };
+  return [
+    words.h1Placeholder, "", ...words.preamble, "",
+    `## ${words.sections.guide}`, "", "<!-- issuemd:guide:begin -->", ...words.guideRows, "<!-- issuemd:guide:end -->", "",
+    `## ${words.sections.statuses}`, "", statuses.defaults.marker, ...statusBlockLines(statuses.entries, words), STATUS_END, "",
+    `## ${words.sections.index}`, "", ...table("open"), "",
+    `## ${words.sections.closed}`, "", ...table("closed"), "",
+    `## ${words.sections.body}`, "",
+    `## ${words.sections.appendix}`,
+  ];
+}
 
 /**
  * Why no ledger can start at `path` (first-run spec 2, §6), or nothing: the
@@ -54,11 +82,9 @@ export function startBlocker(file: string, path: string, absent: boolean): { rea
 export function freshLedger(context: RunContext, file: string, path: string, doc: Document): { doc: Document; lines: string[] } | CliResult {
   const blocked = startBlocker(file, path, doc.stat === ABSENT_STAT);
   if (blocked) return err(`issuemd: cannot start a ledger at '${file}': ${blocked.reason}\n`, blocked.code);
-  const template = packagedTemplate();
-  if ("problem" in template) return err(`issuemd: cannot lay out a new ledger in '${file}': ${template.problem}\n`, 2);
   context.freshLedger = true;
-  const text = template.text.endsWith("\n") ? template.text.slice(0, -1) : template.text;
-  return { doc: { ...doc, text: `${text}\n`, finalNewline: true }, lines: text.split("\n") };
+  const lines = starterLines(context.startsLedger?.lang ?? "en");
+  return { doc: { ...doc, text: `${lines.join("\n")}\n`, finalNewline: true }, lines };
 }
 
 /** Whether anything (a file, a link, a directory) is at `path`. */
@@ -95,12 +121,11 @@ export function absentLedger(context: RunContext, file: string, expected: string
  * (`creates` in --json), so a mistyped path is seen before its next command.
  */
 /** The title placeholder of the packaged template (`<Project>` / `<项目名>`), from its own H1. */
-function templatePlaceholder(): string {
-  const template = packagedTemplate();
-  const h1 = "text" in template ? template.text.split("\n", 1)[0] ?? "" : "";
-  const lang = "text" in template ? ledgerLanguage(template.text.split("\n")) : "zh";
-  return /<[^>]+>/.exec(h1)?.[0] ?? VOCABULARIES[lang].templateProject;
-}
+
+/** What `new` says after laying a starter out, and how to get the other language. */
+const starterNote = (lang: Lang) => lang === "en"
+  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES.en.templateProject}' title (a Chinese title or criteria starts a Chinese ledger)\n`
+  : `note: laid out a new ledger (the Chinese starter, from the Chinese title or criteria); rename its '${VOCABULARIES.zh.templateProject}' title\n`;
 
 export function startedLedger(context: RunContext, result: CliResult): CliResult {
   if (result.code !== 0 || !context.freshLedger) return result;
@@ -108,7 +133,7 @@ export function startedLedger(context: RunContext, result: CliResult): CliResult
   const missing = absent && !context.startsLedger!.create ? `note: '${context.file}' does not exist; applying creates it (the next command carries --create)\n` : "";
   return {
     ...result,
-    stderr: `${missing}${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '${templatePlaceholder()}' title\n`,
+    stderr: `${missing}${result.stderr}${starterNote(context.startsLedger?.lang ?? "en")}`,
     ...absent ? { meta: { ...result.meta, extra: { ...result.meta?.extra, creates: true } } } : {},
   };
 }

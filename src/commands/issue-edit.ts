@@ -6,7 +6,7 @@ import { criteriaInput, newCriteriaConflict } from "./criteria-text-input.js";
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
-import { startedLedger } from "../start-ledger.js";
+import { inputLanguage, startedLedger } from "../start-ledger.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { archiveNameHint, loadFile, unusableLedger, Values } from "../cli-shared.js";
 import { parseId } from "../issue-id.js";
@@ -78,8 +78,8 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
-  // `new` starts a ledger in an empty or a missing file; --create permits creating a missing one (first-run spec §3, spec 3 §2).
-  context.startsLedger = { create: v.create === true };
+  // `new` starts a ledger in an empty or missing file (--create: a missing one; first-run spec §3); Chinese input, a Chinese one.
+  context.startsLedger = { create: v.create === true, lang: inputLanguage(v.title, v.criteria, v.status) };
   return startedLedger(context, cmdNewOne(context, file, v));
 }
 

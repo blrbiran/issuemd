@@ -8,7 +8,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 ```bash
 issuemd check FILE                # exit 0 ok / 2 usage or I/O / 3 found errors (never 1)
 issuemd check FILE --json         # machine-readable
-issuemd check FILE --strict       # warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288 (advisory); the summary's `strict N` group and a `--strict fails on:` line name the blockers
+issuemd check FILE --strict       # warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288/W293 (advisory); the summary's `strict N` group and a `--strict fails on:` line name the blockers
 ```
 
 Exit code **3** means structural errors. Fix them before reporting anything as done.
@@ -20,7 +20,7 @@ For JSON consumers, read `diagnostics.errors` and `diagnostics.warnings`. The to
 - `format N` — W202 (short hashes; advisory).
 - `artifacts N` — W201, W250 and W272 (size and kept-body archives; advisory).
 - `strict N` — every warning **not** in the advisory set: exactly the warnings that make `--strict` fail.
-- `other N` — the rest of the advisory set: W203, W264, W271, W274, W275, W279, W282, W283, W285, W286, W287 and W288. They never fail `--strict`; each still names its own fix below.
+- `other N` — the rest of the advisory set: W203, W264, W271, W274, W275, W279, W282, W283, W285, W286, W287, W288 and W293. They never fail `--strict`; each still names its own fix below.
 
 <a id="manual-recovery"></a>
 ## Recovery when no verb fits
@@ -98,6 +98,8 @@ First try the diagnostic's reviewed command, or recover the matching ledger, com
 - `W287` — advisory (#280/#310). An `issuemd:expunged-to` destination is missing, is not a readable regular file, explicitly names a different ledger in its export heading, or has missing or conflicting recorded rows that the bounded table probe can verify. Restore the destination at its ledger-relative path. `check --json.expunged` reports `ids`, `path`, `exists`, and, when known, `missingIds` or a mismatched `owner`/`expectedOwner`. `rowScan: "bounded"` or `"unrecognized"` means the table could not be fully checked. `exists` and a row count are not content verification. A legacy plain table has no owner heading. Use `find --include-expunged` to verify the recorded rows and their attachments before searching them. `check -` returns an empty list because stdin has no directory. A malformed record appears in `notes`.
 <a id="w288"></a>
 - `W288` — advisory: an evidence, section, or close-note frame is not claimed by a pointer and its text still stands verbatim in the ledger. A body frame counts only if it exactly matches the unique open body of the same id. A normal restore or reopen can look the same as an interrupted write; the warning does not claim a crash or an external overwrite occurred. It does not count criteria frames or retired ids. `check --json` lists `archive.unclaimedFrames: [{kind, key, sha16}]`; stdin cannot check the archive.
+<a id="w293"></a>
+- `W293` — advisory (round 10): the ledger declares English statuses (`<!-- issuemd:statuses:begin english -->`) but spells its structure — H2 headings, the index/closed table headers, the status table header — in Chinese (the 2026-12-14 starter). It reads as is: each missing English heading falls back to its Chinese spelling. Generated text (archive pointers, close reviews, criteria records, kept bodies) is written in English from now on and read in both spellings. Preview converting the structure with `issuemd adopt FILE --dry-run`.
 <a id="w289"></a>
 - `W289` — **fails `--strict`** (#283). If a visible `issuemd-evidence-*` anchor has no literal `#ANCHOR` mention outside its definition lines, `check` reports it once at the first definition or at the pointer to its archived body. An explicit link destination on a definition line counts; a bare `#ANCHOR` on that line does not. Fences, inline code spans, and HTML comments hide definitions. Mentions still count in examples and in reachable archived bodies. A bare same-file `FILE.md#ANCHOR` counts; a filename with a directory prefix does not. A longer anchor name does not count as a mention of its prefix. After a block deletion, run `check` to see this warning. The hint gives `issuemd body FILE N --append --body-file -` when the definition is inside `## 附录`, the anchor is exactly `issuemd-evidence-N` with a numeric issue ID, and that ID has its own unique open row. Otherwise use the
   [recovery procedure](#manual-recovery) to correct the ordinary Markdown link or restore its proven original location; do not rewrite an archive frame.

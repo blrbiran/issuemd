@@ -5,9 +5,9 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, printedToken, tempDir, writerInDirs, zhStarter } from "../kit.js";
 
-const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const starter = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-closed-criteria-"), "ledger.md", starter);
 const rowOf = (file: string, id: string) => readFileSync(file, "utf8").split("\n").find((line) => line.startsWith(`| ${id} |`))!;
 const cellOf = (file: string, id: string) => rowOf(file, id).split(" | ")[4]!.replace(/ ?<!-- issuemd:archived kind=record [^>]+-->/u, "").replace(/ \|$/u, "");
@@ -24,7 +24,7 @@ test("close --criteria without --status closes with the default closed status", 
   const file = await ledger();
   const closed = await run(["close", file, "1", "--criteria", "verified by hand"]);
   expect(closed.code).toBe(0);
-  expect(rowOf(file, "1")).toStartWith("| 1 | Fixed | P2 | t | verified by hand");
+  expect(rowOf(file, "1")).toStartWith("| 1 | 已修 | P2 | t | verified by hand");
   expect((await run(["check", file, "--strict"])).code).toBe(0);
 });
 

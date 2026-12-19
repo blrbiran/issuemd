@@ -1,26 +1,26 @@
-# <项目名> Issue 台账
+# <Project> Issue Ledger
 
-> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
-> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`
+> One ledger, one body per issue. Status lives only in the tables below; bodies never state it. Ids are never reused.
+> Read with `issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`
 
-## 怎么用
+## How to use
 
 <!-- issuemd:guide:begin -->
-| 你想做什么 | 命令 |
+| Task | Command |
 |---|---|
-| 查看开放项 | `issuemd list FILE` |
-| 读一条 | `issuemd show FILE ID` |
-| 新增 | `issuemd new FILE --title "…"` |
-| 关闭 | `issuemd close FILE ID --criteria-from-body` |
-| 改状态 | `issuemd status FILE ID 状态` |
-| 重命名 | `issuemd rename FILE ID "新标题"` |
-| 校验 | `issuemd check FILE` |
+| List open issues | `issuemd list FILE` |
+| Read one | `issuemd show FILE ID` |
+| Add | `issuemd new FILE --title "…" --criteria "…"` |
+| Close | `issuemd close FILE ID` |
+| Change status | `issuemd status FILE ID STATUS` |
+| Rename | `issuemd rename FILE ID "New title"` |
+| Check | `issuemd check FILE` |
 <!-- issuemd:guide:end -->
 
-## 状态口径
+## Statuses
 
 <!-- issuemd:statuses:begin english -->
-| 状态 | 分类 |
+| Status | Class |
 |---|---|
 | Open | open |
 | Partially Resolved | open |
@@ -35,16 +35,16 @@
 | Unclassified | closed |
 <!-- issuemd:statuses:end -->
 
-## 索引
+## Index
 
-| # | 状态 | P | 摘要 |
+| # | Status | P | Summary |
 |---|---|---|---|
 
-## 已关闭
+## Closed
 
-| # | 状态 | P | 摘要 | 判据 |
+| # | Status | P | Summary | Criteria |
 |---|---|---|---|---|
 
-## 正文
+## Details
 
-## 附录
+## Appendix

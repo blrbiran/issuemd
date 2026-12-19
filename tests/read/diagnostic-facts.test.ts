@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { run } from "../../src/cli.js";
 import { diagnosticsField } from "../../src/cli-format.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
-import { tempDir, writerInDirs } from "../kit.js";
+import { tempDir, writerInDirs, zhStarter } from "../kit.js";
 
-const template = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const template = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-diagnostic-facts-"), "owner's ledger.md");
 const ledger = (top = 5) => template.replace("\n", `\n\n<!-- issuemd:high-water: ${top} -->\n`)
-  .replace("## 已关闭", "| 1 | Open | P2 | First |\n\n## 已关闭")
+  .replace("## 已关闭", "| 1 | 未决 | P2 | First |\n\n## 已关闭")
   .replace("## 附录", "### Issue 1: First\n\n见本台账 #2。\n\n**Acceptance criteria**: done\n\n## 附录");
 const json = async (...argv: string[]) => JSON.parse((await run([...argv, "--json"])).stdout);
 const warning = (view: any, code: string) => view.diagnostics.warnings.find((finding: any) => finding.code === code);

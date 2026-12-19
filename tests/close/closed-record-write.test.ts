@@ -5,9 +5,9 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, printedToken, tempDir, writerInDirs, zhStarter } from "../kit.js";
 
-const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const starter = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-record-write-"), "ledger.md", starter);
 const archiveOf = (file: string) => file.replace(/\.md$/u, ".archive.md");
 
@@ -41,7 +41,7 @@ test.skipIf(!archiveWrites)("close leaves only the closed row: one record pointe
   const file = await ledgerWith(1);
   const before = readFileSync(file);
   expect((await run(["close", file, "1"])).code).toBe(0);
-  expect(rowOf(file, "1")).toMatch(/^\| 1 \| Fixed \| P2 \| t1 \| a1；b1 <!-- issuemd:archived kind=record key=1 sha256=[0-9a-f]{16} --> \|$/u);
+  expect(rowOf(file, "1")).toMatch(/^\| 1 \| 已修 \| P2 \| t1 \| a1；b1 <!-- issuemd:archived kind=record key=1 sha256=[0-9a-f]{16} --> \|$/u);
   expect(appendix(file).trim()).toBe("");
   const archive = readFileSync(archiveOf(file), "utf8");
   for (const kind of ["body", "criteria", "record"]) expect(archive).toContain(`kind=${kind} key=1 `);

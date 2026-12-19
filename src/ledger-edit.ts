@@ -1148,7 +1148,7 @@ export const criteriaReplacementPreview = (file: string, id: string, closed = fa
   `issuemd criteria ${LEDGER} ${id} --criteria-file PATH --dry-run (${closed ? "a closed issue keeps one table cell: list items join with ；" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
 
 /** Render W285 and the close refusal from the same actual current label. */
-export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous = false, historyLabel = ZH_VOCABULARY.criteriaAtClose): string {
+export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous: boolean, historyLabel: string): string {
   const current = ambiguous ? "the current criteria blocks" : `**${label}**`;
   const read = file === "-" ? "Read the issue body from the named ledger" : `Read both with issuemd show ${LEDGER} ${id} --body-only`;
   const reconcile = ambiguous
@@ -1165,7 +1165,7 @@ export function closingCriteriaAdvice(file: string, id: string, label: string, a
  * `check` reports W285 here and `close` refuses. `line` is 1-indexed and
  * shifted by `offset`.
  */
-export function closingCriteriaMismatch(bodyLines: string[], offset: number): { line: number } | undefined {
+export function closingCriteriaMismatch(bodyLines: string[], offset: number): { line: number; label: string } | undefined {
   // Cheap gate: `check` asks this for every open body.
   if (!bodyLines.some((line) => CRITERIA_AT_CLOSE_SPELLINGS.some((word) => line.includes(word)))) return undefined;
   const blocks = labelBlocksIn(bodyLines);
@@ -1183,7 +1183,7 @@ export function closingCriteriaMismatch(bodyLines: string[], offset: number): { 
     canonical.push(...criteriaItemsFromBlock(block.lines).map(normalizedCriteriaAtom).filter(Boolean));
   }
   if (JSON.stringify(canonical) === JSON.stringify(closing.items)) return undefined;
-  return { line: closing.block.line + offset };
+  return { line: closing.block.line + offset, label: closing.block.label };
 }
 
 export function isCriteriaLabel(label: string): boolean {

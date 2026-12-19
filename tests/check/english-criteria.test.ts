@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { inventoryCriteriaItemsRecords } from "../../src/criteria-items-record.js";
 import { parseLedger } from "../../src/ledger.js";
-import { archiveWrites, tempDir } from "../kit.js";
+import { archiveWrites, tempDir, starter1214 } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
@@ -12,7 +12,7 @@ legacyCloseForm();
 
 const dir = tempDir("english-criteria-");
 let count = 0;
-const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const starter = starter1214;
 function fixture() {
   const file = join(dir, `ledger-${++count}.md`);
   writeFileSync(file, starter);
@@ -119,7 +119,7 @@ test.skipIf(!archiveWrites)("an unitemized legacy closure note is archived witho
   await json(["new", file, "--title", "Legacy flat cell"]);
   await json(["close", file, "1", "--status", "Fixed", "--drop-body", "--criteria", "Reviewed today; product semantics unchanged."]);
   const preview = await json(["close", file, "1", "--criteria-to-archive", "--summary", "auto", "--dry-run"]);
-  expect(preview.report).toContain("（全文已外移）");
+  expect(preview.report).toContain(" (full text in archive)");
   expect(preview.report).not.toContain("1 条判据");
 });
 
@@ -132,7 +132,7 @@ test.skipIf(!archiveWrites)("an exact kept-body match proves a count even if its
   lines.splice(record.start - 1, record.end - record.start + 1);
   writeFileSync(file, lines.join("\n"));
   const preview = await json(["close", file, "1", "--criteria-to-archive", "--summary", "auto", "--dry-run"]);
-  expect(preview.report).toContain("1 条判据（全文已外移）");
+  expect(preview.report).toContain("1 criteria (full text in archive)");
 });
 
 test.each([false, true])("a conflicting kept body changes current criteria only with an explicit authority record (legacy: %s)", async (legacy) => {
@@ -173,10 +173,10 @@ test("reopen preserves the closed cell when an older history line only matches s
   await json(["close", file, "1", "--status", "Fixed", "--criteria", "1. Run B", "--keep-body"]);
   const closed = readFileSync(file, "utf8");
   expect(closed).toContain("issuemd:criteria-items:v2");
-  writeFileSync(file, closed.replace(/^### 关闭判据记录 #1[^\n]*\n[\s\S]*?^<!-- issuemd:criteria-items:end -->\n/mu, ""));
+  writeFileSync(file, closed.replace(/^### (?:关闭判据记录|Closing criteria record) #1[^\n]*\n[\s\S]*?^<!-- issuemd:criteria-items:end -->\n/mu, ""));
   await json(["reopen", file, "1"]);
   const body = (await json(["show", file, "1"])).body.content;
-  expect(body).toContain("**关闭时判据**：1. Run B");
+  expect(body).toContain("**Criteria at close**: 1. Run B");
   expect(body).toContain("**Acceptance criteria**: Run A");
 });
 

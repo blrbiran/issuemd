@@ -8,10 +8,10 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import { LEDGER, ledgerArgument, renderLedgerArgumentChunks } from "../../src/cli-text.js";
-import { tempDir, writerInDirs } from "../kit.js";
+import { tempDir, writerInDirs, starter1214 } from "../kit.js";
 import { built } from "../built.js";
 
-const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
+const starter = starter1214;
 const root = fileURLToPath(new URL("../../src/", import.meta.url));
 // A quote, an apostrophe and a space need quoting; Windows file names cannot hold `"`.
 const fixture = writerInDirs(tempDir("issuemd-ledger-argument-"), process.platform === "win32" ? "owner's ledger.md" : "owner's \"ledger\".md", starter);

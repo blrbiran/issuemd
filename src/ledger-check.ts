@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, ledgerVocabulary, mixedCriteriaLines } from "./vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, ledgerVocabulary, mixedCriteriaLines, sectionRoles, tableColumns, ZH_VOCABULARY } from "./vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -18,7 +18,7 @@ import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archivePruneFacts } from "./ledger.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
-import { compactSortedIdRanges, type GapScope } from "./ledger.js";
+import { compactSortedIdRanges, ledgerTableSection, lineInSection, type GapScope } from "./ledger.js";
 import { ARCHIVE_HEADING, namedHeadings, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
@@ -97,6 +97,35 @@ function checkDuplicateIds(entries: RowId[], kind: TableKind, errors: Diagnostic
     }
     rightmost.set(span.suffix, Math.max(end, span.end));
   }
+}
+
+/**
+ * W293 (round 10 review B1): an English-declared ledger whose structure —
+ * H2 headings, the index/closed table headers, the status header — is still
+ * spelled in zh (the 2026-12-14 starter). It reads; adopt converts it.
+ */
+function checkSpelling(ledger: Ledger, file: string, warnings: Diagnostic[]) {
+  const vocabulary = ledgerVocabulary(ledger.lines);
+  if (vocabulary.lang !== "en") return;
+  const zh = sectionRoles(ZH_VOCABULARY);
+  const lines = ledger.sections.filter((section) => section.role && zh.get(section.title) === section.role && vocabulary.sections[section.role] !== section.title)
+    .map(({ line_start }) => line_start);
+  for (const kind of ["open", "closed"] as const) {
+    const section = ledgerTableSection(ledger.sections, kind);
+    const block = section && ledger.blocks.find((candidate) => lineInSection(section, candidate.line));
+    const header = block?.rows[0]?.join("\u0000");
+    if (block && header === tableColumns(ZH_VOCABULARY, kind).join("\u0000")) lines.push(block.line);
+  }
+  const statusRange = ledger.statuses.state === "declared" ? ledger.statuses.range : undefined;
+  const statusHeader = statusRange && ledger.lines.slice(statusRange.begin, statusRange.end - 1).find((line) => line.trim().startsWith("|"));
+  if (statusRange && statusHeader?.includes(ZH_VOCABULARY.statusHeader[0])) lines.push(ledger.lines.indexOf(statusHeader, statusRange.begin) + 1);
+  if (lines.length === 0) return;
+  lines.sort((a, b) => a - b);
+  warnings.push({
+    code: "W293", line: lines[0]!,
+    message: `the ledger declares English statuses but spells its structure in Chinese (L${lines.join(", L")}); ` +
+      `it reads as is; preview converting it with issuemd adopt ${file === "-" ? "FILE" : LEDGER} --dry-run`,
+  });
 }
 
 function checkHeadings(ledger: Ledger) {
@@ -360,7 +389,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       const adviceLabel = currentCanonical[0]?.label ?? label;
       const adviceAmbiguous = !!mixed || currentCanonical.length !== 1 || hints.length > 0 || criteriaSupplements(occurrences).length > 0;
       if (closing) warnings.push({ code: "W285", line: closing.line, id,
-        message: `${closingCriteriaAdvice(file, id, adviceLabel, adviceAmbiguous)}` });
+        message: `${closingCriteriaAdvice(file, id, adviceLabel, adviceAmbiguous, closing.label)}` });
       // errors-scope: end
     }
   }
@@ -1737,6 +1766,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   };
   const { rows, errors, warnings } = ledger;
   for (const diagnostic of relationDiagnostics(parsed)) errors.push(diagnostic);
+  if (full) {
+    // errors-scope: skip
+    checkSpelling(ledger, file, warnings);
+    // errors-scope: end
+  }
   const checkSource = options.archiveSource ?? (options.archive?.parsed && !options.archive.problem ? materializedSource(options.archive) : undefined);
   const open = flatten(rows.open);
   const closed = flatten(rows.closed);
