@@ -77,7 +77,7 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
-  // `new` starts a ledger in an empty file, and with --create in a missing one (first-run spec §3).
+  // `new` starts a ledger in an empty or a missing file; --create permits creating a missing one (first-run spec §3, spec 3 §2).
   context.startsLedger = { create: v.create === true };
   return startedLedger(context, cmdNewOne(context, file, v));
 }

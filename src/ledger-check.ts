@@ -416,9 +416,10 @@ function misplacedRowMove(ledger: Ledger, row: LedgerRow, id: string, to: TableK
   }
   const status = hintWord(row.status);
   if (to === "open") return `preview the move with issuemd reopen ${LEDGER} ${id} --status ${status} --dry-run`;
-  const criteria = row.status === ledger.statuses.defaults.merged ? ` --criteria ${hintWord(`${row.status} #N`)}`
-    : bodyRecordsCriteria(ledger, id) ? "" : " --no-criteria";
-  return `preview the move with issuemd close ${LEDGER} ${id} --status ${status}${criteria} --dry-run`;
+  if (row.status === ledger.statuses.defaults.merged) {
+    return `preview the move with issuemd close ${LEDGER} ${id} --status ${status} --criteria ${hintWord(`${row.status} #N`)} --dry-run (N: the issue it merges into)`;
+  }
+  return `preview the move with issuemd close ${LEDGER} ${id} --status ${status}${bodyRecordsCriteria(ledger, id) ? "" : " --no-criteria"} --dry-run`;
 }
 
 /** The criteria an open issue's body records, as close promotes them: W261 reports their absence. */

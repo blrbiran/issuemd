@@ -1,8 +1,8 @@
 /**
- * Starting a ledger (first-run spec §3), in one place: `new` lays the packaged
- * TEMPLATE.md out in an empty ledger file, and with `--create` in a missing
- * one; the write engine (`loadWritable`) calls in here, and `new` adds its
- * notes. The commit itself is the ordinary locked write (`writeAtomically`
+ * Starting a ledger (first-run spec §3, spec 3 §2), in one place: `new` lays
+ * the packaged TEMPLATE.md out in an empty or a missing ledger file, and only
+ * `--create` lets it commit a missing one; the write engine (`loadWritable`,
+ * `readOnlyRefusal`) calls in here, and `new` adds its notes. The commit itself is the ordinary locked write (`writeAtomically`
  * creates an absent file).
  */
 import { statSync, type Stats } from "node:fs";
@@ -18,14 +18,14 @@ import { packagedTemplate } from "./package-root.js";
 
 /**
  * Why no ledger can start at `path` (first-run spec 2, §6), or nothing: the
- * one rule `new` refuses by and offers `--create` by. An archive or lock name
- * belongs to another ledger; a live archive companion means the ledger was
- * most likely truncated, moved or deleted; `--create` makes a file in an
- * existing directory and never a directory.
+ * one rule `new` refuses by, before it plans anything. An archive or lock
+ * name belongs to another ledger; a live archive companion means the ledger
+ * was most likely truncated, moved or deleted; a ledger is a file in an
+ * existing directory, never a directory.
  */
 export function startBlocker(file: string, path: string, absent: boolean): { reason: string; code: 2 | 3 } | undefined {
   if (absent) {
-    if (directoryShaped(file)) return { reason: "the path names a directory; --create makes a ledger file", code: 2 };
+    if (directoryShaped(file)) return { reason: "the path names a directory; a ledger is a file", code: 2 };
     const directory = dirname(file);
     let parent: Stats;
     try {

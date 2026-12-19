@@ -66,6 +66,8 @@ export function loadWritable(
   try {
     let path: string;
     try {
+      // `absent` belongs to this load: a retry may find the file there now.
+      if (context.startsLedger) delete context.startsLedger.absent;
       path = ledgerFilePath(file);
     } catch (error) {
       // `new` plans a missing file on a virtual empty source, with or without
@@ -441,8 +443,9 @@ function gateCandidateIn(
   // is the same problem, not a new one (2026-12-18 review of the gate design).
   const broken = growingDiagnostics(checked.warnings.filter(refusedWhenIntroduced), sourceWarnings.filter(refusedWhenIntroduced));
   if (broken.length > 0) {
+    const merged = writtenParsed.statuses.defaults.merged;
     const merge = broken.some(({ code }) => code === "W210")
-      ? `a 并入 row names its target in its criteria cell: give it with --criteria "并入 #N" (issuemd close ${LEDGER} ID --status 并入 --criteria "并入 #N")\n`
+      ? `a ${merged} row names its target in its criteria cell: give it with --criteria "${merged} #N" (issuemd close ${LEDGER} ID --status ${merged} --criteria "${merged} #N")\n`
       : "";
     return err(
       `issuemd: refusing to write; the change would introduce ${broken.length} structural problem(s):\n` +

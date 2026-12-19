@@ -160,13 +160,14 @@ type Block = {
 
 /**
  * Group consecutive `|`-lines into blocks and attach the enclosing group
- * status. `summaryless` collects the tables with an id column, a 状态 column
- * and issue ids but no column to take a title from, under any heading but
- * 正文/附录/状态口径/怎么用 and outside issue bodies: they cannot become
- * issues, and adopt names them (spec 3 §4).
+ * status. `summaryless.out` collects the tables with an id column, a 状态
+ * column and issue ids but no column to take a title from, outside issue
+ * bodies, under the headings where such a table with a title column would be
+ * read (`summaryless.reads`): they cannot become issues, and adopt names them
+ * (spec 3 §4; code review I1 — a citing table elsewhere stays quiet).
  */
 function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>, reads: (title: string) => boolean,
-  summaryless?: { line: number; section: Section | undefined }[]): Block[] {
+  summaryless?: { out: Titleless[]; reads: (title: string) => boolean }): Block[] {
   const out: Block[] = [];
   let block: { line: number; cells: string[][] } | undefined;
   const finish = () => {
@@ -199,7 +200,7 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
       // `## 复核记录` cites issues, and migrating it invents or overwrites rows.
       // check reports such tables as W225, so both agree.
       if (!mapping) {
-        if (!NEVER_TABLES.has(canonicalName(h2?.title ?? ""))) summaryless!.push({ line: start, section: h2 });
+        if (summaryless!.reads(h2?.title ?? "")) summaryless!.out.push({ line: start, section: h2 });
         block = undefined;
         return;
       }
@@ -236,6 +237,9 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
   finish();
   return out;
 }
+
+/** A table that would be an issue table but has no column to take titles from. */
+type Titleless = { line: number; section: Section | undefined };
 
 /** An issue body heading's title (`### Issue 12: …`). */
 const ISSUE_BODY = /^Issue\s+\S+?\s*[:：]/;
@@ -871,9 +875,15 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
 
   // ---- rows ----------------------------------------------------------
-  const titleless: { line: number; section: Section | undefined }[] = [];
-  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic, tables.reads, titleless);
-  const titlelessAt = ({ line, section }: (typeof titleless)[number]) => `${headingLabel(section, line, h1)}（L${sourceLineOf(line)}）`;
+  // A table without a title column is named where one with it would be read:
+  // under the keyword headings, and in a first conversion under any heading
+  // the header rule reads (issueTableHeadings).
+  const titleless: Titleless[] = [];
+  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic, tables.reads,
+    { out: titleless, reads: tables.first ? (title) => !NEVER_TABLES.has(canonicalName(title)) : tables.reads });
+  /** Where a table sits, for a message: its heading and source line. */
+  const tableAt = (line: number, h2 = sections.filter((s) => s.level === 2 && s.line_start < line).at(-1)) =>
+    `${headingLabel(h2, line, h1)}（L${sourceLineOf(line)}）`;
   const badIds: BadIdRow[] = [];
   const plainRows: number[] = [];
   const rows = rowsOf(blocks, statuses, badIds, plainRows);
@@ -902,19 +912,18 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
   if (rows.length === 0) {
     // Name the tables that have an id column but were not read, and why.
-    const where = (line: number, h2 = sections.filter((s) => s.level === 2 && s.line_start < line).at(-1)) =>
-      `${headingLabel(h2, line, h1)}（L${sourceLineOf(line)}）`;
     const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !tables.reads(title) && !NEVER_TABLES.has(canonicalName(title)))
       .filter((block) => rowsOf([block], statuses, [], []).length > 0)
-      .map((block) => where(block.line));
+      .map((block) => tableAt(block.line));
+    const reasons = [
+      ...titleless.length > 0 ? [`the issue tables under ${titleless.map(({ line, section }) => tableAt(line, section)).join("、")} have no 摘要 column; add a 摘要 column with each issue's title`] : [],
+      ...seen.length > 0 ? [`the tables with issue ids under ${seen.join("、")} are not read as issue tables; ` +
+        `${tables.first ? "give the issue table a 状态 column, or " : ""}move the issue rows under ## 索引`] : [],
+    ];
     throw Object.assign(
       new Error(
-        (titleless.length > 0
-          ? `no issue rows to migrate: the issue tables under ${titleless.map(titlelessAt).join("、")} have no 摘要 column; ` +
-            "add a 摘要 column with each issue's title; file left unchanged. "
-          : seen.length > 0
-          ? `no issue rows to migrate: the tables with issue ids under ${seen.join("、")} are not read as issue tables; ` +
-            `${tables.first ? "give the issue table a 状态 column, or " : ""}move the issue rows under ## 索引; file left unchanged. `
+        (reasons.length > 0
+          ? `no issue rows to migrate: ${reasons.join("; ")}; file left unchanged. `
           : "no issue rows to migrate (no table with a '#' column and issue ids); file left unchanged. ") +
           "For a notes-only file, start a ledger beside it with issuemd new NEWFILE --title \"…\" --create and keep the notes as prose",
       ),

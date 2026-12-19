@@ -115,3 +115,16 @@ test("a conversion that succeeds still names a summary-less issue table it left 
   expect(result.stdout).toContain("titleless-table x1");
   expect(result.stdout).toContain("源 L12 「## 遗留」的表有编号和状态列、没有摘要列");
 });
+
+test("a summary-less table is named only where a titled one would be read (code review I1)", async () => {
+  // A canonical index exists: a `| # | 状态 |` review table elsewhere is a citing table, not a missing issue table.
+  const path = file("# T\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | 未决 | P2 | 甲 |\n\n## 复核记录\n\n| # | 状态 |\n|---|---|\n| 1 | 通过 |\n\n" +
+    "## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n\n## 正文\n\n### Issue 1: 甲\n\n**验收判据**：x\n");
+  const result = await run(["adopt", path, "--dry-run"]);
+  expect(result.stdout + result.stderr).not.toContain("titleless-table");
+  // No rows at all: both reasons are given, neither hides the other.
+  const both = file("# T\n\n## 待处理\n\n| # | 状态 |\n|---|---|\n| 1 | 未决 |\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n\n## 笔记\n\n| # | 摘要 |\n|---|---|\n| 4 | 见上 |\n");
+  const error = (await run(["adopt", both, "--dry-run"])).stderr;
+  expect(error).toContain("no 摘要 column");
+  expect(error).toContain("「## 笔记」");
+});
