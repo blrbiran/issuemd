@@ -45,7 +45,7 @@
 - **顺带修（审阅发现）。** ① `possessiveMentions` 把 `#646e 的` 的 `e` 当成台账名，同行后续 `#N` 全被当外部引用豁免；现在所有格必须是完整单词（前一字符不是数字/`_`/`#`，超过 40 字回看窗口的长词不算名字），镜像到 round-71 oracle。② `archiveCloseNoteSpans` 只保留 owner 的整数，`22a` 的备注让裸 22「有行」；现在保留后缀（W282 仍标整数）。③ 「expunged 的号不报」从 `checkProseReferences` 挪进 `missingProseReferences`，一处维护。
 - **验证。** typecheck；合入后 main 全量 **3,678 过 / 5 跳过 / 0 失败**（分支中途一条技能行超长已修）；win32 模拟 **2,961 / 712 / 0**；黄金 **9,346/9,346**（2 例 × 2 平台有意改写：`#5a` 父号无行，W271 文案去掉 reserved 句；`audit` 逐例确认，cases/inputs 逐字节不变）；增长门禁对 `.dist-suffix-base` 全 PASS（close-dry 17,600 项约 3.1 s，不变）；三份真实台账 `check --json`：cafe、issuemd dogfood 逐字节相同，Orca 只少了唯一一条 W271（`#646e`）。两次独立审阅：规格（0 阻断 4 重要 5 次要，全部并入）、代码（0 阻断 3 次要，全部已修）。CI 结果见本节末「推送后 CI」。
 - **踩到的坑。** ① 技能文档单行不能超过 1,000 字符（`tests/archive/close-note-frame-editing.test.ts` 的 #224 守卫），长说明拆成子条目。② 改 `proseScan` 语义时要同步改 `tests/oracles/ledger-search-r71.ts`（两个契约测试按它比对快路径），并在 oracle 文件头记一笔。③ `golden.mjs verify` 约 80 秒；`npm test` 与 win32 模拟都写 `.dist-test`，不要并行跑。
-- **推送后 CI。** （推送后补记）
+- **推送后 CI。** run 50433896653 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。
 
 ### 交给测试者的意见（第六轮）
 
