@@ -107,3 +107,11 @@ test("an issue table without a summary column is named, with the column to add (
   expect(plain.code).toBe(3);
   expect(plain.stderr).toContain("no table with a '#' column");
 });
+
+test("a conversion that succeeds still names a summary-less issue table it left as text (#421, review I1)", async () => {
+  const path = file("# T\n\n## 问题列表\n\n" + table + "\n## 遗留\n\n| # | 状态 |\n|---|---|\n| 3 | 未决 |\n");
+  const result = await run(["adopt", path, "--dry-run"]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("titleless-table x1");
+  expect(result.stdout).toContain("源 L12 「## 遗留」的表有编号和状态列、没有摘要列");
+});
