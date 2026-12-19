@@ -73,10 +73,15 @@ words).
 Every issue's state comes from one row, its **deciding row**, chosen without
 any class information:
 
-- an issue with a copy in a 已关闭-type section: the first closed copy that
-  declares a status; if none declares one, the first other copy that does
+- an issue with a copy in a 已关闭-type section: the first closed copy whose
+  cell reads as a word (§1); if none does, the first other copy that does
   (the cafe shape: the index carries the status, 已关闭 the criteria);
-- any other issue: the first index copy that declares a status (as today).
+- any other issue: its first row whose cell reads as a word (as today);
+- no row reads as a word: the first row that declares anything (its cell is
+  a fallback: the default word, with the fallback decision).
+
+(Implementation refinement: a closed copy with an unreadable cell does not
+outrank a readable index word.)
 
 Only deciding rows coin words. A coined word is added to 状态口径 iff it is
 the final status of some issue (§3). Rows that do not decide never add a word:

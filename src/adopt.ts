@@ -158,7 +158,7 @@ type Block = {
 };
 
 /** Group consecutive `|`-lines into blocks and attach the enclosing group status. */
-function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>): Block[] {
+function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>, reads: (title: string) => boolean): Block[] {
   const out: Block[] = [];
   let block: { line: number; cells: string[][] } | undefined;
   const finish = () => {
@@ -182,7 +182,7 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
       // Named headers too (#54 review): a `| # | 摘要 |` table under
       // `## 复核记录` cites issues, and migrating it invents or overwrites rows.
       // check reports such tables as W225, so both agree.
-      if (!isTableSection(h2?.title ?? "")) {
+      if (!reads(h2?.title ?? "")) {
         block = undefined;
         return;
       }
@@ -214,6 +214,38 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
   });
   finish();
   return out;
+}
+
+/** H2s whose tables are never issue tables, whatever their header says. */
+const NEVER_TABLES = new Set(["正文", "附录", "状态口径", "怎么用"]);
+
+/**
+ * Which headings hold issue tables (first-run spec 2 §5). The keyword
+ * headings (`isTableSection`) always do. A first conversion — no canonical
+ * 索引 or 已关闭 yet — also reads every heading, or none (`""`: under the H1 or
+ * at the top), over a table whose header names an id column and a 状态
+ * column, outside 正文/附录/状态口径/怎么用 and issue bodies: a hand-made table
+ * is found wherever it sits, while a citing `| # | 摘要 |` table (#54) is not.
+ * Decided once on the source; titles compare without （N） counts, so the
+ * count stripping that follows does not change the answer. `byHeader` names
+ * the headings only the header made readable, for the report.
+ */
+function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: StatusDeclaration): { reads: (title: string) => boolean; byHeader: Map<string, string> } {
+  const byHeader = new Map<string, string>();
+  const h2s = source.sections.filter((section) => section.level === 2);
+  if (!h2s.some((section) => isCanonical(section, "索引") || isCanonical(section, "已关闭"))) {
+    const hasH1 = source.sections.some((section) => section.level === 1);
+    for (const block of pipeBlocks(source.lines, source.sections, statuses, new Set(), () => true)) {
+      if (!block.header || block.mapping.status == null || isTableSection(block.section)) continue;
+      const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
+      if (h2 && NEVER_TABLES.has(canonicalName(h2.title))) continue;
+      const inBody = source.sections.some((section) => section.level >= 3 && section.line_start < block.line &&
+        section.line_start > (h2?.line_start ?? 0) && /^Issue\s+\S+?\s*[:：]/.test(section.title));
+      if (inBody) continue;
+      byHeader.set(stripCountSuffixes(block.section), h2 ? `「## ${h2.title}」` : hasH1 ? "H1 下" : "文件开头");
+    }
+  }
+  return { reads: (title) => isTableSection(title) || byHeader.has(stripCountSuffixes(title)), byHeader };
 }
 
 /** A table row whose first cell looks like an id but is not one (`9–7`). */
@@ -726,8 +758,9 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     throw Object.assign(new Error(`refusing to convert: ${block} at source L${hiddenAt! + 1} hides ${namedHeadings(original, hiddenHeads)} from rendering; ` +
       "quote examples in a code fence or close the block before them, then retry"), { code: "lost-content" });
   }
+  const tables = issueTableHeadings(sourceLedger, statuses);
   const legacyGroups = new Set(sourceLedger.sections.filter(({ level, parent, title }) =>
-    level === 3 && parent?.level === 2 && isTableSection(parent.title) && statuses.classOf.has(title))
+    level === 3 && parent?.level === 2 && tables.reads(parent.title) && statuses.classOf.has(title))
     .map(({ line_start }) => line_start));
   const protectedArchiveLines = new Set<number>();
   const statusScope = statuses.section;
@@ -796,7 +829,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
 
   // ---- rows ----------------------------------------------------------
-  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic);
+  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic, tables.reads);
   const badIds: BadIdRow[] = [];
   const plainRows: number[] = [];
   const rows = rowsOf(blocks, statuses, badIds, plainRows);
@@ -818,20 +851,29 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // too; a mixed file — canonical skeleton plus a legacy `## 待处理` table
   // (dogfood #52) — otherwise had both empty headers copied into 附录.
   for (const block of blocks) {
-    if (consumedBlocks.includes(block) || !isTableSection(block.section)) continue;
+    if (consumedBlocks.includes(block) || !tables.reads(block.section)) continue;
     if (block.cells.every((cells) => isSeparator(cells) || isHeader(cells))) {
       for (let at = 0; at < block.length; at++) layoutLines.add(block.line + at);
     }
   }
   if (rows.length === 0) {
+    // Name the tables that have an id column but were not read, and why.
+    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, () => true)
+      .filter((block) => !NEVER_TABLES.has(canonicalName(block.section)))
+      .map((block) => `${block.section ? `「## ${block.section}」` : "H1 下"}（L${sourceLineOf(block.line)}）`);
     throw Object.assign(
       new Error(
-        "no issue rows to migrate (no table with a '#' column and issue ids); file left unchanged. " +
+        (seen.length > 0
+          ? `no issue rows to migrate: the tables with an id column under ${seen.join("、")} are not read as issue tables; ` +
+            "give the issue table a 状态 column, or move it under a heading such as ## 索引; file left unchanged. "
+          : "no issue rows to migrate (no table with a '#' column and issue ids); file left unchanged. ") +
           "For a notes-only file, start a ledger beside it with issuemd new NEWFILE --title \"…\" --create and keep the notes as prose",
       ),
       { code: "no-rows" },
     );
   }
+  const viaHeader = [...new Set(rows.map((row) => tables.byHeader.get(stripCountSuffixes(row.section))).filter((name) => name != null))];
+  if (viaHeader.length > 0) changes.push(`按表头识别为 issue 表：${viaHeader.join("、")}`);
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
     const group = groups.get(row.idText) ?? [];
@@ -1281,7 +1323,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const excludedSections = sections.filter(
     (section) => section.level === 2 &&
       (knownSection(section) ||
-        (isTableSection(section.title) && rowSections.has(section.title))),
+        (tables.reads(section.title) && rowSections.has(section.title))),
   );
   const excluded = (line: number) =>
     excludedSections.some((section) => line >= section.line_start && line <= section.line_end);
@@ -1290,7 +1332,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     if (section.level !== 1 && section.level !== 2) continue;
     if (section.line_start === h1?.line_start) continue; // the H1 is regenerated
     if (section.level === 2 && knownSection(section)) continue;
-    if (section.level === 2 && isTableSection(section.title) && rowSections.has(section.title)) continue;
+    if (section.level === 2 && tables.reads(section.title) && rowSections.has(section.title)) continue;
     const heading = lines[section.line_start - 1]!;
     // An H2 copied under `## 附录` keeps its level (so a table inside it is
     // still seen by W225 and its ids stay reserved); say so rather than
@@ -1324,7 +1366,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const tableSections = sections.filter(
     (section) => section.level === 2 &&
       (isCanonical(section, "索引") || isCanonical(section, "已关闭") ||
-        (isTableSection(section.title) && rowSections.has(section.title))),
+        (tables.reads(section.title) && rowSections.has(section.title))),
   );
   // An `### Issue N:` block inside a table section is an issue body, not
   // prose: the body logic already puts it in 正文, an archive or the orphan
@@ -1367,7 +1409,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const firstTop = sections.find((section) => section.level <= 2);
   const preambleEnd = firstTop ? firstTop.line_start - 1 : lines.length;
   const leadingLimits = new Set(limitsRecords({ lines, sections }).filter(({ line }) => line <= preambleEnd).map(({ line }) => line));
-  const preamble = trimBlank(lines.slice(0, preambleEnd).filter((_, at) => !topBodyLines.has(at + 1) && !leadingLimits.has(at + 1)))
+  const preamble = trimBlank(lines.slice(0, preambleEnd).filter((_, at) => !topBodyLines.has(at + 1) && !leadingLimits.has(at + 1) && !consumedBlockLines.has(at + 1)))
     .filter((line) => !/^>\s*(?:唯一台账|读法：)/.test(line));
   if (preamble.length > 0) {
     // Escaped like every other kept text: a heading left here (a range
@@ -1488,7 +1530,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const afterH1 = h1 ? sections.find((section) => section.line_start > h1.line_start && section.level <= 2) : undefined;
   const headerOwn = h1
     ? trimBlank(lines.slice(h1.line_start, (afterH1?.line_start ?? lines.length + 1) - 1)
-      .filter((_, at) => !movedBodyLines.has(h1.line_start + 1 + at) && !topBodyLines.has(h1.line_start + 1 + at)))
+      // An issue table read under the H1 (first-run spec 2 §5) became rows.
+      .filter((_, at) => !movedBodyLines.has(h1.line_start + 1 + at) && !topBodyLines.has(h1.line_start + 1 + at) && !consumedBlockLines.has(h1.line_start + 1 + at)))
     : [];
   const header = headerOwn.length > 0
     ? neutralizePreserved(headerOwn)

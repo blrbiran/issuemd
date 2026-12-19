@@ -89,8 +89,11 @@ notes** before you upgrade scripts or agents.
 - Every write accepts `--json` and returns a one-line receipt envelope.
 - Starting a ledger: `new FILE --title T --create` lays out the packaged
   `TEMPLATE.md` and files the first issue; an existing empty file needs no
-  flag. A missing file without `--create` is refused, and the refusal prints
-  the same command with `--create` (0.1.0 printed a template copy command).
+  flag; `new FILE --from-manifest M --create` starts one with a batch. A
+  missing file without `--create` is refused; the refusal prints the same
+  command with `--create` where that can work, and otherwise names what
+  blocks it (a missing directory, an archive or lock name, an existing
+  archive). 0.1.0 printed a template copy command.
 - `adopt --status-class NAME=open|closed` sets the class of a status word the
   conversion adds (see Ledger compatibility).
 
@@ -117,9 +120,22 @@ IDs, limits, archive pointers and review stamps. Do not edit them by hand. A
 version.
 
 `adopt` keeps a ledger's own status words. A word in the status column that
-the vocabulary lacks (`待处理`, `进行中`, `已完成`) stays on its row and is added
-to `## 状态口径`, closed when every issue using it is in a closed table (or it
-is a starter word such as `Fixed`), otherwise open; `--status-class`
-overrides the guess. 0.1.0 rewrote such words to `未决` / `未分类`, which
-reopened finished issues. Leftover table columns now go under
-`**原表格列**`; only criteria go under `**原表格判据**`.
+the vocabulary lacks (`待处理`, `进行中`, `已上线`) stays on its row and is
+added to `## 状态口径`. Its class comes from `--status-class`, a starter
+word (`Fixed`), a short list of common words (`已完成`/`done` closed,
+`进行中`/`todo` open), or else the tables: closed when every issue it decides
+has a closed copy, otherwise open. One row decides each issue's status: a
+copy in a closed table outranks the index, so an issue already in 已关闭 is
+not reopened by a stale index row (only a known open word written in its
+closed copy reopens it, with a decision). Letter case and emphasis are
+neutral; any other rewrite keeps the cell as `原状态：…`. A guessed class
+comes with its correction: `--status-class` before the write; after it, the
+状态口径 row plus `close … --no-criteria` (close now repairs its own
+issue's misplaced row) or `reopen`. 0.1.0 rewrote such words to `未决` /
+`未分类`, which reopened finished issues. Leftover table columns now go
+under `**原表格列**`; only criteria go under `**原表格判据**`.
+
+A first conversion reads a table with an id column and a `状态` column under
+any heading (`## 问题列表`, `## Bugs`, under the H1, or none), not only
+under `## 待处理`-style headings; files that already have a canonical index
+keep the heading rule.

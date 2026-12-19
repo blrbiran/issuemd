@@ -191,7 +191,7 @@ These short entries cover codes with no separate section above; the message on s
 <a id="e109"></a>
 - `E109` (exit 3) — an issue id or a count is not `\d+[a-z]?` or exceeds the integer range. Fix the heading or table cell.
 <a id="e112"></a>
-- `E112` (exit 3) can report a missing or invalid `状态口径` declaration or a status in the wrong issue table. Restore a valid declaration from a trusted revision if it contains project statuses. Use `TEMPLATE.md` as the reference for the eleven built-ins.
+- `E112` (exit 3) can report a missing or invalid `状态口径` declaration or a status in the wrong issue table. Restore a valid declaration from a trusted revision if it contains project statuses. Use `TEMPLATE.md` as the reference for the eleven built-ins. A closed status in the index (for example after changing a word's class in `## 状态口径`) is fixed by closing the issue: `issuemd close FILE ID --status WORD --no-criteria --dry-run` (close may clear that issue's own E112); an open status in 已关闭 by `issuemd reopen FILE ID --status WORD`.
 <a id="e123"></a>
 - `E123` (exit 3) — an `Issue` heading sits outside `## 正文`. Move it in or rename the heading.
 <a id="e131"></a>
