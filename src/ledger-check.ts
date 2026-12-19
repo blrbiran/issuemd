@@ -30,7 +30,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, hasMovedSuffix, movedSuffixOf, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaReplacementPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaAddPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { bodyView, plainBodyFences, scanFences } from "./scan.js";
@@ -339,7 +339,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
         warnings.push({
           code: "W261", line: hint?.line ?? line, id,
           message: `Open issue has no non-empty **${label}**; \`close --criteria-from-body\` will refuse it` +
-            (hint ? `. ${hint.message}` : `. Write the criteria in a file, then preview with ${criteriaReplacementPreview(file, id)}`),
+            (hint ? `. ${hint.message}` : `. Preview adding them with ${criteriaAddPreview(file, id)}`),
         });
       } else if (ids.open.has(span)) {
         const uncovered = criteriaSupplements(occurrences);

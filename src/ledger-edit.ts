@@ -1140,6 +1140,10 @@ export function closingHistoryItems(block: LabelBlock): string[] {
     : criteriaItemsFromBlock(block.lines).map(normalizedCriteriaAtom).filter(Boolean);
 }
 
+/** W261's next step (round 10 §3): one line inline; a list through a file. */
+export const criteriaAddPreview = (file: string, id: string) =>
+  `issuemd criteria ${LEDGER} ${id} --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item'${file === "-" ? "; FILE is the ledger path" : ""})`;
+
 export const criteriaReplacementPreview = (file: string, id: string, closed = false) =>
   `issuemd criteria ${LEDGER} ${id} --criteria-file PATH --dry-run (${closed ? "a closed issue keeps one table cell: list items join with ；" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
 

@@ -32,3 +32,13 @@ export function envAllowsArchiveIndex(env: NodeJS.ProcessEnv = process.env): boo
 export function archiveIndexEnabled(lines: readonly string[], env: NodeJS.ProcessEnv = process.env): boolean {
   return envAllowsArchiveIndex(env) && ledgerAllowsArchiveIndex(lines);
 }
+/**
+ * Round 10 §2.3: below this size a full archive scan (about 10 ms/MB, round
+ * 88 measurement) costs less than starting the process, so an index is only
+ * clutter. `ISSUEMD_ARCHIVE_INDEX_MIN_BYTES` overrides it (tests use 0).
+ */
+export const ARCHIVE_INDEX_MIN_BYTES = 1024 * 1024;
+export function archiveIndexMinBytes(env: NodeJS.ProcessEnv = process.env): number {
+  const value = env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES;
+  return value !== undefined && /^\d+$/.test(value) ? Number(value) : ARCHIVE_INDEX_MIN_BYTES;
+}

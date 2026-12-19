@@ -8,7 +8,7 @@ const MAX_ITEMS = 1_000;
 const MAX_BODY_BYTES = 32 * MIB;
 
 type FileInput = { spelling: string; captured: Captured };
-export type NewManifestItem = { title: string; status?: string; priority?: string; body?: FileInput };
+export type NewManifestItem = { title: string; status?: string; priority?: string; body?: FileInput; criteria?: string | string[] };
 export type NewManifest = { items: NewManifestItem[]; inputs: FileInput[]; identity: readonly unknown[];
   recheck(exact: boolean): string | undefined; };
 
@@ -30,11 +30,14 @@ export function captureNewManifest(spelling: string): NewManifest {
   let remaining = MAX_BODY_BYTES;
   const items = document.items.map((item: unknown, index): NewManifestItem => {
     const fail = (problem: string): never => { throw new ManifestError(`item ${index + 1}: ${problem}`); };
+    const criteriaShape = (value: unknown) => typeof value === "string" || (Array.isArray(value) && value.every((entry) => typeof entry === "string"));
     if (!record(item) || typeof item.title !== "string" || Object.keys(item).some((name) =>
-      name !== "title" && (!['file', 'status', 'priority'].includes(name) || typeof item[name] !== "string"))) {
-      return fail("expected a title and optional file, status and priority strings");
+      name !== "title" && (name === "criteria" ? !criteriaShape(item[name]) : !['file', 'status', 'priority'].includes(name) || typeof item[name] !== "string"))) {
+      return fail("expected a title and optional file, status, priority and criteria (a string or an array of strings)");
     }
     const { title, file, status, priority } = item;
+    const criteria = item.criteria as string | string[] | undefined;
+    if (criteria !== undefined && file !== undefined) return fail("criteria cannot be combined with file; write the criteria in the body file");
     let body: FileInput | undefined;
     if (typeof file === "string") {
       if (!file || file === "-") return fail("use a replayable body file, not stdin");
@@ -53,7 +56,7 @@ export function captureNewManifest(spelling: string): NewManifest {
       inputs.push(body);
       remaining -= body.captured.bytes.length;
     }
-    return { title, ...(typeof status === "string" ? { status } : {}), ...(typeof priority === "string" ? { priority } : {}), ...(body ? { body } : {}) };
+    return { title, ...(typeof status === "string" ? { status } : {}), ...(typeof priority === "string" ? { priority } : {}), ...(body ? { body } : {}), ...(criteria !== undefined ? { criteria } : {}) };
   });
   const identity = inputs.map(({ captured }) => [captured.path, captured.parentIdentity, key(captured), sha256Hex(captured.bytes)]);
   return { inputs, items, identity, recheck: (exact) => changedNewInput(inputs, exact) };

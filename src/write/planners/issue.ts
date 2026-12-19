@@ -14,7 +14,7 @@ import { ledgerVocabulary } from "../../vocabulary.js";
 import { statusCategory, expungedRefusal, isExpunged } from "../../cli-shared.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import { type LineEdit, renameEdits } from "../../edit-plan.js";
-import { replaceCell, bodyInsertAt, bodySkeleton, formatRow, insertBlock, insertLines, removeLines, tableRange, extractCriteria } from "../../ledger-edit.js";
+import { replaceCell, bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, insertLines, removeLines, tableRange, extractCriteria } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { createParseIndex } from "../../parse-index.js";
 import { perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
@@ -164,9 +164,11 @@ type NewInput = {
   bodyFile: string | undefined;
   allowDuplicateTitle: boolean;
   allowEmptyBody: boolean;
+  /** `--criteria`/`--criteria-file` lines, already checked (round 10 §3). */
+  criteria?: string[];
 };
 
-export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody }) => {
+export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody, criteria }) => {
   const { file, dryRun } = snap;
   const { loaded, ledger } = snap.source;
 
@@ -328,7 +330,14 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     stampCounts = reconciled;
     body = [`### Issue ${idText}: ${title}`, "", ...reconciled.lines, ""];
   } else {
-    body = bodySkeleton(idText, title, "", bodyVocabulary(ledger.statuses));
+    const words = bodyVocabulary(ledger.statuses);
+    body = bodySkeleton(idText, title, "", words);
+    if (criteria) {
+      // The same writer `criteria` uses, so the block reads back the same.
+      const edited = editOpenCriteria(body, criteria, 0, words);
+      if ("error" in edited) return err(`issuemd new: --criteria ${edited.error}\n`, 2);
+      body = edited.body;
+    }
   }
 
   const index = tableRange(ledger, "open");

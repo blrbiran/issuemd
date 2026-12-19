@@ -1,4 +1,5 @@
 import { allocationCitations } from "../../allocation-citations.js";
+import { manifestCriteriaLines } from "../../criteria-lines.js";
 import { ZH_VOCABULARY } from "../../vocabulary.js";
 import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
 import { resolveBodyEvidence } from "../../archived-body-claims.js";
@@ -13,7 +14,7 @@ import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocati
 import { IdSet, idText, parseId } from "../../issue-id.js";
 import { allocatedMax, bodyBlocks, expungedIds, highWaterRecords, htmlBlockLines, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
-import { bodyInsertAt, bodySkeleton, bodyVisibility, fencedLines, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
+import { bodyInsertAt, bodySkeleton, editOpenCriteria, bodyVisibility, fencedLines, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
 import { archiveReservationFactsOf, proseReferences, reservesProseAt, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
 import type { NewManifest } from "../../new-manifest.js";
 import { reconcileStamps } from "../../round-stamps.js";
@@ -165,6 +166,13 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     const id = String(max);
     const parsedId = parseId(id)!;
     let body = bodySkeleton(id, title, "", words);
+    if (item.criteria !== undefined) {
+      const lines = manifestCriteriaLines(item.criteria);
+      if ("problem" in lines) return fail(lines.problem);
+      const edited = editOpenCriteria(body, lines.lines, 0, words);
+      if ("error" in edited) return fail(`criteria ${edited.error}`);
+      body = edited.body;
+    }
     if (item.body) {
       const normalized = inspectBodyInput(item.body.captured.bytes, false, "file");
       if ("problem" in normalized) return fail(normalized.problem === "empty"

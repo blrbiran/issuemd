@@ -2,6 +2,7 @@
  * `new`, `rename`, `status`/`priority`, `limits`, `reopen` and `split`: single-issue edits.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
+import { criteriaInput } from "./criteria-text-input.js";
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
 import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
@@ -99,10 +100,20 @@ function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   }
   const allowEmptyBody = !!v["allow-empty-body"];
   if (allowEmptyBody && v["body-file"] == null) return err("issuemd new: --allow-empty-body requires --body-file\n", 2);
-  const inputRefusal = checkPreviewInputs(context, file, "new", v, "body-file");
+  // Round 10 §3: criteria at creation, by the criteria verb's own rules; a
+  // body file owns its criteria.
+  const givesCriteria = v.criteria != null || v["criteria-file"] != null;
+  if (givesCriteria && v["body-file"] != null) {
+    return err(`issuemd new: --${v.criteria != null ? "criteria" : "criteria-file"} cannot be combined with --body-file; write the criteria in the body file\n`, 2);
+  }
+  if (v["body-file"] === "-" && v["criteria-file"] === "-") return err("issuemd new: only one input can be '-'\n", 2);
+  const inputRefusal = checkPreviewInputs(context, file, "new", v, "body-file", "criteria-file");
   if (inputRefusal) return inputRefusal;
+  const criteria = givesCriteria ? criteriaInput(context, v, "new") : undefined;
+  if (criteria && "code" in criteria) return criteria;
   return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNew, {
     title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody,
+    ...(criteria ? { criteria: criteria.lines } : {}),
   });
 }
 

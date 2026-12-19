@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
@@ -23,7 +23,7 @@ import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 import { reopenSkeletonBody, sameReopenPayload } from "./reopen-skeleton.js";
-import { LEDGER, shortenNote } from "./cli-text.js";
+import { LEDGER, shellWord, shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
 import type { WriteSnapshot } from "./write/snapshot.js";
 
@@ -398,11 +398,12 @@ export function planOpenClose(input: {
   } else {
     if (v["if-plan"]) return stalePlan();
     return err(
-      `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **${activeCriteriaLabel}** in the body). ` +
-        (bareText || (labelHint ? `L${labelHint.line}: ${labelHint.message}. ` : "")) +
-        `Pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty ` +
-        `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
-        `or --keep-body to keep it inline in ${appendixName} (the file grows; prune later when reopen is no longer needed))\n`,
+      `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **${activeCriteriaLabel}** in the body)` +
+        (bareText || labelHint ? `; ${(bareText || `L${labelHint!.line}: ${labelHint!.message}`).replace(/;\s*$/, "")}` : "") + "\n" +
+        // Round 10 §4: the usual exit first, as a command; the rest on one line.
+        `  record a conclusion: issuemd close ${LEDGER} ${idText} --status ${shellWord(ledger.statuses.defaults.fixed)} --criteria 'TEXT' --dry-run\n` +
+        `  or close without one: --no-criteria (the body is backed up to ${snap.archiveNameHint()} and reopen restores it; ` +
+        `--drop-body deletes it, --keep-body keeps it in ${appendixName})\n`,
       2,
     );
   }
@@ -437,7 +438,11 @@ export function planOpenClose(input: {
     const prose = proseOf(payload, promotes);
     const words = bodyVocabulary(ledger.statuses);
     const label = status === ledger.statuses.defaults.fixed ? words.criteria : vocabulary.closingReason;
-    if (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words)) {
+    // Round 10 §2.1 (review I6): the generated empty skeleton carries no
+    // information, whatever the cell says; reopen rebuilds it with the cell.
+    const generatedSkeleton = prose.lines === 0 && Object.values(VOCABULARIES).some((spelling) =>
+      sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, spelling, label, "", []), spelling));
+    if (!generatedSkeleton && (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words))) {
       if (!snap.archive().writesSupported()) {
         const problem = keptBodyRefusal();
         if (problem) return problem;
@@ -574,8 +579,13 @@ export function planOpenClose(input: {
   // the row, keyed by a fingerprint of the cell, so reopen/read can restore
   // them and a later criteria correction invalidates the record. A single
   // item is recorded too: `1. 甲；2. 乙` reads as two items to the fallback,
-  // and the body is gone by then (independent review of #169).
-  if (criteriaItems && criteriaItems.length > 0) {
+  // and the body is gone by then (independent review of #169). Round 10 §2.2
+  // (review B2): a single plain item the cell already reads back exactly, with
+  // no authority to carry, needs no record — one rule, the reader's own.
+  const recordCell = bodyItems ? criteria : criteria.trim();
+  const fromCell = criteriaItems?.length === 1 && !explicitOverride ? criteriaItemsFromCell(recordCell) : undefined;
+  const cellStandsAlone = fromCell !== undefined && !fromCell.joined && fromCell.items.length === 1 && fromCell.items[0] === criteriaItems![0];
+  if (criteriaItems && criteriaItems.length > 0 && !cellStandsAlone) {
     const records = inventoryCriteriaItemsRecords(ledger);
     if (records.problems.some((problem) => !problem.id || problem.id === idText)) {
       return err("issuemd close: criteria items history is ambiguous for this ID; repair it first\n", 3);
@@ -589,7 +599,7 @@ export function planOpenClose(input: {
     // of #169).
     const problem = criteriaItemsRecordProblem(criteriaItems);
     if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, bodyItems ? criteria : criteria.trim(), criteriaItems, explicitOverride, vocabulary);
+    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, recordCell, criteriaItems, explicitOverride, vocabulary);
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);

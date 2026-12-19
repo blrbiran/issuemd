@@ -15,14 +15,15 @@ import { bothSpellings, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./v
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, realpathSync, unlinkSync, writeSync, type BigIntStats, type Stats,
+  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, realpathSync, rmSync, unlinkSync, writeSync, type BigIntStats, type Stats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { digestFile, matchesFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
 import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCursor, type ArchiveLine } from "./archive-file-lines.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow } from "./io.js";
 import { writeIndexFromManifest, type ManifestFacts } from "./archive-index-bridge.js";
-import { envAllowsArchiveIndex } from "./archive-index-config.js";
+import { archiveIndexMinBytes, envAllowsArchiveIndex } from "./archive-index-config.js";
+import { indexPath } from "./archive-index.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
 import { LEDGER, pathArgument } from "./cli-text.js";
@@ -1781,7 +1782,9 @@ export function publishFrames(
     if (!hasAppend && inputsCurrent && !inputsCurrent()) return changed;
     try {
       const stat = lstatSync(prepared.path);
-      writeIndexFromManifest(prepared.path, { name: prepared.name, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs }, parsed as ManifestFacts & typeof parsed, offsets);
+      // A small archive gets no index; one left from when it was larger goes.
+      if (stat.size < archiveIndexMinBytes()) rmSync(indexPath(prepared.path), { force: true });
+      else writeIndexFromManifest(prepared.path, { name: prepared.name, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs }, parsed as ManifestFacts & typeof parsed, offsets);
     } catch { /* best effort */ }
   }
   return {

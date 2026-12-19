@@ -35,9 +35,9 @@ export const COMMANDS = {
   },
   read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]\n" +
     "                or: issuemd read FILE --retired-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "retired-section", "json"] },
-  new: { mode: "write", usage: `issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] ${LEDGER_PREVIEW} [--json]\n` +
+  new: { mode: "write", usage: `issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--criteria TEXT | --criteria-file PATH|- | --body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] ${LEDGER_PREVIEW} [--json]\n` +
     "                or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]",
-  options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "create", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
+  options: ["title", "id", "status", "priority", "criteria", "criteria-file", "body-file", "allow-empty-body", "allow-duplicate-title", "create", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
   close: { mode: "write", tagId: true, usage: `issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] ${CLOSE_PREVIEW} [--json]\n` +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]\n" +
@@ -219,11 +219,11 @@ const OPTION_HELP: Record<string, string> = {
     "                            preview with --dry-run, apply with --if-unchanged",
   drop: "--drop                    section: delete a custom H2 section, or with \"### TITLE\" one H3 subsection inside ## 附录\n" +
     "                            (not frames issuemd manages); preview with --dry-run, apply with --if-unchanged",
-  criteria: "--criteria <TEXT>         criteria/narrow/close: one Markdown line, no newline\n" +
+  criteria: "--criteria <TEXT>         new/criteria/narrow/close: one Markdown line, no newline\n" +
     "                            use --criteria-file when the criteria are a list (one item per line)\n" +
     "                            close: table-cell text; on an open id, requires --status; a prose body is backed up to <stem>.archive.md unless --keep-body/--drop-body\n" +
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
-  "criteria-file": "--criteria-file <path|->  criteria/narrow: one line or a Markdown list (`1. item` or `- item`)\n" +
+  "criteria-file": "--criteria-file <path|->  new/criteria/narrow: one line or a Markdown list (`1. item` or `- item`)\n" +
     "                            close: one criteria line. Use '-' for only one input per invocation.",
   "add-item": "--add-item <TEXT>          criteria: append one item; a pasted list marker is removed, the target list chooses its own",
   "set-item": "--set-item <N>             criteria: replace one item identified by the 1-based criteriaItems order",

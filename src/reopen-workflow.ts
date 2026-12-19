@@ -1,4 +1,4 @@
-import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, EN_VOCABULARY, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
@@ -79,11 +79,21 @@ function inlineCodeCommitHashes(text: string): string {
  * wrote it), the last one is updated in place instead of adding a second
  * (round 41 I3).
  */
-function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string, vocabulary: Vocabulary): string[] {
-  const historyLine = `**${vocabulary.criteriaAtClose}**${vocabulary.colon}${vocabulary.colon === ":" ? " " : ""}${criterionEvidence}`;
+function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string, vocabulary: Vocabulary, fixed: boolean): string[] {
   const restored = [...payload];
   const archivedCriteria = extractCriteria(restored);
   if (criteria === "" || archivedCriteria === criteria) return restored;
+  // Round 10 §2.4: a fixed close's criteria fill an empty criteria block in
+  // place (promotion below), so there is no history to keep.
+  if (fixed && (archivedCriteria === undefined || archivedCriteria.trim() === "")) return restored;
+  if (!fixed) {
+    // A non-fixed close's cell is a closing reason, restored under its own
+    // label (review M2), once.
+    const reason = labelBlocksIn(restored).filter(({ label }) => label === vocabulary.closingReason).at(-1);
+    if (reason && [reason.inline, ...reason.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
+    return appendLabelLine(restored, labelLine(vocabulary, vocabulary.closingReason, criterionEvidence));
+  }
+  const historyLine = labelLine(vocabulary, vocabulary.criteriaAtClose, criterionEvidence);
   const history = labelBlocksIn(restored).filter(({ label }) => isCriteriaAtCloseLabel(label)).at(-1);
   if (history) {
     if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
@@ -97,12 +107,18 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
       }
     }
   }
-  // Insert before the payload's trailing blank lines, so the line keeps one
-  // blank before it and the next heading keeps its separator (a push after
-  // the trailing blank left a double blank above and none below).
+  return appendLabelLine(restored, historyLine);
+}
+
+/**
+ * Insert before the payload's trailing blank lines, so the line keeps one
+ * blank before it and the next heading keeps its separator (a push after the
+ * trailing blank left a double blank above and none below).
+ */
+function appendLabelLine(restored: string[], line: string): string[] {
   let end = restored.length;
   while (end > 0 && restored[end - 1]!.trim() === "") end--;
-  restored.splice(end, 0, "", historyLine);
+  restored.splice(end, 0, "", line);
   return restored;
 }
 
@@ -173,6 +189,18 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
   const first = blocks[0];
   if (!first || items.length === 0) return undefined;
   const lines = [...restored];
+  const name = blocks.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? words.criteria;
+  const spelling = name === EN_VOCABULARY.criteria ? EN_VOCABULARY : name === ZH_VOCABULARY.criteria ? ZH_VOCABULARY : words;
+  // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
+  // read the same before and after reopen, or the next close drifts the cell.
+  const canonical = items.length > 1
+    ? [labelLine(spelling, name), ...items.map((item, index) => `${index + 1}. ${item}`)]
+    : [labelLine(spelling, name, items[0]!)];
+  // Round 10 §2.4: one empty criteria block holds no history; fill it in place.
+  if (blocks.length === 1 && first.inline.trim() === "" && first.lines.slice(1).every((line) => line.trim() === "")) {
+    spliceLines(lines, first.line - 1, 1, canonical);
+    return criteriaItemsFromOccurrences(criteriaOccurrences(lines))?.join("\n") === items.join("\n") ? lines : undefined;
+  }
   const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, (name, colon) =>
     `**${words.reopenHistory}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);
   if (renamed === undefined) return undefined;
@@ -189,13 +217,6 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
     // Leave one blank where the block was, not two.
     if (at > 0 && lines[at - 1]!.trim() === "" && (at >= lines.length || lines[at]!.trim() === "")) lines.splice(at - 1, 1);
   }
-  // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
-  // read the same before and after reopen, or the next close drifts the cell.
-  const name = blocks.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? words.criteria;
-  const label = `**${name}**${name === "Acceptance criteria" ? ":" : "："}`;
-  const canonical = items.length > 1
-    ? [label, ...items.map((item, index) => `${index + 1}. ${item}`)]
-    : [`${label}${items[0]!}`];
   spliceLines(lines, first.line - 1, first.lines.length, [...canonical, "", ...history]);
   // Post-condition: the parser must see one criteria block with these items.
   const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
@@ -261,6 +282,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const archiveIndex = archiveInventory(ledger);
   const appendices = archiveIndex.appendices;
   const vocabulary = ledgerVocabulary(ledger.lines);
+  const fixed = found.row.status === ledger.statuses.defaults.fixed;
   const ambiguity = duplicateAppendixProblem(appendices, vocabulary);
   if (ambiguity) return refuse(`issuemd reopen: ${ambiguity}\n`, 2);
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
@@ -357,12 +379,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
         criteriaViewText(current) === closedCell &&
         JSON.stringify(criteriaItemsFromOccurrences(current)) === JSON.stringify(criteriaSource.record);
     }
-    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence, vocabulary);
+    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence, vocabulary, fixed);
     const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
     archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
   } else if (framePayload) {
     provePayload = true;
-    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence, vocabulary);
+    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence, vocabulary, fixed);
   }
 
   // Reclaim only the exact generated section, and only if every remaining
