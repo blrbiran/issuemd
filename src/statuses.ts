@@ -57,6 +57,24 @@ export function starterWord(name: string): StatusEntry | undefined {
   return undefined;
 }
 
+/**
+ * Common status words outside both starter vocabularies, by class (first-run
+ * spec 2 §3). adopt uses them only to guess the class of a word a ledger
+ * already uses; the ledger keeps its own spelling. Whole words, any case:
+ * `未完成` is not `完成`. Every entry is a permanent guess, so the list stays short.
+ */
+const COMMON_WORDS = new Map<string, StatusClass>([
+  ...["已完成", "完成", "已解决", "已关闭", "关闭", "已取消", "取消", "作废", "不修", "重复",
+    "done", "closed", "resolved", "completed", "complete", "cancelled", "canceled", "duplicate", "wontfix", "invalid", "rejected"]
+    .map((name) => [name, "closed"] as const),
+  ...["进行中", "处理中", "开发中", "待处理", "待办", "新建", "待验证",
+    "todo", "doing", "pending", "blocked", "new", "in progress", "wip"]
+    .map((name) => [name, "open"] as const),
+]);
+
+/** The class a common word suggests, or undefined (whole word, any letter case). */
+export const commonWordClass = (name: string): StatusClass | undefined => COMMON_WORDS.get(name.toLowerCase());
+
 /** The same declaration with `added` words appended (adopt keeps a ledger's own words, first-run spec §1). */
 export function withAddedStatuses<S extends StatusDeclaration>(statuses: S, added: readonly StatusEntry[]): S {
   if (added.length === 0) return statuses;

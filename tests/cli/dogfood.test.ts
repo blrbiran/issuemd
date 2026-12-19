@@ -1086,12 +1086,23 @@ describe("probe: adopt keeps every row's summary visible", () => {
     `# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n${rows}\n## 已关闭\n\n| # | 状态 | 摘要 | 判据 |\n|---|---|---|---|\n${closed}`;
 
   test("an issue that stays open keeps the index summary; the closed copy's is reported", async () => {
+    // A closed copy with a closed word decides (first-run spec 2 §3), so the
+    // issue that stays open is one whose closed copy declares an open word.
+    const path = file(legacy("| 11 | 未决 | 开放表的摘要 |\n", "| 11 | 观察 | 关闭表的摘要 | 已在 v2 修复 |\n"));
+    const result = await run(["adopt", path]);
+    expect(result.code).toBe(0);
+    expect(text(path)).toContain("| 11 | 观察 |  | 开放表的摘要 |");
+    expect(text(path)).toContain("### Issue 11: 开放表的摘要");
+    expect(result.stdout).toContain("关闭表的摘要");
+  });
+
+  test("an issue with a closed copy stays closed; the index word is kept as a note (first-run spec 2 §3)", async () => {
     const path = file(legacy("| 11 | 未决 | 开放表的摘要 |\n", "| 11 | 已修 | 关闭表的摘要 | 已在 v2 修复 |\n"));
     const result = await run(["adopt", path]);
     expect(result.code).toBe(0);
-    expect(text(path)).toContain("| 11 | 未决 |  | 开放表的摘要 |");
-    expect(text(path)).toContain("### Issue 11: 开放表的摘要");
-    expect(result.stdout).toContain("关闭表的摘要");
+    expect(text(path)).toContain("| 11 | 已修 |  | 关闭表的摘要 | 已在 v2 修复；原状态：未决 |");
+    expect(result.stdout).toContain("开放表的摘要");
+    expect(result.stdout).toContain("两处状态矛盾（未决 / 已修）");
   });
 
   test("two rows in one table: the dropped summary is named, not called 多张表", async () => {

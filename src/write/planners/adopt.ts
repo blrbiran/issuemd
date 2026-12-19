@@ -14,7 +14,7 @@ import { validateSerializedArchive, parseLedger, type Diagnostic } from "../../l
 import { checkParsedLedger } from "../../ledger-check.js";
 import { inventoryExpungeTo } from "../../expunge-to.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
-import { adopt, type Decision, type StatusClasses } from "../../adopt.js";
+import { adopt, reclassHint, type Decision, type StatusClasses } from "../../adopt.js";
 import type { Planner } from "../types.js";
 
 type AdoptInput = { report?: string; statusClasses?: StatusClasses };
@@ -162,7 +162,7 @@ function renderAdoptReport(file: string, changes: string[], decisions: Decision[
         const where = decision.line > 0
           ? `L${decision.line}`
           : decision.sourceLine != null ? `源 L${decision.sourceLine}` : "L?";
-        out.push(`    ${where}${id} ${decision.message}${pair}`);
+        out.push(`    ${where}${id} ${decision.message}${decision.reclass ? reclassHint(file, decision.reclass, dryRun) : ""}${pair}`);
       }
     }
   };

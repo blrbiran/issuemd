@@ -25,9 +25,9 @@ import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHidd
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
-import { shellQuote } from "./cli-text.js";
+import { ledgerArgument, shellQuote } from "./cli-text.js";
 import {
-  DEFAULT_STATUSES, STATUS_END, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
+  DEFAULT_STATUSES, STATUS_END, commonWordClass, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
   type StatusClass, type StatusDeclaration, type StatusEntry,
 } from "./statuses.js";
 
@@ -70,6 +70,8 @@ export type Decision = {
   anchor?: string;
   table?: string;
   body?: string;
+  /** A guessed class (added-status): the way to the other class, rendered by mode (spec 2 §4). */
+  reclass?: { name: string; to: StatusClass; ids: string[] };
 };
 
 type AdoptResult = {
@@ -96,12 +98,12 @@ type Row = {
    * Kept apart so it is never mistaken for an open issue's 验收判据.
    */
   extras: string;
-  /** The status cell as written, when formatting had to be stripped to read it. */
-  rawStatus?: string;
-  /** `原状态：…`: the cell as written, kept in the output when it says more than the word (first-run spec §1). */
+  /** The status cell as written (undefined when the status came from a group heading or a verdict column). */
+  cell?: string;
+  /** How the status reads (first-run spec 2 §1); set by resolveStatuses. */
+  reading?: Reading;
+  /** `原状态：…`: the cell as written, kept when it does not read neutrally as the issue's final status (spec 2 §1). */
   statusNote?: string;
-  /** Why the declared cell could not be used as a status (the row falls back to the default word). */
-  fallback?: string;
   /** The status cell is from a header-named 状态 column, the only place a new word is coined from (spec §1). */
   namedStatus: boolean;
   /** Cells past the mapped columns (usually an unescaped `|`); joined into extras. */
@@ -278,6 +280,7 @@ function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[]
         firstId: ids[0]!,
         ids,
         status,
+        ...(declared ? { cell: declared } : {}),
         priority: (mapping.priority != null ? cells[mapping.priority] : "")?.trim() ?? "",
         summary: (cells[mapping.summary] ?? "").trim(),
         criteria,
@@ -303,121 +306,190 @@ function statusVerdict(criteria: string, statuses: StatusDeclaration): { word: s
 }
 
 /**
- * A status word in costume: Markdown emphasis (`**未决**`), a leading check
- * mark (`✅ 已修`), a trailing （note）, or a different letter case (`fixed`).
- * Only these neutral wrappers are removed: `❌ 已修`, `已修？`, `~~已修~~`
- * negate or doubt the word and keep their spelling. `keepRaw` is true when
- * more than emphasis was changed, so the original cell is written into the
- * ledger.
+ * How a declared status cell reads (first-run spec 2 §1): a word, and whether
+ * reading it lost anything. Markdown emphasis and letter case are costume and
+ * lose nothing; a leading check mark, a trailing （note） or a reason after the
+ * word (`延后：等 v2`) do. `❌ 已修`, `已修？`, `~~已修~~` negate or doubt the
+ * word and are never read as it. A cell that is no word gives the reason.
  */
-function statusCostume(raw: string, statuses: StatusDeclaration): { word: string; keepRaw: boolean } {
+type Reading = { word: string; lossy: boolean } | { fallback: string };
+
+function readCell(raw: string, named: boolean, statuses: StatusDeclaration): Reading {
+  if (statuses.classOf.has(raw)) return { word: raw, lossy: false };
+  const verdict = statusVerdict(raw, statuses);
+  if (verdict) return { word: verdict.word, lossy: true };
+  const known = (text: string) => (statuses.classOf.has(text) ? text
+    : statuses.names.find((name) => name.toLowerCase() === text.toLowerCase())) ?? starterWord(text)?.name;
   const emphasisFree = raw.replace(/\*\*|__|`/g, "").trim();
-  let word = emphasisFree.replace(/^(?:✅|✔️|✔|☑️|☑)\s*/u, "").trim();
-  const known = (text: string) => statuses.classOf.has(text) ? text
-    : statuses.names.find((name) => name.toLowerCase() === text.toLowerCase());
-  const base = /^([\s\S]*?)\s*[（(][^（）()]*[）)]$/.exec(word)?.[1]!.trim();
-  word = known(word) ?? (base ? known(base) ?? base : word);
-  return { word, keepRaw: word !== emphasisFree };
+  const unchecked = emphasisFree.replace(/^(?:✅|✔️|✔|☑️|☑)\s*/u, "").trim();
+  const base = /^([\s\S]*?)\s*[（(][^（）()]*[）)]$/.exec(unchecked)?.[1]!.trim();
+  const neutral = known(emphasisFree);
+  const word = neutral ?? known(unchecked) ?? (base ? known(base) ?? base : unchecked);
+  // Only a header-named 状态 column adds a word to the vocabulary (spec §1).
+  if (!statuses.classOf.has(word) && !(named && coinable(word))) {
+    return { fallback: named ? "不能当作状态名" : "不在具名的「状态」列里（列是按位置猜的），不造新词" };
+  }
+  return { word, lossy: neutral == null && word !== emphasisFree };
 }
 
 /**
  * Whether a cell can be coined as a status word of this ledger: a valid name
  * that reads like a word, not a sentence, a pair, a placeholder or a priority
- * (first-run spec §1, rule 3).
+ * in any case (first-run spec §1, rule 3; spec 2 §1).
  */
 function coinable(word: string): boolean {
   return validStatusName(word) && [...word].length <= 12 && /\p{L}/u.test(word) &&
-    !/[：:，,；;。/]/u.test(word) && !PRIORITIES.includes(word);
+    !/[：:，,；;。/]/u.test(word) && !PRIORITIES.includes(word.toUpperCase());
 }
-
-/** A hint's argument, quoted only when a shell would split or expand it (CJK words stay readable). */
-const hintArgument = (text: string) => /[\s'"`$\\!*?&|;<>()[\]{}#~]/u.test(text) ? shellQuote(text) : text;
 
 /** `--status-class NAME=open|closed`: the class of a word adopt adds (first-run spec §1). */
 export type StatusClasses = ReadonlyMap<string, StatusClass>;
 
+/** A hint's argument, quoted only when a shell would split or expand it (CJK words stay readable). */
+const hintArgument = (text: string) => /[\s'"`$\\!*?&|;<>()[\]{}#~]/u.test(text) ? shellQuote(text) : text;
+
 /**
- * Resolve every row's declared status cell and add the ledger's own words to
- * the vocabulary (first-run spec §1). A known word in costume (or at the head
- * of a reason, `延后：等 v2`) is that word; a word-shaped cell becomes a word
- * of this ledger, with the class the option, a starter vocabulary or its
- * issues' tables give it (open by default: a wrong open stays visible); any
- * other cell falls back to the default word with the cell kept as a note.
- * Coining a word never moves an issue out of 已关闭. Returns the vocabulary
- * every later step reads.
+ * The way to the other class of a guessed word (first-run spec 2 §4): before
+ * the write, --status-class; after it, the 状态口径 row and the verb that
+ * moves the issues (close repairs its own misplaced row, reopen takes one id).
  */
-function extendVocabulary<S extends StatusDeclaration>(groups: ReadonlyMap<string, Row[]>, statuses: S, classes: StatusClasses, decisions: Decision[]): S {
-  const fallBack = (row: Row, raw: string, why: string) => {
-    row.status = undefined;
-    row.statusNote ??= `原状态：${raw}`;
-    row.fallback = why;
-  };
-  // 1. Each row's cell as a word: known (in costume, any case, with a reason),
-  // a candidate for a new word, or a fallback.
-  const candidates = new Set<Row>();
+export function reclassHint(file: string, { name, to, ids }: NonNullable<Decision["reclass"]>, dryRun: boolean): string {
+  const meaning = to === "closed" ? "关闭" : "开放";
+  if (dryRun) return `；若它表示${meaning}，预览时加 --status-class ${hintArgument(`${name}=${to}`)}`;
+  const ledger = ledgerArgument(file);
+  const move = to === "closed"
+    ? `再预览 issuemd close ${ledger} ${ids.join(" ")} --status ${hintArgument(name)} --no-criteria --dry-run`
+    : `再逐条运行 issuemd reopen ${ledger} ID --status ${hintArgument(name)}（${ids.map((id) => `#${id}`).join("、")}）`;
+  return `；若它表示${meaning}：把「## 状态口径」里「${name}」的分类改成 ${to}，${move}`;
+}
+
+/** An issue's status after the conversion: its word (undefined = the default), its table, and what the report must say. */
+type ResolvedStatus = { status?: string; closed: boolean; deciding?: Row; message?: string };
+
+/**
+ * Every issue's status, from one row each (first-run spec 2 §2–3). The
+ * deciding row of an issue with a copy in 已关闭 is its first closed copy that
+ * reads as a word, else its first other copy that does (cafe: the index has
+ * the status, 已关闭 the criteria); of any other issue, its first row that
+ * does. Only deciding rows add words, and only words some issue ends up with.
+ * A new word's class: --status-class, a starter vocabulary, the common-word
+ * list, else closed iff every issue it decides has a closed copy. An issue
+ * with a closed copy stays closed unless that copy itself declares a word
+ * known to be open. Every row whose cell does not read neutrally as its
+ * issue's final status keeps the cell as `原状态：…`. Returns the extended
+ * vocabulary and each issue's status.
+ */
+function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string, Row[]>, statuses: S, classes: StatusClasses,
+  decisions: Decision[], changes: string[]): { statuses: S; issues: Map<string, ResolvedStatus> } {
+  // 1. Read every cell; new words fold to their first spelling (`Doing`/`doing`).
+  const spelling = new Map<string, string>();
   for (const group of groups.values()) {
     for (const row of group) {
-      const raw = row.status;
-      if (raw == null || statuses.classOf.has(raw)) continue;
-      const verdict = statusVerdict(raw, statuses);
-      let { word, keepRaw } = verdict ? { word: verdict.word, keepRaw: true } : statusCostume(raw, statuses);
-      const starter = statuses.classOf.has(word) ? undefined : starterWord(word);
-      if (starter) word = starter.name;
-      const known = statuses.classOf.has(word);
-      if (!known && !(row.namedStatus && coinable(word))) {
-        fallBack(row, raw, row.namedStatus ? "不能当作状态名" : "不在具名的「状态」列里（列是按位置猜的），不造新词");
+      if (row.status == null) continue;
+      if (row.cell == null) {
+        row.reading = { word: row.status, lossy: false }; // a group heading or a verdict column: a vocabulary word
         continue;
       }
-      row.status = word;
-      if (word !== raw) row.rawStatus = raw;
-      if (keepRaw) row.statusNote = `原状态：${raw}`;
-      if (!known) candidates.add(row);
+      const reading = readCell(row.cell, row.namedStatus, statuses);
+      if ("word" in reading && !statuses.classOf.has(reading.word)) {
+        const folded = reading.word.toLowerCase();
+        if (!spelling.has(folded)) spelling.set(folded, reading.word);
+        reading.word = spelling.get(folded)!;
+      }
+      row.reading = reading;
+      row.status = "word" in reading ? reading.word : undefined;
     }
   }
-  // 2. Only the copy that decides an issue's status coins its word (the merge
-  // takes the index copy, else the first copy with a status).
-  const added = new Map<string, Set<string>>();
-  for (const [idText, group] of groups) {
-    const index = group.find((row) => !isClosedSection(row.section));
-    const winner = index?.status != null ? index : group.find((row) => row.status != null);
-    if (winner && candidates.has(winner)) added.set(winner.status!, (added.get(winner.status!) ?? new Set()).add(idText));
+  const unknown = [...classes.keys()].filter((name) => !spelling.has(name.toLowerCase()) || spelling.get(name.toLowerCase()) !== name);
+  if (unknown.length > 0) throw unaddedClasses(unknown, [...spelling.values()]);
+
+  // 2. Deciding rows.
+  const word = (row: Row) => row.reading && "word" in row.reading ? row.reading.word : undefined;
+  const closedCopy = new Set<string>();
+  const deciding = new Map<string, Row | undefined>();
+  for (const [id, group] of groups) {
+    const closed = group.filter((row) => isClosedSection(row.section));
+    if (closed.length > 0) closedCopy.add(id);
+    deciding.set(id, closed.find((row) => word(row) != null) ?? group.find((row) => word(row) != null) ?? group.find((row) => row.reading != null));
   }
-  for (const row of candidates) {
-    if (!added.has(row.status!)) fallBack(row, row.rawStatus ?? row.status!, "同一 issue 另一份表行的状态优先");
+
+  // 3. Classes of the new words that decide something.
+  const decides = new Map<string, string[]>();
+  for (const [id, row] of deciding) {
+    const name = row && word(row);
+    if (name != null && !statuses.classOf.has(name)) decides.set(name, [...decides.get(name) ?? [], id]);
   }
-  const unknown = [...classes.keys()].filter((name) => !added.has(name));
-  if (unknown.length > 0) throw unaddedClasses(unknown, [...added.keys()]);
-  // 3. Classes, and the issues a word coined as open must not reopen.
-  const entries: StatusEntry[] = [];
-  for (const [name, ids] of added) {
+  for (const name of classes.keys()) {
+    if (!decides.has(name)) changes.push(`「${name}」没有决定任何 issue 的状态，--status-class 未生效`);
+  }
+  type Coined = { kind: StatusClass; source: "given" | "starter" | "common" | "tables" };
+  const coined = new Map<string, Coined>();
+  for (const [name, ids] of decides) {
     const given = classes.get(name);
     const starter = starterWord(name)?.kind;
-    const closedCopy = (id: string) => groups.get(id)!.some((row) => isClosedSection(row.section));
-    const kind = given ?? starter ?? ([...ids].every(closedCopy) ? "closed" : "open");
-    // An issue with a copy in 已关闭 is never reopened by a word coined as
-    // open: it keeps the closed copy's word or the default, with the cell as a note.
-    const held = kind === "open" ? [...ids].filter(closedCopy) : [];
-    for (const id of held) {
-      for (const row of groups.get(id)!) {
-        if (row.status === name) fallBack(row, row.rawStatus ?? name, `所在 issue 在已关闭表里有一份，而「${name}」按 open 加入了词表`);
-      }
+    const common = commonWordClass(name);
+    coined.set(name, given ? { kind: given, source: "given" } : starter ? { kind: starter, source: "starter" }
+      : common ? { kind: common, source: "common" } : { kind: ids.every((id) => closedCopy.has(id)) ? "closed" : "open", source: "tables" });
+  }
+  const classOf = (name: string) => statuses.classOf.get(name) ?? coined.get(name)!.kind;
+  const knownClass = (name: string) => statuses.classOf.has(name) || coined.get(name)!.source !== "tables";
+
+  // 4. Final status and table of every issue.
+  const issues = new Map<string, ResolvedStatus>();
+  const used = new Map<string, string[]>();
+  const held = new Map<string, string[]>();
+  for (const [id, group] of groups) {
+    const row = deciding.get(id);
+    const hasClosed = closedCopy.has(id);
+    const cell = row && (row.cell ?? row.status);
+    const name = row && word(row);
+    let resolved: ResolvedStatus;
+    if (!row) {
+      resolved = { closed: hasClosed };
+    } else if (name == null) {
+      const reason = (row.reading as { fallback: string }).fallback;
+      resolved = { closed: hasClosed, deciding: row, message: `状态格「${cell}」${reason}；按 ${hasClosed ? statuses.defaults.unclassified : statuses.defaults.open} 处理，` +
+        `原格以「原状态：」写进${hasClosed ? "判据" : "正文的 **原表格列**"}，需人工确认` };
+    } else if (!hasClosed || classOf(name) === "closed") {
+      resolved = { status: name, closed: classOf(name) === "closed", deciding: row,
+        ...(row.reading as { lossy: boolean }).lossy ? { message: `状态格「${cell}」去掉格式后按「${name}」处理，需人工确认` } : {} };
+    } else if (isClosedSection(row.section) && knownClass(name)) {
+      resolved = { status: name, closed: false, deciding: row, message: `状态格「${cell}」在已关闭表里，而「${name}」是开放状态：已移回索引，需人工确认` };
+    } else {
+      held.set(name, [...held.get(name) ?? [], id]);
+      resolved = { closed: true, deciding: row, message: `状态格「${cell}」所在 issue 在已关闭表里有一份，而「${name}」是开放状态；` +
+        `按 ${statuses.defaults.unclassified} 处理，原格以「原状态：」写进判据，需人工确认` };
     }
-    const reason = given ? "按 --status-class"
-      : starter ? "它是起始词表里的词"
+    if (resolved.status != null && coined.has(resolved.status)) used.set(resolved.status, [...used.get(resolved.status) ?? [], id]);
+    // 5. The cell of every row that does not read neutrally as the final status is kept.
+    for (const copy of group) {
+      if (copy.reading == null) continue;
+      const neutral = "word" in copy.reading && !copy.reading.lossy && copy.reading.word === resolved.status;
+      if (!neutral) copy.statusNote = `原状态：${copy.cell ?? copy.status}`;
+    }
+    issues.set(id, resolved);
+  }
+
+  const entries: StatusEntry[] = [];
+  for (const [name, ids] of used) {
+    const { kind, source } = coined.get(name)!;
+    const kept = held.get(name) ?? [];
+    const reason = source === "given" ? "按 --status-class"
+      : source === "starter" ? "它是起始词表里的词"
+      : source === "common" ? `常见的${kind === "closed" ? "关闭" : "开放"}词`
       : kind === "closed" ? "用到它的 issue 都在已关闭表里"
-      : held.length > 0 ? `用到它的 issue 不全在已关闭表里；在已关闭表里有一份的 ${held.map((id) => `#${id}`).join("、")} 保持关闭`
+      : kept.length > 0 ? `用到它的 issue 不全在已关闭表里；在已关闭表里有一份的 ${kept.map((id) => `#${id}`).join("、")} 保持关闭`
       : "用到它的 issue 都不在已关闭表里";
-    const other = kind === "open" ? "closed" : "open";
-    const hint = given || starter ? "" : `；若它表示${other === "closed" ? "关闭" : "开放"}，预览时加 --status-class ${hintArgument(`${name}=${other}`)}`;
     entries.push({ name, kind });
     decisions.push({
       kind: "added-status",
       line: 0,
       anchor: statusRowLine({ name, kind }),
-      message: `状态「${name}」不在词表里：已加入「状态口径」，分类 ${kind}（${reason}）${hint}`,
+      message: `状态「${name}」不在词表里：已加入「状态口径」，分类 ${kind}（${reason}）`,
+      ...(source === "common" || source === "tables" ? { reclass: { name, to: kind === "open" ? "closed" as const : "open" as const, ids } } : {}),
     });
   }
-  return withAddedStatuses(statuses, entries);
+  return { statuses: withAddedStatuses(statuses, entries), issues };
 }
 
 /** `--status-class` named a word this conversion does not add: a usage error (exit 2), so a typo never passes. */
@@ -767,23 +839,20 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     groups.set(row.idText, group);
   }
   // From here on the vocabulary includes the ledger's own words (first-run spec §1).
-  statuses = extendVocabulary(groups, statuses, options.statusClasses ?? new Map(), decisions);
+  const resolution = resolveStatuses(groups, statuses, options.statusClasses ?? new Map(), decisions, changes);
+  statuses = resolution.statuses;
 
   const open: Row[] = [];
   const closed: Row[] = [];
   for (const [idText, group] of groups) {
     // Rows are merged field by field, not row by row: cafe's index keeps the
     // status, its closed table keeps the criteria, and neither copy alone has
-    // both. The index copy (outside 已关闭) is authoritative for status, since
-    // that is the table people edit; the closed table fills in the criteria.
+    // both. The status comes from one deciding row (resolveStatuses).
     const closedSection = group.find((row) => isClosedSection(row.section));
     const indexCopy = group.find((row) => !isClosedSection(row.section));
-    const withStatus =
-      indexCopy?.status != null && statuses.classOf.has(indexCopy.status)
-        ? indexCopy
-        : group.find((row) => row.status != null && statuses.classOf.has(row.status));
-    const status = withStatus?.status;
-    const category = (status ? statuses.classOf.get(status) : undefined) ?? (closedSection ? "closed" : "open");
+    const resolved = resolution.issues.get(idText)!;
+    const status = resolved.status;
+    const category = resolved.closed ? "closed" : "open";
     const merged: Row = {
       ...group[0]!,
       idText,
@@ -801,24 +870,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     };
     const priorities = [...new Set(group.map((row) => row.priority).filter((value) => value !== ""))];
 
-    const fallback = group.find((row) => row.fallback != null);
-    const decorated = group.find((row) => row.rawStatus != null);
-    if (fallback) {
-      const closedIssue = category === "closed";
-      decisions.push({
-        kind: "unknown-status",
-        id: idText,
-        line: group[0]!.line,
-        message: `状态格「${fallback.statusNote!.slice("原状态：".length)}」${fallback.fallback}；按 ${status ?? (closedIssue ? statuses.defaults.unclassified : statuses.defaults.open)} 处理，` +
-          `原格以「原状态：」写进${closedIssue ? "判据" : "正文的 **原表格列**"}，需人工确认`,
-      });
-    } else if (decorated) {
-      decisions.push({
-        kind: "unknown-status",
-        id: idText,
-        line: group[0]!.line,
-        message: `状态格「${decorated.rawStatus}」去掉格式后按「${decorated.status}」处理，需人工确认`,
-      });
+    if (resolved.message) {
+      decisions.push({ kind: "unknown-status", id: idText, line: group[0]!.line, message: resolved.message });
     } else if (status == null) {
       // A row with no status column and no status-named group is the other way
       // to invent a status by accident: say so instead of writing 已修/未决
@@ -852,7 +905,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         id: idText,
         line: group[1]!.line,
         message:
-          `#${idText} ${where}；已按字段合并（状态与优先级取索引，各处不同的判据都保留，以「；」连接）` +
+          `#${idText} ${where}；已按字段合并（${resolved.deciding && isClosedSection(resolved.deciding.section) ? "状态取已关闭表那一行，优先级取索引" : "状态与优先级取索引"}，各处不同的判据都保留，以「；」连接）` +
           (dropped.length > 0
             ? `；摘要取「${merged.summary}」，未采用：${dropped.map((text) => `「${text}」`).join("、")}`
             : "") +
