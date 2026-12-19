@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, sectionRoles, statusLabelPattern, tableColumns, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, statusLabelPattern, type Vocabulary } from "./vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -16,9 +16,10 @@ import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archivePruneFacts, sectionName } from "./ledger.js";
+import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
-import { compactSortedIdRanges, ledgerTableSection, lineInSection, type GapScope } from "./ledger.js";
+import { compactSortedIdRanges, type GapScope } from "./ledger.js";
 import { ARCHIVE_HEADING, namedHeadings, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
@@ -100,31 +101,18 @@ function checkDuplicateIds(entries: RowId[], kind: TableKind, errors: Diagnostic
 }
 
 /**
- * W293 (round 10 review B1): an English-declared ledger whose structure —
- * H2 headings, the index/closed table headers, the status header — is still
- * spelled in zh (the 2026-12-14 starter). It reads; adopt converts it.
+ * W293 (round 10 review B1; round 11 §9, D6): format words spelled in the
+ * other language than the ledger's — the list adopt rewrites
+ * (foreignSpellings). It reads as is. The message carries no line list or
+ * count (review M1): the write gate compares messages.
  */
 function checkSpelling(ledger: Ledger, file: string, warnings: Diagnostic[]) {
-  const vocabulary = ledgerVocabulary(ledger.lines);
-  if (vocabulary.lang !== "en") return;
-  const zh = sectionRoles(ZH_VOCABULARY);
-  const lines = ledger.sections.filter((section) => section.role && zh.get(section.title) === section.role && vocabulary.sections[section.role] !== section.title)
-    .map(({ line_start }) => line_start);
-  for (const kind of ["open", "closed"] as const) {
-    const section = ledgerTableSection(ledger.sections, kind);
-    const block = section && ledger.blocks.find((candidate) => lineInSection(section, candidate.line));
-    const header = block?.rows[0]?.join("\u0000");
-    if (block && header === tableColumns(ZH_VOCABULARY, kind).join("\u0000")) lines.push(block.line);
-  }
-  const statusRange = ledger.statuses.state === "declared" ? ledger.statuses.range : undefined;
-  const statusHeader = statusRange && ledger.lines.slice(statusRange.begin, statusRange.end - 1).find((line) => line.trim().startsWith("|"));
-  if (statusRange && statusHeader?.includes(ZH_VOCABULARY.statusHeader[0])) lines.push(ledger.lines.indexOf(statusHeader, statusRange.begin) + 1);
-  if (lines.length === 0) return;
-  lines.sort((a, b) => a - b);
+  const edits = foreignSpellings(ledger);
+  if (edits.size === 0) return;
+  const other = ledgerVocabulary(ledger.lines).lang === "en" ? "Chinese" : "English";
   warnings.push({
-    code: "W293", line: lines[0]!,
-    message: `the ledger declares English statuses but spells its structure in Chinese (L${lines.join(", L")}); ` +
-      `it reads as is; preview converting it with issuemd adopt ${file === "-" ? "FILE" : LEDGER} --dry-run`,
+    code: "W293", line: Math.min(...edits.keys()),
+    message: `the ledger spells some of its format in ${other}; it reads as is; preview converting it with issuemd adopt ${file === "-" ? "FILE" : LEDGER} --dry-run`,
   });
 }
 

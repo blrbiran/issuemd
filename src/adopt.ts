@@ -23,7 +23,7 @@ import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
 import { bothSpellings, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary } from "./vocabulary.js";
-import { respellStructure } from "./respell.js";
+import { foreignSpellings, respelled } from "./foreign-spellings.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
@@ -788,6 +788,12 @@ function outputLanguage(source: ReturnType<typeof parseLedger>): Lang {
   return "en";
 }
 
+/** The report line for a respelling: which kinds of format words, and how many lines. */
+function respellChange(ledger: ReturnType<typeof parseLedger>): string {
+  const lang = ledgerVocabulary(ledger.lines).lang === "en" ? "English" : "Chinese";
+  return `spelled the format in ${lang}: ${foreignSpellings(ledger).size} line(s)`;
+}
+
 export function adopt(src: string, sourceLedger = parseLedger(src), options: { statusClasses?: StatusClasses } = {}): AdoptResult {
   const decisions: Decision[] = [];
   const changes: string[] = [];
@@ -809,9 +815,9 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // reports on, so such a ledger still goes through the conversion.
   if (precheck.errors.length === 0 && !precheck.warnings.some(({ code }) => code === "W220")) {
     if (options.statusClasses?.length) throw unaddedClasses(options.statusClasses.map(([name]) => name), [], []);
-    // W293: the structure takes the declared language's spelling (round 10).
-    const respelled = respellStructure(sourceLedger);
-    if (respelled) return { lines: respelled.lines, decisions: [], changes: [respelled.change] };
+    // W293: the format takes the ledger's own spelling (round 11 §9, D6).
+    const lines = respelled(sourceLedger);
+    if (lines) return { lines, decisions: [], changes: [respellChange(sourceLedger)] };
     // A W225 table is not converted, but it is still there: saying only
     // "nothing to convert" hid the retained table from the reader (#56/#57).
     const cited = precheck.warnings.filter(({ code }) => code === "W225").length;
@@ -1829,7 +1835,11 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     const sourceLine = decision.line > 0 ? separated.origin[decision.line - 1] ?? decision.line : undefined;
     return line >= 0 ? { ...decision, line: line + 1, sourceLine } : { ...decision, line: 0, sourceLine };
   });
-  return { lines: out, decisions: located, changes, archivePayloads };
+  // A converted body keeps its labels as written; the format takes the output's spelling (§9, D6).
+  const converted = parseLedger(out.join("\n"));
+  const outRespelled = respelled(converted);
+  if (outRespelled) changes.push(respellChange(converted));
+  return { lines: outRespelled ?? out, decisions: located, changes, archivePayloads };
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
