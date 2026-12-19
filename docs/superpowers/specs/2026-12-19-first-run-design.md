@@ -1,6 +1,7 @@
 # First run: a ledger's own status words survive adopt, and `new` starts a ledger
 
-Status: draft 2026-12-19, owner-approved direction (D1–D4 of the round-7 triage).
+Status: reviewed 2026-12-19, owner-approved direction (D1–D4 of the round-7 triage).
+Independent review: 1 blocking, 5 important, 8 minor — all folded in (see "Review follow-ups").
 
 ## Problem
 
@@ -42,27 +43,47 @@ issuemd new issues.md --title …` meets E120.
 
 ### 1. adopt keeps unknown status words (P1)
 
-**Rule.** A status cell adopt does not find in the vocabulary is *normalised*
-by the existing neutral wrappers (Markdown emphasis, a leading check mark, a
-trailing （note）) — the same function that recognises decorated known words.
-If the normalised word is a valid status name (`validStatusName`), it is
-added to the converted ledger's `## 状态口径` and the row keeps it. Only a
-word that cannot be a status name (`~~已修~~`, a cell with `|`/`*` left after
-normalising) keeps today's fallback: the default word plus the original cell
-as a note (below).
+**Rule.** Words are coined only from a named status column (a header cell
+the table mapping reads as `状态`). Group headings, the header-less 3-column
+guess and a status word at the head of a verdict column keep recognising
+known words only: they are too weak to coin vocabulary.
+
+A status cell adopt does not find in the vocabulary is resolved in this order:
+
+1. *Known word in costume.* The neutral wrappers (Markdown emphasis, a leading
+   check mark, a trailing （note）) are removed, and a case-insensitive match
+   against the vocabulary is accepted (`fixed` → `Fixed`). A leading known
+   word with a reason (`延后：等 v2`, the existing `statusVerdict` rule) is
+   that word. When more than emphasis was removed the cell is kept as a note.
+2. *No letters at all* (`-`, `—`, `?`): the row declares no status; the
+   heading or default path applies, as for an empty cell.
+3. *A new word.* The normalised text becomes a word of this ledger when it is
+   a valid status name (`validStatusName`) **and** looks like a word: at most
+   12 characters, at least one letter, and none of `：:，,；;。/`. Sentences
+   (`部分完成，等 B 合入后再验`), pairs (`已修 / 待验证`) and the like are not
+   coined.
+4. *Fallback.* Anything else keeps today's behaviour: the default word plus
+   the cell as a note, reported as `unknown-status`.
 
 Negated or doubtful spellings (`❌ 已修`, `已修？`) are no longer forced into
 `未决`: they are distinct words and are added as such. Their class follows the
-class rule, so `❌ 已修` in a single table is open, which is what it says.
+class rule, so `❌ 已修` in an open table is open, which is what it says.
 
 **Class of an added word**, first match wins:
 
 1. `--status-class NAME=open|closed` given on the command line;
-2. the word is a built-in of the *other* starter vocabulary (`Fixed` in a
-   Chinese-vocabulary ledger → closed, `已修` in an English one → closed);
-3. every row that carries the word sits in a closed table (`已关闭` and the
-   other closed-section names adopt already recognises) → closed;
+2. the word is a built-in of a starter vocabulary (`Fixed` in a
+   Chinese-vocabulary ledger → closed);
+3. every **issue** carrying the word (rows are grouped by id first: an index
+   copy and a closed-table copy of the same issue are one issue) has a copy
+   in a closed table → closed;
 4. otherwise → open.
+
+A word split across both sides (rule 4 with some of its issues having a
+closed-table copy) is open, but those issues are not reopened: they keep
+today's fallback (`未分类` with the cell as a note) and the word's decision
+names them. Moving an issue out of `已关闭` is never a side effect of coining
+a word.
 
 Open is the default because a wrong open stays visible in `list`; a wrong
 closed hides an issue. No synonym list (`完成`/`done` → closed) is built in:
@@ -78,13 +99,13 @@ added-status x1
      若它表示关闭，预览时加 --status-class 已完成=closed
 ```
 
-The reason names which of rules 1–4 applied. When several words are added the
-hint lists them all in one example command.
+The reason names which of rules 1–4 applied; the hint is given only for a
+guessed class (rules 3–4), per word, with the name shell-quoted when needed.
 
 **`--status-class NAME=open|closed`** (repeatable) is an adopt option. A NAME
 that is not a word this conversion adds is refused (exit 2) with the list of
 words it does add, so a typo cannot pass silently; a NAME given twice with
-different classes is refused. The option is part of the operation digest
+different classes is refused. NAME and class split at the last `=`. The option is part of the operation digest
 (`operationDigest` hashes every non-presentation option), so an
 `--if-unchanged` token from a preview without it does not apply a run with
 it.
@@ -114,8 +135,13 @@ their classes and returns the vocabulary the rest of adopt uses (`classOf`,
 entries for the `状态口径` block). Every later use of the vocabulary (merge
 category, defaults, the block) reads this one value; the special-casing of
 unknown words at the merge step (`declared`/`原状态` branches) goes away.
-The other-profile class lookup is a small export of `src/statuses.ts`, next
-to the profiles it reads.
+The starter class lookup and "the same declaration plus these words" are
+small exports of `src/statuses.ts`, next to the profiles they read. The
+`状态口径` block is always regenerated from the extended entries (source rows
+first, added words in order of first appearance).
+
+The adopt `no-rows` refusal stops pointing at TEMPLATE.md and names
+`issuemd new FILE --title … --create` for a notes-only file.
 
 ### 2. E120 says what to do (P2)
 
@@ -153,27 +179,29 @@ Other verbs keep E120 on an empty file.
 
 **Missing file: `new --create`.** Without the flag a missing file is still
 refused (a mistyped path must not start a second ledger that the next `list`
-does not show). The refusal's next step is the same command with `--create`
-(`next:` line and `meta.nextCommand`), replacing the `node -e` copy command
-and its platform-specific quoting.
+does not show). The refusal says, in prose, to rerun the command with
+`--create`; it prints no command line (re-rendering a title in a shell-safe
+way for cmd.exe is the problem the old `node -e` hint needed base64 for), and
+`withTemplateHint` is removed.
 
-With `--create` and a missing file:
+With `--create` and a missing entry (`lstat` ENOENT; a dangling symlink is
+not missing and is refused as today):
 
-- `--dry-run` plans against the template as above, with a virtual empty
-  source (no file is created; the diff shows every line as added; the
-  snapshot is that of empty content).
-- apply creates the file exclusively (`wx`, default mode through the umask),
-  then runs the ordinary empty-file path on it, so the write is the usual
-  locked compare-and-replace. If that write does not succeed, the empty file
-  it created is removed when it is still empty and still the same inode; a
-  crash in between leaves an empty file, which is itself a valid start.
-- `--if-unchanged S-I` from the preview applies: the snapshot is of empty
-  content both times, and the ledger identity of a missing file is computed
-  from its real parent directory and name, which is what the created file
-  resolves to. (Today a missing path's identity has no parent and would never
-  match.)
-- a missing parent directory, a dangling symlink, or a directory path is
-  refused as today; `--create` never creates directories.
+- the companion check above runs first (a missing ledger with a live
+  `<stem>.archive.md` was most likely moved or deleted);
+- preview **and apply** plan against the template with a virtual empty
+  source — one code path, so a preview token applies (the snapshot is that
+  of empty content, and the ledger identity of a missing entry is computed
+  from its real parent directory and its name, which is what the created file
+  resolves to; today a missing path's identity has no parent and would never
+  match);
+- the file is created only at commit, inside the ledger lock: claim the name
+  exclusively (`wx`, mode from the umask), then atomically replace the claimed
+  empty file with the content. If the replace fails the claimed empty file is
+  removed (it is ours: created under the lock moments before). A crash in
+  between leaves an empty file, itself a valid start.
+- a missing parent directory or a directory path is refused; `--create`
+  never creates directories.
 
 With `--create` and an existing file it is a no-op (create-if-missing), so a
 script may always pass it.
@@ -182,6 +210,10 @@ script may always pass it.
 empty-file path but not `--create`: its plan token flow has no use for it yet).
 
 ## Not done
+
+- TEMPLATE.md uses the English status profile while adopt's default output is
+  Chinese, so `new` on an empty file starts with `Open` and adopt with `未决`.
+  Unchanged here (both are documented starters).
 
 - Empty-file-as-ledger for read verbs (see §2).
 - Guessing a status class from synonyms.
@@ -216,3 +248,24 @@ empty-file path but not `--create`: its plan token flow has no use for it yet).
 - Windows policy simulation; golden audit; real ledgers (`check --json`
   unchanged; adopt of real ledgers unchanged unless they carry unknown
   words).
+
+## Review follow-ups
+
+Independent review of the draft (1 blocking, 5 important, 8 minor):
+
+- B1 class judged per row would reopen closed issues listed in both tables →
+  rule 3 is per issue; split words keep closed issues closed (fixture added).
+- I1 `validStatusName` alone would coin sentences and placeholders → word
+  shape test, letterless cells are undeclared, `statusVerdict` on the cell.
+- I2 create at the start forced cleanup after any refusal → plan both modes
+  on a virtual source, create at commit under the lock.
+- I3 re-rendering the command with `--create` re-introduces cmd.exe quoting →
+  prose hint only.
+- I4 the block is regenerated from entries (already the case; stated).
+- I5 words are coined only from a status column (stated).
+- M1 case-insensitive match; M2 last `=`, quoted hint; M3 label split sound,
+  docs listed; M4 no-rows message; M5 E120 text has no parser (kept two-step
+  for a truncated file: E120 → `new` refuses with the reason); M6 identity of
+  a missing entry through its real parent, symlinked parent tested; M7 profile
+  mismatch noted; M8 manifest operation digest is computed from the same
+  effective (template) content in preview and apply.
