@@ -195,7 +195,8 @@ const OPTION_HELP: Record<string, string> = {
   "allow-duplicate-title":
     "--allow-duplicate-title   write it even though another open issue has the same summary",
   "allow-empty-body": "--allow-empty-body         new: accept an intentionally empty --body-file; omit --body-file for a skeleton",
-  create: "--create                  new: create FILE when it does not exist (never a directory); an empty FILE needs no flag.\n" +
+  create: "--create                  new: permit creating FILE when it does not exist (never a directory); an empty FILE needs no flag.\n" +
+    "                            A preview of a missing FILE shows the new ledger, and its next command carries --create.\n" +
     "                            Either way the new ledger is laid out from the packaged TEMPLATE.md",
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
     "                            Pass '-' to read from stdin. Empty or whitespace-only input is rejected; W201 is advisory; the write still applies",
