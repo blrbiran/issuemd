@@ -117,8 +117,9 @@ test("two processes cannot both commit the same preview plan", async () => {
   const preview = await run(["close", path, "2", "--status", "已修", "--note", "reviewed", "--dry-run", "--drop-body"]);
   const token = /plan: (v2:\d{4}-\d{2}-\d{2}:[0-9a-f]{64})/.exec(preview.stderr)![1]!;
   const args = ["bun", "run", "bin/issuemd.ts", "close", path, "2", "--status", "已修", "--note", "reviewed", "--if-plan", token, "--drop-body"];
-  const a = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
-  const b = Bun.spawn(args, { stdout: "pipe", stderr: "pipe" });
+  // The children see this file's legacy close form too (Bun.spawn would take the startup env).
+  const a = Bun.spawn(args, { stdout: "pipe", stderr: "pipe", env: { ...process.env } });
+  const b = Bun.spawn(args, { stdout: "pipe", stderr: "pipe", env: { ...process.env } });
   expect((await Promise.all([a.exited, b.exited])).sort()).toEqual([0, 4]);
   expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).closeNotes).toHaveLength(1);
 });

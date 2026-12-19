@@ -1135,9 +1135,11 @@ describe("pinnedDate (spec 13 I4)", () => {
       const dir = tempDir("issuemd-pinned-date-");
       const path = join(dir, "x.md");
       writeFileSync(path, canonical);
-      const result = await run(["close", path, "2", "--keep-body"]);
-      expect(result.code).toBe(0);
+      expect((await run(["close", path, "2", "--keep-body"])).code).toBe(0);
+      const result = await run(["close", path, "2", "--note", "dated"]);
+      expect(result.code, result.stderr).toBe(0);
       // #385: the date lands in the record frame the close wrote (or, without archive writes, the ledger).
+      // Round 10: a one-item close writes no dated items record, so the close note carries the date.
       const archivePath = join(dir, "x.archive.md");
       expect(readFileSync(existsSync(archivePath) ? archivePath : path, "utf8")).toContain("2026-12-08");
     });
