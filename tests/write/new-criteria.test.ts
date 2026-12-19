@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
-import { tempDir, writer } from "../kit.js";
+import { skipOnWin32, tempDir, WIN32, writer } from "../kit.js";
 
 const fixture = writer(tempDir("issuemd-new-criteria-"));
 const show = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
@@ -32,7 +32,7 @@ test("--criteria-file writes a list; a proven flat list splits as criteria does"
   expect((await show(path, flatId)).criteriaItems).toEqual(["丙", "丁"]);
 });
 
-test("criteria and a body file conflict; a manifest item may carry criteria but not with its file", async () => {
+test("--criteria and --body-file conflict; nothing is written", async () => {
   const path = fixture();
   const before = readFileSync(path);
   const body = `${tempDir("issuemd-new-criteria-body-")}/b.md`;
@@ -41,7 +41,11 @@ test("criteria and a body file conflict; a manifest item may carry criteria but 
   expect(both.code).toBe(2);
   expect(both.stderr).toContain("--criteria cannot be combined with --body-file");
   expect(readFileSync(path)).toEqual(before);
+});
 
+// Manifest input needs safe no-follow reads, which native Windows lacks.
+test.skipIf(skipOnWin32(WIN32.manifest))("a manifest item may carry criteria, but not together with its file", async () => {
+  const path = fixture();
   const dir = tempDir("issuemd-new-criteria-manifest-");
   writeFileSync(`${dir}/m.json`, JSON.stringify({ version: 1, items: [{ title: "清单一", criteria: "能登录" }, { title: "清单二", criteria: ["能保存", "能导出"] }] }));
   const preview = await run(["new", path, "--from-manifest", `${dir}/m.json`, "--dry-run", "--json"]);
