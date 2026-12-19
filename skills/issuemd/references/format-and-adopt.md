@@ -11,7 +11,7 @@ If it is missing:
 
 If neither works, fall back to `lilmd` + a manual consistency pass, and say so once. Don't burn turns reinstalling.
 
-Starting a brand-new ledger? `issuemd new FILE --title "…" --create` lays out the packaged `TEMPLATE.md` and files the first issue; an existing empty file needs no `--create`. Without the flag a missing FILE is refused (a mistyped path never starts a second ledger) and the refusal prints the same command with `--create`. An empty ledger whose `<stem>.archive.md` exists is refused as probably truncated: restore it instead.
+Starting a brand-new ledger? `issuemd new FILE --title "…" --create` lays out the packaged `TEMPLATE.md` and files the first issue; an existing empty file needs no `--create`. `new FILE --from-manifest M --create` starts one with a batch. Without the flag a missing FILE is refused (a mistyped path never starts a second ledger); the refusal prints the same command with `--create` only where it can work, and otherwise names what blocks it (missing directory, an archive or lock name, an existing archive). An empty ledger whose `<stem>.archive.md` exists is refused as probably truncated: restore it instead.
 
 ## Format rules that will bite you
 

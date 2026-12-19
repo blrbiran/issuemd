@@ -168,3 +168,41 @@ test("an empty file with a BOM or CRLF keeps it", async () => {
   expect(raw).toContain("\r\n## 索引\r\n");
   expect((await run(["check", path])).code).toBe(0);
 });
+
+test("--create is offered only where a ledger can start (#417)", async () => {
+  // A missing parent directory, an archive name and a lock name: the hint
+  // names the real obstacle and offers no next command that must fail.
+  writeFileSync(fresh("z.md"), template);
+  for (const path of [join(dir, "no-such-dir-417", "x.md"), join(dir, "z.archive.md"), join(dir, ".z.md.issuemd-lock")]) {
+    for (const json of [false, true]) {
+      const result = await run(["new", path, "--title", "T", "--dry-run", ...(json ? ["--json"] : [])]);
+      expect(result.code).toBe(2);
+      expect(result.stderr + result.stdout).not.toContain("--create");
+      expect(result.stderr).toContain("cannot start a ledger");
+      if (json) expect(JSON.parse(result.stdout).nextCommand).toBeUndefined();
+    }
+  }
+  // A missing ledger whose archive exists was probably moved: restore, not create.
+  writeFileSync(join(dir, "moved.archive.md"), "");
+  const moved = await run(["new", join(dir, "moved.md"), "--title", "T", "--dry-run"]);
+  expect(moved.stderr).not.toContain("next:");
+  expect(moved.stderr).toContain("moved.archive.md");
+});
+
+test.skipIf(skipOnWin32(WIN32.manifest))("new --from-manifest --create starts a missing ledger, and its plan token applies (#417)", async () => {
+  const path = fresh();
+  const manifest = join(dir, `m-${counter++}.json`);
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ title: "甲" }, { title: "乙" }] }));
+  const missing = await run(["new", path, "--from-manifest", manifest, "--dry-run"]);
+  expect(missing.code).toBe(2);
+  const next = /next: (.*)\n/.exec(missing.stderr)![1]!;
+  expect(next).toContain("--create");
+  const preview = await run(["new", path, "--from-manifest", manifest, "--create", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(existsSync(path)).toBe(false);
+  const plan = /plan: (\S+)/.exec(preview.stderr)![1]!;
+  const applied = await run(["new", path, "--from-manifest", manifest, "--create", "--if-plan", plan]);
+  expect(applied.code).toBe(0);
+  expect(text(path)).toContain("### Issue 2: 乙");
+  expect((await run(["check", path])).code).toBe(0);
+});

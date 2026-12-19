@@ -36,7 +36,7 @@ export const COMMANDS = {
   read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]\n" +
     "                or: issuemd read FILE --retired-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "retired-section", "json"] },
   new: { mode: "write", usage: `issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] ${LEDGER_PREVIEW} [--json]\n` +
-    "                or: issuemd new FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
+    "                or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]",
   options: ["title", "id", "status", "priority", "body-file", "allow-empty-body", "allow-duplicate-title", "create", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
   close: { mode: "write", tagId: true, usage: `issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] ${CLOSE_PREVIEW} [--json]\n` +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +

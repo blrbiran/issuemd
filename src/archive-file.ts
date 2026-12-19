@@ -798,8 +798,16 @@ function readArchiveAndSiblings<T extends SiblingIdentity>(
 
 function archiveLocation(ledgerPath: string) {
   const dir = dirname(ledgerPath);
-  const ino = fileId(ledgerPath);
   const entries = directoryEntries(dir);
+  let ino: bigint;
+  try {
+    ino = fileId(ledgerPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    // A ledger `new --create` is about to make has no entry yet: its archive
+    // is named after it (and is absent, or no ledger could start there).
+    return { name: companionName(basename(ledgerPath)), dir, entries, ino: -1n };
+  }
   const named = archiveNameFor(basename(ledgerPath), entries, ino);
   return "refusal" in named ? { problem: named.refusal } : { ...named, dir, entries, ino };
 }

@@ -480,7 +480,7 @@ issuemd new FILE --title "Web 侧栏宽度不可调" --status 未决 --priority 
 issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 ```
 
-**开账（第一次使用规格 §3）**：`new`（含 `--from-manifest`）遇到只有空白的文件时，按包内 `TEMPLATE.md` 铺台账再记 issue：预演的 diff 对真实（空）文件，回执加 `note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title`；模板只有这一份，代码里不复制。同目录已有本台账的 `<stem>.archive.md`（大小写/Unicode 拼写不同也算）时拒绝（exit 3，「多半被截断、移动或删除，从 git 恢复」）。其他动词对空文件照旧报 E120。文件不存在时默认仍 exit 2（拼错路径不会悄悄开第二本台账），提示「加 `--create` 重跑」，`next:` / `nextCommand` 是原命令加 `--create`；目录形路径（`dir/`）与悬空符号链接不给这条提示。`--create`（只用于单条 `new`）：预演与应用都在虚拟空源上按模板规划（快照为空内容，缺失条目的台账身份经其真实父目录解析，与建出的文件一致，所以预演令牌可用）；文件只在提交时于台账锁内创建：先 `wx` 独占占名（权限取 umask），再原子替换这个空文件，替换不成就删掉自己的占位；崩溃留下的空文件本身就是合法起点。`--create` 不建目录；文件已存在时是空操作。
+**开账（第一次使用规格 §3）**：`new`（含 `--from-manifest`）遇到只有空白的文件时，按包内 `TEMPLATE.md` 铺台账再记 issue：预演的 diff 对真实（空）文件，回执加 `note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title`；模板只有这一份，代码里不复制。同目录已有本台账的 `<stem>.archive.md`（大小写/Unicode 拼写不同也算）时拒绝（exit 3，「多半被截断、移动或删除，从 git 恢复」）。其他动词对空文件照旧报 E120。文件不存在时默认仍 exit 2（拼错路径不会悄悄开第二本台账）。只有这里真能开账时才提示「加 `--create` 重跑」，`next:` / `nextCommand` 是原命令加 `--create`；开不了时（目录形路径 `dir/`、父目录不存在或不是目录、归档/锁的保留名、同目录已有本台账的归档）改为点名原因（`This path cannot start a ledger: …`），不给下一步命令；悬空符号链接不给提示。是否能开账只由 `startBlocker` 一处判定，真正开账与提示共用（第一次使用第二轮规格 §6）。`--create`（单条 `new` 与 `--from-manifest` 都可用）：预演与应用都在虚拟空源上按模板规划（快照为空内容，缺失条目的台账身份经其真实父目录解析，与建出的文件一致，所以预演令牌可用）；文件只在提交时于台账锁内创建：先 `wx` 独占占名（权限取 umask），再原子替换这个空文件，替换不成就删掉自己的占位；崩溃留下的空文件本身就是合法起点。`--create` 不建目录；文件已存在时是空操作。
 
 事务：取号（默认 `max+1`，区间端点、allocation high-water 标记与 expunged 号参与）→ 插入索引行（升序）→ 插入正文骨架 → 推进 `<!-- issuemd:high-water: N -->` → 内存重跑 check → 落盘。
 

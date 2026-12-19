@@ -11,7 +11,7 @@ import { exactKey, parseExactId } from "./issue-id.js";
  */
 
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
 import type { ReadSetEntry } from "./cli-preview.js";
@@ -272,9 +272,21 @@ export function ledgerFilePath(file: string, onMissingEntry?: () => void): strin
   return symlink ? realpathSync(file) : file;
 }
 
+/** Where a missing `file` would be created (its real parent joined with its name), or undefined when something is there. */
+function absentEntry(file: string): string | undefined {
+  try {
+    lstatSync(file);
+    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return join(realpathSync(dirname(file)), basename(file));
+  }
+}
+
 export function archiveReadSet(file: string, canonicalPath = false): ReadSetEntry[] {
   try {
-    const ledger = canonicalPath ? realpathSync(file) : ledgerFilePath(file);
+    // A missing ledger (`new --create`) is looked up where it will be created.
+    const ledger = canonicalPath ? absentEntry(file) ?? realpathSync(file) : ledgerFilePath(file);
     const archive = archiveFileFor(ledger);
     return [{ name: "archive", ...("path" in archive ? archive : { path: ledger, state: `lookup:${archive.problem}` }) }];
   } catch (error) {
