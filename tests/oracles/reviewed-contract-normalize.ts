@@ -113,10 +113,7 @@ export function legacyDiagnosticText(text: string): string {
 }
 
 function legacyDiagnosticBody(text: string): string {
-  return legacyKeptBodyAdvice(legacyW261Advice(text))
-    // First run (2026-12-19): E120 names the next step; an empty file says so.
-    .replace(/(Canonical ledger sections missing: [^;"\n]*); to convert an existing Markdown ledger, preview issuemd adopt .*? --dry-run/gu, "$1")
-    .replace(/the file is empty; issuemd new .*? --title \\?"…\\?" lays out a new ledger in it/gu, "Canonical ledger sections missing: 索引, 已关闭, 正文")
+  return legacyE120(legacyKeptBodyAdvice(legacyW261Advice(text)))
     // Heading model (2026-12-19): W262 names the structural headings it hides.
     .replace(/Unclosed HTML comment hides .*? from rendering, but (?:it is|they are) still structure to issuemd\. Close the comment with a line starting with --> before (?:it|them)/gu,
       "Unclosed HTML comment; following free-form issue tables remain reserved")
@@ -142,7 +139,15 @@ function legacyDiagnosticBody(text: string): string {
 }
 
 /** Mask only the added fields, after checking their shape, in a legacy read differential. */
+/** First run (2026-12-19): E120 names the next step, and an empty file says so (text or JSON). */
+function legacyE120(text: string): string {
+  return text
+    .replace(/(Canonical ledger sections missing: [^;"\n]*); to convert an existing Markdown ledger, preview issuemd adopt .*? --dry-run/gu, "$1")
+    .replace(/the file is empty; issuemd new .*? --title \\?"…\\?" lays out a new ledger in it/gu, "Canonical ledger sections missing: 索引, 已关闭, 正文");
+}
+
 export function legacyReadJson(stdout: string, oldProjectedOrder = false): string {
+  stdout = legacyE120(stdout);
   if (!stdout.trimStart().startsWith("{")) return stdout;
   const report = JSON.parse(stdout);
   if (!(report.diagnostics?.warnings instanceof Array)) return stdout;

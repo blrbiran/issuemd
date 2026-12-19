@@ -935,7 +935,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   [write — atomic, keeps BOM/line endings/mode; --dry-run prints a diff]:
   issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd limits FILE --id ID [--json]
-  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--dry-run | --if-unchanged S-I] [--json]
+  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd new FILE --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]
   issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--dry-run [--archive-patch] | --if-unchanged S-I | --if-plan TOKEN] [--json]
                 or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]
@@ -971,7 +971,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]
                 or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
   issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]
-  issuemd adopt   FILE [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]
+  issuemd adopt   FILE [--status-class NAME=open|closed …] [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]
   issuemd relate  FILE ID --depends-on ID [--remove] [--dry-run | --if-unchanged S-I] [--json]
   issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]
 ```
