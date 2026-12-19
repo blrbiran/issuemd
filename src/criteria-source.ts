@@ -32,7 +32,7 @@ import { parseId, spanCovers } from "./issue-id.js";
 import { archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 import { LEDGER } from "./cli-text.js";
 
-export { CRITERIA_LOST_SUFFIX, archivedCriteriaPointers } from "./criteria-items-record.js";
+export { archivedCriteriaPointers } from "./criteria-items-record.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -229,7 +229,7 @@ export type PlannedCriteriaMove = {
 export function planCriteriaMove(
   ledger: Ledger,
   id: string,
-  summary: string | null,
+  summary: string | null | false,
   date: string,
   /** The ledger as a copy-paste hint names it, already shell-quoted by the caller. */
   /** The archive file, read on demand: a lost pointer's frame is claimed from it (round 40 §11 B3). */
@@ -275,6 +275,8 @@ export function planCriteriaMove(
   let text: string;
   if (keepCell) {
     text = row.criteria;
+  } else if (summary === false) {
+    text = vocabulary.movedSuffix;
   } else if (summary === null) {
     const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
     const count = recorded?.items.length ?? exactKeptItems(ledger, id, row.criteria)?.length ?? provenCellParts(row.criteria)?.length;

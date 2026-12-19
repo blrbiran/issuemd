@@ -1567,7 +1567,11 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
 }
 
 /** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2), in the ledger's language. */
-export const isCoreSectionTitle = (title: string, lines: readonly string[]) => sectionRoles(ledgerVocabulary(lines)).has(title);
+/** A role's H2 title in this ledger; an English ledger's zh fallback headings count too (W293, review finding 6). */
+export const isCoreSectionTitle = (title: string, lines: readonly string[]) => {
+  const vocabulary = ledgerVocabulary(lines);
+  return sectionRoles(vocabulary).has(title) || (vocabulary.lang === "en" && sectionRoles(ZH_VOCABULARY).has(title));
+};
 
 type OwnerHeading = { line: number; level: number; title: string };
 

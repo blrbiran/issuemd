@@ -111,3 +111,15 @@ test.skipIf(!archiveWrites)("a non-fixed close keeps its criteria history line (
   expect(reopened).toContain("**关闭时判据**：等上游 2.0");
   expect(reopened.match(/关闭时判据/g)).toHaveLength(1);
 });
+
+test.skipIf(!archiveWrites)("review finding 2: when promotion cannot run, reopen keeps the closed criteria as history", async () => {
+  const path = fixture();
+  await cli("new", path, "--title", "混合标签");
+  const body = `${tempDir("issuemd-companion-mixed-")}/b.md`;
+  // Both spellings, both empty: mixed criteria lines block the promotion.
+  writeFileSync(body, "**现象**：有散文\n\n**验收判据**：\n\n**Acceptance criteria**:\n");
+  await cli("body", path, "1", "--body-file", body);
+  await cli("close", path, "1", "--status", "已修", "--criteria", "刷新后正常");
+  await cli("reopen", path, "1");
+  expect((await show(path, "1")).body.content as string).toContain("刷新后正常");
+});

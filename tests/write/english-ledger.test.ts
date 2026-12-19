@@ -81,3 +81,30 @@ test("an English ledger with the 2026-12-14 zh structure still reads, says W293,
   expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code)).not.toContain("W293");
   expect(JSON.parse((await run(["show", path, "1", "--json"])).stdout).criteriaItems).toEqual(["Works"]);
 });
+
+test("review findings: adopt keeps an English hand-made ledger's own sections; --summary none and E107 speak English", async () => {
+  const dir = tempDir("issuemd-english-review-");
+  const handMade = join(dir, "hand.md");
+  writeFileSync(handMade, "# Proj\n\n## Open\n\n| # | Status | Summary |\n|---|---|---|\n| 1 | Open | Login blank |\n| 2 | Fixed | Crash |\n\n" +
+    "## Details\n\n### Issue 1: Login blank\n\n**Symptom**: x\n\n**Acceptance criteria**: shows\n\n## Appendix\n\nNotes here.\n");
+  await cli("adopt", handMade);
+  const adopted = readFileSync(handMade, "utf8");
+  expect(adopted.match(/^## Details$/gmu)).toHaveLength(1);
+  expect(adopted.match(/^## Appendix$/gmu)).toHaveLength(1);
+  expect(adopted).toContain("Notes here.");
+  expect(JSON.parse((await run(["check", handMade, "--json"])).stdout).errors).toEqual([]);
+  english(handMade);
+
+  const path = join(dir, "issues.md");
+  await cli("new", path, "--title", "One", "--criteria", "Works", "--create");
+  if (archiveWrites) {
+    await cli("close", path, "1");
+    const preview = await run(["close", path, "1", "--criteria-to-archive", "--summary", "none", "--dry-run"]);
+    expect(preview.code, preview.stderr).toBe(0);
+    expect(preview.stdout + preview.stderr).toContain("(full text in archive)");
+    expect(preview.stdout + preview.stderr).not.toContain("全文");
+  }
+  writeFileSync(path, readFileSync(path, "utf8").replace("## Details\n", "## Details\n\n### Issue 9: Extra\n\n**Status**: Fixed\n"));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.errors.find((e: { code: string }) => e.code === "E107")?.message).toContain("**Status**");
+});

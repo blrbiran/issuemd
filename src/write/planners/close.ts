@@ -684,7 +684,8 @@ export function unserialisableCriteria(moves: PlannedCriteriaMove[]): string | u
   return undefined;
 }
 
-type CriteriaToArchiveInput = { idText: string; summary: string | null };
+/** `summary`: null is auto; false is `--summary none` (only the moved suffix, in the ledger's language). */
+type CriteriaToArchiveInput = { idText: string; summary: string | null | false };
 
 export const planCloseCriteriaToArchive: Planner<CriteriaToArchiveInput> = (snap, { idText, summary }) => {
   const verb = "issuemd close --criteria-to-archive";

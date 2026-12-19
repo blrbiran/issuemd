@@ -16,12 +16,11 @@ import { ABSENT_STAT, currentFile, joinDocument, type Document } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
 import { formatRow } from "./ledger-edit.js";
 import { STATUS_END, starterStatuses, statusBlockLines } from "./statuses.js";
-import { tableColumns, VOCABULARIES, type Lang } from "./vocabulary.js";
+import { hasCjk, tableColumns, VOCABULARIES, type Lang } from "./vocabulary.js";
 
-const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
 
 /** The starter's language for `new` on an empty file: Chinese input starts a Chinese ledger, anything else English (round 10). */
-export const inputLanguage = (...texts: readonly (string | undefined)[]): Lang => (texts.some((text) => text !== undefined && CJK.test(text)) ? "zh" : "en");
+export const inputLanguage = (...texts: readonly (string | undefined)[]): Lang => (texts.some((text) => text !== undefined && hasCjk(text)) ? "zh" : "en");
 
 /**
  * The starter ledger of a language, from the vocabulary — the only copy of
@@ -120,8 +119,6 @@ export function absentLedger(context: RunContext, file: string, expected: string
  * missing file previewed without --create, first, that the path is new
  * (`creates` in --json), so a mistyped path is seen before its next command.
  */
-/** The title placeholder of the packaged template (`<Project>` / `<项目名>`), from its own H1. */
-
 /** What `new` says after laying a starter out, and how to get the other language. */
 const starterNote = (lang: Lang) => lang === "en"
   ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES.en.templateProject}' title (a Chinese title or criteria starts a Chinese ledger)\n`

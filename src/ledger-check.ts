@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, ledgerVocabulary, mixedCriteriaLines, sectionRoles, tableColumns, ZH_VOCABULARY } from "./vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, ledgerVocabulary, mixedCriteriaLines, sectionRoles, statusLabelPattern, tableColumns, ZH_VOCABULARY } from "./vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -246,6 +246,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   let criteriaOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
   const { lines, visible, errors, warnings } = ledger;
+  const words = ledgerVocabulary(lines);
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
   const byId = new Map<string, LedgerRow>();
@@ -394,8 +395,10 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
     }
   }
   for (let line = body.line_start + 1; line <= body.line_end; line++) {
-    if (visible.has(line) && /^ {0,3}\*\*状态\*\*/.test(lines[line - 1]) && !inRawHtml(line)) {
-      errors.push({ code: "E107", line, message: "Status belongs in the table; remove **状态** from the body or keep the evidence under **复核记录**" });
+    if (visible.has(line) && statusLabelPattern(words).test(lines[line - 1]) && !inRawHtml(line)) {
+      errors.push({ code: "E107", line, message: words.lang === "zh"
+        ? "Status belongs in the table; remove **状态** from the body or keep the evidence under **复核记录**"
+        : `Status belongs in the table; remove **${words.columns.status}** from the body or keep the evidence under **${words.review}**` });
     }
   }
   const inOrder = [...bodies].sort((a, b) => compareIds(a.id, b.id));

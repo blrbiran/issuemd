@@ -11,7 +11,7 @@ issuemd new FILE --title "…" --body-file body.md --dry-run
 # Apply its printed next: command and keep the ID it prints.
 ```
 
-Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--allow-empty-body`. Criteria only? `issuemd new FILE --title "…" --criteria "…"` (several: `--criteria-file PATH` with a Markdown list) writes them into the skeleton; a manifest item takes `criteria` as a string or an array.
+Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--allow-empty-body`. `--criteria "…"` (or `--criteria-file`) fills its criteria.
 
 `new` prints the id. A duplicate open title exits `2` with a `show` command. Override a skipped id in the preview.
 
@@ -23,7 +23,7 @@ issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, 
 # Run that next: command.
 ```
 
-- `close` files what the row cannot hold — a body with prose, a criteria record for several or `；`-joined items, later notes — in `<stem>.archive.md` (commit it with the ledger) behind one hidden row pointer; inline where the archive cannot be written. One plain criterion with an empty skeleton leaves no companion at all. `show`/`reopen` read them.
+- `close` files what the row cannot hold (prose body, multi-item criteria record, notes) in `<stem>.archive.md` (commit it with the ledger) behind one hidden row pointer. `show`/`reopen` read them.
 - W290: review the list omitted from criteria before closing; `--keep-body` does not fix the closed row.
 - No criteria in the body: exit `2`. Pass `--criteria TEXT` (the default closed status applies; add `--status` for another), or use `--no-criteria` on purpose. Do not add `--drop-body` by reflex.
 - `--note` on an open issue closes it: choose a closed `--status`. To only record a review, use `body --append`.

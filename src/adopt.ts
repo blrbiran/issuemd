@@ -22,7 +22,7 @@
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { labelLine, ledgerVocabulary, plainLabel, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type Lang, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type Lang, type Vocabulary } from "./vocabulary.js";
 import { respellStructure } from "./respell.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
@@ -119,17 +119,15 @@ type Row = {
 const isClosedSection = (title: string) => /已关闭|closed/i.test(title);
 /** Sections adopt regenerates itself; every other H2 is preserved verbatim. */
 const KNOWN_SECTION = /^(怎么用|索引|已关闭|正文|附录)(?:\s*[（(][^）)]*[）)])?$/;
+/** An English section title reads as its role's internal (zh) name (round 10). */
+const ROLE_NAMES = new Map([...sectionRoles(VOCABULARIES.en)].map(([title, role]) => [title, ZH_VOCABULARY.sections[role]]));
 /**
  * `## 正文（按编号）` is the canonical 正文 with a note attached. Matching the
  * bare name only made adopt copy the whole section to 附录 *and* use its
  * bodies, duplicating every open issue.
  */
-/** An English section title reads as its role's internal (zh) name (round 10). */
-const ROLE_NAMES = new Map([...sectionRoles(VOCABULARIES.en)].map(([title, role]) => [title, ZH_VOCABULARY.sections[role]]));
-const canonicalName = (title: string) => {
-  const bare = title.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
-  return ROLE_NAMES.get(bare) ?? bare;
-};
+const bareName = (title: string) => title.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
+const canonicalName = (title: string) => ROLE_NAMES.get(bareName(title)) ?? bareName(title);
 const isStatusHeadingExample = (title: string) => title !== "状态口径" &&
   (canonicalName(title) === "状态口径" || stripCountSuffixes(title) === "状态口径");
 const isCanonical = (section: Section, name: string) => section.level === 2 && canonicalName(section.title) === name;
@@ -607,11 +605,17 @@ function bodyHeadings(sections: Section[]): Body[] {
   return out;
 }
 
-/** The `**验收判据**` paragraph of a body slice, whitespace-folded. */
+/** The starters' generated preamble lines, either language: regenerated, never content. */
+const PREAMBLE_LINES = new Set(Object.values(VOCABULARIES).flatMap((v) => v.preamble));
+
+/** Either canonical criteria label opening a line (round 10). */
+const CRITERIA_LABEL = new RegExp(`^\\*\\*(?:${bothSpellings((v) => v.criteria)})\\*\\*\\s*[:：]?\\s*`, "u");
+
+/** The `**验收判据**` / `**Acceptance criteria**` paragraph of a body slice, whitespace-folded. */
 function criteriaOf(bodyLines: string[]): string | undefined {
-  const start = bodyLines.findIndex((line) => /^\*\*验收判据\*\*/.test(line));
+  const start = bodyLines.findIndex((line) => CRITERIA_LABEL.test(line));
   if (start < 0) return undefined;
-  const parts = [bodyLines[start]!.replace(/^\*\*验收判据\*\*\s*[:：]?\s*/, "")];
+  const parts = [bodyLines[start]!.replace(CRITERIA_LABEL, "")];
   for (const line of bodyLines.slice(start + 1)) {
     if (line.trim() === "" || /^\*\*/.test(line)) break;
     parts.push(line.trim());
@@ -626,11 +630,12 @@ function dropStatusLabels(
   decisions: Decision[],
   id: string,
   line: number,
+  words: Vocabulary,
 ): string[] {
   const fenced = fencedLines(content);
   let dropped = 0;
   const kept = content.filter((text, index) => {
-    if (!fenced[index] && /^\s*\*\*状态\*\*\s*[:：]/.test(text)) {
+    if (!fenced[index] && statusLabelPattern(words).test(text.trimStart()) && /^\s*\*\*[^*]+\*\*\s*[:：]/.test(text)) {
       dropped++;
       return false;
     }
@@ -762,7 +767,6 @@ function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>
   return { lines: out, count, renames };
 }
 
-const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
 
 /**
  * Round 10 §3: the language adopt writes. A declaration decides; otherwise
@@ -771,16 +775,16 @@ const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
  */
 function outputLanguage(source: ReturnType<typeof parseLedger>): Lang {
   if (source.statuses.state === "declared") return ledgerVocabulary(source.lines).lang;
-  if (source.sections.some(({ level, title }) => level <= 2 && CJK.test(title))) return "zh";
+  if (source.sections.some(({ level, title }) => level <= 2 && hasCjk(title))) return "zh";
   const fenced = fencedLines(source.lines);
   const row = (at: number) => (!fenced[at] && source.lines[at]?.trimStart().startsWith("|") ? splitCells(source.lines[at]!) : undefined);
   for (let at = 0; at < source.lines.length; at++) {
     const header = row(at);
     const separator = row(at + 1);
     if (!header || !separator || !isSeparator(separator)) continue;
-    if (header.some((cell) => CJK.test(cell))) return "zh";
+    if (header.some((cell) => hasCjk(cell))) return "zh";
     const status = mappingFor(header, header.length)?.status;
-    for (let next = at + 2; status !== undefined && row(next); next++) if (CJK.test(row(next)![status] ?? "")) return "zh";
+    for (let next = at + 2; status !== undefined && row(next); next++) if (hasCjk(row(next)![status] ?? "")) return "zh";
   }
   return "en";
 }
@@ -899,15 +903,16 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const headings = scan(lines.join("\n"));
   const sections = buildSections(headings, lines.length);
   const ownsStatus = (section: Section) => section.level === 2 && sourceLineOf(section.line_start) === statuses.section?.line_start;
-  const knownSection = (section: Section) => KNOWN_SECTION.test(section.title) || ownsStatus(section);
+  const knownSection = (section: Section) =>
+    KNOWN_SECTION.test(section.title) || KNOWN_SECTION.test(ROLE_NAMES.get(bareName(section.title)) ?? "") || ownsStatus(section);
   const h1 = sections.find((section) => section.level === 1);
   const title = h1?.title ?? (words.lang === "en" ? "Issue Ledger" : "Issue 台账");
   const appendix = sections.find((section) => isCanonical(section, "附录"));
   const bodySection = sections.find((section) => isCanonical(section, "正文"));
   const annotated = sections.filter((section) =>
-    section.level === 2 && knownSection(section) && canonicalName(section.title) !== section.title);
+    section.level === 2 && knownSection(section) && bareName(section.title) !== section.title);
   if (annotated.length > 0) {
-    changes.push(`规范小节标题去掉括注：${annotated.map((section) => `${section.title} → ${canonicalName(section.title)}`).join("，")}`);
+    changes.push(`规范小节标题去掉括注：${annotated.map((section) => `${section.title} → ${bareName(section.title)}`).join("，")}`);
   }
 
   // ---- rows ----------------------------------------------------------
@@ -1356,7 +1361,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       if (retitled) out.push(labelLine(words, words.originalTitle, body!.title), "");
       // `body.line` is the heading itself; the slice starts one line later.
       const content = body
-        ? trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line))
+        ? trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line, words))
         : [labelLine(words, words.symptom, ""), "", labelLine(words, words.rootCause, ""), "", labelLine(words, words.expected, ""), "", labelLine(words, words.criteria, row.criteria)];
       // The index has no criteria column. Criteria (or extra columns) an open
       // row carried in the old table go into its body instead of vanishing.
@@ -1510,7 +1515,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const preambleEnd = firstTop ? firstTop.line_start - 1 : lines.length;
   const leadingLimits = new Set(limitsRecords({ lines, sections }).filter(({ line }) => line <= preambleEnd).map(({ line }) => line));
   const preamble = trimBlank(lines.slice(0, preambleEnd).filter((_, at) => !topBodyLines.has(at + 1) && !leadingLimits.has(at + 1) && !consumedBlockLines.has(at + 1)))
-    .filter((line) => !/^>\s*(?:唯一台账|读法：)/.test(line));
+    .filter((line) => !PREAMBLE_LINES.has(line.trim()) && !/^>\s*(?:唯一台账|读法：)/.test(line));
   if (preamble.length > 0) {
     // Escaped like every other kept text: a heading left here (a range
     // `### Issue 3–5:`, a second copy of a body) would be E123 in 附录.
@@ -1584,14 +1589,14 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   for (const row of archived) {
     const body = bodyById.get(fullId(row))!;
     usedBodyIds.add(body.idText);
-    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line));
+    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line, words));
     if (endsInFence(content, true)) {
       throw Object.assign(
         new Error(`refusing to archive issue body #${row.idText}: it ends inside an unclosed code fence at source L${sourceLineOf(body.line)}`),
         { code: "lost-content" },
       );
     }
-    const payload = content.length ? content : ["（空）"];
+    const payload = content.length ? content : [words.emptyBody];
     archivePayloads.push({ id: row.idText, lines: payload });
     for (const line of serializeKeptBodyV3(row.idText, row.summary, payload, words)) appendixOut.push(line);
   }
@@ -1603,8 +1608,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const orphans = bodies.filter((body) => !usedBodyIds.has(body.idText));
   for (const body of orphans) {
     appendixOut.push(`### #${body.idText} ${body.title}（adopt 保留的孤立正文）`, "");
-    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line));
-    for (const line of content.length ? content : ["（空）"]) appendixOut.push(line);
+    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line, words));
+    for (const line of content.length ? content : [words.emptyBody]) appendixOut.push(line);
     appendixOut.push("");
     decisions.push({
       kind: "orphan-body",
@@ -1635,10 +1640,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     : [];
   const header = headerOwn.length > 0
     ? neutralizePreserved(headerOwn)
-    : [
-      "> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。",
-      "> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`",
-    ];
+    : [...words.preamble];
   if (headerOwn.length > 0) changes.push(`保留 H1 下的原有说明：${headerOwn.length} 行`);
 
   // Only the marker block is regenerated; the rest of 怎么用/状态口径
@@ -1744,7 +1746,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const lost: number[] = [];
   lines.forEach((text, index) => {
     if (text.trim() === "" || regenerated.has(index + 1)) return;
-    if (/^\s*\*\*状态\*\*\s*[:：]/.test(text) || /^>\s*(?:唯一台账|读法：)/.test(text)) return;
+    if ((statusLabelPattern(words).test(text.trimStart()) && /^\s*\*\*[^*]+\*\*\s*[:：]/.test(text)) || PREAMBLE_LINES.has(text.trim()) || /^>\s*(?:唯一台账|读法：)/.test(text)) return;
     if (/^ {0,3}<!-- issuemd:guide:(?:begin|end) -->\s*$/.test(text)) return;
     if (outSet.has(text) || outSet.has(neutralizePreserved([text])[0]!) || outSet.has(`\\${text.trimStart()}`)) return;
     lost.push(index + 1);

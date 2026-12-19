@@ -4,7 +4,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
 import { appendixBlankLines, removeAppendixBlock } from "./blank-lines.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { closedCriteriaItems, closedCriteriaSource, CRITERIA_LOST_SUFFIX } from "./criteria-source.js";
+import { closedCriteriaItems, closedCriteriaSource } from "./criteria-source.js";
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
@@ -102,7 +102,7 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
       }
     }
   }
-  return appendLabelLine(restored, historyLine);
+  return appendLabelLines(restored, [historyLine]);
 }
 
 /**
@@ -110,9 +110,6 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
  * blank before it and the next heading keeps its separator (a push after the
  * trailing blank left a double blank above and none below).
  */
-function appendLabelLine(restored: string[], line: string): string[] {
-  return appendLabelLines(restored, [line]);
-}
 
 function appendLabelLines(restored: string[], added: readonly string[]): string[] {
   let end = restored.length;
@@ -274,7 +271,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   }
   if (criteriaSource.lost) {
     // Round 41 E3: the summary is all that is left; it must not become the criteria.
-    return refuse(`issuemd reopen: #${idText}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); ` +
+    return refuse(`issuemd reopen: #${idText}'s criteria were lost with the archive file (the cell ends with ${ledgerVocabulary(ledger.lines).lostSuffix.trim()}); ` +
       `the summary is not the criteria. Write them first: issuemd close ${LEDGER} ${idText} --criteria "TEXT", then reopen\n`, 2);
   }
   const closedCell = criteriaSource.cell;
@@ -511,10 +508,14 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     // The original cell is already visible as closing history when it differs.
     // A legacy record or inferred split proves boundaries at most, not intent.
     const keepsUnprovenHistory = bodyItems.length > 0 && !criteriaSource.explicit;
-    const promoted = keepsUnprovenHistory || mixedCriteriaLines(occurrences) || JSON.stringify(tableItems) === JSON.stringify(bodyItems)
+    const filled = keepsUnprovenHistory || mixedCriteriaLines(occurrences) || JSON.stringify(tableItems) === JSON.stringify(bodyItems)
       ? undefined
       : promoteTableCriteria(restored!, tableItems, bodyVocabulary(ledger.statuses));
-    if (promoted) {
+    // restoreArchivedBody skipped the history line for a criteria-less body,
+    // counting on this promotion; when it cannot happen, the history line
+    // keeps the closed cell's criteria (review finding 2).
+    const promoted = filled ?? (bodyItems.length === 0 ? restoreArchivedBody(criteria, restored!, criterionEvidence, vocabulary, false) : undefined);
+    if (promoted && promoted.join("\n") !== restored!.join("\n")) {
       const headingAt = bodyAt - 1 + (restoredBlock.length - bodyLines.length);
       lines = [...lines.slice(0, headingAt + 1), ...promoted, ...lines.slice(headingAt + 1 + restored!.length)];
       if (provePayload) {
@@ -522,7 +523,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
         if (refusal) return refusal;
       }
       bodyLines = [bodyLines[0]!, ...promoted];
-      criteriaPromoted = { from: bodyItems, to: tableItems };
+      if (filled) criteriaPromoted = { from: bodyItems, to: tableItems };
     }
   }
   return {

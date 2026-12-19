@@ -216,14 +216,10 @@ export function staleCriteriaItemsRecords(
   return stale;
 }
 
-/** The fixed tail of a closed cell whose full text moved to the archive file (round 37 §4.3), zh spelling. */
-export const CRITERIA_MOVED_SUFFIX = ZH_VOCABULARY.movedSuffix;
-/**
- * Round 41 E3: the tail `sync --archive-lost` gives a moved cell whose frame
- * went with a lost archive file. The cell is then a summary of criteria that
- * no longer exist anywhere: reads give no items and reopen needs new criteria.
- */
-export const CRITERIA_LOST_SUFFIX = ZH_VOCABULARY.lostSuffix;
+// Round 41 E3: `sync --archive-lost` gives a moved cell whose frame went with
+// a lost archive file the vocabulary's lostSuffix tail. The cell is then a
+// summary of criteria that no longer exist anywhere: reads give no items and
+// reopen needs new criteria.
 
 /** The vocabulary whose moved-cell tail `cell` ends with (round 10: either spelling). */
 export const movedSuffixOf = (cell: string): Vocabulary | undefined => {

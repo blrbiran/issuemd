@@ -95,6 +95,7 @@ type Words = {
   };
   /** adopt's notes in a converted body or cell (never read back). */
   readonly originalStatus: string;
+  readonly emptyBody: string;
   readonly tableCriteria: string;
   readonly leftoverColumns: string;
   readonly originalTitle: string;
@@ -161,6 +162,7 @@ const ZH: Words = {
     noBody: "(无正文块)",
   },
   originalStatus: "原状态",
+  emptyBody: "（空）",
   tableCriteria: "原表格判据",
   leftoverColumns: "原表格列",
   originalTitle: "原正文标题",
@@ -241,6 +243,7 @@ const EN: Words = {
     noBody: "(no body block)",
   },
   originalStatus: "Original status",
+  emptyBody: "(empty)",
   tableCriteria: "Table criteria",
   leftoverColumns: "Table columns",
   originalTitle: "Original body title",
@@ -281,9 +284,6 @@ export const pointerLabel = (vocabulary: Vocabulary, k: number) => (k === 1 ? vo
 
 /** `stem（qualifier）` / `stem (qualifier)`. */
 export const qualified = (vocabulary: Vocabulary, stem: string, qualifier: string) => `${stem}${vocabulary.open}${qualifier}${vocabulary.close}`;
-/** The regex source of `qualified` with `inner` (a regex source) as the qualifier. */
-export const qualifiedPattern = (vocabulary: Vocabulary, stem: string, inner: string) =>
-  `${escapeRegExp(stem)}${escapeRegExp(vocabulary.open)}${inner}${escapeRegExp(vocabulary.close)}`;
 
 /**
  * One reader over every vocabulary's spelling of a generated token: `build`
@@ -407,3 +407,21 @@ export function mixedCriteriaLines(labels: Iterable<{ label: string; line: numbe
   }
   return mixed ? lines : undefined;
 }
+
+const STATUS_LABELS = new Map<Lang, RegExp>();
+/**
+ * A `**状态**` / `**Status**` label line in a body (E107; adopt drops it):
+ * a zh ledger knows only its own spelling, an English one both (round 10).
+ */
+export function statusLabelPattern(vocabulary: Vocabulary): RegExp {
+  let pattern = STATUS_LABELS.get(vocabulary.lang);
+  if (!pattern) {
+    const names = vocabulary.lang === "zh" ? [ZH.columns.status] : [ZH.columns.status, vocabulary.columns.status];
+    pattern = new RegExp(`^ {0,3}\\*\\*(?:${names.map(escapeRegExp).join("|")})\\*\\*`, "u");
+    STATUS_LABELS.set(vocabulary.lang, pattern);
+  }
+  return pattern;
+}
+
+/** Han ideographs: the one test for "reads as Chinese" (adopt's output language, new's starter). */
+export const hasCjk = (text: string) => /[\u3400-\u9fff\uf900-\ufaff]/u.test(text);

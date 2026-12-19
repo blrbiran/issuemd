@@ -159,7 +159,8 @@ export function readStatusDeclaration(
   const [columns, separator, ...rows] = block.rows;
   // Either language's header (round 10 review B1): it is generated structure.
   if (columns?.length !== 2 || !Object.values(VOCABULARIES).some(({ statusHeader }) => columns.every((cell, index) => cell === statusHeader[index]))) {
-    return malformed(first, "expected status table columns 状态 and 分类");
+    const [status, kind] = (profile === ENGLISH_STATUSES ? VOCABULARIES.en : ZH_VOCABULARY).statusHeader;
+    return malformed(first, `expected status table columns ${status} and ${kind}`);
   }
   if (separator?.length !== 2 || !separator.every((cell) => /^:?-+:?$/.test(cell))) {
     return malformed(first + 1, "expected a two-column status table separator");
