@@ -1,5 +1,23 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第五批，2026-12-19 第六轮，逐字移自 handoff.md）
+
+### #401 正文部分与诊断行号（2026-12-19 第四轮，上一轮）
+
+- **接手入口。** 四个提交已快进合入 `main` 并按本轮授权推送：`fix(diagnostics)`（消息不重复自身行号）、`docs(spec)`（规格与计划）、`test:`（两条断言跟随新文案）、`fix(body)`（#401 正文视图）。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。审计基线构建 `.dist-visibility-base-20261219`（上一版 main）。
+- **设计取舍（owner 本轮同意 C′，执行中按两次独立审阅收窄）。** 原方案「一个分类器管正文、标题、围栏」经审阅发现标题由更多视图决定（`computeArchiveInventory`/`sectionOwners`/`hiddenArchives` 用 `markdownBlockMasks`，`read FILE TITLE`/`isLedger`/`adopt` 用只认围栏的 `scan()`），只改其中两处会制造新分歧，所以本轮只做正文视图。与 owner Q3′（「标题扫描也统一」）的差异：标题部分推迟；注释是否隐藏标题已量过（`7fb98326`：标题里一个 `<!--` 配上任意标记的 `-->` 会吞掉整节），下一轮设计时一并定。规格 `docs/superpowers/specs/2026-12-19-raw-html-visibility-design.md`（顶部写了两次审阅的修订与「§ Next」清单），计划同名在 `plans/`。
+- **正文视图（#401 正文部分）。** `walkBody` 一遍按 CommonMark 顺序走围栏 / raw HTML 块 / 注释：1、3–7 型，独立标签（7 型）不打断段落；`<script>/<style>/<textarea>` 里的 `<!--` 是字面文字，其他块里未闭合的 `<!--` 延续到块外；注释规则一条没改。`BodyVisibility` 多了 `html`：raw HTML 行隐藏（不是标签、条目、状态行、判据文字），但像一段散文一样结束列表（`labelBlockAt` 的 `endsAtParagraph`：后面续接同一列表报 W268，否则判据到块前为止）。诊断专用视图、8 轮不动点、「complex HTML」提示删除，W268/W290/criteria-repair 读同一视图；E107 跳过 raw HTML；W289 仍认 raw HTML 里的锚点；正文输入里 raw HTML/注释中的标题照旧拒绝，但提示改用 fence。
+- **结构与语义分开（审阅后定的边界）。** `fencedLines`/`scanFences` 保持只认围栏的结构扫描（整本台账、归档掩码、标记、W266/W270、输入门禁、写入器都用它）；只有正文语义（`ledger-edit` 的默认参数、`fencesOf`、`checkBodies`、`show` 的判据）用 `bodyFences`。曾经让 `fencedLines(lines, true)` 直接变成 HTML 感知，结果 `<pre>` 里的 ```` ``` ```` 吞掉 `## 附录` 时 W266 消失——黄金审计抓到后改回。两视图只在「raw HTML 里有围栏定界符」时不同：此时哪个视图的围栏没闭合都报 W270（不会静默），输入门禁本来就拒绝这种输入。`bodyView` 只缓存围栏和「有没有 raw HTML」；可见性每次重算（`reopen` 会在分析后原地改数组，缓存可见性曾导致崩溃，黄金审计抓到）。没有 raw HTML 的正文走原来的两遍，三份真实台账 `check --json`/`list --with-body --json` 新旧构建逐字节相同。
+- **诊断行号。** W268/W285/W261 提示/W264/W281/W266/W271/W284 的消息不再写自己的行号（渲染层负责）；嵌入诊断或提示的地方自己补 `L<n>:`（`close` 拒绝里列出的判据诊断现在每条都带行号，W261 写入回执的 `also` 部分）。W284 文案改为 `N line(s) (T with text) through L<末>, …`。旧版对照测试用 `legacyOwnLine` 投影。
+- **验证（合入后 main）。** typecheck；全量 **3,649 过 / 5 跳过 / 0 失败**；win32 模拟 **2,933 / 711 / 0**；黄金 **9,346/9,346**；增长门禁对 `.dist-visibility-base-20261219` 全 PASS（close-dry 17,600 项约 3.0 s，不变）。推送后 CI run 50357743193 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。黄金改写：诊断行号 462 例、正文视图 26 例，均做「上一版构建 vs 新构建」逐例全文审计（posix 与 win32），分类写在提交说明里；cases/inputs 逐字节不变，退役用例按记忆 `golden-retired-rerecord` 标记。
+- **踩到的坑。** ① 审计脚本在会话 scratchpad（`golden-audit/audit.mjs` 全文对照、`residual*.mjs` 分组、`layout.mjs` 把语料用例摊到目录里复现、`bless-retired.mjs`），scratchpad 会被清，下次照记忆重建。② `--report` 的 id 带 ` (win32)` 后缀，去掉再 `record --only`。③ 工作树里并行跑全量会被别的编辑影响：提交后在 `git worktree add --detach` 的副本里跑（`node_modules` 软链过去），主树继续开发。
+- **下一步（§ Next：统一标题模型）。** 先写设计再动手：一个「结构标题」判定，供 `ledgerSections`/`scan`、`physicalSectionLayout`、`computeArchiveInventory`、`sectionOwners`、`hiddenArchives`、`read FILE TITLE`、`isLedger`、`adopt`、`normaliseBodyText`、`visible` 行集共用；`markdownBlockMasks` 的未闭合块要有界（用「下一个终止符位置」的备忘，O(n)）；注释是否隐藏标题要定（推荐：不隐藏，理由见上）；raw HTML 遮住标题时给出点名开标签的诊断。做完后正文视图与台账扫描在「raw HTML 里的围栏」上也会一致。
+
+#### 交给测试者的意见（第四轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#401 正文部分已修待复测，标题部分（`<pre>` 里的 `## 示例` / `### Issue 9`）延后到统一标题模型；诊断消息行号去重是顺手修的体验问题。
+
+
 ## 交接正文旧稿（第四批，2026-12-19 第五轮，逐字移自 handoff.md）
 
 ### 测试者反馈 #393–#414 处理（2026-12-18 第三轮，上一轮）

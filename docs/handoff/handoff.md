@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-19（第五轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
+最近更新：2026-12-19（第六轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -16,13 +16,13 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-19 第五轮：#401 的标题部分按「统一标题模型」做完——只有代码围栏能遮住标题，所有视图共用一个标题来源（`scanHeadings`，与整本台账同一条列表感知的围栏规则）；渲染与 issuemd 读法不一致时由 W292（raw HTML，新）/W262（注释，点名被遮标题）报告。黄金审计/重录收进 `scripts/golden.mjs`（`audit`、`record --rebless-retired`）。外部 PR #1 以合并提交合入，GitHub 已标为 Merged，无需再关。main 已推送；全局 `issuemd`（node 24 下 npm link 到本仓库 `dist/`）已按当前 main 重建。
+`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-19 第六轮：测试者台账 142 条全部关闭（#401 已由测试者改为已修，尚未提交）；按 owner 授权重开分诊未修的 12 条，只做 #320——后缀引用 `#646e` 在父项 #646 已登记、且 646 这一族没有任何后缀编号时读作「#646 的一部分」，不再报 W271；顺带修了审阅发现的「`#646e 的…` 把 `e` 当台账名、吞掉同行后续引用」，以及归档关闭备注丢后缀。写了 0.2.0 发版说明草稿 `CHANGELOG.md`（README 已链接）。main 已推送；全局 `issuemd` 已按当前 main 重建。
 
 ## 等人的事（当前）
 
-1. 测试者复测 #401（判据 2 已按 owner 批准改写，见下节「交给测试者的意见」），并自己更新台账状态（我们只读，不代改）。测试者台账里另有未提交的状态改动（#385–#414 改已修），由测试者自己提交。
+1. 测试者复测 #320（本轮重开并修复）并自己更新台账状态（我们只读，不代改）；测试者台账里有未提交的状态改动（#401 及 #385–#414 改已修），由测试者自己提交。
 2. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机两份 dogfood 台账都没有伴档，只做过无伴档的收拢自证（history 第三批有数字），真正的预演只能测试者跑；通过后才谈发版。
-3. 发 npm 版：owner 说「还要等等」。发版说明要写 Node 22 下限、写入门禁、「目标不存在」统一 exit 1、诊断消息不再带自身行号、正文 raw HTML 的新读法、标题模型（只有 fence 遮标题、W292、adopt 遇遮住结构的块拒绝）。
+3. 发 npm 版：owner 说「还要等等」。发版说明草稿已在 `CHANGELOG.md`（0.2.0 — unreleased draft）；发版前复核一遍、补上之后的改动，发版后把 README「Install the published CLI」一节改成 0.2.0。
 4. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
 
 ## 权威资料在哪
@@ -32,11 +32,26 @@
 - 历史决定、架构要点、踩过的坑：`docs/handoff/history.md`（逐字保留，按节标题检索）。
 - 运行环境：Node 22 起（`engines`），CI 主跑 Node 24，`node-min` job 在 Node 22 上回放黄金。
 - 诊断分类：`src/diagnostic-classes.ts`（`--strict`、写入门禁、写入文本输出都从这里推出；加新码先定类别）。
+- 散文引用：`src/ledger-search.ts` 的 `missingProseReferences`（「未登记引用」唯一判定，W271 与 `sync --expunged` 共用；含 expunged 跳过与 #320 子部分规则）、`suffixedFamilies`（「这一族有后缀编号」，`registeredRemovedIds` 也读它）；保留号是另一件事，走 `reservedProseReferences`（`new`/`drop`）。
 - 正文可见性：`src/scan.ts` 的 `walkBody`/`bodyView`/`bodyFences`/`bodyVisibility`（正文语义用 `bodyFences`，结构与整本台账用 `fencedLines`/`scanFences`）；诊断消息不写自身行号（守卫测试 `tests/check/diagnostic-message-location.test.ts`）。
 - 标题：`src/scan.ts` 的 `scanHeadings`（唯一标题来源，围栏 = `plainBodyFences`，按数组缓存）；渲染遮挡：`src/ledger.ts` 的 `archiveMasks`（含 `rawOpeners`、7 型不打断段落）、`renderHiddenStructure`/`namedHeadings`、`preambleEnd`；受管权威（退休槽、kept-body 帧）额外要求标题在渲染中可见。规格 `docs/superpowers/specs/2026-12-19-heading-model-design.md`（含两次审阅与黄金审计的修订）。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## #401 标题部分：统一标题模型（2026-12-19 第五轮，最新）
+## #320 后缀子部分引用（2026-12-19 第六轮，最新）
+
+- **接手入口。** 分支 `fix/suffix-part-refs` 已快进合入 `main` 并按本轮授权推送：`docs(spec)` ×2（规格与审阅修订、代码审阅后续）、`fix(references)` ×2（规则与代码审阅后续）、`docs(release)`（CHANGELOG 草稿）、`docs(check-codes)`（W271 子部分规则单列一条，技能行限 1,000 字符）。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。审计基线构建 `.dist-suffix-base`（上一版 main）。
+- **分诊（owner 授权「按推荐」）。** 测试者台账 0 开放；未修的 12 条逐条重看：只重开 #320（真实台账里唯一的 W271 就是它，且无法消除）；#370/#371/#27/#349/#377/#285/#319 维持（建议级或无消费者，#319 的主体已由第五轮 `golden.mjs audit/record --rebless-retired` 覆盖）；#328/#213/#273 无需处理。另一个体验小项（缺伴档时 `show` 对同一原因打三条消息）判不值得做。
+- **设计（取代上一轮提的 `sync --expunged --ids 646e` 方案）。** `new` 从不自动分配后缀号，所以后缀引用的「防重用」从不成立，剩下的只是「悬空」；`#646e` 落在 #646 上就不悬空。规则：`#Ns`（一个小写字母，含 `本台账 #Ns`）本身无行时，若 N 有行（含区间/合并/无法解析行/外部引用表/已外移轮次的表）或是 expunged 裸号，且 N 这一族在任何地方都没有后缀编号（行、外部引用表、已外移表、归档关闭备注的 owner、expunged 标记），读作 #N 的一部分。族里已有后缀行（如 `393b`）时照旧报，提示可能漏登。规则 (b) 非单调：登记 `646e` 后其余 `#646d` 重新报（规格写明为接受的限制）。后缀号的 W271 文案去掉「reserved against reuse」。规格 `docs/superpowers/specs/2026-12-19-suffix-part-references-design.md`，计划同名在 `plans/`。
+- **顺带修（审阅发现）。** ① `possessiveMentions` 把 `#646e 的` 的 `e` 当成台账名，同行后续 `#N` 全被当外部引用豁免；现在所有格必须是完整单词（前一字符不是数字/`_`/`#`，超过 40 字回看窗口的长词不算名字），镜像到 round-71 oracle。② `archiveCloseNoteSpans` 只保留 owner 的整数，`22a` 的备注让裸 22「有行」；现在保留后缀（W282 仍标整数）。③ 「expunged 的号不报」从 `checkProseReferences` 挪进 `missingProseReferences`，一处维护。
+- **验证。** typecheck；合入后 main 全量 **3,678 过 / 5 跳过 / 0 失败**（分支中途一条技能行超长已修）；win32 模拟 **2,961 / 712 / 0**；黄金 **9,346/9,346**（2 例 × 2 平台有意改写：`#5a` 父号无行，W271 文案去掉 reserved 句；`audit` 逐例确认，cases/inputs 逐字节不变）；增长门禁对 `.dist-suffix-base` 全 PASS（close-dry 17,600 项约 3.1 s，不变）；三份真实台账 `check --json`：cafe、issuemd dogfood 逐字节相同，Orca 只少了唯一一条 W271（`#646e`）。两次独立审阅：规格（0 阻断 4 重要 5 次要，全部并入）、代码（0 阻断 3 次要，全部已修）。CI 结果见本节末「推送后 CI」。
+- **踩到的坑。** ① 技能文档单行不能超过 1,000 字符（`tests/archive/close-note-frame-editing.test.ts` 的 #224 守卫），长说明拆成子条目。② 改 `proseScan` 语义时要同步改 `tests/oracles/ledger-search-r71.ts`（两个契约测试按它比对快路径），并在 oracle 文件头记一笔。③ `golden.mjs verify` 约 80 秒；`npm test` 与 win32 模拟都写 `.dist-test`，不要并行跑。
+- **推送后 CI。** （推送后补记）
+
+### 交给测试者的意见（第六轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#320 重开并已修待复测；其余未修条目维持原状态及理由。
+
+## #401 标题部分：统一标题模型（2026-12-19 第五轮，上一轮）
 
 - **接手入口。** 分支 `fix/heading-model` 已快进合入 `main` 并按本轮授权推送：`feat(golden)`（审计/重录工具）、`docs(spec)`（规格与计划）、`fix(structure)` ×3（实现、黄金审计后的修正、代码审阅后的修正）、`test(golden)`（48 例重录）。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。审计基线构建 `.dist-heading-base`（上一版 main）。
 - **设计（owner 本轮批准模型 B）。** 一句话：**只有代码围栏能遮住标题**。fence 外的 ATX 标题对 issuemd 一律是结构，raw HTML 与注释都不遮标题；所有视图（主解析、`physicalSectionLayout`、归档清单、`sectionOwners`、状态口径、W262 范围、W284、`read`、`isLedger`、`adopt`、大小统计）共用 `scanHeadings`。否决的模型 A（跟随渲染）：一个手误的 `<pre>`/`<!--` 会删掉后面的 issue，要靠截断规则兜底，截断又偏离渲染；只换来 `<pre>## 示例</pre>` 能写入，而 fence 能表达同样内容、真实台账一次没用过。受管权威（退休槽、kept-body 帧）另外要求标题在渲染中可见：被注释/raw HTML 包住的帧是结构边界但不是帧（进 `hiddenArchives`，show/reopen/prune 照旧拒绝）。
@@ -49,21 +64,6 @@
 ### 交给测试者的意见（第五轮）
 
 见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#401 判据 2 的标题部分按 owner 批准改写为「不静默改读 + W292/W262 点名」，全部判据可复测。
-
-## #401 正文部分与诊断行号（2026-12-19 第四轮，上一轮）
-
-- **接手入口。** 四个提交已快进合入 `main` 并按本轮授权推送：`fix(diagnostics)`（消息不重复自身行号）、`docs(spec)`（规格与计划）、`test:`（两条断言跟随新文案）、`fix(body)`（#401 正文视图）。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。审计基线构建 `.dist-visibility-base-20261219`（上一版 main）。
-- **设计取舍（owner 本轮同意 C′，执行中按两次独立审阅收窄）。** 原方案「一个分类器管正文、标题、围栏」经审阅发现标题由更多视图决定（`computeArchiveInventory`/`sectionOwners`/`hiddenArchives` 用 `markdownBlockMasks`，`read FILE TITLE`/`isLedger`/`adopt` 用只认围栏的 `scan()`），只改其中两处会制造新分歧，所以本轮只做正文视图。与 owner Q3′（「标题扫描也统一」）的差异：标题部分推迟；注释是否隐藏标题已量过（`7fb98326`：标题里一个 `<!--` 配上任意标记的 `-->` 会吞掉整节），下一轮设计时一并定。规格 `docs/superpowers/specs/2026-12-19-raw-html-visibility-design.md`（顶部写了两次审阅的修订与「§ Next」清单），计划同名在 `plans/`。
-- **正文视图（#401 正文部分）。** `walkBody` 一遍按 CommonMark 顺序走围栏 / raw HTML 块 / 注释：1、3–7 型，独立标签（7 型）不打断段落；`<script>/<style>/<textarea>` 里的 `<!--` 是字面文字，其他块里未闭合的 `<!--` 延续到块外；注释规则一条没改。`BodyVisibility` 多了 `html`：raw HTML 行隐藏（不是标签、条目、状态行、判据文字），但像一段散文一样结束列表（`labelBlockAt` 的 `endsAtParagraph`：后面续接同一列表报 W268，否则判据到块前为止）。诊断专用视图、8 轮不动点、「complex HTML」提示删除，W268/W290/criteria-repair 读同一视图；E107 跳过 raw HTML；W289 仍认 raw HTML 里的锚点；正文输入里 raw HTML/注释中的标题照旧拒绝，但提示改用 fence。
-- **结构与语义分开（审阅后定的边界）。** `fencedLines`/`scanFences` 保持只认围栏的结构扫描（整本台账、归档掩码、标记、W266/W270、输入门禁、写入器都用它）；只有正文语义（`ledger-edit` 的默认参数、`fencesOf`、`checkBodies`、`show` 的判据）用 `bodyFences`。曾经让 `fencedLines(lines, true)` 直接变成 HTML 感知，结果 `<pre>` 里的 ```` ``` ```` 吞掉 `## 附录` 时 W266 消失——黄金审计抓到后改回。两视图只在「raw HTML 里有围栏定界符」时不同：此时哪个视图的围栏没闭合都报 W270（不会静默），输入门禁本来就拒绝这种输入。`bodyView` 只缓存围栏和「有没有 raw HTML」；可见性每次重算（`reopen` 会在分析后原地改数组，缓存可见性曾导致崩溃，黄金审计抓到）。没有 raw HTML 的正文走原来的两遍，三份真实台账 `check --json`/`list --with-body --json` 新旧构建逐字节相同。
-- **诊断行号。** W268/W285/W261 提示/W264/W281/W266/W271/W284 的消息不再写自己的行号（渲染层负责）；嵌入诊断或提示的地方自己补 `L<n>:`（`close` 拒绝里列出的判据诊断现在每条都带行号，W261 写入回执的 `also` 部分）。W284 文案改为 `N line(s) (T with text) through L<末>, …`。旧版对照测试用 `legacyOwnLine` 投影。
-- **验证（合入后 main）。** typecheck；全量 **3,649 过 / 5 跳过 / 0 失败**；win32 模拟 **2,933 / 711 / 0**；黄金 **9,346/9,346**；增长门禁对 `.dist-visibility-base-20261219` 全 PASS（close-dry 17,600 项约 3.0 s，不变）。推送后 CI run 50357743193 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。黄金改写：诊断行号 462 例、正文视图 26 例，均做「上一版构建 vs 新构建」逐例全文审计（posix 与 win32），分类写在提交说明里；cases/inputs 逐字节不变，退役用例按记忆 `golden-retired-rerecord` 标记。
-- **踩到的坑。** ① 审计脚本在会话 scratchpad（`golden-audit/audit.mjs` 全文对照、`residual*.mjs` 分组、`layout.mjs` 把语料用例摊到目录里复现、`bless-retired.mjs`），scratchpad 会被清，下次照记忆重建。② `--report` 的 id 带 ` (win32)` 后缀，去掉再 `record --only`。③ 工作树里并行跑全量会被别的编辑影响：提交后在 `git worktree add --detach` 的副本里跑（`node_modules` 软链过去），主树继续开发。
-- **下一步（§ Next：统一标题模型）。** 先写设计再动手：一个「结构标题」判定，供 `ledgerSections`/`scan`、`physicalSectionLayout`、`computeArchiveInventory`、`sectionOwners`、`hiddenArchives`、`read FILE TITLE`、`isLedger`、`adopt`、`normaliseBodyText`、`visible` 行集共用；`markdownBlockMasks` 的未闭合块要有界（用「下一个终止符位置」的备忘，O(n)）；注释是否隐藏标题要定（推荐：不隐藏，理由见上）；raw HTML 遮住标题时给出点名开标签的诊断。做完后正文视图与台账扫描在「raw HTML 里的围栏」上也会一致。
-
-### 交给测试者的意见（第四轮）
-
-见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#401 正文部分已修待复测，标题部分（`<pre>` 里的 `## 示例` / `### Issue 9`）延后到统一标题模型；诊断消息行号去重是顺手修的体验问题。
 
 ## 工作流约定（用户明确要求）
 
