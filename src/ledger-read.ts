@@ -9,6 +9,7 @@
 import { compareIds, idText, IdSet, parseId, parseIds, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, archiveInventory, archivePayloadRange, inPlaceMarkers, bodyBlocks, bodyBytesOf, parseLedger, type BodyBlock, type LedgerRow, type TableKind } from "./ledger.js";
 import { bodyFences, fencedLines, scanDocument } from "./scan.js";
+import { ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
 import type { StatusDeclaration } from "./statuses.js";
@@ -523,10 +524,10 @@ export function rowIds(row: LedgerRow): string {
 }
 
 /** Text form of one `list` entry; closed rows carry their criteria. */
-export function formatListedIssue(issue: ListedIssue): string {
+export function formatListedIssue(issue: ListedIssue, vocabulary: Vocabulary = ZH_VOCABULARY): string {
   const cells = [issue.id, issue.status, issue.priority || "-", issue.summary];
   if (issue.count > 1) cells.push(`(${issue.count} ids)`);
-  if (issue.criteria) cells.push(`判据: ${issue.criteria}`);
+  if (issue.criteria) cells.push(`${vocabulary.display.criteria}: ${issue.criteria}`);
   return cells.join("  ");
 }
 

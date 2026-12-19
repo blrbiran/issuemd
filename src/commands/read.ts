@@ -569,13 +569,14 @@ function cmdList(rest: string[], v: Values): CliResult {
     return { code: rows.length === 0 && !dependencies ? 1 : 0, stdout: body, stderr: stderr + cutNote };
   }
   if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
-  const text = (list: ListedIssue[]) => list.map(formatListedIssue).join("\n") + "\n";
+  const words = ledgerVocabulary(ledger.lines);
+  const text = (list: ListedIssue[]) => list.map((issue) => formatListedIssue(issue, words)).join("\n") + "\n";
   // --all: `## 索引` + the open section, one blank line, `## 已关闭` + the
   // closed section. An empty table prints neither its header nor its rows;
   // stray rows keep their place without a header (round 41 G6).
   const stdout = table === "all"
-    ? [["## 索引\n", issues.filter((issue) => issue.table === "open")] as const,
-       ["## 已关闭\n", issues.filter((issue) => issue.table === "closed")] as const]
+    ? [[`## ${words.sections.index}\n`, issues.filter((issue) => issue.table === "open")] as const,
+       [`## ${words.sections.closed}\n`, issues.filter((issue) => issue.table === "closed")] as const]
       .filter(([, section]) => section.length > 0).map(([header, section]) => header + text(section)).join("\n")
     : text(issues);
   return { code: 0, stdout, stderr: stderr + cutNote };
@@ -916,31 +917,23 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
   lines.push(view.body?.source === "archive-file"
     ? `L${view.line}-${view.end}; body ${view.body.archiveFile} L${view.body.line}-${view.body.end}`
     : `L${view.body?.line ?? view.line}-${view.body?.end ?? view.end}`);
-  if (view.body?.inherited) lines.push(`正文属于 #${view.body.id}（同一行；本号没有自己的正文块）`);
+  const words = ledgerVocabulary(ledger.lines);
+  if (view.body?.inherited) lines.push(words.display.inheritedBody(view.body.id));
   // An open issue's own body already displays its source criteria in full.
   const ownOpenBody = view.table === "open" && view.body?.id === view.id && !view.body.archived && !view.body.inherited;
-  if (view.criteria && !ownOpenBody) lines.push(`判据: ${view.criteria}`);
+  if (view.criteria && !ownOpenBody) lines.push(`${words.display.criteria}: ${view.criteria}`);
   // The close note explains why the row is closed; put it before the body so a
   // long archived payload cannot push it off-screen (dogfood #194).
-  for (const note of view.closeNotes) {
-    const marks = `${note.beforeReopen ? "，重开前" : ""}${note.supersedes ? `，取代 ${note.supersedes}` : ""}${note.supersededBy ? `，已被 ${note.supersededBy} 取代` : ""}`;
-    lines.push("", `关闭复核记录 ${note.key}（${note.date}，L${note.line}${marks}）`, note.text);
-  }
-  if (!view.closeNotesComplete) lines.push("", "关闭复核记录不完整；请运行 check");
+  for (const note of view.closeNotes) lines.push("", words.display.closeNote(note.key, note.date, note.line, note), note.text);
+  if (!view.closeNotesComplete) lines.push("", words.display.closeNotesIncomplete);
   lines.push("");
   if (view.body) {
     lines.push(view.body.text);
   } else if (view.bodyUnavailable) {
     const { archiveFile: where } = view.bodyUnavailable;
-    lines.push(file === "-"
-      ? "(已关闭，正文已备份到外置归档文件；台账从 stdin 读取，无法定位它，改传台账路径)"
-      : where
-      ? `(已关闭，正文备份在 ${where}，但无法读取；见 stderr 与 issuemd check 的 W277/W278)`
-      : "(已关闭，正文已备份到外置归档文件，但无法定位它；见 stderr 与 issuemd check 的 W278)");
-  } else if (view.table === "closed") {
-    lines.push("(已关闭，无保留正文)");
+    lines.push(file === "-" ? words.display.bodyFromStdin : where ? words.display.bodyUnreadable(where) : words.display.bodyUnlocated);
   } else {
-    lines.push("(无正文块)");
+    lines.push(view.table === "closed" ? words.display.closedNoBody : words.display.noBody);
   }
   return withNote(ok(lines.join("\n")));
 }
