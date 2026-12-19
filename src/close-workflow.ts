@@ -13,7 +13,7 @@ import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair 
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
 import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
-import { malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
+import { closedCellIsCriteria, malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, escapeCell, formatRow,
@@ -439,7 +439,7 @@ export function planOpenClose(input: {
     const payload = bodyText.slice(1);
     const prose = proseOf(payload, promotes);
     const words = bodyVocabulary(ledger.statuses);
-    const label = status === ledger.statuses.defaults.fixed ? words.criteria : vocabulary.closingReason;
+    const label = closedCellIsCriteria(ledger.statuses, status) ? words.criteria : words.closingReason;
     // Round 10 §2.1 (review I6): the generated empty skeleton carries no
     // information, whatever the cell says; reopen rebuilds it with the cell.
     const generatedSkeleton = prose.lines === 0 && !legacyCloseForTest() && Object.values(VOCABULARIES).some((spelling) =>
@@ -678,7 +678,8 @@ export function planOpenClose(input: {
     if (invalid) return err(`issuemd close: refusing to write v3 archive for #${idText}: ${invalid}\n`, 3);
   }
 
-  const overrideNote = cellCriteria != null && fromBody != null && criteria !== fromBody
+  // A closing reason does not override the body's criteria (round 11 §6, D2): they go to the archive with the body.
+  const overrideNote = cellCriteria != null && fromBody != null && criteria !== fromBody && closedCellIsCriteria(ledger.statuses, status)
     ? `#${idText} closing criteria override: ${shortenNote(fromBody)} → ${shortenNote(criteria)}\n`
     : undefined;
   // Close deletes the body by design (ADR-0003), but a silent deletion is how

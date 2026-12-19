@@ -63,6 +63,16 @@ const COMMON_WORDS = new Map<string, StatusClass>(
   (["closed", "open"] as const).flatMap((kind) => LEXICON.commonStatusWords[kind].map((name) => [name, kind] as const)),
 );
 
+/**
+ * Round 11 §6 (D2): what a closed row's cell holds — acceptance criteria
+ * after a fixed close, and on a misplaced open row (E112's reopen, #424);
+ * any other closed status's cell is its closing reason. The one rule close's
+ * skeleton, reopen's skeleton/restore/promotion and close's override note use.
+ */
+export function closedCellIsCriteria(statuses: Pick<StatusDeclaration, "defaults" | "classOf">, status: string): boolean {
+  return status === statuses.defaults.fixed || statuses.classOf.get(status) === "open";
+}
+
 /** The class a common word suggests, or undefined (whole word, any letter case). */
 export const commonWordClass = (name: string): StatusClass | undefined => COMMON_WORDS.get(name.toLowerCase());
 

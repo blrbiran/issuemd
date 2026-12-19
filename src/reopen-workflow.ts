@@ -1,4 +1,5 @@
-import { bodyVocabulary, bothSpellings, EN_VOCABULARY, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, EN_VOCABULARY, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { closedCellIsCriteria } from "./statuses.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
@@ -72,37 +73,43 @@ function inlineCodeCommitHashes(text: string): string {
 
 /**
  * The body lines reopen puts under `### Issue N:` from an archived payload.
- * A table-only close criterion stays history separate from the payload: it
- * is appended as `**关闭时判据**` unless the payload already states it. The
- * line is derived at reopen time, never part of an archived payload; so when
- * the payload already holds a one-line `**关闭时判据**` (an earlier reopen
- * wrote it), the last one is updated in place instead of adding a second
- * (round 41 I3).
+ * A table-only close cell stays separate from the payload: criteria that
+ * differ from the body's are appended as `**关闭时判据**` (history; W285
+ * guards a close from the body), a closing reason as `**关闭理由**`
+ * (round 11 §6, D2: never as criteria, so no false W285). A cell equal to the
+ * body's criteria came from the body and adds nothing. The line is derived
+ * at reopen time, never part of an archived payload; so when the payload
+ * already ends with such a one-line block (an earlier reopen wrote it), it is
+ * updated in place instead of adding a second (round 41 I3).
  */
-function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string, vocabulary: Vocabulary, fixed: boolean): string[] {
+function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string, vocabulary: Vocabulary, cell: "criteria" | "reason", fillEmpty: boolean): string[] {
   const restored = [...payload];
   const archivedCriteria = extractCriteria(restored);
   if (criteria === "" || archivedCriteria === criteria) return restored;
   // Round 10 §2.4: a fixed close's criteria fill an empty criteria block in
   // place (promotion below), so there is no history to keep.
-  // (A non-fixed close keeps its history line: round 41 #237 and W285 rely on
-  // it; review M2's closing-reason label was not adopted.)
-  if (fixed && (archivedCriteria === undefined || archivedCriteria.trim() === "")) return restored;
-  const historyLine = labelLine(vocabulary, vocabulary.criteriaAtClose, criterionEvidence);
-  const history = labelBlocksIn(restored).filter(({ label }) => isCriteriaAtCloseLabel(label)).at(-1);
-  if (history) {
-    if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
+  if (fillEmpty && cell === "criteria" && (archivedCriteria === undefined || archivedCriteria.trim() === "")) return restored;
+  const label = cell === "criteria" ? vocabulary.criteriaAtClose : vocabulary.closingReason;
+  const isLabel = (name: string) => cell === "criteria" ? isCriteriaAtCloseLabel(name) : isClosingReasonLabel(name);
+  const line = labelLine(vocabulary, label, criterionEvidence);
+  const blocks = labelBlocksIn(restored);
+  const last = blocks.filter(({ label: name }) => isLabel(name)).at(-1);
+  // A closing reason is also a label people write: only the body's last
+  // label block, on one line, is the one an earlier reopen wrote (review M3).
+  const owned = last && (cell === "criteria" || last === blocks.at(-1));
+  if (last && owned) {
+    if ([last.inline, ...last.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
     // Only the one-line form is rewritten; a hand-written block with more
     // lines stays, and the new line goes after it (the last one counts).
-    if (history.lines.slice(1).every((line) => line.trim() === "")) {
-      const at = history.line - 1;
-      if (CRITERIA_AT_CLOSE_LINE.test(restored[at]!)) {
-        restored[at] = historyLine;
+    if (last.lines.slice(1).every((text) => text.trim() === "")) {
+      const at = last.line - 1;
+      if ((cell === "criteria" ? CRITERIA_AT_CLOSE_LINE : CLOSING_REASON_LINE).test(restored[at]!)) {
+        restored[at] = line;
         return restored;
       }
     }
   }
-  return appendLabelLines(restored, [historyLine]);
+  return appendLabelLines(restored, [line]);
 }
 
 /**
@@ -125,6 +132,9 @@ function appendLabelLines(restored: string[], added: readonly string[]): string[
  * history, so `close --criteria-from-body` and `criteriaItems` skip it.
  */
 const CRITERIA_AT_CLOSE_LINE = new RegExp(String.raw`^\*\*(?:${bothSpellings((v) => v.criteriaAtClose)})\*\*[:：]`);
+const CLOSING_REASON_LINE = new RegExp(String.raw`^\*\*(?:${bothSpellings((v) => v.closingReason)})\*\*[:：]`);
+const CLOSING_REASON = spellingsOf((v) => v.closingReason);
+const isClosingReasonLabel = (name: string) => CLOSING_REASON.has(name);
 import { LEDGER } from "./cli-text.js";
 
 const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
@@ -286,7 +296,8 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // The closed cell holds acceptance criteria after a fixed close, and on a
   // misplaced open row (E112's reopen, #424); any other closed status's cell
   // is a closing reason. One rule for the skeleton, the restore and promotion.
-  const fixed = found.row.status === ledger.statuses.defaults.fixed || ledger.statuses.classOf.get(found.row.status) === "open";
+  const fixed = closedCellIsCriteria(ledger.statuses, found.row.status);
+  const cell = fixed ? "criteria" : "reason";
   const ambiguity = duplicateAppendixProblem(appendices, vocabulary);
   if (ambiguity) return refuse(`issuemd reopen: ${ambiguity}\n`, 2);
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
@@ -383,12 +394,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
         criteriaViewText(current) === closedCell &&
         JSON.stringify(criteriaItemsFromOccurrences(current)) === JSON.stringify(criteriaSource.record);
     }
-    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence, vocabulary, fixed);
+    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence, vocabulary, cell, true);
     const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
     archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
   } else if (framePayload) {
     provePayload = true;
-    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence, vocabulary, fixed);
+    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence, vocabulary, cell, true);
   }
 
   // Reclaim only the exact generated section, and only if every remaining
@@ -517,7 +528,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     // restoreArchivedBody skipped the history line for a criteria-less body,
     // counting on this promotion; when it cannot happen, the history line
     // keeps the closed cell's criteria (review finding 2).
-    const promoted = filled ?? (bodyItems.length === 0 ? restoreArchivedBody(criteria, restored!, criterionEvidence, vocabulary, false) : undefined);
+    const promoted = filled ?? (bodyItems.length === 0 ? restoreArchivedBody(criteria, restored!, criterionEvidence, vocabulary, "criteria", false) : undefined);
     if (promoted && promoted.join("\n") !== restored!.join("\n")) {
       const headingAt = bodyAt - 1 + (restoredBlock.length - bodyLines.length);
       lines = [...lines.slice(0, headingAt + 1), ...promoted, ...lines.slice(headingAt + 1 + restored!.length)];

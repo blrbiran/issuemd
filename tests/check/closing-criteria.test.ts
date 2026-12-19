@@ -48,12 +48,14 @@ const ok = async (args: string[]) => {
   return result;
 };
 
-/** 延后 with rewritten criteria, then reopen: the body keeps the old 验收判据. */
+/**
+ * A reopened body whose criteria history says something else than its
+ * 验收判据 — what an earlier reopen wrote when the table's criteria could not
+ * be promoted (round 41 #237). Since round 11 (D2) a non-fixed close's cell
+ * comes back as **关闭理由**, so the state is written directly.
+ */
 async function deferredReopened(criteria = "new-a；new-b") {
-  const path = fresh(canonical);
-  await ok(["close", path, "2", "--status", "延后", "--criteria", criteria]);
-  await ok(["reopen", path, "2"]);
-  return path;
+  return fresh(withCriteria(`**验收判据**：重启后保持上次宽度。\n\n**关闭时判据**：${criteria}`));
 }
 
 test.each(["", "**验收判据**：\n\n"])("close treats historical criteria as history, not current criteria: %j", async (current) => {
@@ -117,7 +119,7 @@ test("closingCriteriaMismatch compares the last non-empty **关闭时判据** wi
   expect(closingCriteriaMismatch(body("**验收判据**：", "1. fixed a1b2c3d4", "2. b", "", "**关闭时判据**：1. fixed ` a1b2c3d4 `；2. b"), 0)).toBeUndefined();
 });
 
-test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 points to reviewed choices; check --strict still passes", async () => {
+test("a criteria history that differs → W285 points to reviewed choices; check --strict still passes", async () => {
   const path = await deferredReopened();
   const warnings = await w285(path);
   expect(warnings).toHaveLength(1);
@@ -133,7 +135,7 @@ test.skipIf(!archiveWrites)("延后 + rewritten criteria + reopen → W285 point
   expect(strict.stdout).toContain("other 1");
 });
 
-test.skipIf(!archiveWrites)("close refuses while 关闭时判据 differs: default, --criteria-from-body, --keep-body, multi-id; no bytes written", async () => {
+test("close refuses while 关闭时判据 differs: default, --criteria-from-body, --keep-body, multi-id; no bytes written", async () => {
   const path = await deferredReopened();
   const before = sha(path);
   const line = read(path).split("\n").findIndex((text) => text.startsWith("**关闭时判据**")) + 1;
@@ -207,15 +209,27 @@ test.skipIf(!archiveWrites)("已修 + reopen promotes the table criteria: no W28
   }
 });
 
-test.skipIf(!archiveWrites)("two rounds of rewrite-close-reopen leave one **关闭时判据**, holding the latest criteria", async () => {
-  const path = await deferredReopened("first-a；first-b");
+test.skipIf(!archiveWrites)("two rounds of 延后-close-reopen leave one **关闭理由**, holding the latest reason, and no W285 (D2)", async () => {
+  const path = fresh(canonical);
+  await ok(["close", path, "2", "--status", "延后", "--criteria", "first-a；first-b"]);
+  await ok(["reopen", path, "2"]);
   await ok(["close", path, "2", "--status", "延后", "--criteria", "second"]);
   await ok(["reopen", path, "2"]);
   const body = bodyOf(path);
-  expect(body.match(/\*\*关闭时判据\*\*/g)).toHaveLength(1);
-  expect(body).toContain("**关闭时判据**：second\n");
+  expect(body.match(/\*\*关闭理由\*\*/g)).toHaveLength(1);
+  expect(body).toContain("**关闭理由**：second\n");
+  expect(body).not.toContain("关闭时判据");
   expect(body).toContain("**验收判据**：重启后保持上次宽度。");
-  expect(await w285(path)).toHaveLength(1);
+  expect(await w285(path)).toEqual([]);
+});
+
+test.skipIf(!archiveWrites)("a closing reason a person wrote earlier in the body is not overwritten (review M3)", async () => {
+  const path = fresh(withCriteria("**关闭理由**：作者写的\n\n**验收判据**：重启后保持上次宽度。"));
+  await ok(["close", path, "2", "--status", "延后", "--criteria", "等 v2"]);
+  await ok(["reopen", path, "2"]);
+  const body = bodyOf(path);
+  expect(body).toContain("**关闭理由**：作者写的");
+  expect(body).toContain("**关闭理由**：等 v2");
 });
 
 test.skipIf(!archiveWrites)("narrow is not blocked by an existing W285", async () => {

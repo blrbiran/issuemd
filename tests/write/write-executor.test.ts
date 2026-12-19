@@ -188,6 +188,8 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
     // Round 11 §1: CLI prose is English in a Chinese ledger too.
     .replaceAll("not evidence; put the archived rounds back", "not evidence; 这是外移指针，用 `--from-archive`: put the archived rounds back")
     .replaceAll("; body title: ", "；正文标题: ");
+  // Round 11 §6 (D2): a non-fixed close's reason no longer reports an override of the body's criteria.
+  if (/\bclosed? as 延后/u.test(out)) out = out.replace(/#\d+ closing criteria override: .*?\\n/gu, "");
   // #326: `sync --expunged` now binds the archive it read (§3), so its inputs
   // segment is a witness digest the round-73 build never had, and the preview
   // JSON gains an `inputs` field. Mask that one segment and drop the additive
