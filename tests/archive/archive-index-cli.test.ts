@@ -3,7 +3,9 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { indexPath } from "../../src/archive-index.js";
-import { canonical, tempDir, archiveWrites, archiveIndexOn } from "../kit.js";
+import { canonical, tempDir, archiveWrites, archiveIndexOn, indexSmallArchives } from "../kit.js";
+
+indexSmallArchives();
 
 /**
  * Round 60: a publishing write leaves `<archive>.idx` behind, a later

@@ -98,7 +98,7 @@ test.skipIf(!archiveWrites)("a body with prose is still backed up; the index wai
   expect(existsSync(`${archive(path)}.idx`)).toBe(true);
 });
 
-test.skipIf(!archiveWrites)("a non-fixed close restores its reason under the closing-reason label", async () => {
+test.skipIf(!archiveWrites)("a non-fixed close keeps its criteria history line (round 41 #237, W285)", async () => {
   const path = fixture();
   await cli("new", path, "--title", "等上游");
   const body = `${tempDir("issuemd-companion-reason-")}/b.md`;
@@ -108,6 +108,6 @@ test.skipIf(!archiveWrites)("a non-fixed close restores its reason under the clo
   await cli("reopen", path, "1");
   const reopened = (await show(path, "1")).body.content as string;
   expect(reopened).toContain("**验收判据**：上游发版");
-  expect(reopened).toContain("**关闭理由**：等上游 2.0");
-  expect(reopened).not.toContain("关闭时判据");
+  expect(reopened).toContain("**关闭时判据**：等上游 2.0");
+  expect(reopened.match(/关闭时判据/g)).toHaveLength(1);
 });

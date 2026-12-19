@@ -140,7 +140,7 @@ test("W285 describes the actual canonical label and reads both historical blocks
     }
   }
   const skeleton = diagnostics.warnings.find((item: any) => item.code === "W261" && item.id === empty);
-  expect(skeleton.message).toContain(`issuemd criteria ${shellQuote(file)} ${empty} --criteria-file PATH --dry-run`);
+  expect(skeleton.message).toContain(`issuemd criteria ${shellQuote(file)} ${empty} --criteria 'TEXT' --dry-run`);
   expect(readFileSync(file)).toEqual(before);
 });
 

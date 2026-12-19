@@ -165,7 +165,7 @@ type NewInput = {
   allowDuplicateTitle: boolean;
   allowEmptyBody: boolean;
   /** `--criteria`/`--criteria-file` lines, already checked (round 10 §3). */
-  criteria?: string[];
+  criteria: string[] | undefined;
 };
 
 export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody, criteria }) => {

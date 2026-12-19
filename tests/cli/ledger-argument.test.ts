@@ -121,7 +121,7 @@ test("W261 without a nearby candidate names the path once and says the list rule
   const { ledger, id } = await file("bare", "**Problem**: nothing to verify yet\n");
   const checked = await run(["check", ledger]);
   const line = checked.stdout.split("\n").find((text) => text.includes(`#${id}: Open issue has no`))!;
-  expect(line).toContain(`issuemd criteria ${ledgerArgument(ledger)} ${id} --criteria-file PATH --dry-run`);
+  expect(line).toContain(`issuemd criteria ${ledgerArgument(ledger)} ${id} --criteria 'TEXT' --dry-run`);
   expect(line.split("Markdown list").length - 1).toBe(1);
 });
 

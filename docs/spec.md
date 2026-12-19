@@ -937,7 +937,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   [write — atomic, keeps BOM/line endings/mode; --dry-run prints a diff]:
   issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd limits FILE --id ID [--json]
-  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] [--dry-run | --if-unchanged S-I] [--json]
+  issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--criteria TEXT | --criteria-file PATH|- | --body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] [--dry-run | --if-unchanged S-I] [--json]
                 or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]
   issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] [--dry-run [--archive-patch] | --if-unchanged S-I | --if-plan TOKEN] [--json]
                 or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]

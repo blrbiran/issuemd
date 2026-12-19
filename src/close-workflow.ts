@@ -1,4 +1,5 @@
 import { bodyVocabulary, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
+import { legacyCloseForTest } from "./closed-record.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
@@ -23,7 +24,7 @@ import { criteriaViewText, findRow, type FoundRow } from "./ledger-read.js";
 import { bodyVisibility, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 import { reopenSkeletonBody, sameReopenPayload } from "./reopen-skeleton.js";
-import { LEDGER, shellWord, shortenNote } from "./cli-text.js";
+import { hintWord, LEDGER, shortenNote } from "./cli-text.js";
 import { freedIdsNote } from "./drop.js";
 import type { WriteSnapshot } from "./write/snapshot.js";
 
@@ -401,7 +402,7 @@ export function planOpenClose(input: {
       `issuemd close: #${idText} has no criteria to record (no --criteria and no non-empty **${activeCriteriaLabel}** in the body)` +
         (bareText || labelHint ? `; ${(bareText || `L${labelHint!.line}: ${labelHint!.message}`).replace(/;\s*$/, "")}` : "") + "\n" +
         // Round 10 §4: the usual exit first, as a command; the rest on one line.
-        `  record a conclusion: issuemd close ${LEDGER} ${idText} --status ${shellWord(ledger.statuses.defaults.fixed)} --criteria 'TEXT' --dry-run\n` +
+        `  record a conclusion: issuemd close ${LEDGER} ${idText} --status ${hintWord(ledger.statuses.defaults.fixed)} --criteria 'TEXT' --dry-run\n` +
         `  or close without one: --no-criteria (the body is backed up to ${snap.archiveNameHint()} and reopen restores it; ` +
         `--drop-body deletes it, --keep-body keeps it in ${appendixName})\n`,
       2,
@@ -440,7 +441,7 @@ export function planOpenClose(input: {
     const label = status === ledger.statuses.defaults.fixed ? words.criteria : vocabulary.closingReason;
     // Round 10 §2.1 (review I6): the generated empty skeleton carries no
     // information, whatever the cell says; reopen rebuilds it with the cell.
-    const generatedSkeleton = prose.lines === 0 && Object.values(VOCABULARIES).some((spelling) =>
+    const generatedSkeleton = prose.lines === 0 && !legacyCloseForTest() && Object.values(VOCABULARIES).some((spelling) =>
       sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, spelling, label, "", []), spelling));
     if (!generatedSkeleton && (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words))) {
       if (!snap.archive().writesSupported()) {
@@ -583,7 +584,7 @@ export function planOpenClose(input: {
   // (review B2): a single plain item the cell already reads back exactly, with
   // no authority to carry, needs no record — one rule, the reader's own.
   const recordCell = bodyItems ? criteria : criteria.trim();
-  const fromCell = criteriaItems?.length === 1 && !explicitOverride ? criteriaItemsFromCell(recordCell) : undefined;
+  const fromCell = criteriaItems?.length === 1 && !explicitOverride && !legacyCloseForTest() ? criteriaItemsFromCell(recordCell) : undefined;
   const cellStandsAlone = fromCell !== undefined && !fromCell.joined && fromCell.items.length === 1 && fromCell.items[0] === criteriaItems![0];
   if (criteriaItems && criteriaItems.length > 0 && !cellStandsAlone) {
     const records = inventoryCriteriaItemsRecords(ledger);
@@ -646,6 +647,11 @@ export function planOpenClose(input: {
   let frame: FrameInput | undefined;
   try {
     if (backup) {
+      // The pointer goes into 附录: the same guards as any frame written there
+      // (before round 10 a one-item criteria record always ran them first).
+      const view = structuralView(lines, loaded.doc.finalNewline);
+      const guarded = hiddenAppendixGuard(ledger, view) ?? duplicateAppendixRefusal("close", discoverArchives(view).appendices, 3, vocabulary);
+      if (guarded) return guarded;
       frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
       lines = setArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, payloadSha(backup.payload).slice(0, 16));
     } else {

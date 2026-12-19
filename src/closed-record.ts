@@ -397,7 +397,9 @@ export const hasRecords = (ledger: Ledger) => ledger.rows.closed.some((row) => r
  * legacy attachments, migration inputs) close without collapsing. Like
  * ISSUEMD_TEST_PLATFORM=win32 it can only keep the legacy form, which every
  * reader and writer still supports, so it needs no ISSUEMD_TEST_HOOKS=1
- * (tests reset that one mid-run).
+ * (tests reset that one mid-run). Round 10: the same switch keeps the
+ * pre-round-10 attachments (a backed-up empty skeleton, a one-item criteria
+ * record), the forms those legacy inputs and the frozen base builds carry.
  */
 export const legacyCloseForTest = () => process.env.ISSUEMD_TEST_CLOSED_RECORDS === "off";
 

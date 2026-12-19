@@ -85,14 +85,9 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
   if (criteria === "" || archivedCriteria === criteria) return restored;
   // Round 10 §2.4: a fixed close's criteria fill an empty criteria block in
   // place (promotion below), so there is no history to keep.
+  // (A non-fixed close keeps its history line: round 41 #237 and W285 rely on
+  // it; review M2's closing-reason label was not adopted.)
   if (fixed && (archivedCriteria === undefined || archivedCriteria.trim() === "")) return restored;
-  if (!fixed) {
-    // A non-fixed close's cell is a closing reason, restored under its own
-    // label (review M2), once.
-    const reason = labelBlocksIn(restored).filter(({ label }) => label === vocabulary.closingReason).at(-1);
-    if (reason && [reason.inline, ...reason.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
-    return appendLabelLine(restored, labelLine(vocabulary, vocabulary.closingReason, criterionEvidence));
-  }
   const historyLine = labelLine(vocabulary, vocabulary.criteriaAtClose, criterionEvidence);
   const history = labelBlocksIn(restored).filter(({ label }) => isCriteriaAtCloseLabel(label)).at(-1);
   if (history) {
@@ -116,9 +111,13 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
  * trailing blank left a double blank above and none below).
  */
 function appendLabelLine(restored: string[], line: string): string[] {
+  return appendLabelLines(restored, [line]);
+}
+
+function appendLabelLines(restored: string[], added: readonly string[]): string[] {
   let end = restored.length;
   while (end > 0 && restored[end - 1]!.trim() === "") end--;
-  restored.splice(end, 0, "", line);
+  restored.splice(end, 0, "", ...added);
   return restored;
 }
 
@@ -187,7 +186,7 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
   const visibility = bodyVisibility(restored, fenced);
   const blocks = labelBlocksIn(restored, 1, restored.length, fenced, visibility).filter(({ label }) => isCriteriaLabel(label));
   const first = blocks[0];
-  if (!first || items.length === 0) return undefined;
+  if (items.length === 0) return undefined;
   const lines = [...restored];
   const name = blocks.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? words.criteria;
   const spelling = name === EN_VOCABULARY.criteria ? EN_VOCABULARY : name === ZH_VOCABULARY.criteria ? ZH_VOCABULARY : words;
@@ -196,10 +195,15 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
   const canonical = items.length > 1
     ? [labelLine(spelling, name), ...items.map((item, index) => `${index + 1}. ${item}`)]
     : [labelLine(spelling, name, items[0]!)];
-  // Round 10 §2.4: one empty criteria block holds no history; fill it in place.
+  // Round 10 §2.4: a body without criteria, or with one empty criteria
+  // block, holds no history: the table's criteria go in (in place, or after
+  // the body when it has no criteria label at all).
+  const filled = (candidate: string[]) =>
+    criteriaItemsFromOccurrences(criteriaOccurrences(candidate))?.join("\n") === items.join("\n") ? candidate : undefined;
+  if (!first) return filled(appendLabelLines(lines, canonical));
   if (blocks.length === 1 && first.inline.trim() === "" && first.lines.slice(1).every((line) => line.trim() === "")) {
     spliceLines(lines, first.line - 1, 1, canonical);
-    return criteriaItemsFromOccurrences(criteriaOccurrences(lines))?.join("\n") === items.join("\n") ? lines : undefined;
+    return filled(lines);
   }
   const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, (name, colon) =>
     `**${words.reopenHistory}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);

@@ -168,3 +168,14 @@ export function legacyCloseForm(): void {
   beforeEach(() => { previous = process.env.ISSUEMD_TEST_CLOSED_RECORDS; process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off"; });
   afterEach(() => { if (previous === undefined) delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; else process.env.ISSUEMD_TEST_CLOSED_RECORDS = previous; });
 }
+
+/**
+ * Round 10 §2.3: a write builds `<archive>.idx` only for archives of 1 MiB
+ * or more. Tests of the index mechanics use small archives, so they lower
+ * the threshold for every test of their file.
+ */
+export function indexSmallArchives(): void {
+  let previous: string | undefined;
+  beforeEach(() => { previous = process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = "0"; });
+  afterEach(() => { if (previous === undefined) delete process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; else process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = previous; });
+}

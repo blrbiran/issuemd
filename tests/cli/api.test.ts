@@ -5,7 +5,9 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run as cliRun } from "../../src/cli.js";
 import { query, run, VERSION } from "../../src/index.js";
-import { archiveWrites, makeFixture, pinnedDate, tempDir } from "../kit.js";
+import { archiveWrites, makeFixture, pinnedDate, tempDir, indexSmallArchives } from "../kit.js";
+
+indexSmallArchives();
 
 pinnedDate("2026-12-09");
 

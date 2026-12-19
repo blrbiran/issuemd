@@ -33,3 +33,10 @@ export function criteriaInput(context: RunContext, v: Values, verb: "criteria" |
   return checked;
 }
 
+
+/** `new`: criteria at creation (round 10 §3); a body file owns its criteria. */
+export function newCriteriaConflict(v: Values): CliResult | undefined {
+  const flag = v.criteria != null ? "criteria" : v["criteria-file"] != null ? "criteria-file" : undefined;
+  if (flag && v["body-file"] != null) return err(`issuemd new: --${flag} cannot be combined with --body-file; write the criteria in the body file\n`, 2);
+  return undefined;
+}

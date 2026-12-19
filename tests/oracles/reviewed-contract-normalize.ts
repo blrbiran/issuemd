@@ -77,7 +77,7 @@ export function legacyKeptBodyAdvice(text: string): string {
       "; remove with 'issuemd prune FILE ID' when reopen is no longer needed");
 }
 
-const legacyW261Advice = (text: string) => text.replace(/\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/gu, "");
+const legacyW261Advice = (text: string) => text.replace(/(?:\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)|\. Preview adding them with issuemd criteria .*? --criteria 'TEXT' --dry-run \(several items: --criteria-file PATH with a Markdown list such as '- item'(?:; FILE is the ledger path)?\))/gu, "");
 
 /**
  * 2026-12-19: a diagnostic message no longer repeats its own line (the
@@ -89,7 +89,7 @@ export function legacyOwnLine(text: string): string {
   return text
     .replace(new RegExp(`(${AT})(?=prose between criteria|bold sentence \\*\\*|standalone bold label|code fence after the criteria list|a later list may contain criteria|complex HTML|\\*\\*关闭时判据\\*\\* differs)`, "gu"),
       (all, _at, line: string) => `${all}L${line}: `)
-    .replace(new RegExp(`(${AT}Open issue has no non-empty \\*\\*[^*]+\\*\\*; \`close --criteria-from-body\` will refuse it\\. )(?!Write the criteria)`, "gu"),
+    .replace(new RegExp(`(${AT}Open issue has no non-empty \\*\\*[^*]+\\*\\*; \`close --criteria-from-body\` will refuse it\\. )(?!Write the criteria|Preview adding them)`, "gu"),
       (_all, prefix: string, line: string) => `${prefix}L${line}: `)
     .replace(new RegExp(`(${AT}Possible additional criteria block is not included in the canonical criteria: )review`, "gu"),
       (_all, prefix: string, line: string) => `${prefix}L${line}: review`)

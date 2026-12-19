@@ -119,7 +119,7 @@ function reviewedPresentation(result: CliResult, criteriaWipe = false): CliResul
     // The --move-progress hint names the real id.
     .replace(/use 'issuemd rename (.+?) \d+[a-z]? <title>', then preserve the progress note with 'issuemd body (.+?) \d+[a-z]? --append/g,
       "use 'issuemd rename $1 ID <title>', then preserve the progress note with 'issuemd body $2 ID --append")
-    .replace(/\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)/g, "")
+    .replace(/(?:\. Write (?:criteria as a Markdown list such as '- item'|the criteria) in a file, then preview with issuemd criteria .*? --criteria-file PATH --dry-run \(use a Markdown list such as '- item' for multiple criteria\)|\. Preview adding them with issuemd criteria .*? --criteria 'TEXT' --dry-run \(several items: --criteria-file PATH with a Markdown list such as '- item'(?:; FILE is the ledger path)?\))/g, "")
     .replace(/issuemd criteria: #(\d+) is closed; preview correcting its table cell with issuemd close .*? --criteria-file PATH --dry-run \(use a one-line file: close stores one table cell\)/g,
       "issuemd criteria: #$1 is closed; use 'issuemd close FILE ID --criteria TEXT' to correct its table cell")
     .replace(/issuemd narrow: #(\d+) is closed; preview correcting its table cell with issuemd close .*? --criteria-file PATH --dry-run \(use a one-line file: close stores one table cell\)/g,
