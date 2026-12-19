@@ -344,7 +344,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   if (block) {
     if (append) {
       const currentBody = lines.slice(block.line - 1, block.end);
-      const prepared = prepareAppend(currentBody, incoming, idText, today, firstInputLine);
+      const prepared = prepareAppend(currentBody, incoming, idText, today, firstInputLine, ledgerVocabulary(lines));
       if ("code" in prepared) return prepared;
       const { addition } = prepared;
       relabeled = prepared.relabeled;

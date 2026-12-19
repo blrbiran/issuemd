@@ -1,4 +1,5 @@
 import { noteProjection } from "./ledger-facts.js";
+import { bothSpellings } from "./vocabulary.js";
 import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import {
   APPENDIX_AUTO, archiveMarkerScope, isCoreSectionTitle, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
@@ -8,7 +9,7 @@ import {
 import { lowerBound, sectionSpan, type LineSpan } from "./sections.js";
 
 export const MANAGED_APPENDIX_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
-const RETIREMENT = /^### 已退休小节 <!-- issuemd:section-retired:v1 key=(s-[0-9a-f]{12}) sha256=([0-9a-f]{64}) -->$/u;
+const RETIREMENT = new RegExp(String.raw`^### (?:${bothSpellings((v) => v.retiredSection)}) <!-- issuemd:section-retired:v1 key=(s-[0-9a-f]{12}) sha256=([0-9a-f]{64}) -->$`, "u");
 const blank = (text: string) => /^[ \t]*$/.test(text);
 
 type Ledger = ReturnType<typeof parseLedger>;

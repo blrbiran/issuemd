@@ -1,4 +1,5 @@
 import { err } from "../cli-result.js";
+import { labelLine, qualified, ZH_VOCABULARY, type Vocabulary } from "../vocabulary.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
@@ -55,7 +56,7 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
 }
 
 /** Fold or rename the incoming head exactly as for a single append. */
-export function prepareAppend(currentBody: string[], incoming: string[], idText: string, today: () => string, firstInputLine?: number) {
+export function prepareAppend(currentBody: string[], incoming: string[], idText: string, today: () => string, firstInputLine?: number, vocabulary: Vocabulary = ZH_VOCABULARY) {
   let relabeled: { from: string; to: string } | undefined;
   const incomingLabels = [...bodyLabels(incoming, 1, incoming.length)];
   // A block that opens with its own bold heading needs no empty parent
@@ -85,15 +86,15 @@ export function prepareAppend(currentBody: string[], incoming: string[], idText:
     const reserved = new Set([...currentLabels, ...incomingLabels].map(({ label }) => label));
     // Dated (round 38 §8 R8): without its stamp the label still reads as
     // a round head, so a lost stamp only weakens the order.
-    const dated = `复测记录（${today()}）`;
+    const dated = qualified(vocabulary, vocabulary.retest, today());
     const reviewLabel = unusedReviewLabel(dated, reserved);
     if (boldOpen) {
       const heading = incoming[firstContent]!.trim();
-      addition = [`**${reviewLabel}**：${heading}`, ...incoming.slice(firstContent + 1)];
+      addition = [labelLine(vocabulary, reviewLabel, heading), ...incoming.slice(firstContent + 1)];
       syntheticLines = 1;
       replacedInputLines = firstContent + 1;
     } else {
-      addition = [`**${reviewLabel}**：`, "", ...incoming];
+      addition = [labelLine(vocabulary, reviewLabel), "", ...incoming];
       syntheticLines = 2;
     }
   }

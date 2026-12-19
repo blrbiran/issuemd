@@ -1,6 +1,10 @@
 import { APPENDIX_AUTO, archivedPointers, archiveInventory, lostRecordLines, type parseLedger } from "./ledger.js";
+import { spellingsOf } from "./vocabulary.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+
+const POINTER_PREFIXES = [...spellingsOf((v) => `**${v.pointer}`)];
+const startsWithPointerLabel = (text: string) => POINTER_PREFIXES.some((prefix) => text.startsWith(prefix));
 
 /**
  * One run of text in 附录 that follows a block issuemd manages and sits under
@@ -71,7 +75,7 @@ function scanStrayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun
   for (const [index, marker] of markers.entries()) {
     owned.add(marker.line);
     const label = lines[marker.line - 2] ?? "";
-    if (label.startsWith("**外移记录")) owned.add(marker.line - 1);
+    if (startsWithPointerLabel(label)) owned.add(marker.line - 1);
     if (markers[index + 1]?.line !== marker.line + 1) ends.push({ end: marker.line, after: marker.after });
   }
   // Round 41 E3: a lost-record line is managed. One that replaced a 附录
@@ -152,7 +156,7 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
     const text = lines[line - 1] ?? "";
     if (text.trim() === "") continue;
     if (end === undefined && line === appendix.line_start + 1 && text === APPENDIX_AUTO) continue;
-    if (headings.has(line) || managed.has(line) || hidden(line) || text.includes("<!-- issuemd:") || text.startsWith("**外移记录")) break;
+    if (headings.has(line) || managed.has(line) || hidden(line) || text.includes("<!-- issuemd:") || startsWithPointerLabel(text)) break;
     end = line;
   }
   return end;

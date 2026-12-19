@@ -1,4 +1,5 @@
 import type { FrameIdentity } from "./archive-file.js";
+import { anySpelling, escapeRegExp, spellingsOf } from "./vocabulary.js";
 import { parseCloseNotePointer } from "./close-notes.js";
 import { exactKey, frameIssueId } from "./issue-id.js";
 import { archiveMasks, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
@@ -6,7 +7,8 @@ import { bodyVisibility, fencedLines } from "./ledger-edit.js";
 import { inlineCodeRangesInDocument } from "./scan.js";
 
 export const generatedEvidenceDefinition = /^<a id="(issuemd-evidence-([1-9]\d*[a-z]?)(?:-[1-9]\d*)?)"><\/a>$/;
-const generatedLink = /^ {0,3}\*\*[^*\r\n]+\*\*： \[移动证据\]\(#(issuemd-evidence-[\w-]+)\)$/;
+const generatedLink = anySpelling((v) => new RegExp(String.raw`^ {0,3}\*\*[^*\r\n]+\*\*${escapeRegExp(v.colon)} \[${escapeRegExp(v.evidenceLink)}\]\(#(issuemd-evidence-[\w-]+)\)$`));
+const EVIDENCE_LINK_TEXTS = [...spellingsOf((v) => `[${v.evidenceLink}]`)];
 const POINTER_PREFIX = /^ {0,3}<!-- issuemd:archived(?:\b|$)/u;
 const identity = (kind: string, key: string, sha16: string) => `${kind}\0${key}\0${sha16}`;
 
@@ -20,7 +22,7 @@ export function ownerLinks(lines: string[]): { anchor: string; offset: number }[
   return lines.flatMap((line, offset) => {
     if (hidden[offset] || visible.text[offset] !== line) return [];
     const anchor = generatedLink.exec(line)?.[1];
-    const linkAt = line.lastIndexOf("[移动证据]");
+    const linkAt = Math.max(...EVIDENCE_LINK_TEXTS.map((text) => line.lastIndexOf(text)));
     if (code.get(offset)?.some(([from, to]) => from <= linkAt && linkAt < to)) return [];
     return anchor ? [{ anchor, offset }] : [];
   });
@@ -77,7 +79,7 @@ export function exportClosure(id: string, criteriaMoved: boolean) {
         criteria ||= kind === "criteria";
         references.set(identity(kind, key, sha16), { kind, key });
       }
-      if (lines.some((line) => line.includes("[移动证据]"))) {
+      if (lines.some((line) => EVIDENCE_LINK_TEXTS.some((text) => line.includes(text)))) {
         for (const { anchor } of ownerLinks(lines)) links.add(anchor);
       }
     },

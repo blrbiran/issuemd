@@ -1,4 +1,5 @@
 import { archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
+import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
@@ -104,7 +105,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   if (matches.length > 1 && occurrence == null) {
     return fail(`#${id} has ${matches.length} visible **${requestedLabel}** labels; pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body ${LEDGER} ${id} --relabel "${requestedLabel}" --to "NEW" --occurrence N`);
   }
-  if (isCriteriaLabel(requestedLabel) || requestedLabel === "关闭时判据") {
+  if (isCriteriaLabel(requestedLabel) || isCriteriaAtCloseLabel(requestedLabel)) {
     return fail(`**${requestedLabel}** is criteria and cannot be moved`);
   }
   const found = labelBlock(source, matches[(occurrence ?? 1) - 1]!.line, source.length, requestedLabel, fence, visibility);
@@ -131,7 +132,8 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const nextBody = removeLines(source, found.line, found.lines.length);
   const lines = [...ledger.lines.slice(0, block.line), ...nextBody, ...ledger.lines.slice(block.end)];
   const anchor = moveAnchor(lines, id);
-  const replacement = `**${requestedLabel}**： [移动证据](#${anchor})`;
+  const vocabulary = ledgerVocabulary(ledger.lines);
+  const replacement = evidenceLinkLine(vocabulary, requestedLabel, anchor);
   const rewrittenBody = insertLines(nextBody, found.line, [replacement]);
   const patchedBody = [...ledger.lines.slice(0, block.line), ...rewrittenBody, ...ledger.lines.slice(block.end)];
   const heading = `### Evidence from Issue #${id}`;
@@ -141,7 +143,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const inventory = archiveInventory(refreshed);
   const appendix = inventory.appendices[0];
   if (!appendix) {
-    const withAppendix = insertBlock(patchedBody, patchedBody.length + 1, ["## 附录", "", ...evidence]);
+    const withAppendix = insertBlock(patchedBody, patchedBody.length + 1, [`## ${vocabulary.sections.appendix}`, "", ...evidence]);
     return { move: { lines: withAppendix, id, label: requestedLabel, anchor, copied, heading } };
   }
   const child = refreshed.sections.find((section) => section.level === 3 && section.line_start > appendix.line_start && section.line_start <= appendix.line_end);
@@ -193,6 +195,6 @@ export function validateMoveEvidence(before: Ledger, after: Ledger, move: Move):
   }
   if (move.copied.some((line, index) => after.lines[start + 3 + index] !== line)) return "the copied evidence records differ from the source";
   const body = bodyText(after, move.id) ?? [];
-  if (!body.includes(`**${move.label}**： [移动证据](#${move.anchor})`)) return "the active body link does not point to the evidence anchor";
+  if (!body.includes(evidenceLinkLine(ledgerVocabulary(after.lines), move.label, move.anchor))) return "the active body link does not point to the evidence anchor";
   return undefined;
 }

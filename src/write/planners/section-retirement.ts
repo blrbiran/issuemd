@@ -1,4 +1,5 @@
 import { archiveFramingSnapshot, archivePayloadSnapshot } from "../../ledger.js";
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { archiveReservationFactsOf } from "../../ledger-search.js";
 import { freedIdListWithArchiveFacts } from "../../drop.js";
 import { archiveReadSet } from "../../cli-shared.js";
@@ -62,7 +63,7 @@ function withSectionArchive(snap: WriteSnapshot, selector: RetirementSelector, f
     if (existing && (existing.count !== 1 || !held.controls.has(sectionFrameIdentity(planned.identity)))) return problem("the existing layout proof is physically ambiguous");
     identity = planned.identity;
     references = planned.layout.references;
-    frames = [{ kind: "section", key: identity.key, title: "退休小节布局 v1", date, payload: [planned.line] }];
+    frames = [{ kind: "section", key: identity.key, title: ledgerVocabulary(loaded.lines).retiredLayoutTitle, date, payload: [planned.line] }];
     effect = planned;
   } else {
     const active = held.active.find(({ record }) => sectionFrameIdentity(record.identity) === sectionFrameIdentity(selector.identity));

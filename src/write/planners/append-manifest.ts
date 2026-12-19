@@ -1,4 +1,5 @@
 import { err } from "../../cli-result.js";
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { spanText } from "../../ledger-read.js";
 import { trimBlank, fencedLines, bodyVisibility } from "../../ledger-edit.js";
@@ -51,7 +52,7 @@ export const planBodyAppendManifest: Planner<{ manifest: string }> = (snap, { ma
     if (bodyVisibility(seam, fenced).hidden.at(-1) || htmlBlockLines(seam, fenced).at(-1)) {
       return err(`${verb}: #${id}: close the HTML block or comment before appending; nothing written\n`, 3);
     }
-    const prepared = prepareAppend(lines.slice(block.line - 1, block.end), incoming, id, date);
+    const prepared = prepareAppend(lines.slice(block.line - 1, block.end), incoming, id, date, undefined, ledgerVocabulary(lines));
     if ("code" in prepared) return prepared;
     const edit = planTailAppend(lines, block, id, prepared, () => (sequences ??= snap.archive().stampSequences(ledger))(id), date);
     if ("code" in edit) return edit;

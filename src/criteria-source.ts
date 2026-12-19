@@ -12,20 +12,9 @@
  * same before and after a move (§2 non-goal).
  */
 
+import { ledgerVocabulary } from "./vocabulary.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
-import {
-  archivedCriteriaPointers,
-  criteriaCellFingerprint,
-  criteriaItemsFromCell,
-  criteriaItemsRecordFor,
-  criteriaItemsRecordFromLines,
-  CRITERIA_LOST_SUFFIX,
-  CRITERIA_MOVED_SUFFIX,
-  inventoryCriteriaItemsRecords,
-  provenCellParts,
-  unprovenCriteriaItemsRecords,
-  type CriteriaItemsRecord,
-} from "./criteria-items-record.js";
+import { archivedCriteriaPointers, criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordFromLines, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords, lostSuffixOf, movedSuffixOf, provenCellParts, type CriteriaItemsRecord, unprovenCriteriaItemsRecords } from "./criteria-items-record.js";
 import {
   criteriaItemsFromOccurrences,
   criteriaOccurrences,
@@ -85,12 +74,12 @@ export function closedCriteriaSource(
   const pointers = (index.pointers ?? archivedCriteriaPointers(ledger)).get(id);
   if (!pointers) {
     // Round 41 E3: recorded as lost by sync --archive-lost; never split the summary.
-    if (cell.trimEnd().endsWith(CRITERIA_LOST_SUFFIX)) return { cell, lost: true };
+    if (hasLostSuffix(cell)) return { cell, lost: true };
     // The cell says its text moved, yet nothing leads to the frame: the
     // summary is not the criteria, and reading it as such would turn it into
     // the criteria on reopen (W278 names the state).
-    if (cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
-      return { cell, unavailable: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it; see W278` };
+    if (hasMovedSuffix(cell)) {
+      return { cell, unavailable: `#${id}'s cell ends with ${movedSuffixOf(cell)!.movedSuffix} but ${ledgerVocabulary(ledger.lines).sections.appendix} has no criteria pointer for it; see W278` };
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
     const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell) ?? recordInArchive(ledger, archive, id, cell);
@@ -267,11 +256,11 @@ export function planCriteriaMove(
     return { error: `#${id} has ${moved.length} criteria pointers (${moved.map(({ line }) => `L${line}`).join(", ")}); keep the one naming its frame by hand (W278)`, code: 3 };
   }
   if (moved) return { unchanged: true };
-  if (row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
-    return { error: `#${id}'s cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 3 };
+  if (hasMovedSuffix(row.criteria)) {
+    return { error: `#${id}'s cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${ledgerVocabulary(ledger.lines).sections.appendix} has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 3 };
   }
-  if (row.criteria.trimEnd().endsWith(CRITERIA_LOST_SUFFIX)) {
-    return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${CRITERIA_LOST_SUFFIX}); there is nothing to move. Write them first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 2 };
+  if (hasLostSuffix(row.criteria)) {
+    return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${lostSuffixOf(row.criteria)!.lostSuffix}); there is nothing to move. Write them first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 2 };
   }
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
   // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
@@ -282,13 +271,14 @@ export function planCriteriaMove(
   }
 
   const inventory = inventoryCriteriaItemsRecords(ledger);
+  const vocabulary = ledgerVocabulary(ledger.lines);
   let text: string;
   if (keepCell) {
     text = row.criteria;
   } else if (summary === null) {
     const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
     const count = recorded?.items.length ?? exactKeptItems(ledger, id, row.criteria)?.length ?? provenCellParts(row.criteria)?.length;
-    text = count === undefined ? CRITERIA_MOVED_SUFFIX : `${count} 条判据`;
+    text = count === undefined ? vocabulary.movedSuffix : vocabulary.movedCount(count);
   } else {
     if (/[\r\n\u2028\u2029]/.test(summary)) return { error: `#${id}: --summary must be one line (a table cell cannot hold a newline)`, code: 2 };
     text = summary.trim();
@@ -298,7 +288,7 @@ export function planCriteriaMove(
       return { error: `#${id}: --summary contains '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it`, code: 2 };
     }
   }
-  const next = keepCell || text.endsWith(CRITERIA_MOVED_SUFFIX) ? text : `${text}${CRITERIA_MOVED_SUFFIX}`;
+  const next = keepCell || hasMovedSuffix(text) ? text : `${text}${vocabulary.movedSuffix}`;
   const warnings: string[] = [];
   if (!keepCell && [...next].length > [...row.criteria].length) {
     warnings.push(`#${id}: the new cell (${[...next].length} characters) is longer than the original cell (${[...row.criteria].length}); moving it out saves nothing`);

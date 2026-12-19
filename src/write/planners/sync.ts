@@ -9,6 +9,7 @@
  *   archive file as lost, and collapse blank runs in 附录. Each previews with `--dry-run` and applies with
  *   `--if-unchanged` once there is something to write (checked after the open, in the old order).
  */
+import { tableColumns } from "../../vocabulary.js";
 import { ledgerVocabulary } from "../../vocabulary.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
@@ -47,24 +48,25 @@ export const planSyncGuide: Planner<NoInput> = (snap) => {
   const { loaded, ledger } = snap.source;
   const guideStart = "<!-- issuemd:guide:begin -->";
   const guideEnd = "<!-- issuemd:guide:end -->";
+  const vocabulary = ledgerVocabulary(ledger.lines);
   const guide = ledger.sections.find(({ role }) => role === "guide");
-  if (!guide) return err(`issuemd sync --guide: the ${ledgerVocabulary(ledger.lines).sections.guide} section is missing\n`, 3);
+  if (!guide) return err(`issuemd sync --guide: the ${vocabulary.sections.guide} section is missing\n`, 3);
   const pair = markerPair(loaded.lines, guideStart, guideEnd, { start: guide.line_start, end: guide.line_end });
-  if (!pair) return err(`issuemd sync --guide: 「怎么用」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
+  if (!pair) return err(`issuemd sync --guide: 「${vocabulary.sections.guide}」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
 
   const { statuses } = ledger;
   if (statuses.state === "default" && statuses.diagnosticLine === undefined) {
-    return err(`issuemd sync --guide: the ${ledgerVocabulary(ledger.lines).sections.statuses} section is missing\n`, 3);
+    return err(`issuemd sync --guide: the ${vocabulary.sections.statuses} section is missing\n`, 3);
   }
   if (statuses.state === "default" || (statuses.state === "malformed" && statuses.problem.message === "expected one visible, ordered status marker pair")) {
-    return err(`issuemd sync --guide: 「状态口径」 must contain exactly one ordered ${STATUS_BEGIN} / ${STATUS_END} pair\n`, 3);
+    return err(`issuemd sync --guide: 「${vocabulary.sections.statuses}」 must contain exactly one ordered ${STATUS_BEGIN} / ${STATUS_END} pair\n`, 3);
   }
   if (statuses.state === "malformed") return err(`issuemd sync --guide: ${malformedStatusMessage(statuses)}\n`, 3);
 
   const statusRange = statuses.range;
   const rewrites = [
-    { start: pair.begin + 1, end: pair.end, content: guideBlockLines() },
-    { start: statusRange.begin, end: statusRange.end - 1, content: statusBlockLines(statuses.entries) },
+    { start: pair.begin + 1, end: pair.end, content: guideBlockLines(vocabulary) },
+    { start: statusRange.begin, end: statusRange.end - 1, content: statusBlockLines(statuses.entries, vocabulary) },
   ];
   const lines = [...loaded.lines];
   for (const { start, end, content } of rewrites.sort((a, b) => b.start - a.start)) {
@@ -211,6 +213,7 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
 
 function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): string[] {
   const missing = ledger.blocks.filter((block) => !block.separator);
+  const vocabulary = ledgerVocabulary(lines);
   let result = [...lines];
   for (const block of [...missing].sort((a, b) => b.line - a.line)) {
     const width = block.rows[0]!.length;
@@ -227,11 +230,12 @@ function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): str
     const second = block.rows[1];
     const isShortSeparator =
       second !== undefined && second.length > 0 && second.every((cell) => /^:?-+:?$/.test(cell));
-    const needsHeader = inLedgerTable && block.rows[0]!.join(" | ") !== COLUMN_HEADERS[width];
+    const kind = width === 4 ? "open" : width === 5 ? "closed" : undefined;
+    const needsHeader = inLedgerTable && (kind === undefined || block.rows[0]!.join(" | ") !== tableColumns(vocabulary, kind).join(" | "));
     if (isShortSeparator) {
       result = insertLines(removeLines(result, block.line + 1, 1), block.line + 1, [separator]);
     } else if (needsHeader) {
-      result = insertLines(result, block.line, [canonicalHeaderLine(width), separator]);
+      result = insertLines(result, block.line, [formatRow([...tableColumns(vocabulary, kind === "open" ? "open" : "closed")]), separator]);
     } else {
       result = insertLines(result, block.line + 1, [separator]);
     }
@@ -239,14 +243,6 @@ function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): str
   return result;
 }
 
-function canonicalHeaderLine(width: number): string {
-  return width === 4 ? formatRow(["#", "状态", "P", "摘要"]) : formatRow(["#", "状态", "P", "摘要", "判据"]);
-}
-
-const COLUMN_HEADERS: Record<number, string> = {
-  4: "# | 状态 | P | 摘要",
-  5: "# | 状态 | P | 摘要 | 判据",
-};
 
 const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
 
@@ -641,6 +637,6 @@ export const planSyncBlankLines: Planner<NoInput> = (snap) => {
   const { lines, changed } = collapseBlankRuns(ledger);
   if (changed.length === 0) return { change: { candidate: loaded.lines }, gate: { receipt: "sync --blank-lines" } };
   const perRun = changed.map((run) => `L${run.start}–L${run.end}: ${run.lines} → 1`).join("\n");
-  const report = `${snap.dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## 附录 to 1 line each\n${perRun}\n`;
+  const report = `${snap.dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## ${ledgerVocabulary(snap.source.ledger.lines).sections.appendix} to 1 line each\n${perRun}\n`;
   return { change: { candidate: lines }, gate: { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, previewReceipt: `sync --blank-lines: collapse ${changed.length} run(s)`, report, extra: { blankRuns: changed } } };
 };

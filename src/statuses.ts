@@ -1,4 +1,4 @@
-import { ENGLISH_STATUS_BEGIN } from "./vocabulary.js";
+import { ENGLISH_STATUS_BEGIN, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 /** The default status vocabulary (状态口径): word → which table it lives in. */
 export const STATUS_CLASSES = {
   未决: "open",
@@ -19,7 +19,6 @@ export type StatusEntry = { readonly name: string; readonly kind: StatusClass };
 
 export const STATUS_BEGIN = "<!-- issuemd:statuses:begin -->";
 export const STATUS_END = "<!-- issuemd:statuses:end -->";
-const header = ["状态", "分类"];
 
 type StatusDefaults = { marker: string; open: string; fixed: string; merged: string; unclassified: string };
 const legacy: StatusDefaults = { marker: STATUS_BEGIN, open: "未决", fixed: "已修", merged: "并入", unclassified: "未分类" };
@@ -95,8 +94,8 @@ export function statusRowLine({ name, kind }: StatusEntry): string {
   return `| ${name} | ${kind} |`;
 }
 
-export function statusBlockLines(entries = DEFAULT_STATUSES.entries): string[] {
-  return [`| ${header.join(" | ")} |`, "|---|---|", ...entries.map(statusRowLine)];
+export function statusBlockLines(entries = DEFAULT_STATUSES.entries, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+  return [`| ${vocabulary.statusHeader.join(" | ")} |`, "|---|---|", ...entries.map(statusRowLine)];
 }
 
 /** Commas delimit list filters. Status names must survive as literal cell text. */
@@ -146,7 +145,8 @@ export function readStatusDeclaration(
     return malformed(first, "expected one visible status table and no other content between the markers");
   }
   const [columns, separator, ...rows] = block.rows;
-  if (columns?.length !== 2 || columns.some((cell, index) => cell !== header[index])) {
+  // Either language's header (round 10 review B1): it is generated structure.
+  if (columns?.length !== 2 || !Object.values(VOCABULARIES).some(({ statusHeader }) => columns.every((cell, index) => cell === statusHeader[index]))) {
     return malformed(first, "expected status table columns 状态 and 分类");
   }
   if (separator?.length !== 2 || !separator.every((cell) => /^:?-+:?$/.test(cell))) {

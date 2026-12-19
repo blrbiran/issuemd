@@ -589,7 +589,7 @@ export function planOpenClose(input: {
     // of #169).
     const problem = criteriaItemsRecordProblem(criteriaItems);
     if (problem) return err(`issuemd close: #${idText} cannot record its ${criteriaItems.length} criteria items: ${problem}; nothing written\n`, 3);
-    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, bodyItems ? criteria : criteria.trim(), criteriaItems, explicitOverride);
+    itemsFrame = serializeCriteriaItemsRecord(idText, closeDate, bodyItems ? criteria : criteria.trim(), criteriaItems, explicitOverride, vocabulary);
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);

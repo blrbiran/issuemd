@@ -2,7 +2,7 @@ import { createHash, type Hash } from "node:crypto";
 import { fstatSync, lstatSync } from "node:fs";
 import { ArchiveFileLines, ArchiveLineLimit } from "./archive-file-lines.js";
 import { readEmbeddedArchiveFrame, validFrameKey, type ArchiveWitness, type FrameIdentity } from "./archive-file.js";
-import { CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
+import { hasMovedSuffix } from "./criteria-items-record.js";
 import { exportClosure } from "./expunge-closure.js";
 import type { ExportProofRoute } from "./expunge-routes.js";
 import { exportAttachmentOwner, exportedRowIds } from "./expunge-to.js";
@@ -146,7 +146,7 @@ function scanVerifiedExport(cursor: ArchiveFileLines, claims: Claims): ExportRea
         bundles.set(id, { id, header, row: item.text, chunks: [] });
       }
       digests.set(id, routeDigest(route.owner, route.path, id, header, item.text));
-      if (columns.criteria !== undefined && cells[columns.criteria]?.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) movedCriteria.add(id);
+      if (columns.criteria !== undefined && hasMovedSuffix(cells[columns.criteria] ?? "")) movedCriteria.add(id);
     }
     if (route || claims.legacy?.has(id)) capture(id, item.text);
     item = next();

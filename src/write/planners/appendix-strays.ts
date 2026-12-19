@@ -1,4 +1,5 @@
 import { err } from "../../cli-result.js";
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { locateSection, sectionSeamVisible } from "../../drop.js";
 import { archiveInventory, type parseLedger } from "../../ledger.js";
 import { hasNonStampMarker } from "../../round-stamps.js";
@@ -36,11 +37,12 @@ export const planSyncAppendixStrays: Planner<Record<never, never>> = (snap) => {
   const skipped: { run: Run; reason: Skip }[] = [];
   let n = 0;
   let shift = 0;
+  const unsorted = ledgerVocabulary(lines).unsortedAppendix;
   for (const run of strayAppendixRuns(ledger)) {
     const reason = skipReason(lines, run, singleAppendix);
     if (reason) { skipped.push({ run, reason }); continue; }
     let title: string;
-    do title = `未归类附录 ${++n}`; while (used.has(title));
+    do title = `${unsorted} ${++n}`; while (used.has(title));
     used.add(title);
     let at = run.gap.from;
     while (at < run.start && lines[at - 1]?.trim() === "") at++;

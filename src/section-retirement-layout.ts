@@ -1,4 +1,5 @@
 import { finalizeCandidate, type Loaded } from "./edit-plan.js";
+import { ledgerVocabulary, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { joinDocument, sha256Hex } from "./io.js";
 import { encodeRetirementProof, type RetirementLayout, type SectionFrameRef } from "./section-retirement-proof.js";
 
@@ -13,8 +14,8 @@ type LayoutEffect = ReturnType<typeof finalizeCandidate> & {
   bytesSaved: number;
 };
 
-export const retirementSlot = ({ key, sha256 }: SectionFrameRef) =>
-  `### 已退休小节 <!-- issuemd:section-retired:v1 key=${key} sha256=${sha256} -->`;
+export const retirementSlot = ({ key, sha256 }: SectionFrameRef, vocabulary: Vocabulary = ZH_VOCABULARY) =>
+  `### ${vocabulary.retiredSection} <!-- issuemd:section-retired:v1 key=${key} sha256=${sha256} -->`;
 const terminatedAt = ({ doc, lines }: Source, end: number) => end < lines.length || doc.finalNewline;
 
 function splice(source: Source, { start, end }: Span, inserted: readonly string[]): LayoutEffect | RetirementRefusal {
@@ -54,7 +55,7 @@ export function retireLayout(source: Source, { start, end, title, occurrence, re
   };
   const encoded = encodeRetirementProof(layout);
   if ("problem" in encoded) return encoded;
-  const effect = splice(source, { start, end }, [retirementSlot(encoded.identity)]);
+  const effect = splice(source, { start, end }, [retirementSlot(encoded.identity, ledgerVocabulary(source.lines))]);
   if ("problem" in effect) return effect;
   if (effect.bytesSaved <= 0) return { problem: "retiring the section does not shrink the main ledger" };
   return { ...effect, layout, ...encoded };
@@ -63,7 +64,7 @@ export function retireLayout(source: Source, { start, end, title, occurrence, re
 /** The caller proves the slot's exact active claim; no archive bytes move on restore. */
 export function restoreLayout(source: Source, at: number, layout: RetirementLayout, identity: SectionFrameRef) {
   const end = at + 1;
-  if (source.lines[at] !== retirementSlot(identity)) return { problem: "the selected retirement slot does not match the proof" };
+  if (!Object.values(VOCABULARIES).some((vocabulary) => source.lines[at] === retirementSlot(identity, vocabulary))) return { problem: "the selected retirement slot does not match the proof" };
   if (source.doc.eol !== layout.eol || terminatedAt(source, end) !== layout.terminated) {
     return { problem: "the ledger's line endings no longer match this retirement layout" };
   }

@@ -2,6 +2,7 @@ import {
   archiveAfterAppend, framesAfterAppend, materializedFrameIdentities, serializeArchiveFrame,
   type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
+import { ledgerVocabulary, pointerLabel } from "./vocabulary.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import {
   applyPointerRuns, closeNoteMoveProblem, conservationProblem,
@@ -11,7 +12,7 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { uniqueSectionHeading } from "./drop.js";
 import { joinDocument, type Document } from "./io.js";
-import { parseLedger } from "./ledger.js";
+import { parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
 import { reliedPointers } from "./archive-claims.js";
 export { reliedPointers } from "./archive-claims.js";
 
@@ -118,8 +119,8 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   const { candidate } = applied;
   let restoredAt = applied.restored;
   const extension = restoredAt[0]?.extension;
-  const k = extension ? Number(/^\*\*外移记录 ([1-9]\d*)\*\*/u.exec(extension.prefix[0] ?? "")?.[1] ?? 1) : run.k;
-  const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
+  const k = extension ? Number(POINTER_LABEL_LINE.exec(extension.prefix[0] ?? "")?.[1] ?? 1) : run.k;
+  const label = pointerLabel(ledgerVocabulary(ledger.lines), k);
   const report = `section "${section.title}": move L${run.from + 1}–L${run.to} (${run.payload.length} lines, ${bytes.toLocaleString("en-US")} bytes) as **${label}**\n` +
     (extension ? "  extend the existing pointer block\n" : "") +
     (refs.issues.length ? `issue references in it: ${refs.issues.map((id) => `#${id}`).join(", ")}\n` : "") +

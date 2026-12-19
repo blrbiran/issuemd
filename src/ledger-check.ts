@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, mixedCriteriaLines } from "./vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, ledgerVocabulary, mixedCriteriaLines } from "./vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -28,7 +28,7 @@ import { archivedCitations, archivedCitationsOf, missingProseReferences, suffixe
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
-import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, criteriaItemsRecordFor, hasMovedSuffix, movedSuffixOf, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaReplacementPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
@@ -846,17 +846,18 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   // A closed cell that says its text moved needs the pointer that leads to
   // the frame; without it reads give no criteria and reopen refuses (§6.3).
   const criteriaPointers = archivedCriteriaPointers(ledger);
+  const appendixName = ledgerVocabulary(ledger.lines).sections.appendix;
   for (const row of ledger.rows.closed) {
     // A record carries the criteria frame; checkRecordFrames proves it.
     if (row.record) continue;
-    if (!row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    if (!hasMovedSuffix(row.criteria)) continue;
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     const id = idText(row.ids[0]!);
     if (single && criteriaPointers.has(id)) continue;
     warnings.push({
       code: "W278", id, line: row.line,
-      message: `#${row.ids.map(idText).join(", ")}'s criteria cell ends with ${CRITERIA_MOVED_SUFFIX} but 附录 has no criteria pointer for it, so the full criteria cannot be read and reopen refuses. ` +
-        `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in 附录 (for example from git), or rewrite the cell: issuemd close ${LEDGER} ${id} --criteria "TEXT"`,
+      message: `#${row.ids.map(idText).join(", ")}'s criteria cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${appendixName} has no criteria pointer for it, so the full criteria cannot be read and reopen refuses. ` +
+        `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in ${appendixName} (for example from git), or rewrite the cell: issuemd close ${LEDGER} ${id} --criteria "TEXT"`,
     });
   }
 }
@@ -1101,7 +1102,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
       // A changed cell is an orphan unless it actually restored the items.
       const row = closedRow(key);
       const cell = row?.criteria ?? "";
-      if (row && !cell.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) {
+      if (row && !hasMovedSuffix(cell)) {
         const archived = criteriaFramePayload(source.load(frame, "transient")!, key);
         const record = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), key, cell);
         if (sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), criteriaItemsOf(cell, record?.items))) continue;

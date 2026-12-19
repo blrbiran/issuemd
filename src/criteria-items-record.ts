@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { anySpelling, escapeRegExp, qualified, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, readFencedPayload } from "./frame-grammar.js";
@@ -52,7 +53,7 @@ export type CriteriaItemsRecord = {
 
 type CriteriaItemsProblem = { line: number; id?: string; message: string };
 
-const heading = /^### 关闭判据记录 #([1-9]\d*[a-z]?)（\d{4}-\d{2}-\d{2}）$/;
+const heading = anySpelling((v) => new RegExp(String.raw`^### ${escapeRegExp(v.criteriaRecord)} #([1-9]\d*[a-z]?)${escapeRegExp(v.open)}\d{4}-\d{2}-\d{2}${escapeRegExp(v.close)}$`));
 const marker = /^<!-- issuemd:criteria-items:v[12] id=([1-9]\d*[a-z]?) cell=([0-9a-f]{16}) lines=([1-9]\d*) -->$/;
 const markerSignature = /^[ \t]*(?:>[ \t]*)*<!--[ \t]*issuemd:criteria-items(?=[:\s]|$)/;
 const endMarker = "<!-- issuemd:criteria-items:end -->";
@@ -215,14 +216,27 @@ export function staleCriteriaItemsRecords(
   return stale;
 }
 
-/** The fixed tail of a closed cell whose full text moved to the archive file (round 37 §4.3). */
-export const CRITERIA_MOVED_SUFFIX = "（全文已外移）";
+/** The fixed tail of a closed cell whose full text moved to the archive file (round 37 §4.3), zh spelling. */
+export const CRITERIA_MOVED_SUFFIX = ZH_VOCABULARY.movedSuffix;
 /**
  * Round 41 E3: the tail `sync --archive-lost` gives a moved cell whose frame
  * went with a lost archive file. The cell is then a summary of criteria that
  * no longer exist anywhere: reads give no items and reopen needs new criteria.
  */
-export const CRITERIA_LOST_SUFFIX = "（全文已丢失）";
+export const CRITERIA_LOST_SUFFIX = ZH_VOCABULARY.lostSuffix;
+
+/** The vocabulary whose moved-cell tail `cell` ends with (round 10: either spelling). */
+export const movedSuffixOf = (cell: string): Vocabulary | undefined => {
+  const trimmed = cell.trimEnd();
+  return Object.values(VOCABULARIES).find(({ movedSuffix }) => trimmed.endsWith(movedSuffix));
+};
+export const hasMovedSuffix = (cell: string) => movedSuffixOf(cell) !== undefined;
+/** The vocabulary whose lost-cell tail `cell` ends with. */
+export const lostSuffixOf = (cell: string): Vocabulary | undefined => {
+  const trimmed = cell.trimEnd();
+  return Object.values(VOCABULARIES).find(({ lostSuffix }) => trimmed.endsWith(lostSuffix));
+};
+export const hasLostSuffix = (cell: string) => lostSuffixOf(cell) !== undefined;
 
 /**
  * Closed ids whose criteria cell moved to the archive file (round 37 §4.3):
@@ -241,7 +255,7 @@ export function archivedCriteriaPointers(ledger: ReturnType<typeof parseLedger>)
   for (const pointer of pointers) {
     const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 &&
       candidate.ids[0]!.start === candidate.ids[0]!.end && `${candidate.ids[0]!.start}${candidate.ids[0]!.suffix}` === pointer.id);
-    if (!row || !row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    if (!row || !hasMovedSuffix(row.criteria)) continue;
     out.set(pointer.id, [...(out.get(pointer.id) ?? []), pointer]);
   }
   return out;
@@ -301,14 +315,14 @@ export function criteriaItemsRecordProblem(items: string[]): string | undefined 
   return undefined;
 }
 
-export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[], explicit = false): string[] {
+export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[], explicit = false, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) throw new Error("Invalid criteria items id");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid criteria items date");
   if (!payloadValid(items)) throw new Error("Invalid criteria items payload");
   const fence = fenceFor(items);
   return [
-    `### 关闭判据记录 #${id}（${date}）`,
+    `### ${qualified(vocabulary, `${vocabulary.criteriaRecord} #${id}`, date)}`,
     `<!-- issuemd:criteria-items:v${explicit ? 2 : 1} id=${id} cell=${criteriaCellFingerprint(cell)} lines=${items.length} -->`,
     fence, ...items, fence, endMarker,
   ];

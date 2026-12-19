@@ -22,9 +22,10 @@
  * `planArchiveLost` is pure: the caller has proved the archive file is
  * missing and that no sibling archive holds the frames.
  */
+import { ledgerVocabulary } from "./vocabulary.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { insertAtAppendixTop, setRowRecord, singleRecordRow } from "./closed-record.js";
-import { CRITERIA_LOST_SUFFIX, CRITERIA_MOVED_SUFFIX } from "./criteria-items-record.js";
+import { hasMovedSuffix, movedSuffixOf } from "./criteria-items-record.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
 import {
@@ -70,7 +71,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
   const lostNotes = new Set<string>();
   const record = (entry: Omit<LostPointer, "sha256"> & { sha16: string }) => {
     const { sha16, ...rest } = entry;
-    replace.set(entry.line, lostRecordLine(entry.kind, entry.key, sha16, archiveName, today));
+    replace.set(entry.line, lostRecordLine(entry.kind, entry.key, sha16, archiveName, today, ledgerVocabulary(lines)));
     lost.push({ ...rest, sha256: sha16 });
   };
   const leave = (entry: Omit<LeftPointer, "sha256"> & { sha16: string }) => {
@@ -104,11 +105,12 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     // The cell that says its text moved now says it is lost.
     const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 &&
       candidate.ids[0]!.start === candidate.ids[0]!.end && idText(candidate.ids[0]!) === id);
-    if (!row || !row.criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX)) continue;
+    if (!row || !hasMovedSuffix(row.criteria)) continue;
     const text = lines[row.line - 1]!;
-    const at = text.lastIndexOf(CRITERIA_MOVED_SUFFIX);
-    if (at < 0 || !/^[ \t]*\|?[ \t]*$/.test(text.slice(at + CRITERIA_MOVED_SUFFIX.length))) continue;
-    replace.set(row.line, text.slice(0, at) + CRITERIA_LOST_SUFFIX + text.slice(at + CRITERIA_MOVED_SUFFIX.length));
+    const spelled = movedSuffixOf(row.criteria)!;
+    const at = text.lastIndexOf(spelled.movedSuffix);
+    if (at < 0 || !/^[ \t]*\|?[ \t]*$/.test(text.slice(at + spelled.movedSuffix.length))) continue;
+    replace.set(row.line, text.slice(0, at) + spelled.lostSuffix + text.slice(at + spelled.movedSuffix.length));
   }
 
   // In-place markers: evidence in its own open body, section under its heading.
@@ -189,7 +191,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     }
     replace.set(row.line, setRowRecord(lines[row.line - 1]!, undefined));
     lost.push({ id: entry.id, kind: "record", key: entry.key, sha256: entry.sha16, line: row.line });
-    recordLines.push("", lostRecordLine("record", entry.key, entry.sha16, archiveName, today));
+    recordLines.push("", lostRecordLine("record", entry.key, entry.sha16, archiveName, today, ledgerVocabulary(lines)));
   }
 
   let out: string[] = [];

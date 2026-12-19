@@ -40,8 +40,14 @@ type Words = {
   /** A parenthesised qualifier: `（` + text + `）` (zh) or ` (` + text + `)` (en). */
   readonly open: string;
   readonly close: string;
-  /** The archive pointer label stem: `外移记录` / `Archived`. */
+  /** The archive pointer label stem: `外移记录` / `Archive pointer` (`… k` for the k-th block). */
   readonly pointer: string;
+  /** Pointer block sentences: old rounds, a section, frames (after the label and colon). */
+  readonly roundsMoved: (blocks: number, id: string) => string;
+  readonly sectionMoved: (lines: number, bytes: string, section: string) => string;
+  readonly framesMoved: (frames: number, tail: string) => string;
+  /** A tool-generated evidence/section pointer label line: groups 1 = `**label**`, 2 = the read-back tail. */
+  readonly generatedPointerLine: RegExp;
   readonly closeNote: string;
   /** The close-note pointer block's label sentence after the pointer label. */
   readonly closeNotesMoved: (count: number, id: string) => string;
@@ -94,6 +100,10 @@ const ZH: Words = {
   open: "（",
   close: "）",
   pointer: "外移记录",
+  roundsMoved: (blocks, id) => `${blocks} 块旧轮次已外移到归档文件（逐字保留；\`issuemd show FILE ${id} --archived\` 可读）`,
+  sectionMoved: (count, bytes, section) => `本节 ${count} 行（${bytes} 字节）已外移到归档文件（逐字保留；\`issuemd read FILE "${section}" --archived\` 可读）`,
+  framesMoved: (frames, tail) => `${frames} 帧内容已外移到归档文件${tail}`,
+  generatedPointerLine: /^(\*\*外移记录(?: [1-9]\d*)?\*\*)：(?:\d+ 块旧轮次|本节 \d+ 行（[\d,]+ 字节）|\d+ 帧内容)已外移到归档文件(（逐字保留；`issuemd .+ --archived` 可读）)$/u,
   closeNote: "关闭复核记录",
   closeNotesMoved: (count, id) => `${count} 条关闭复核记录已外移到归档文件（逐字保留；issuemd show FILE ${id} 可读）`,
   criteriaRecord: "关闭判据记录",
@@ -149,6 +159,17 @@ const EN: Words = {
 };
 
 export type Vocabulary = Words;
+
+/** A generated label line: `**X**：rest` (zh) / `**X**: rest` (en); no rest gives `**X**：` / `**X**:`. */
+export const labelLine = (vocabulary: Vocabulary, label: string, rest = "") =>
+  `**${label}**${vocabulary.colon}${rest !== "" && vocabulary.colon === ":" ? " " : ""}${rest}`;
+
+/** The body line `move-evidence` leaves where the evidence was: `**X**： [移动证据](#anchor)`. */
+export const evidenceLinkLine = (vocabulary: Vocabulary, label: string, anchor: string) =>
+  `**${label}**${vocabulary.colon} [${vocabulary.evidenceLink}](#${anchor})`;
+
+/** The k-th pointer block's label: `外移记录` / `外移记录 2`. */
+export const pointerLabel = (vocabulary: Vocabulary, k: number) => (k === 1 ? vocabulary.pointer : `${vocabulary.pointer} ${k}`);
 
 /** `stem（qualifier）` / `stem (qualifier)`. */
 export const qualified = (vocabulary: Vocabulary, stem: string, qualifier: string) => `${stem}${vocabulary.open}${qualifier}${vocabulary.close}`;

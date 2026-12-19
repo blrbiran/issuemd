@@ -47,7 +47,7 @@ import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { createHash } from "node:crypto";
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
 import { removeAppendixBlock } from "../../blank-lines.js";
-import { CRITERIA_MOVED_SUFFIX, criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
+import { criteriaItemsFromCell, criteriaItemsRecordProblem, hasMovedSuffix, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
 import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record.js";
 import { joinDocument } from "../../io.js";
 import { type FrameInput, type PublishedFrame, archiveNameOf, findFrame, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
@@ -443,7 +443,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   // record as a criteria frame. Its pointer is then a stale items record,
   // not moved text: the correction drops it like the inline record above.
   // Proven by the frame (its cell is the row's): a hand-edited moved cell still needs the flag.
-  const itemsOnly = pointer != null && !(found.row.criteria ?? "").trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) &&
+  const itemsOnly = pointer != null && !hasMovedSuffix(found.row.criteria ?? "") &&
     frameKeepsCell(snap, idText, pointer.sha16, found.row.criteria ?? "");
   const moved = pointer != null && !itemsOnly;
   if (moved && !v["replace-archived-criteria"]) {
@@ -471,7 +471,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
     items = listed ?? exact ?? (inferred.length > 1 ? inferred : [decoded]);
     const problem = criteriaItemsRecordProblem(items);
     if (problem) return err(`${verb}: #${idText} cannot record its criteria items: ${problem}; nothing written\n`, 3);
-    const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items, explicitOverride);
+    const frame = serializeCriteriaItemsRecord(idText, snap.dates().today, decoded, items, explicitOverride, ledgerVocabulary(ledger.lines));
     const withFrame = insertCloseFrames(ledger, lines, loaded.doc.finalNewline, idText, frame);
     if ("code" in withFrame) return withFrame;
     lines = withFrame;

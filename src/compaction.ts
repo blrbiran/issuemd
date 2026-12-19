@@ -1,4 +1,5 @@
 import { compatibilityFrameIdentities, frameIdentityKey, type FrameIdentities } from "./archive-file.js";
+import { bothSpellings, labelLine, ledgerVocabulary, pointerLabel, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { isEnglishBodyLabel } from "./vocabulary.js";
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
@@ -690,10 +691,11 @@ export function rankRoundBlocks(blocks: RoundBlock[], keepLatest: number, keep: 
 }
 
 const POINTER_LABEL = POINTER_LABEL_LINE;
+const POINTER_LABEL_NAME = new RegExp(String.raw`^(?:${bothSpellings((v) => v.pointer)})(?: [1-9]\d*)?$`, "u");
 
 /** True for an evidence pointer block's label: `外移记录` or `外移记录 k` (§4.1). */
 export function isPointerLabel(label: string): boolean {
-  return /^外移记录(?: [1-9]\d*)?$/u.test(label);
+  return POINTER_LABEL_NAME.test(label);
 }
 
 type OpenBody = { id: string; start: number; end: number };
@@ -743,13 +745,12 @@ function pointerBlocks(ledger: Ledger, body: OpenBody): { label: number; marker:
 }
 
 /** §4.1 / C7: the visible line never names the ledger file; it always says `FILE`. */
-function pointerLines(id: string, k: number, blocks: number, payload: string[]): { sha256: string; pointer: string[] } {
+function pointerLines(id: string, k: number, blocks: number, payload: string[], vocabulary: Vocabulary): { sha256: string; pointer: string[] } {
   const sha256 = payloadSha(payload);
-  const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
   return {
     sha256,
     pointer: [
-      `**${label}**：${blocks} 块旧轮次已外移到归档文件（逐字保留；\`issuemd show FILE ${id} --archived\` 可读）`,
+      labelLine(vocabulary, pointerLabel(vocabulary, k), vocabulary.roundsMoved(blocks, id)),
       archivedPointerLine(id, sha256.slice(0, 16), "evidence"),
     ],
   };
@@ -794,7 +795,7 @@ function buildRuns(ledger: Ledger, body: OpenBody, moving: RoundBlock[]): { runs
       continue;
     }
     do k++; while (used.has(k));
-    const run = { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload) };
+    const run = { id: body.id, from, to, blocks, payload, ...pointerLines(body.id, k, blocks.length, payload, ledgerVocabulary(ledger.lines)) };
     moved.set(sha16, { run, reason: `identical to another run moved in this write (L${from + 1})` });
     runs.push(run);
   }
@@ -969,7 +970,7 @@ export function reuseEvidenceRuns(ledger: Ledger, plans: EvidencePlan[], frames:
         const from = blocks[0]!.from;
         const to = blocks.at(-1)!.to;
         const payload = ledger.lines.slice(from, to);
-        return { id: run.id, from, to, blocks, payload, ...pointerLines(run.id, 1, blocks.length, payload), ...(reused ? { reused } : {}) };
+        return { id: run.id, from, to, blocks, payload, ...pointerLines(run.id, 1, blocks.length, payload, ledgerVocabulary(ledger.lines)), ...(reused ? { reused } : {}) };
       };
       const runs: PlannedRun[] = [];
       let at = 0;
@@ -995,7 +996,7 @@ export function reuseEvidenceRuns(ledger: Ledger, plans: EvidencePlan[], frames:
     let k = new Set(pointers.map(({ label }) => label)).size;
     return { ...plan, runs: all.map(run => {
       do k++; while (numbered.has(k));
-      return { ...run, ...pointerLines(run.id, k, run.blocks.length, run.payload) };
+      return { ...run, ...pointerLines(run.id, k, run.blocks.length, run.payload, ledgerVocabulary(ledger.lines)) };
     }) };
   });
 }
@@ -1125,13 +1126,14 @@ export function applyPointerRuns(ledger: Ledger, lines: readonly string[], runs:
     const newMarker = parseArchivedMarker(run.pointer[1] ?? "");
     // Only tool-generated labels are eligible for a summary rewrite. The
     // separator is one empty logical line, not an arbitrary Markdown gap.
-    const generated = oldLabel?.match(/^(\*\*外移记录(?: [1-9]\d*)?\*\*)：(?:\d+ 块旧轮次|本节 \d+ 行（[\d,]+ 字节）|\d+ 帧内容)已外移到归档文件(（逐字保留；`issuemd .+ --archived` 可读）)$/u);
+    const spelled = oldLabel === undefined ? undefined : Object.values(VOCABULARIES).find((v) => v.generatedPointerLine.test(oldLabel));
+    const generated = spelled ? oldLabel!.match(spelled.generatedPointerLine) : null;
     let extension: PointerRestoration["extension"];
     if (generated && labelLine !== undefined && labelLine - 1 >= cursor && lines[run.from - 1] === "" && oldMarker && newMarker &&
         oldMarker.kind === newMarker.kind && oldMarker.id === newMarker.id) {
       for (; cursor < labelLine - 1; cursor++) candidate.push(lines[cursor]!);
       extension = { start: candidate.length, prefix: lines.slice(cursor, run.from) };
-      candidate.push(`${generated[1]}：${markerLine - labelLine + 1} 帧内容已外移到归档文件${generated[2]}`);
+      candidate.push(`${generated[1]}${spelled!.colon}${spelled!.colon === ":" ? " " : ""}${spelled!.framesMoved(markerLine - labelLine + 1, generated[2]!)}`);
       for (let at = labelLine; at < markerLine; at++) candidate.push(lines[at]!);
       candidate.push(run.pointer[1]!);
     } else {
@@ -1270,10 +1272,10 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
 function sectionRun(ledger: Ledger, section: SectionRange, key: string, from: number, to: number, k: number): SectionRun {
   const payload = ledger.lines.slice(from, to);
   const sha256 = payloadSha(payload);
-  const label = k === 1 ? "外移记录" : `外移记录 ${k}`;
+  const vocabulary = ledgerVocabulary(ledger.lines);
   const bytes = Buffer.byteLength(payload.join("\n"), "utf8");
   const pointer = [
-    `**${label}**：本节 ${payload.length} 行（${thousands(bytes)} 字节）已外移到归档文件（逐字保留；\`issuemd read FILE "${sectionArgument(section)}" --archived\` 可读）`,
+    labelLine(vocabulary, pointerLabel(vocabulary, k), vocabulary.sectionMoved(payload.length, thousands(bytes), sectionArgument(section))),
     archivedPointerLine(key, sha256.slice(0, 16), "section"),
   ];
   return { key, from, to, payload, sha256, pointer, k };

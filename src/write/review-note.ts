@@ -1,4 +1,5 @@
 import { isCanonicalCriteriaLabel } from "../vocabulary.js";
+import { labelLine, ledgerVocabulary, qualified } from "../vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";
@@ -70,11 +71,12 @@ export function insertNarrowReviewNote(
   }
   if (!canonical && !reviewOnly) return err("issuemd narrow: the criteria edit produced no canonical criteria block\n", 3);
   const used = new Set(labels.map(({ label }) => label));
+  const vocabulary = ledgerVocabulary(lines);
   const label = authorLabel && !used.has(authorLabel) ? authorLabel
     : authorLabel && (reviewOnly || copiedStamp) ? unusedReviewLabel(authorLabel.replace(/ [1-9]\d*$/u, ""), used)
-      : unusedReviewLabel(`复核记录（${today()}）`, used);
+      : unusedReviewLabel(qualified(vocabulary, vocabulary.review, today()), used);
   const at = canonical ? block.line - 1 + canonical.line : bodyContentEnd(lines, block.line, block.end) + 1;
-  const inserted = insertBlock(lines, at, [`**${label}**：${note[0] ?? ""}`, ...note.slice(1)]);
+  const inserted = insertBlock(lines, at, [labelLine(vocabulary, label, note[0] ?? ""), ...note.slice(1)]);
   const grown = inserted.length - lines.length;
   const stamped = stampWrittenRound(inserted, { from: block.line - 1, to: block.end + grown },
     { from: at - 1, to: at - 1 + grown }, next, today);

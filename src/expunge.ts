@@ -32,7 +32,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
 import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, reservedCompanionName, type FrameIdentity } from "./archive-file.js";
 import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
-import { CRITERIA_MOVED_SUFFIX, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+import { hasMovedSuffix, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
 import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
@@ -151,7 +151,7 @@ export function planExpunge<F extends FrameIdentity>(
   const blocked: string[] = [];
   const attachmentFacts = indexAttachments(ledger, notes, wanted);
   for (const { id, criteria } of ordered) {
-    if (criteria.trimEnd().endsWith(CRITERIA_MOVED_SUFFIX) && !attachmentFacts.criteria.has(id)) {
+    if (hasMovedSuffix(criteria) && !attachmentFacts.criteria.has(id)) {
       blocked.push(`#${id} cannot be expunged: its criteria cell names moved text but it lacks a criteria pointer (W278)`);
       continue;
     }
