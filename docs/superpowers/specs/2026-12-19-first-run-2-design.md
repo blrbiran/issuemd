@@ -252,3 +252,32 @@ are the ones single `new` uses.
 - M1 emphasis-only decisions go away (#418 criterion 2 named them unchanged:
   told to the tester). M2 case-folded candidates. M3 unused `--status-class`
   named. M4 whole-word matching, `已处理`/`解决`/`打开`/`待定` dropped.
+
+## Code review (2026-12-19, independent subagent)
+
+0 blocking, 2 important, 7 minor.
+
+- I1 a table inside an `### Issue N:` body was read as issue rows under a
+  heading the header made readable (and, pre-existing, under keyword
+  headings): `pipeBlocks` now skips every block inside an issue body (by the
+  body section's extent), so step tables stay the issue's content.
+- I2 the no-rows error named tables that are read and header-only tables:
+  it now lists only unread tables that have issue ids, labels a table before
+  the H1 「文件开头」, and offers "give it a 状态 column" only in a first
+  conversion.
+- M1 the apply hint addresses a multi-id row by its first id and, past 20
+  ids, points at `list --all --status WORD` instead of spelling them out.
+- M2 id lists are appended in place (no copy per append).
+- M4 3b's duplicate-row text says the issue stays closed.
+- M6 `--status-class` matches a candidate in any letter case; a given class
+  whose word ends up nobody's status is named as not applied.
+- Accepted limitations:
+  - M3 "first conversion" is decided by canonical headings: a legacy file
+    that already has `## 索引` (even `## 索引（1）`) keeps the keyword rule, so
+    a `## Bugs` table with 状态 there stays text (reported as W225 /
+    `cited-table`, never silent).
+  - M5 in a first conversion any `| # | 状态 | … |` table outside the excluded
+    sections is an issue table, review logs included; the report names each
+    heading read by header, and conflicting rows are reported as
+    `duplicate-row`.
+  - M7 test gaps are closed by the tests added with these fixes.

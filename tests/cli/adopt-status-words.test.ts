@@ -309,7 +309,7 @@ test("--status-class naming a word that decides nothing is accepted and named (r
     "## 已关闭\n\n| # | 状态 | 摘要 | 判据 |\n|---|---|---|---|\n| 2 | 已修 | 甲 | ok |\n");
   const result = await run(["adopt", path, "--dry-run", "--status-class", "开发中=closed"]);
   expect(result.code).toBe(0);
-  expect(result.stdout).toContain("「开发中」没有决定任何 issue 的状态，--status-class 未生效");
+  expect(result.stdout).toContain("「开发中」没有成为任何 issue 的状态，--status-class 未生效");
   expect((await run(["adopt", path, "--dry-run", "--status-class", "开放中=closed"])).code).toBe(2);
 });
 
@@ -326,4 +326,17 @@ test("--status-class on a ledger that is already canonical is refused (code revi
   const result = await run(["adopt", path, "--dry-run", "--status-class", "x=open"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("adds no status words");
+});
+
+test("--status-class matches a word in any case, and names a class that decides nothing (code review M6)", async () => {
+  const path = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | Shipped | 一 |\n");
+  const result = await run(["adopt", path, "--dry-run", "--status-class", "shipped=closed"]);
+  expect(result.code).toBe(0);
+  expect(result.stdout).toContain("+| Shipped | closed |");
+  const held = file("# T\n\n## 索引\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 2 | 挂起 | 甲 |\n\n" +
+    "## 已关闭\n\n| # | 摘要 | 判据 |\n|---|---|---|\n| 2 | 甲 | ok |\n");
+  const kept = await run(["adopt", held, "--dry-run", "--status-class", "挂起=open"]);
+  expect(kept.code).toBe(0);
+  expect(kept.stdout).toContain("「挂起」没有成为任何 issue 的状态，--status-class 未生效");
+  expect(kept.stdout).toContain("在已关闭表里有一份、保持关闭");
 });

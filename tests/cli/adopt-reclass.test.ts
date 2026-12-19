@@ -61,3 +61,14 @@ test("the other way: a word guessed closed is reopened with reopen", async () =>
   expect(text(path)).toContain("**关闭理由**：ok");
   expect((await run(["check", path])).stdout).not.toContain("E112");
 });
+
+test("a multi-id row is addressed by its first id; a long list points at list --status (code review M1)", async () => {
+  const path = file("# T\n\n## 待办\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1, 2 | 搞定 | 甲 |\n| 4 | 搞定 | 乙 |\n");
+  const adopted = await run(["adopt", path]);
+  expect(adopted.code).toBe(0);
+  expect(adopted.stdout).toContain(`再预览 issuemd close ${ledgerArgument(path)} 1 4 --status 搞定 --no-criteria --dry-run`);
+  const rows = Array.from({ length: 25 }, (_, at) => `| ${at + 1} | 搞定 | 第${at + 1}条 |`).join("\n");
+  const many = file(`# T\n\n## 待办\n\n| # | 状态 | 摘要 |\n|---|---|---|\n${rows}\n`);
+  const long = await run(["adopt", many]);
+  expect(long.stdout).toContain(`issuemd close ${ledgerArgument(many)} ID… --status 搞定 --no-criteria --dry-run（25 条，用 issuemd list ${ledgerArgument(many)} --all --status 搞定 列出）`);
+});

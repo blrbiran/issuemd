@@ -67,3 +67,27 @@ test("a file that already has a canonical index keeps the keyword rule", async (
   expect(result.stdout).not.toContain("按表头识别");
   expect(result.stdout).not.toContain("+| 9 | 未决 |");
 });
+
+test("a table inside an issue body is that issue's content, never issue rows (code review I1)", async () => {
+  const path = file("# T\n\n## 问题列表\n\n" + table + "\n## 正文\n\n### Issue 1: 甲\n\n**复现**：\n\n| # | 状态 | 步骤 |\n|---|---|---|\n| 1 | 通过 | 打开 |\n| 2 | 失败 | 保存 |\n");
+  const legacy = file("# T\n\n## 待处理\n\n" + table + "\n### Issue 1: 甲\n\n| # | 状态 | 步骤 |\n|---|---|---|\n| 1 | 通过 | 打开 |\n");
+  for (const ledger of [path, legacy]) {
+    const result = await run(["adopt", ledger]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).not.toContain("两处状态矛盾");
+    const out = text(ledger);
+    expect(out).toContain("| 1 | 通过 | 打开 |");
+    expect(out).toMatch(/\| 1 \| 未决 \| +\| 甲 \|/);
+  }
+});
+
+test("the no-rows error names only unread tables with issue ids, before the H1 too (code review I2)", async () => {
+  const path = file("| # | 摘要 |\n|---|---|\n| 3 | 前言 |\n\n# T\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n\n## 笔记\n\n| # | 摘要 |\n|---|---|\n| 4 | 见上 |\n");
+  const result = await run(["adopt", path, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).not.toContain("「## 索引」");
+  expect(result.stderr).toContain("文件开头（L1）");
+  expect(result.stderr).toContain("「## 笔记」（L14）");
+  // Not a first conversion: adding a 状态 column would not help, so it is not offered.
+  expect(result.stderr).not.toContain("状态 column");
+});

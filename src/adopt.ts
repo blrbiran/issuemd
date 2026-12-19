@@ -176,6 +176,12 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
     const rowStatus = !header && width === 3;
     if (mapping) {
       const h2 = sections.filter((s) => s.level === 2 && s.line_start < start).at(-1);
+      // A table inside an `### Issue N:` body is that issue's content (steps,
+      // measurements), never rows of the issue table (code review I1).
+      if (sections.some((s) => s.level >= 3 && s.line_start < start && start <= s.line_end && ISSUE_BODY.test(s.title))) {
+        block = undefined;
+        return;
+      }
       // Width-only mappings are a guess; only trust them inside a section that
       // is known to hold ledger tables. A 3-column table inside an issue body
       // or 附录 is content, and turning it into rows invents issues.
@@ -216,6 +222,8 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
   return out;
 }
 
+/** An issue body heading's title (`### Issue 12: …`). */
+const ISSUE_BODY = /^Issue\s+\S+?\s*[:：]/;
 /** H2s whose tables are never issue tables, whatever their header says. */
 const NEVER_TABLES = new Set(["正文", "附录", "状态口径", "怎么用"]);
 
@@ -230,22 +238,24 @@ const NEVER_TABLES = new Set(["正文", "附录", "状态口径", "怎么用"]);
  * count stripping that follows does not change the answer. `byHeader` names
  * the headings only the header made readable, for the report.
  */
-function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: StatusDeclaration): { reads: (title: string) => boolean; byHeader: Map<string, string> } {
+/** How the report names where a table sits: its H2, under the H1, or at the top of the file. */
+const headingLabel = (h2: Section | undefined, line: number, h1: Section | undefined) =>
+  h2 ? `「## ${h2.title}」` : h1 && h1.line_start < line ? "H1 下" : "文件开头";
+
+function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: StatusDeclaration): { reads: (title: string) => boolean; byHeader: Map<string, string>; first: boolean } {
   const byHeader = new Map<string, string>();
   const h2s = source.sections.filter((section) => section.level === 2);
-  if (!h2s.some((section) => isCanonical(section, "索引") || isCanonical(section, "已关闭"))) {
-    const hasH1 = source.sections.some((section) => section.level === 1);
+  const first = !h2s.some((section) => isCanonical(section, "索引") || isCanonical(section, "已关闭"));
+  if (first) {
+    const h1 = source.sections.find((section) => section.level === 1);
     for (const block of pipeBlocks(source.lines, source.sections, statuses, new Set(), () => true)) {
       if (!block.header || block.mapping.status == null || isTableSection(block.section)) continue;
       const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
       if (h2 && NEVER_TABLES.has(canonicalName(h2.title))) continue;
-      const inBody = source.sections.some((section) => section.level >= 3 && section.line_start < block.line &&
-        section.line_start > (h2?.line_start ?? 0) && /^Issue\s+\S+?\s*[:：]/.test(section.title));
-      if (inBody) continue;
-      byHeader.set(stripCountSuffixes(block.section), h2 ? `「## ${h2.title}」` : hasH1 ? "H1 下" : "文件开头");
+      byHeader.set(stripCountSuffixes(block.section), headingLabel(h2, block.line, h1));
     }
   }
-  return { reads: (title) => isTableSection(title) || byHeader.has(stripCountSuffixes(title)), byHeader };
+  return { reads: (title) => isTableSection(title) || byHeader.has(stripCountSuffixes(title)), byHeader, first };
 }
 
 /** A table row whose first cell looks like an id but is not one (`9–7`). */
@@ -389,10 +399,25 @@ export function reclassHint(file: string, { name, to, ids }: NonNullable<Decisio
   const meaning = to === "closed" ? "关闭" : "开放";
   if (dryRun) return `；若它表示${meaning}，预览时加 --status-class ${hintArgument(`${name}=${to}`)}`;
   const ledger = ledgerArgument(file);
+  // A multi-id row (`1, 2`) is addressed by its first id; a long list is left
+  // to `list --status`, so the hint stays one readable command.
+  const first = ids.map((id) => id.split(/[,，、\s]+/)[0]!);
+  const which = first.length <= RECLASS_IDS ? first : undefined;
   const move = to === "closed"
-    ? `再预览 issuemd close ${ledger} ${ids.join(" ")} --status ${hintArgument(name)} --no-criteria --dry-run`
-    : `再逐条运行 issuemd reopen ${ledger} ID --status ${hintArgument(name)}（${ids.map((id) => `#${id}`).join("、")}）`;
-  return `；若它表示${meaning}：把「## 状态口径」里「${name}」的分类改成 ${to}，${move}`;
+    ? `再预览 issuemd close ${ledger} ${which ? which.join(" ") : "ID…"} --status ${hintArgument(name)} --no-criteria --dry-run`
+    : `再逐条运行 issuemd reopen ${ledger} ID --status ${hintArgument(name)}`;
+  const listed = which ? `（${which.map((id) => `#${id}`).join("、")}）` : `（${first.length} 条，用 issuemd list ${ledger} --all --status ${hintArgument(name)} 列出）`;
+  return `；若它表示${meaning}：把「## 状态口径」里「${name}」的分类改成 ${to}，${move}${to === "open" || !which ? listed : ""}`;
+}
+/** At most this many ids are spelled out in a reclass hint. */
+const RECLASS_IDS = 20;
+
+
+/** Add `value` to the list kept under `key`. */
+function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
 }
 
 /** An issue's status after the conversion: its word (undefined = the default), its table, and what the report must say. */
@@ -432,8 +457,10 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
       row.status = "word" in reading ? reading.word : undefined;
     }
   }
-  const unknown = [...classes.keys()].filter((name) => !spelling.has(name.toLowerCase()) || spelling.get(name.toLowerCase()) !== name);
+  // --status-class names a candidate in any letter case; it applies to the word's first spelling.
+  const unknown = [...classes.keys()].filter((name) => !spelling.has(name.toLowerCase()));
   if (unknown.length > 0) throw unaddedClasses(unknown, [...spelling.values()]);
+  const given = new Map([...classes].map(([name, kind]) => [spelling.get(name.toLowerCase())!, kind]));
 
   // 2. Deciding rows.
   const word = (row: Row) => row.reading && "word" in row.reading ? row.reading.word : undefined;
@@ -449,18 +476,15 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
   const decides = new Map<string, string[]>();
   for (const [id, row] of deciding) {
     const name = row && word(row);
-    if (name != null && !statuses.classOf.has(name)) decides.set(name, [...decides.get(name) ?? [], id]);
-  }
-  for (const name of classes.keys()) {
-    if (!decides.has(name)) changes.push(`「${name}」没有决定任何 issue 的状态，--status-class 未生效`);
+    if (name != null && !statuses.classOf.has(name)) append(decides, name, id);
   }
   type Coined = { kind: StatusClass; source: "given" | "starter" | "common" | "tables" };
   const coined = new Map<string, Coined>();
   for (const [name, ids] of decides) {
-    const given = classes.get(name);
+    const option = given.get(name);
     const starter = starterWord(name)?.kind;
     const common = commonWordClass(name);
-    coined.set(name, given ? { kind: given, source: "given" } : starter ? { kind: starter, source: "starter" }
+    coined.set(name, option ? { kind: option, source: "given" } : starter ? { kind: starter, source: "starter" }
       : common ? { kind: common, source: "common" } : { kind: ids.every((id) => closedCopy.has(id)) ? "closed" : "open", source: "tables" });
   }
   const classOf = (name: string) => statuses.classOf.get(name) ?? coined.get(name)!.kind;
@@ -488,11 +512,11 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
     } else if (isClosedSection(row.section) && knownClass(name)) {
       resolved = { status: name, closed: false, deciding: row, message: `状态格「${cell}」在已关闭表里，而「${name}」是开放状态：已移回索引，需人工确认` };
     } else {
-      held.set(name, [...held.get(name) ?? [], id]);
+      append(held, name, id);
       resolved = { closed: true, deciding: row, message: `状态格「${cell}」所在 issue 在已关闭表里有一份，而「${name}」是开放状态；` +
         `按 ${statuses.defaults.unclassified} 处理，原格以「原状态：」写进判据，需人工确认` };
     }
-    if (resolved.status != null && coined.has(resolved.status)) used.set(resolved.status, [...used.get(resolved.status) ?? [], id]);
+    if (resolved.status != null && coined.has(resolved.status)) append(used, resolved.status, id);
     // 5. The cell of every row that does not read neutrally as the final status is kept.
     for (const copy of group) {
       if (copy.reading == null) continue;
@@ -502,6 +526,9 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
     issues.set(id, resolved);
   }
 
+  for (const name of given.keys()) {
+    if (!used.has(name)) changes.push(`「${name}」没有成为任何 issue 的状态，--status-class 未生效`);
+  }
   const entries: StatusEntry[] = [];
   for (const [name, ids] of used) {
     const { kind, source } = coined.get(name)!;
@@ -858,14 +885,14 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
   if (rows.length === 0) {
     // Name the tables that have an id column but were not read, and why.
-    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, () => true)
-      .filter((block) => !NEVER_TABLES.has(canonicalName(block.section)))
-      .map((block) => `${block.section ? `「## ${block.section}」` : "H1 下"}（L${sourceLineOf(block.line)}）`);
+    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !tables.reads(title) && !NEVER_TABLES.has(canonicalName(title)))
+      .filter((block) => rowsOf([block], statuses, [], []).length > 0)
+      .map((block) => `${headingLabel(sections.filter((s) => s.level === 2 && s.line_start < block.line).at(-1), block.line, h1)}（L${sourceLineOf(block.line)}）`);
     throw Object.assign(
       new Error(
         (seen.length > 0
-          ? `no issue rows to migrate: the tables with an id column under ${seen.join("、")} are not read as issue tables; ` +
-            "give the issue table a 状态 column, or move it under a heading such as ## 索引; file left unchanged. "
+          ? `no issue rows to migrate: the tables with issue ids under ${seen.join("、")} are not read as issue tables; ` +
+            `${tables.first ? "give the issue table a 状态 column, or " : ""}move the issue rows under ## 索引; file left unchanged. `
           : "no issue rows to migrate (no table with a '#' column and issue ids); file left unchanged. ") +
           "For a notes-only file, start a ledger beside it with issuemd new NEWFILE --title \"…\" --create and keep the notes as prose",
       ),
@@ -947,7 +974,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         id: idText,
         line: group[1]!.line,
         message:
-          `#${idText} ${where}；已按字段合并（${resolved.deciding && isClosedSection(resolved.deciding.section) ? "状态取已关闭表那一行，优先级取索引" : "状态与优先级取索引"}，各处不同的判据都保留，以「；」连接）` +
+          `#${idText} ${where}；已按字段合并（${resolved.deciding && isClosedSection(resolved.deciding.section) ? "状态取已关闭表那一行，优先级取索引"
+            : resolved.closed && closedSection && status == null ? "在已关闭表里有一份、保持关闭，优先级取索引" : "状态与优先级取索引"}，各处不同的判据都保留，以「；」连接）` +
           (dropped.length > 0
             ? `；摘要取「${merged.summary}」，未采用：${dropped.map((text) => `「${text}」`).join("、")}`
             : "") +
