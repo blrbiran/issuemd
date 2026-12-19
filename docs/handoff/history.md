@@ -1,5 +1,22 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十批，2026-12-20 第十一轮，逐字移自 handoff.md）
+
+### 第一次使用第三轮：错表行带移动命令、缺失台账即空源（2026-12-19 第九轮，上一轮）
+
+- **接手入口。** 分支 `fix/first-run-3` 已快进合入 `main` 并按本轮授权推送（分支已删）：`docs(spec)` ×2（规格与规格审阅）、`docs(plan)`、`fix(adopt)`（#420）、`fix(adopt)`（#421）、`fix(check)`（#419）、`fix(new)`（#422）、`fix(adopt)`（#421 审阅 I1）、`docs:`、`docs(help)`、`test(golden)`（7 例重录）、`fix(first-run)`（代码审阅后续）、`refactor(commit)`（行数天花板）、`docs(handoff)`。规格 `docs/superpowers/specs/2026-12-19-first-run-3-design.md`（含规格审阅与代码审阅两节），计划 `plans/2026-12-19-first-run-3.md`。审计基线构建 `.dist-first3-base`（上一版 main `760dcc9`）。现查 `git log --oneline -16`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
+- **分诊。** 测试者新报 #419（P2）、#420/#421/#422（P3）全部属实。其余非「已修」条目与第七、八轮分诊相同，不再细抠。
+- **#419（用户批准「按你的建议」）。** 根本问题不在 adopt：任何手改词表/状态格造成的 E112 都没有下一步，adopt 的改类提示是第二份不全的「怎么移」。改为 E112 自己带 `next`：多号行/区间先 `split`（超过 split 上限说明手拆），单号应关闭时 `close … --dry-run`（正文无判据才带 `--no-criteria`，合并状态带 `--criteria '并入 #N'`），应开放时 `reopen … --dry-run`。规格审阅 B1：写入门禁按 `code|id|message` 比较诊断，若把随判据变化的命令写进 message，给这条 issue 补判据会被当成「新增错误」拒绝，所以放在独立字段。`split` 拆行不改状态，本行 E112 落到每一片不算新增。区间拆开后各片摘要相同，`reopen` 会拒绝重复标题并提示 `rename`（保留这道防线）。否掉的方案：新加改类动词（要复刻 close 的判据/正文与 split 的拆行，且不覆盖手改）。
+- **#422（用户批准，改了第七轮 D3）。** 缺失台账就是空源：`new` 一律在虚拟空源上完整规划，规划失败就报输入错误本身；预演 exit 0，stderr 首行 note 说明路径是新的、`--json` 带 `creates: true`，`next` 在门禁前带 `--create`；不带 `--create` 的应用在加锁前拒绝（`cannot open 'X': not found; … rerun with --create`，与 #405 同口径），下一步是原命令加 `--create`。`--create` 不进操作摘要，带不带它预演令牌相同。`ledgerMissing` 与「失败后追加提示」的分支删除。
+- **#420/#421。** `--status-class` 解析只管语法，大小写折叠与冲突在 `resolveStatuses` 一处；未知名字的报错分开列「会加入的词」与「其他读到的新词」（第八轮 M3 的「未生效」照旧）。`| # | 状态 |` 这类没有摘要列的表不迁移（issue 必须有标题），无行时点名它要加 `摘要` 列，转换成功时以 `titleless-table` 决定点名；代码审阅 I1 后只在「有摘要列就会被读」的标题下点名（引用表不误报）。
+- **验证。** typecheck；全量 **3,741 过 / 5 跳过 / 0 失败**；win32 模拟 **3,024 / 712 / 0**；黄金 **9,346/9,346**（7 例 × 2 平台有意改写：adopt 回执改类提示 4、`check --json` 的 E112 带 `next` 1、`--help` 2，审计逐例分类写进提交说明，cases/inputs 逐字节不变）；增长门禁对 `.dist-first3-base` 4 项 PASS（close-dry 17,600 项约 3.0 s）；`real-ledger-probe` 三份真实台账 51/51 逐字相同，三份 `adopt --dry-run` 新旧逐字相同。两次独立审阅：规格（1 阻断 5 重要 7 次要，全部并入；M6 按测试者判据 3 保留「未生效」口径）、代码（0 阻断 1 重要 7 次要，修 I1/M1–M4/M6，M5/M7 写为接受）。CI 见本节末。
+- **踩到的坑。** ① 黄金变异夹具 `scripts/golden-mutants.mjs` 按源码原文找位置：改 `nextCommandFor` 的 `const gate = …` 那行会让 `golden-tools` 测试失败，新逻辑另起一行。② `cli-commit.ts` 行数天花板 838：一行之差也会挂，收紧写法而不抬天花板。③ 测试读 `src`，全量/模拟跑着时不要改源码。
+- **推送后 CI。** run 50492626417 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第九轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#419–#422 已修待复测，#422 按新口径（缺失文件的预演 exit 0）；其余维持。
+
 ## 交接正文旧稿（第九批，2026-12-20 第十轮，逐字移自 handoff.md）
 
 ### 第一次使用第二轮：决定行、表头认表、开账判定（2026-12-19 第八轮，上一轮）
