@@ -114,8 +114,9 @@ test("the other way: a word guessed closed is reopened with the command its E112
   reclass(path, "搁置", "closed", "open");
   expect((await misplaced(path))[0]).toContain(`issuemd reopen ${ledgerArgument(path)} 1 --status 搁置 --dry-run`);
   await previewThenApply(["reopen", path, "1", "--status", "搁置"]);
-  // Pre-existing: reopen keeps the closed row's criteria as the close reason.
-  expect(text(path)).toContain("**关闭理由**：ok");
+  // #424: a misplaced open row's cell is acceptance criteria, not a close reason.
+  expect(text(path)).toContain("**验收判据**：ok");
+  expect(text(path)).not.toContain("**关闭理由**");
   expect((await run(["check", path])).code).toBe(0);
 });
 

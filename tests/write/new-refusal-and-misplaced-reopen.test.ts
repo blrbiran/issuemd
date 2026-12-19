@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { printedToken, tempDir, zhStarter } from "../kit.js";
 
-const dir = tempDir("issuemd-round10-tester-");
+const dir = tempDir("issuemd-new-refusal-reopen-");
 let counter = 0;
 const fresh = () => join(dir, `l-${counter++}.md`);
 
