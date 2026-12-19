@@ -1,7 +1,7 @@
 import { noteProjection } from "./ledger-facts.js";
 import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import {
-  APPENDIX_AUTO, CORE_SECTIONS, archiveMarkerScope, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
+  APPENDIX_AUTO, archiveMarkerScope, isCoreSectionTitle, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
   isTableSection, parseArchivedMarker, physicalSectionLayout, sectionOwners, type parseLedger,
   retirementShape,
 } from "./ledger.js";
@@ -104,7 +104,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
     // raw HTML, malformed) is a protected boundary, never a user section.
     else if (appendix && level === 3 && (MANAGED_APPENDIX_H3.test(title) || retirementShape(raw))) boundary.managed = "appendix";
     boundaries.push(boundary);
-    if (level === 2 && title === "附录") {
+    if (section.role === "appendix") {
       appendix = boundary;
       appendices.push(boundary);
       let last = span.end - 1;
@@ -119,7 +119,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
   const ownerAt = (line: number) => {
     const heading = cuts[lowerBound(cuts, line, atLine) - 1];
     if (!heading || line >= heading.span.end || !ordinary(heading) || inPayload(line)) return undefined;
-    if (heading.level === 2 && (CORE_SECTIONS.has(heading.title) || isTableSection(heading.title))) return undefined;
+    if (heading.level === 2 && (isCoreSectionTitle(heading.title, ledger.lines) || isTableSection(heading.title))) return undefined;
     return heading;
   };
   const positions = { boundaries, appendices, ordinaryHeadings: boundaries.filter(ordinary), ownerAt };
@@ -219,7 +219,7 @@ export function legacySectionInventory(ledger: Ledger) {
   for (const marker of pointers) {
     const { line, id: key, sha16 } = marker;
     const owner = ownerAt(line);
-    const misplaced = !owner || (owner.level === 2 && (CORE_SECTIONS.has(owner.title) || isTableSection(owner.title)));
+    const misplaced = !owner || (owner.level === 2 && (isCoreSectionTitle(owner.title, ledger.lines) || isTableSection(owner.title)));
     const entry = { key, sha16, line, labelLine: labels.get(line), owner, misplaced };
     byLine.set(line, entry);
     if (!owner) continue;

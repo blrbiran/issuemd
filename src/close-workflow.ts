@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./body-vocabulary.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./vocabulary.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
@@ -281,7 +281,7 @@ export function planOpenClose(input: {
   const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
   let keepBody = !!v["keep-body"] && block != null;
   const h2Sections = ledger.sections.filter((section) => section.level === 2);
-  const bodySection = h2Sections.find((section) => section.title === "正文");
+  const bodySection = h2Sections.find((section) => section.role === "body");
   const keptBodyRefusal = () => {
     const archiveIndex = discoverArchives(ledger);
     const appendices = archiveIndex.appendices;

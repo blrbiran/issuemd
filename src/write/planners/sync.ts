@@ -26,7 +26,7 @@ import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
 import { LEDGER } from "../../cli-text.js";
-import { bodyVocabulary } from "../../body-vocabulary.js";
+import { bodyVocabulary } from "../../vocabulary.js";
 import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
@@ -46,7 +46,7 @@ export const planSyncGuide: Planner<NoInput> = (snap) => {
   const { loaded, ledger } = snap.source;
   const guideStart = "<!-- issuemd:guide:begin -->";
   const guideEnd = "<!-- issuemd:guide:end -->";
-  const guide = ledger.sections.find(({ level, title }) => level === 2 && title === "怎么用");
+  const guide = ledger.sections.find(({ role }) => role === "guide");
   if (!guide) return err("issuemd sync --guide: the 怎么用 section is missing\n", 3);
   const pair = markerPair(loaded.lines, guideStart, guideEnd, { start: guide.line_start, end: guide.line_end });
   if (!pair) return err(`issuemd sync --guide: 「怎么用」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
@@ -216,7 +216,7 @@ function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): str
     const separator = `|${"---|".repeat(width)}`;
     const inLedgerTable = ledger.sections.some(
       (section) =>
-        (section.title === "索引" || section.title === "已关闭") &&
+        (section.role === "index" || section.role === "closed") &&
         block.line > section.line_start &&
         block.line <= section.line_end,
     );

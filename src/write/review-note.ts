@@ -1,4 +1,4 @@
-import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
+import { isCanonicalCriteriaLabel } from "../vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";

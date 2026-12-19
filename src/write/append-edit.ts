@@ -4,7 +4,7 @@ import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 import { LEDGER, shellWord } from "../cli-text.js";
-import { criteriaLabelName } from "../body-vocabulary.js";
+import { criteriaLabelName } from "../vocabulary.js";
 
 const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 

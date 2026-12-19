@@ -1,4 +1,4 @@
-import { bodyVocabulary } from "../../body-vocabulary.js";
+import { bodyVocabulary } from "../../vocabulary.js";
 /**
  * The single-issue planners (round 73 Tasks 7, 8, 10a):
  * - `status` / `priority`: set one cell of one or more rows; a batch refuses as a whole when any id is refused, and skips ids already at the value.
@@ -345,7 +345,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // The body position is computed after the index edit, which sits above 正文
   // and therefore shifts every later line by one.
   const afterIndex = parseLedger(lines.join("\n"));
-  const shiftedBody = afterIndex.sections.find((section) => section.level === 2 && section.title === "正文");
+  const shiftedBody = afterIndex.sections.find((section) => section.role === "body");
   if (!shiftedBody) return err("issuemd new: the 正文 section is missing\n", 3);
   lines = insertBlock(lines, bodyInsertAt(afterIndex, span, shiftedBody.line_end), body);
   // Ids stepped over for a prose reference go into the skipped marker in the

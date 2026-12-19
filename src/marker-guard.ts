@@ -10,7 +10,7 @@
  * Pure over parsed ledgers: no file I/O, no lock, no formatting of its own
  * beyond the refusal and warning text the spec fixes.
  */
-import { CORE_SECTIONS, bodyBlocks, inPlaceMarkers, inPlacePointerLabels, isTableSection, parseArchivedMarker, sectionOwners, type parseLedger } from "./ledger.js";
+import { bodyBlocks, isCoreSectionTitle, inPlaceMarkers, inPlacePointerLabels, isTableSection, parseArchivedMarker, sectionOwners, type parseLedger } from "./ledger.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { spanText } from "./ledger-read.js";
 import { err, type CliResult } from "./cli-result.js";
@@ -141,7 +141,7 @@ function archivedDropExits(lost: LostMarker[], before?: ReturnType<typeof parseL
   const sections = [...new Set(lost.filter((marker) => marker.kind === "section").map((marker) => {
     const heading = owner?.(marker.line);
     // A marker under a ledger section (e.g. in an issue body) is misplaced; its section is unknown here.
-    const ledgerSection = heading?.level === 2 && (CORE_SECTIONS.has(heading.title) || isTableSection(heading.title));
+    const ledgerSection = heading?.level === 2 && (isCoreSectionTitle(heading.title, before!.lines) || isTableSection(heading.title));
     return heading && !ledgerSection ? (heading.level === 3 ? `### ${heading.title}` : heading.title) : "TITLE";
   }))];
   const sectionExit = sections.length === 0 ? "" :

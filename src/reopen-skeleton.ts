@@ -1,4 +1,4 @@
-import type { bodyVocabulary } from "./body-vocabulary.js";
+import type { bodyVocabulary } from "./vocabulary.js";
 import { bodySkeleton } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
 

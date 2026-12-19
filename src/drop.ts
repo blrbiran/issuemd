@@ -6,12 +6,13 @@
  * records, `issuemd:` markers, reserved ids, link targets) refuses instead.
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
+import { ledgerVocabulary } from "./vocabulary.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, archiveInventory, archiveMasks, CORE_SECTIONS, expungedIds, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -555,8 +556,8 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   if (matches.length > 1) {
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
-  if (level === 2 && (CORE_SECTIONS.has(wanted) || isTableSection(wanted))) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === "附录" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
+  if (level === 2 && (isCoreSectionTitle(wanted, ledger.lines) || isTableSection(wanted))) {
+    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === ledgerVocabulary(ledger.lines).sections.appendix ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
   const { line: from, physicalEnd } = matches[0]!;

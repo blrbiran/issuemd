@@ -3,7 +3,7 @@ import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
 import { resolveBodyEvidence } from "../../archived-body-claims.js";
 import { createHash } from "node:crypto";
 import { manifestPlanToken } from "../../body-manifest.js";
-import { bodyVocabulary } from "../../body-vocabulary.js";
+import { bodyVocabulary } from "../../vocabulary.js";
 import { captureArchiveWitness, readSetDigest } from "../../cli-preview.js";
 import { err } from "../../cli-result.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
@@ -104,7 +104,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     return err(`${verb}: an input aliases the ledger; nothing written\n`, 2);
   }
   const table = tableRange(ledger, "open");
-  const section = ledger.sections.find(({ level, title }) => level === 2 && title === "正文");
+  const section = ledger.sections.find(({ role }) => role === "body");
   if (!table || !section) return err(`${verb}: the open table or body section is missing\n`, 3);
   let max = allocatedMax(ledger);
   const firstId = parseId(String(max + 1));

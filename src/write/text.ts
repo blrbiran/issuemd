@@ -9,7 +9,7 @@
 import { bodyBlocksFor } from "../document-index.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "../round-stamps.js";
 import { clip, LEDGER, shortenNote } from "../cli-text.js";
-import { bodyVocabulary, criteriaLabelName } from "../body-vocabulary.js";
+import { bodyVocabulary, criteriaLabelName } from "../vocabulary.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, htmlBlockLines, parseLedger, type Diagnostic } from "../ledger.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";

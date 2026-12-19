@@ -1,5 +1,5 @@
 import { compatibilityFrameIdentities, frameIdentityKey, type FrameIdentities } from "./archive-file.js";
-import { isEnglishBodyLabel } from "./body-vocabulary.js";
+import { isEnglishBodyLabel } from "./vocabulary.js";
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
@@ -1389,7 +1389,7 @@ function zeroCloseNoteOwner(ledger: Ledger) {
   const ambiguous: IdSpan[] = [];
   // Canonical row parsing uses the first H2 of each table kind. A second
   // table could name a competing owner outside those parsed rows.
-  const tableHeadings = ledger.sections.filter(({ level, title }) => level === 2 && (title === "索引" || title === "已关闭"));
+  const tableHeadings = ledger.sections.filter(({ role }) => role === "index" || role === "closed");
   // A discarded table (E112) does not contribute entries to unreadable.
   let unknownRow = ledger.errors.some(({ code }) => code === "E112") ||
     tableHeadings.length !== 2 || tableHeadings[0]?.title === tableHeadings[1]?.title;

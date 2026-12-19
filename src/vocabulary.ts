@@ -1,0 +1,214 @@
+/**
+ * The ledger vocabulary (round 10, spec 2026-12-19-ledger-vocabulary-design
+ * §1): every spelling of the ledger *format* — section headings, table
+ * headers, body labels and the text issuemd generates and later reads back —
+ * lives here, once per language. Writers spell through a `Vocabulary`;
+ * readers of generated tokens accept both spellings (`bothSpellings`).
+ *
+ * A ledger is English iff it declares `<!-- issuemd:statuses:begin english -->`
+ * (`ledgerLanguage`); everything else is `zh`, byte for byte as before.
+ */
+import { fencedLines } from "./scan.js";
+
+export type Lang = "zh" | "en";
+export type SectionRole = "guide" | "statuses" | "index" | "closed" | "body" | "appendix";
+
+export const ENGLISH_STATUS_BEGIN = "<!-- issuemd:statuses:begin english -->";
+
+type Words = {
+  readonly lang: Lang;
+  /** Label colon: `：` (zh) or `:` (en). */
+  readonly colon: string;
+  readonly symptom: string;
+  readonly rootCause: string;
+  readonly expected: string;
+  readonly criteria: string;
+  readonly sections: Readonly<Record<SectionRole, string>>;
+  /** Issue-table column names (the id column is always `#`). */
+  readonly columns: { readonly status: string; readonly priority: string; readonly summary: string; readonly criteria: string };
+  /** The status declaration's header cells. */
+  readonly statusHeader: readonly [string, string];
+  /** The label a non-fixed close uses for its conclusion. */
+  readonly closingReason: string;
+  /** The label reopen gives a restored body's replaced criteria. */
+  readonly reopenHistory: string;
+  /** Reopen's record of the criteria an issue was closed with. */
+  readonly criteriaAtClose: string;
+  /** `narrow --note`'s review label stem and `body --append`'s retest stem. */
+  readonly review: string;
+  readonly retest: string;
+  /** Wrap a date as a label qualifier: `复核记录（D）` / `Review (D)`. */
+  readonly dated: (stem: string, date: string) => string;
+  /** The archive pointer label stem: `外移记录` / `Archived`. */
+  readonly pointer: string;
+  readonly closeNote: string;
+  readonly criteriaRecord: string;
+  /** Kept-body H3 suffix after the summary. */
+  readonly keptBodySuffix: string;
+  /** Closed-cell suffixes. */
+  readonly movedSuffix: string;
+  readonly movedCount: (count: number) => string;
+  readonly lostSuffix: string;
+  /** `sync --archive-lost`'s line: its fixed prefix and the text after the hash. */
+  readonly lostRecordPrefix: string;
+  readonly lostRecordOpen: string;
+  readonly lostRecordTail: (archiveName: string, date: string) => string;
+  readonly retiredSection: string;
+  readonly evidenceLink: string;
+  readonly unsortedAppendix: string;
+  readonly retiredLayoutTitle: string;
+  readonly archiveTitle: (ledgerName: string) => string;
+  readonly managed: string;
+  readonly h1Placeholder: string;
+  readonly templateProject: string;
+  readonly preamble: readonly string[];
+  readonly guideRows: readonly string[];
+};
+
+const zhDated = (stem: string, date: string) => `${stem}（${date}）`;
+
+const ZH: Words = {
+  lang: "zh",
+  colon: "：",
+  symptom: "现象", rootCause: "根因", expected: "期望", criteria: "验收判据",
+  sections: { guide: "怎么用", statuses: "状态口径", index: "索引", closed: "已关闭", body: "正文", appendix: "附录" },
+  columns: { status: "状态", priority: "P", summary: "摘要", criteria: "判据" },
+  statusHeader: ["状态", "分类"],
+  closingReason: "关闭理由",
+  reopenHistory: "重开前的验收条件",
+  criteriaAtClose: "关闭时判据",
+  review: "复核记录",
+  retest: "复测记录",
+  dated: zhDated,
+  pointer: "外移记录",
+  closeNote: "关闭复核记录",
+  criteriaRecord: "关闭判据记录",
+  keptBodySuffix: "（已关闭，正文保留）",
+  movedSuffix: "（全文已外移）",
+  movedCount: (count) => `${count} 条判据`,
+  lostSuffix: "（全文已丢失）",
+  lostRecordPrefix: "外移内容已丢失：",
+  lostRecordOpen: "（",
+  lostRecordTail: (archive, date) => `（${archive} 缺失，${date} 由 issuemd sync --archive-lost 记录）`,
+  retiredSection: "已退休小节",
+  evidenceLink: "移动证据",
+  unsortedAppendix: "未归类附录",
+  retiredLayoutTitle: "退休小节布局 v1",
+  archiveTitle: (name) => `# ${name} 归档`,
+  managed: "issuemd 外置，勿手改",
+  h1Placeholder: "# <项目名> Issue 台账",
+  templateProject: "<项目名>",
+  preamble: [
+    "> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。",
+    "> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`",
+  ],
+  guideRows: [
+    "| 你想做什么 | 命令 |",
+    "|---|---|",
+    "| 查看开放项 | `issuemd list FILE` |",
+    "| 读一条 | `issuemd show FILE ID` |",
+    "| 新增 | `issuemd new FILE --title \"…\"` |",
+    "| 关闭 | `issuemd close FILE ID --criteria-from-body` |",
+    "| 改状态 | `issuemd status FILE ID 状态` |",
+    "| 重命名 | `issuemd rename FILE ID \"新标题\"` |",
+    "| 校验 | `issuemd check FILE` |",
+  ],
+};
+
+/**
+ * The English starter. Until round 10 phase C only the status words and the
+ * body skeleton labels were English; structure kept the zh spellings.
+ */
+const EN: Words = {
+  ...ZH,
+  lang: "en",
+  colon: ":",
+  symptom: "Symptom", rootCause: "Root cause", expected: "Expected behavior", criteria: "Acceptance criteria",
+};
+
+export type Vocabulary = Words;
+export const VOCABULARIES: Readonly<Record<Lang, Vocabulary>> = { zh: ZH, en: EN };
+export const ZH_VOCABULARY: Vocabulary = ZH;
+export const EN_VOCABULARY: Vocabulary = EN;
+
+/** The vocabulary of a status declaration's profile (undeclared: zh). */
+export function vocabularyOf(statuses: { readonly defaults: { readonly marker: string } } | undefined): Vocabulary {
+  return statuses?.defaults.marker === ENGLISH_STATUS_BEGIN ? EN : ZH;
+}
+
+const languages = new WeakMap<readonly string[], Lang>();
+
+/**
+ * The ledger's declared language, before any section is resolved: English
+ * iff a line outside code fences is exactly the English status marker.
+ * One pass (the fence scan is shared and cached per array).
+ */
+export function ledgerLanguage(lines: readonly string[]): Lang {
+  const cached = languages.get(lines);
+  if (cached) return cached;
+  let lang: Lang = "zh";
+  const candidates: number[] = [];
+  for (let at = 0; at < lines.length; at++) if (lines[at]!.includes("issuemd:statuses:begin english")) candidates.push(at);
+  if (candidates.length > 0) {
+    const fenced = fencedLines(lines as string[]);
+    if (candidates.some((at) => !fenced[at] && lines[at] === ENGLISH_STATUS_BEGIN)) lang = "en";
+  }
+  languages.set(lines, lang);
+  return lang;
+}
+
+export const ledgerVocabulary = (lines: readonly string[]): Vocabulary => VOCABULARIES[ledgerLanguage(lines)];
+
+/** The canonical header of the index (`open`) or closed table. */
+export function tableColumns(vocabulary: Vocabulary, kind: "open" | "closed"): readonly string[] {
+  const { status, priority, summary, criteria } = vocabulary.columns;
+  return kind === "open" ? ["#", status, priority, summary] : ["#", status, priority, summary, criteria];
+}
+
+const roleMaps = new WeakMap<Vocabulary, ReadonlyMap<string, SectionRole>>();
+
+/** Heading text → section role, for one vocabulary. */
+export function sectionRoles(vocabulary: Vocabulary): ReadonlyMap<string, SectionRole> {
+  let map = roleMaps.get(vocabulary);
+  if (!map) {
+    map = new Map(Object.entries(vocabulary.sections).map(([role, title]) => [title, role as SectionRole]));
+    roleMaps.set(vocabulary, map);
+  }
+  return map;
+}
+
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A regex alternation of one token in every language (readers of generated text). */
+export function bothSpellings(pick: (vocabulary: Vocabulary) => string): string {
+  return [...new Set([pick(ZH), pick(EN)])].map(escapeRegExp).join("|");
+}
+
+// ---- body labels (formerly body-vocabulary.ts) -----------------------------
+
+const englishLabels = new Set([EN.symptom, EN.rootCause, EN.expected, EN.criteria, "Reproduction steps"]);
+
+/** Rendering defaults follow a starter profile; parsing accepts both languages. */
+export const bodyVocabulary = vocabularyOf;
+
+export const isEnglishBodyLabel = (label: string) => englishLabels.has(label);
+export const isCanonicalCriteriaLabel = (label: string | undefined) => label === ZH.criteria || label === EN.criteria;
+
+/** For guidance; write planners still refuse ambiguous/mixed ownership. */
+export function criteriaLabelName(labels: readonly { label: string }[], fallback: string = ZH.criteria): string {
+  return labels.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? fallback;
+}
+
+/** Mixed spellings can never be merged implicitly, even if empty or identical. */
+export function mixedCriteriaLines(labels: Iterable<{ label: string; line: number }>, offset = 0): number[] | undefined {
+  const lines: number[] = [];
+  let first: string | undefined;
+  let mixed = false;
+  for (const { label, line } of labels) {
+    if (!isCanonicalCriteriaLabel(label)) continue;
+    if (first === undefined) first = label;
+    else if (first !== label) mixed = true;
+    lines.push(line + offset);
+  }
+  return mixed ? lines : undefined;
+}

@@ -1,3 +1,4 @@
+import { ENGLISH_STATUS_BEGIN } from "./vocabulary.js";
 /** The default status vocabulary (状态口径): word → which table it lives in. */
 export const STATUS_CLASSES = {
   未决: "open",
@@ -17,7 +18,6 @@ export type StatusClass = "open" | "closed";
 export type StatusEntry = { readonly name: string; readonly kind: StatusClass };
 
 export const STATUS_BEGIN = "<!-- issuemd:statuses:begin -->";
-const ENGLISH_STATUS_BEGIN = "<!-- issuemd:statuses:begin english -->";
 export const STATUS_END = "<!-- issuemd:statuses:end -->";
 const header = ["状态", "分类"];
 

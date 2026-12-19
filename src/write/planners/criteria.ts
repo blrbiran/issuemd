@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel } from "../../body-vocabulary.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel } from "../../vocabulary.js";
 // `criteria` and `narrow` share the open-issue criteria writer and loss reporting.
 import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";

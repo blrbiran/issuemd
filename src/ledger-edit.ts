@@ -1,5 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./body-vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -224,7 +224,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   if (!parsed || idText(parsed) !== id) throw new Error(`Invalid issue id for an archive pointer: ${id}`);
   if (sha16 !== undefined && !/^[0-9a-f]{16}$/.test(sha16)) throw new Error(`Invalid archive pointer sha256 prefix: ${sha16}`);
   const { appendices } = archiveInventory(ledger);
-  const headings = ledger.sections.filter((section) => section.level === 2 && section.title === "附录");
+  const headings = ledger.sections.filter((section) => section.role === "appendix");
   // A second or hidden 附录 makes "the top of 附录" ambiguous; callers refuse
   // that first (W266), so reaching here is a programming error.
   if (appendices.length > 1 || headings.length !== appendices.length) throw new Error("Archive pointers need exactly one visible ## 附录");

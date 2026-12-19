@@ -15,7 +15,7 @@ import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { preservesProseRelabel } from "../../criteria-repair.js";
-import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel } from "../../body-vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel } from "../../vocabulary.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
@@ -56,7 +56,7 @@ import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } fr
 import type { TailAppendScope } from "../local-append-effect.js";
 
 function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullable<ReturnType<typeof findRow>>): number {
-  const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
+  const section = ledger.sections.find((candidate) => candidate.role === "body");
   return section ? bodyInsertAt(ledger, found.span, section.line_end) - 1 : ledger.lines.length;
 }
 
@@ -498,7 +498,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       bodyWarnings.push(...report.warnings);
     }
   } else {
-    const section = ledger.sections.find((candidate) => candidate.level === 2 && candidate.title === "正文");
+    const section = ledger.sections.find((candidate) => candidate.role === "body");
     if (!section) return err("issuemd body: the 正文 section is missing\n", 3);
     const at = bodyInsertAt(ledger, found.span, section.line_end);
     // A new body has no stamps to keep: any stamp in it is foreign (§8 R7).

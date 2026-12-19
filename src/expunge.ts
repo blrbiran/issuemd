@@ -38,7 +38,7 @@ import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
 import {
-  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, isLedger, LOST_RECORD, lostRecordLines, lostRecordOwner,
+  archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, ledgerSpelling, LOST_RECORD, lostRecordLines, lostRecordOwner,
   archiveMasks, mappingFor, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
@@ -228,7 +228,7 @@ export function planExpunge<F extends FrameIdentity>(
   }
   // An already recorded selection leaves the marker byte for byte.
   const candidate = added.length > 0 ? setIdMarker(lines, ledger, "expunged", retired) : lines;
-  const closed = ledger.sections.find((section) => section.level === 2 && section.title === "已关闭")!;
+  const closed = ledger.sections.find((section) => section.role === "closed")!;
   const table = ledger.blocks.find((block) => block.line > closed.line_start && block.line <= closed.line_end)!;
   return {
     lines: candidate,
@@ -595,7 +595,8 @@ export function prepareExpungeTarget(
   if (archiveHeaderLedger(text) !== undefined) {
     return { refusal: `--to '${target}' is an archive file, which holds issuemd frames; name a plain Markdown file`, code: 2 };
   }
-  if (isLedger(text)) return { refusal: `--to '${target}' is an issuemd ledger (it has ## 索引, ## 已关闭 and ## 正文); name a plain Markdown file`, code: 2 };
+  const spelled = ledgerSpelling(text);
+  if (spelled) return { refusal: `--to '${target}' is an issuemd ledger (it has ## ${spelled.sections.index}, ## ${spelled.sections.closed} and ## ${spelled.sections.body}); name a plain Markdown file`, code: 2 };
   if (stat.dev !== ledger.dev) return { refusal: `--to '${target}' is on another device than the ledger`, code: 3 };
   let recoverTmp: string | undefined;
   if (stat.nlink === 2) {

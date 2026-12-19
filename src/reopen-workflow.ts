@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./body-vocabulary.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./vocabulary.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
@@ -430,7 +430,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // so they already reflect the one-line shift it caused.
   const reopened = structuralView(lines, loaded.doc.finalNewline);
   const bodySection = reopened.sections.find(
-    (section) => section.level === 2 && section.title === "正文",
+    (section) => section.role === "body",
   );
   if (!bodySection) return refuse("issuemd reopen: the 正文 section is missing\n", 3);
   const hasRestoredBody = (archived != null || framePayload != null) && restored != null;

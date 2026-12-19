@@ -5,9 +5,10 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
+import { bothSpellings, escapeRegExp, ledgerVocabulary, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
-export const ARCHIVE_HEADING = /^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)（已关闭，正文保留）(?:[ \t]+#+)?[ \t]*$/;
+export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
 
 const KEPT_BODY_VERSION_V2 = "<!-- issuemd:kept-body:v2 -->";
 export const KEPT_BODY_VERSION_V3 = "<!-- issuemd:kept-body:v3 -->";
@@ -35,7 +36,7 @@ export const ARCHIVED_POINTER = /^<!-- issuemd:archived kind=(body|evidence|sect
  * 附录 line (not W284 stray text), lets reopen rebuild a skeleton body, and
  * its hex is tool data, not a pinned commit (W202).
  */
-export const LOST_RECORD = /^> 外移内容已丢失：kind=(\S+) key=(\S+) sha256=([0-9a-f]{16})（/u;
+export const LOST_RECORD = new RegExp(String.raw`^> (?:${bothSpellings((v) => v.lostRecordPrefix)})kind=(\S+) key=(\S+) sha256=([0-9a-f]{16})(?:${bothSpellings((v) => v.lostRecordOpen)})`, "u");
 
 /** Parse one lost-record line (round 41 E3). */
 function parseLostRecord(line: string): { kind: string; key: string; sha256: string } | undefined {
@@ -50,11 +51,11 @@ export function lostRecordOwner(record: { kind: string; key: string }): string |
 }
 
 /** The lost-record line for one pointer (round 41 E3), exactly as `sync --archive-lost` writes it. */
-export function lostRecordLine(kind: string, key: string, sha16: string, archiveName: string, date: string): string {
-  return `> 外移内容已丢失：kind=${kind} key=${key} sha256=${sha16}（${archiveName} 缺失，${date} 由 issuemd sync --archive-lost 记录）`;
+export function lostRecordLine(kind: string, key: string, sha16: string, archiveName: string, date: string, vocabulary: Vocabulary = ZH_VOCABULARY): string {
+  return `> ${vocabulary.lostRecordPrefix}kind=${kind} key=${key} sha256=${sha16}${vocabulary.lostRecordTail(archiveName, date)}`;
 }
 
-const CORE = ["索引", "已关闭", "正文"] as const;
+const CORE = ["index", "closed", "body"] as const satisfies readonly SectionRole[];
 
 export type TableKind = "open" | "closed";
 /**
@@ -203,7 +204,6 @@ export function mappingFor(header: string[] | undefined, width: number): Mapping
   return undefined;
 }
 
-const OWN_TABLES = new Set(["怎么用", "状态口径", "索引", "已关闭", "正文", "附录"]);
 /** The header names of an id column. */
 export const ID_COLUMN = ["#", "编号", "ID", "Id", "id"];
 
@@ -377,6 +377,8 @@ function strayRows(
   commentHides: ReadonlyMap<number, number[]>,
 ) {
   const comments = commentSpans(lines, visible, boundaries, fenced);
+  const { sections: names } = ledgerVocabulary(lines);
+  const tablesText = `${names.index}/${names.closed}`;
   for (const line of comments.unclosedOpeners) {
     const hides = commentHides.get(line - 1);
     const them = hides?.length === 1 ? "it" : "them";
@@ -387,14 +389,14 @@ function strayRows(
   for (const block of blocks) {
     const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
     if (!h2) continue;
-    const freeform = h2.title === "正文" || h2.title === "附录";
+    const freeform = h2.role === "body" || h2.role === "appendix";
     // Canonical issue tables are read elsewhere; guide/status sections are
     // controlled text. 正文/附录 stay free-form, but visible issue-shaped rows
     // still reserve IDs so archiving a body cannot make an ID reusable.
-    if (OWN_TABLES.has(h2.title) && !freeform && h2s.find((section) => section.title === h2.title) === h2) continue;
+    if (h2.role && !freeform && h2s.find((section) => section.role === h2.role) === h2) continue;
     const header = tableHeader(block.rows, statuses);
     const width = (header ?? block.rows[0]).length;
-    if (!isTableSection(h2.title)) {
+    if (freeform || !isTableSection(h2.title)) {
       // Pipe lines without a separator render as a paragraph, not a table.
       if (!block.header || (freeform && !block.separator)) continue;
       const statusAt = header?.indexOf("状态") ?? -1;
@@ -409,7 +411,7 @@ function strayRows(
       const reason = freeform
         ? `cited in a free-form table under '## ${h2.title}'${commentOpener !== undefined ? ` inside an unclosed HTML comment from L${commentOpener}` : ""}`
         : `table under '## ${h2.title}' looks like an issue table but is not tracked (adopt keeps it as text); ` +
-          "its ids are reserved, so new will not reuse them; if its rows are issues, move them into 索引/已关闭 by hand; " +
+          `its ids are reserved, so new will not reuse them; if its rows are issues, move them into ${tablesText} by hand; ` +
           "if not, rename its '#' column";
       let warned = false;
       for (const { cells, index } of dataRows(block.rows, header)) {
@@ -438,7 +440,7 @@ function strayRows(
       // point at `#500` instead of only a line number (round 14).
       const first = ids[0]!;
       const id = first.start === first.end ? idText(first) : `${first.start}–${first.end}`;
-      const reason = `issue row under '## ${h2.title}' (outside 索引/已关闭) is not read; run 'issuemd adopt ${LEDGER}' to move it`;
+      const reason = `issue row under '## ${h2.title}' (outside ${tablesText}) is not read; run 'issuemd adopt ${LEDGER}' to move it`;
       errors.push({ code: "E124", line, id, message: reason });
       unreadable.push({ line, table: "stray", reason, ids });
     }
@@ -448,10 +450,6 @@ function strayRows(
 type PipeBlock = { line: number; rows: string[][]; header: boolean; separator: boolean };
 export type BodyBlock = { id: IdSpan; title: string; line: number; end: number };
 export const ISSUE_HEADING = /^Issue\s+([^:\s]+)\s*:\s*([\s\S]*)$/;
-export const COLUMNS = {
-  open: ["#", "状态", "P", "摘要"],
-  closed: ["#", "状态", "P", "摘要", "判据"],
-} as const;
 
 export function closedPhysicalRows(ledger: Pick<ReturnType<typeof parseLedger>, "rows" | "unreadable">): number {
   if (ledger.unreadable.length === 0) return ledger.rows.closed.length;
@@ -460,9 +458,10 @@ export function closedPhysicalRows(ledger: Pick<ReturnType<typeof parseLedger>, 
   return lines.size;
 }
 
-export function isLedger(src: string): boolean {
+/** The vocabulary whose core sections `src` has, when it is a ledger in either language. */
+export function ledgerSpelling(src: string): Vocabulary | undefined {
   const titles = new Set(scan(src).filter((heading) => heading.level === 2).map((heading) => heading.title));
-  return CORE.every((title) => titles.has(title));
+  return Object.values(VOCABULARIES).find(({ sections }) => CORE.every((role) => titles.has(sections[role])));
 }
 
 /** Decode a pipe row while retaining each decoded UTF-16 unit's source offset. */
@@ -544,8 +543,9 @@ function readRows(
   errors: Diagnostic[],
   warnings: Diagnostic[],
   unreadable: UnreadableRow[],
+  vocabulary: Vocabulary,
 ): LedgerRow[] {
-  const columns = COLUMNS[kind];
+  const columns = tableColumns(vocabulary, kind);
   const header = block.rows[0];
   if (block.header && (header.length !== columns.length || columns.some((name, i) => header[i] !== name))) {
     errors.push({ code: "E112", line: block.line, message: `Expected table columns ${columns.join(" | ")}` });
@@ -580,8 +580,8 @@ function readRows(
 }
 
 export function ledgerTableSection(sections: readonly Section[], kind: TableKind): Section | undefined {
-  const title = kind === "open" ? "索引" : "已关闭";
-  return sections.find((section) => section.level === 2 && section.title === title);
+  const role = kind === "open" ? "index" : "closed";
+  return sections.find((section) => section.role === role);
 }
 
 export function lineInSection(section: Section, line: number): boolean {
@@ -590,7 +590,7 @@ export function lineInSection(section: Section, line: number): boolean {
 
 function readLedgerTables(
   sections: readonly Section[], blocks: readonly PipeBlock[], errors: Diagnostic[], warnings: Diagnostic[],
-  unreadable: UnreadableRow[], validateBlockCount: boolean,
+  unreadable: UnreadableRow[], validateBlockCount: boolean, vocabulary: Vocabulary,
 ): Record<TableKind, LedgerRow[]> {
   const rows: Record<TableKind, LedgerRow[]> = { open: [], closed: [] };
   for (const kind of ["open", "closed"] as const) {
@@ -600,7 +600,7 @@ function readLedgerTables(
     if (validateBlockCount && tables.length !== 1) {
       errors.push({ code: "E112", line: section.line_start, message: `${section.title} must contain one table` });
     }
-    rows[kind] = tables.flatMap((table) => readRows(table, kind, errors, warnings, unreadable));
+    rows[kind] = tables.flatMap((table) => readRows(table, kind, errors, warnings, unreadable, vocabulary));
   }
   return rows;
 }
@@ -623,14 +623,15 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const unreadable: UnreadableRow[] = [];
   /** IDs cited by external tables and reserved for allocation. */
   const cited: UnreadableRow[] = [];
-  const missing = CORE.filter((title) => !h2s.some((section) => section.title === title));
-  const hasStatusSection = h2s.some(({ title }) => title === "状态口径");
+  const vocabulary = ledgerVocabulary(lines);
+  const missing = CORE.filter((role) => !h2s.some((section) => section.role === role)).map((role) => vocabulary.sections[role]);
+  const hasStatusSection = h2s.some(({ role }) => role === "statuses");
   const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, visible) : [];
   const masks = missing.length === 0 || hasStatusSection ? archiveMasks(lines) : undefined;
   const hidden = (line: number) => !!(masks?.fenced[line - 1] || masks?.rawHtml[line - 1] || masks?.comments[line - 1]);
   // Headings are structure unless fenced (heading model D1); `hidden` is for the declaration's content lines.
   const visibleTop = hasStatusSection ? sections.filter(({ level }) => level <= 2) : [];
-  const statusSections = visibleTop.flatMap((section, index) => section.level === 2 && section.title === "状态口径"
+  const statusSections = visibleTop.flatMap((section, index) => section.role === "statuses"
     ? [{ ...section, line_end: (visibleTop[index + 1]?.line_start ?? lines.length + 1) - 1 }]
     : []);
   const statuses = readStatusDeclaration(lines, statusSections, blocks, visible, hidden);
@@ -646,7 +647,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   if (roots.length !== 1 || roots[0].title === "" || h2s.some((section) => section.parent !== roots[0])) {
     errors.push({ code: "E112", line: roots[1]?.line_start ?? 1, message: "Expected a single H1 above the ledger sections" });
   }
-  const guide = h2s.find((section) => section.title === "怎么用");
+  const guide = h2s.find((section) => section.role === "guide");
   if (guide) {
     const markers: string[] = [];
     for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
@@ -654,14 +655,15 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
       if (visible.has(line) && /^<!-- issuemd:guide:(?:begin|end) -->$/.test(text)) markers.push(text);
     }
     if (markers.join("\n") !== "<!-- issuemd:guide:begin -->\n<!-- issuemd:guide:end -->") {
-      errors.push({ code: "E112", line: guide.line_start, message: "怎么用 must contain one ordered guide marker pair" });
+      errors.push({ code: "E112", line: guide.line_start, message: `${vocabulary.sections.guide} must contain one ordered guide marker pair` });
     }
   }
 
-  const required = ["怎么用", "状态口径", ...CORE];
+  const required: SectionRole[] = ["guide", "statuses", ...CORE];
   let previous: Section | undefined;
-  for (const title of required) {
-    const matches = title === "状态口径" ? statusSections : h2s.filter((section) => section.title === title);
+  for (const role of required) {
+    const title = vocabulary.sections[role];
+    const matches = role === "statuses" ? statusSections : h2s.filter((section) => section.role === role);
     if (matches.length === 0) errors.push({ code: "E112", line: 1, message: `Missing section: ${title}` });
     for (const other of matches.slice(1)) {
       errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${title}` });
@@ -675,7 +677,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     }
   }
 
-  const tableSections = h2s.filter((section) => section.title === "索引" || section.title === "已关闭");
+  const tableSections = h2s.filter((section) => section.role === "index" || section.role === "closed");
   const inTableSection = (line: number) => tableSections.some((section) => lineInSection(section, line));
   for (const block of blocks) {
     // A lone `|`-line outside the two tables is a prose paragraph in GFM, not
@@ -695,15 +697,15 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
       });
     }
   }
-  const rows = readLedgerTables(h2s, blocks, errors, warnings, unreadable, true);
+  const rows = readLedgerTables(h2s, blocks, errors, warnings, unreadable, true, vocabulary);
   const commentBoundaries = new Map<number, boolean>();
   for (const section of sections) {
     if (section.level <= 2) commentBoundaries.set(section.line_start, false);
     if (section.level !== 3) continue;
-    if (section.parent?.title === "正文" && ISSUE_HEADING.test(section.title)) {
+    if (section.parent?.role === "body" && ISSUE_HEADING.test(section.title)) {
       commentBoundaries.set(section.line_start, false);
     }
-    if (section.parent?.title === "附录" && ARCHIVE_HEADING.test(lines[section.line_start - 1]!)) {
+    if (section.parent?.role === "appendix" && ARCHIVE_HEADING.test(lines[section.line_start - 1]!)) {
       commentBoundaries.set(section.line_start, true);
     }
   }
@@ -1147,8 +1149,8 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
 export function renderHiddenStructure(lines: readonly string[], sections: readonly Section[], masks: ArchiveMasks): { raw: Map<number, number[]>; comment: Map<number, number[]> } {
   const structural = new Set<number>();
   for (const section of sections) {
-    const parent = section.parent?.level === 2 ? section.parent.title : undefined;
-    if (section.level <= 2 || (section.level === 3 && (parent === "附录" || (parent === "正文" && ISSUE_HEADING.test(section.title))))) {
+    const parent = section.parent?.level === 2 ? section.parent.role : undefined;
+    if (section.level <= 2 || (section.level === 3 && (parent === "appendix" || (parent === "body" && ISSUE_HEADING.test(section.title))))) {
       structural.add(section.line_start - 1);
     }
   }
@@ -1219,7 +1221,21 @@ function ledgerSections(lines: string[], finalNewline: boolean, visible: Set<num
   // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
   const { headings } = scanHeadings(lines, (line) => visible.add(line));
   if (lines.some(retirementShape)) return physicalSectionLayout({ lines, finalNewline }).sections;
-  return buildSections(headings, lines.length);
+  return withRoles(buildSections(headings, lines.length), lines);
+}
+
+/**
+ * Name each H2 by the ledger section it is, in the ledger's declared
+ * language (round 10 §1.3): the one place a heading's text becomes a role.
+ */
+export function withRoles(sections: Section[], lines: readonly string[]): Section[] {
+  const roles = sectionRoles(ledgerVocabulary(lines));
+  for (const section of sections) {
+    if (section.level !== 2) continue;
+    const role = roles.get(section.title);
+    if (role) section.role = role;
+  }
+  return sections;
 }
 
 /** Shared physical walk for appendix discovery, selectors and claim inventory. */
@@ -1279,12 +1295,13 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
   const uncertain: (LineSpan & { reason: string })[] = [];
   let appendix = false;
   let frozenThrough = 0;
+  const roles = sectionRoles(ledgerVocabulary(lines));
   for (const heading of provisional) {
     const { line, level, title } = heading;
     if (line <= frozenThrough) continue;
     headings.push(heading);
     if (slotLines.has(line)) managedSlots.add(line);
-    if (level <= 2) appendix = level === 2 && title === "附录";
+    if (level <= 2) appendix = level === 2 && roles.get(title) === "appendix";
     if (!appendix || level !== 3 || !ARCHIVE_HEADING.test(lines[line - 1]!)) continue;
     const version = lines[line]?.trim();
     const v2 = version === KEPT_BODY_VERSION_V2;
@@ -1325,7 +1342,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
         reason: refusal?.reason ?? "v3 archive has a hidden tail beyond a visible heading" });
     }
   }
-  const layout = { sections: buildSections(headings, lines.length), managedSlots, envelopes, uncertain, masks, inlineCode };
+  const layout = { sections: withRoles(buildSections(headings, lines.length), lines), managedSlots, envelopes, uncertain, masks, inlineCode };
   physicalLayouts.set(lines, layout);
   return layout;
 }
@@ -1424,7 +1441,7 @@ export function lostRecordLines(ledger: ReturnType<typeof parseLedger>): { line:
 }
 
 /** An evidence or section pointer block's label line: `**外移记录**` or `**外移记录 k**` (round 37 §4.1). */
-export const POINTER_LABEL_LINE = /^\*\*外移记录(?: ([1-9]\d*))?\*\*/u;
+export const POINTER_LABEL_LINE = new RegExp(String.raw`^\*\*(?:${bothSpellings((v) => v.pointer)})(?: ([1-9]\d*))?\*\*`, "u");
 
 /** True when the line above 1-based marker line `line` is a pointer block's label. */
 export function hasPointerLabel(lines: readonly string[], line: number): boolean {
@@ -1524,8 +1541,8 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
   return out;
 }
 
-/** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2). */
-export const CORE_SECTIONS: ReadonlySet<string> = new Set(["索引", "已关闭", "正文", "附录", "怎么用", "状态口径"]);
+/** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2), in the ledger's language. */
+export const isCoreSectionTitle = (title: string, lines: readonly string[]) => sectionRoles(ledgerVocabulary(lines)).has(title);
 
 type OwnerHeading = { line: number; level: number; title: string };
 
@@ -1588,9 +1605,9 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   const archives: ArchiveSection[] = [];
   const payloads: KeptPayload[] = [];
   for (const section of sections) {
-    if (section.level === 2 && section.title === "附录") appendices.push(section);
+    if (section.role === "appendix") appendices.push(section);
     const appendix = section.parent;
-    if (section.level !== 3 || appendix?.level !== 2 || appendix.title !== "附录") continue;
+    if (section.level !== 3 || appendix?.role !== "appendix") continue;
     const match = ARCHIVE_HEADING.exec(lines[section.line_start - 1]!);
     // A frame is authority, so rendering must show its heading: one under a
     // comment or raw HTML is a section boundary (structure) but no frame; it
@@ -1626,7 +1643,15 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   return { appendices, archives, hiddenArchives, payloads, masks };
 }
 
-const APPENDIX_HEADING_LINE = /^ {0,3}##[ \t]+附录(?:[ \t]+#+)?[ \t]*$/;
+const appendixHeadingLines = new WeakMap<Vocabulary, RegExp>();
+function appendixHeadingLine(vocabulary: Vocabulary): RegExp {
+  let pattern = appendixHeadingLines.get(vocabulary);
+  if (!pattern) {
+    pattern = new RegExp(String.raw`^ {0,3}##[ \t]+${escapeRegExp(vocabulary.sections.appendix)}(?:[ \t]+#+)?[ \t]*$`);
+    appendixHeadingLines.set(vocabulary, pattern);
+  }
+  return pattern;
+}
 
 /**
  * 1-based lines shaped like `## 附录` that archive writers refuse on (round 41
@@ -1646,8 +1671,9 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
   const lone = inventory.appendices.length === 0;
   let unclosedFence: number | null | undefined;
   const hidden: number[] = [];
+  const heading = appendixHeadingLine(ledgerVocabulary(lines));
   lines.forEach((line, at) => {
-    if (!APPENDIX_HEADING_LINE.test(line)) return;
+    if (!heading.test(line)) return;
     if (masks.fenced[at]) {
       unclosedFence ??= scanFences(lines, true).unclosed?.line ?? null;
       if (lone || (unclosedFence != null && unclosedFence <= at + 1)) hidden.push(at + 1);
@@ -1662,12 +1688,13 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
 export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number, located = true): string {
   const inventory = archiveInventory(ledger);
   const at = located ? ` at L${line}` : "";
+  const appendix = `## ${ledgerVocabulary(ledger.lines).sections.appendix}`;
   if (!inventory.masks.fenced[line - 1]) {
     // The structural appendix, hidden by a comment or raw HTML (W262/W292 name the block).
-    return `## 附录${at} is hidden from rendering by an open comment or raw HTML block above it`;
+    return `${appendix}${at} is hidden from rendering by an open comment or raw HTML block above it`;
   }
   const lone = inventory.appendices.length === 0;
-  return `## 附录${at} is hidden inside a fence/comment/HTML block${lone ? " and the ledger has no visible ## 附录" : ""}`;
+  return `${appendix}${at} is hidden inside a fence/comment/HTML block${lone ? ` and the ledger has no visible ${appendix}` : ""}`;
 }
 
 type ArchivePayloadVersion = "v2" | "v3" | "legacy";
@@ -2384,7 +2411,7 @@ function computeBodyBlocks(ledger: ReturnType<typeof parseLedger>): BodyBlock[] 
   // Without the skeleton there is no ledger to speak of; `show` reports E120
   // separately, so returning nothing here keeps the view honest.
   if (ledger.errors.some((error) => error.code === "E120")) return [];
-  const body = ledger.sections.find((section) => section.level === 2 && section.title === "正文");
+  const body = ledger.sections.find((section) => section.role === "body");
   if (!body) return [];
   const out: BodyBlock[] = [];
   for (const section of ledger.sections) {
@@ -2429,7 +2456,7 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
   const unreadable: UnreadableRow[] = [];
-  const rows = readLedgerTables(sections, blocks, errors, warnings, unreadable, false);
+  const rows = readLedgerTables(sections, blocks, errors, warnings, unreadable, false, ledgerVocabulary(lines));
   return {
     lines, finalNewline, visible, sections, rows, unreadable,
     cited: [] as UnreadableRow[], statuses: { ...DEFAULT_STATUSES, state: "default" as const }, blocks, errors, warnings,

@@ -15,6 +15,8 @@
 // A test can prove this module did not load for `--version`/`--help` without
 // changing any normal output (the marker is opt-in and goes to stderr).
 if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
+import { ledgerVocabulary } from "../vocabulary.js";
+import { ledgerLines } from "../sections.js";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { relationView } from "../issue-relations.js";
@@ -968,7 +970,7 @@ function cmdRead(rest: string[], v: Values): CliResult {
   }
   if (matches.length > 1) {
     const listed = matches.map(({ line_start }) => `  L${line_start}  ## ${title}`).join("\n");
-    const code = title === "附录" ? "W266 " : "";
+    const code = title === ledgerVocabulary(ledgerLines(loaded.src)).sections.appendix ? "W266 " : "";
     return err(`issuemd read: ${code}'${title}' matches ${matches.length} headings; nothing printed\n${listed}\n`, 2);
   }
   return ok(loaded.sectionText(matches[0]!));

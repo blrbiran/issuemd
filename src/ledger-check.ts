@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, mixedCriteriaLines } from "./body-vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, mixedCriteriaLines } from "./vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -101,7 +101,7 @@ function checkDuplicateIds(entries: RowId[], kind: TableKind, errors: Diagnostic
 
 function checkHeadings(ledger: Ledger) {
   const { sections, errors } = ledger;
-  const body = sections.find((section) => section.level === 2 && section.title === "正文")!;
+  const body = sections.find((section) => section.role === "body")!;
   const bodies: { id: IdSpan; title: string; line: number; end: number }[] = [];
   for (const section of sections) {
     const { level, title, line_start: line } = section;
@@ -653,7 +653,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
 
 function checkGuide(ledger: Ledger) {
   const { lines, visible, sections, warnings } = ledger;
-  const guide = sections.find((section) => section.level === 2 && section.title === "怎么用");
+  const guide = sections.find((section) => section.role === "guide");
   if (!guide) return;
   const headings = new Set(sections.map(({ level, title }) => `${"#".repeat(level)} ${title}`));
   // Inside the controlled block `sync --guide` rewrites the row; outside it the

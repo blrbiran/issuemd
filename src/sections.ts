@@ -9,6 +9,7 @@
  */
 
 import { scan, type Heading } from "./scan.js";
+import type { SectionRole } from "./vocabulary.js";
 
 /** Physical lines are 1-based with an exclusive end. */
 export type LineSpan = { start: number; end: number };
@@ -47,6 +48,11 @@ export type Section = {
   line_end: number;
   /** Nearest enclosing section, or null for top-level. */
   parent: Section | null;
+  /**
+   * The ledger section this H2 is in the ledger's declared language (round
+   * 10). Set by the ledger parser only; generic Markdown sections have none.
+   */
+  role?: SectionRole;
 };
 
 /**

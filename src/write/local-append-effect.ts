@@ -8,7 +8,7 @@ import type { EditSource } from "../edit-plan.js";
 import { parseId, spanCovers, type IdSpan } from "../issue-id.js";
 import { archivedPointers, archiveMasks, inPlaceMarkers, lostRecordLines, lostRecordOwner, type Diagnostic } from "../ledger.js";
 import { bodyLabels, labelName, padBlock, replaceCell } from "../ledger-edit.js";
-import { isCanonicalCriteriaLabel } from "../body-vocabulary.js";
+import { isCanonicalCriteriaLabel } from "../vocabulary.js";
 import { isCalendarDate } from "../body-manifest.js";
 import { maxStampSeq, stampLine, stripSeqStamp, visibleStamp } from "../round-stamps.js";
 import { reviewBoundaryVisibility } from "./review-note.js";
