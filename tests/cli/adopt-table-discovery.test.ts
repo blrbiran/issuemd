@@ -91,3 +91,19 @@ test("the no-rows error names only unread tables with issue ids, before the H1 t
   // Not a first conversion: adding a 状态 column would not help, so it is not offered.
   expect(result.stderr).not.toContain("状态 column");
 });
+
+test("an issue table without a summary column is named, with the column to add (#421)", async () => {
+  for (const heading of ["## 问题列表", "## 待处理"]) {
+    const path = file(`# T\n\n${heading}\n\n| # | 状态 |\n|---|---|\n| 1 | 未决 |\n`);
+    const result = await run(["adopt", path, "--dry-run"]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain(`「${heading}」（L5）`);
+    expect(result.stderr).toContain("摘要");
+    expect(result.stderr).not.toContain("no table with a '#' column");
+  }
+  // A body's own table is content, and a file without any id table keeps the generic sentence.
+  const body = file("# T\n\n## 正文\n\n### Issue 4: 丁\n\n| # | 状态 |\n|---|---|\n| 5 | 未决 |\n");
+  const plain = await run(["adopt", body, "--dry-run"]);
+  expect(plain.code).toBe(3);
+  expect(plain.stderr).toContain("no table with a '#' column");
+});

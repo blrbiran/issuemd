@@ -148,7 +148,7 @@ const VERDICT_COLUMNS = ["裁决", "说明", "理由", "原因", "结论", "备�
 export function mappingFor(header: string[] | undefined, width: number): Mapping | undefined {
   if (header) {
     const index = (...names: string[]) => header.findIndex((cell) => names.includes(cell));
-    const id = index("#", "编号", "ID", "Id", "id");
+    const id = index(...ID_COLUMN);
     if (id < 0) return undefined; // a header that names no id column is not an issue table
     const status = index("状态");
     const priority = index("P", "优先级");
@@ -197,7 +197,8 @@ export function mappingFor(header: string[] | undefined, width: number): Mapping
 }
 
 const OWN_TABLES = new Set(["怎么用", "状态口径", "索引", "已关闭", "正文", "附录"]);
-const ID_COLUMN = ["#", "编号", "ID", "Id", "id"];
+/** The header names of an id column. */
+export const ID_COLUMN = ["#", "编号", "ID", "Id", "id"];
 
 const isSeparatorRow = (cells: string[]) => cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
 

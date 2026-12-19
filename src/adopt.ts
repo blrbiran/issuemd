@@ -21,7 +21,7 @@
 
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
@@ -157,8 +157,14 @@ type Block = {
   header: boolean;
 };
 
-/** Group consecutive `|`-lines into blocks and attach the enclosing group status. */
-function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>, reads: (title: string) => boolean): Block[] {
+/**
+ * Group consecutive `|`-lines into blocks and attach the enclosing group
+ * status. `summaryless` collects, where `reads` allows, the tables with an id
+ * column, a 状态 column and issue ids but no column to take a title from:
+ * they cannot become issues, and the no-rows error names them (spec 3 §4).
+ */
+function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>, reads: (title: string) => boolean,
+  summaryless?: { line: number; section: Section | undefined }[]): Block[] {
   const out: Block[] = [];
   let block: { line: number; cells: string[][] } | undefined;
   const finish = () => {
@@ -174,7 +180,9 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
     const width = (header ?? block.cells[0] ?? []).length;
     const mapping = mappingFor(header, width);
     const rowStatus = !header && width === 3;
-    if (mapping) {
+    const idColumn = !mapping && summaryless && header?.includes("状态") ? header.findIndex((cell) => ID_COLUMN.includes(cell)) : -1;
+    const titleless = idColumn >= 0 && block.cells.slice(1).some((cells) => !isSeparator(cells) && parseIds((cells[idColumn] ?? "").trim()) != null);
+    if (mapping || titleless) {
       const h2 = sections.filter((s) => s.level === 2 && s.line_start < start).at(-1);
       // A table inside an `### Issue N:` body is that issue's content (steps,
       // measurements), never rows of the issue table (code review I1).
@@ -189,6 +197,11 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
       // `## 复核记录` cites issues, and migrating it invents or overwrites rows.
       // check reports such tables as W225, so both agree.
       if (!reads(h2?.title ?? "")) {
+        block = undefined;
+        return;
+      }
+      if (!mapping) {
+        summaryless!.push({ line: start, section: h2 });
         block = undefined;
         return;
       }
@@ -899,12 +912,18 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
   if (rows.length === 0) {
     // Name the tables that have an id column but were not read, and why.
-    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !tables.reads(title) && !NEVER_TABLES.has(canonicalName(title)))
-      .filter((block) => rowsOf([block], statuses, [], []).length > 0)
-      .map((block) => `${headingLabel(sections.filter((s) => s.level === 2 && s.line_start < block.line).at(-1), block.line, h1)}（L${sourceLineOf(block.line)}）`);
+    const where = (line: number, h2 = sections.filter((s) => s.level === 2 && s.line_start < line).at(-1)) =>
+      `${headingLabel(h2, line, h1)}（L${sourceLineOf(line)}）`;
+    const titleless: { line: number; section: Section | undefined }[] = [];
+    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !NEVER_TABLES.has(canonicalName(title)), titleless)
+      .filter((block) => !tables.reads(block.section) && rowsOf([block], statuses, [], []).length > 0)
+      .map((block) => where(block.line));
     throw Object.assign(
       new Error(
-        (seen.length > 0
+        (titleless.length > 0
+          ? `no issue rows to migrate: the issue tables under ${titleless.map(({ line, section }) => where(line, section)).join("、")} have no 摘要 column; ` +
+            "add a 摘要 column with each issue's title; file left unchanged. "
+          : seen.length > 0
           ? `no issue rows to migrate: the tables with issue ids under ${seen.join("、")} are not read as issue tables; ` +
             `${tables.first ? "give the issue table a 状态 column, or " : ""}move the issue rows under ## 索引; file left unchanged. `
           : "no issue rows to migrate (no table with a '#' column and issue ids); file left unchanged. ") +
