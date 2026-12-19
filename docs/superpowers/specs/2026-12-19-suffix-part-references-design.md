@@ -139,3 +139,14 @@ ledger's and never reported. Rule: the possessor is a whole word (the
 character before it is not a digit, `_` or `#`). Mirrored in the round-71
 oracle so the fast-path comparison stays exact. Test: `卡在 #2e 的默认，#21
 未登记。` reports `#21`; `Orca 的 #21` still does not.
+
+## Code review follow-ups (2026-12-19)
+
+Independent code review: 0 blocking, 3 minor, all done.
+
+- `archiveCloseNoteSpans` kept only a close note owner's base, so a note for
+  `22a` made bare 22 "held" (and `#22b` a part) and hid the suffixed family.
+  It now keeps the exact owner; W282 still marks the base.
+- The possessor boundary is read from the line, not the 40-character
+  lookback; a word longer than the lookback is no ledger name. `#orca 的` and
+  `_bar 的` are not names either (tested).
