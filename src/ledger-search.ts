@@ -192,7 +192,11 @@ function possessiveMentions(text: string): { index: number; name: string }[] {
     // The name is the ASCII run directly before the particle; a Chinese
     // possessor (`本台账的`, `上一轮的`) never matches and stays a bare ref.
     const window = text.slice(Math.max(0, at - 40), at);
-    const name = ASCII_NAME_END.exec(window)?.[1];
+    const named = ASCII_NAME_END.exec(window);
+    const name = named?.[1];
+    // A name is a whole word: the `e` of `#646e 的` is the tail of an id
+    // (dogfood #320 review), not a ledger called `e`.
+    if (named && /[0-9_#]/.test(window[named.index - 1] ?? "")) continue;
     if (!name || /^(?:ledger|issue|file)$/iu.test(name) || COMMON_ASCII.has(name.toLowerCase())) continue;
     mentions.push({ index: at + 1, name });
   }
@@ -536,16 +540,49 @@ export function archiveReservationFactsOf<F extends ArchiveIdentity>(
   return facts;
 }
 
-/** `alsoKnown`: ids held elsewhere, e.g. by tables in evidence frames (round 39 #248), so not "untracked". */
-export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpan[] = []): ProseReference[] {
-  const known = new IdSet([
+/** Every span a row, unreadable row, cited table or `alsoKnown` (a moved round's table) holds. */
+function heldSpans(ledger: Ledger, alsoKnown: readonly IdSpan[]): IdSpan[] {
+  return [
     ...alsoKnown,
     ...ledger.rows.open.flatMap(({ ids }) => ids), ...ledger.rows.closed.flatMap(({ ids }) => ids),
     ...ledger.unreadable.flatMap(({ ids }) => ids ?? []), ...ledger.cited.flatMap(({ ids }) => ids ?? []),
-  ]);
+  ];
+}
+
+/**
+ * Bare numbers whose family holds a suffixed id (`22a`) in a row, an
+ * unreadable or cited row, a moved round's table or the expunged marker.
+ * Such a family uses suffixes as rows: `22a` never registered 22 (round 41
+ * E4), and an unfiled `#22c` is a sibling, not a part of #22 (dogfood #320).
+ */
+export function suffixedFamilies(ledger: Ledger, alsoKnown: readonly IdSpan[] = []): Set<number> {
+  const families = new Set(expungedIds(ledger).suffixedBases);
+  for (const span of heldSpans(ledger, alsoKnown)) if (span.suffix !== "") families.add(span.start);
+  return families;
+}
+
+/**
+ * Prose references no row holds (W271, and `sync --expunged`'s registered
+ * set). `alsoKnown`: ids held elsewhere, e.g. by tables in evidence frames
+ * (round 39 #248). A suffixed `#Ns` with no row of its own names a part of
+ * #N when N is held (a row or a bare expunged id) and N's family has no
+ * suffixed ids, so it is not untracked either (dogfood #320). An expunged
+ * id is never untracked.
+ */
+export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpan[] = []): ProseReference[] {
+  const held = heldSpans(ledger, alsoKnown);
+  const known = new IdSet(held);
+  let families: Set<number> | undefined;
+  const retired = expungedIds(ledger).ids;
+  const isPart = (span: IdSpan) => span.suffix !== "" &&
+    (known.has({ start: span.start, end: span.start, suffix: "" }) || retired.has(span.start)) &&
+    !(families ??= suffixedFamilies(ledger, alsoKnown)).has(span.start);
   const seen = new Set<string>();
   return reservedProseReferences(ledger).filter(({ id }) => {
-    if (seen.has(id) || known.has(parseId(id)!)) return false;
+    const span = parseId(id)!;
+    // An expunged id is accounted for; its wording is never W271's business.
+    const exact = retired.has(span.suffix === "" ? span.start : id);
+    if (seen.has(id) || exact || known.has(span) || isPart(span)) return false;
     seen.add(id);
     return true;
   });

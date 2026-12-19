@@ -526,7 +526,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   // the same helper words them in check, so the two cannot disagree.
   const framed = archivedCitations(archive?.parsed, ledger.statuses.classOf).flatMap(({ ids }) => ids);
   for (const span of archiveCloseNoteSpans(archive?.parsed?.frames ?? [])) framed.push(span);
-  const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed)).sort((a, b) => a - b);
+  const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed), framed).sort((a, b) => a - b);
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
   const candidates = new Set([...missing, ...registeredRemoved]);
   const ids = selected ?? [...candidates].sort((a, b) => a - b);

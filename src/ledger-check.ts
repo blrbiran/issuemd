@@ -24,7 +24,7 @@ import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inven
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
-import { archivedCitations, archivedCitationsOf, missingProseReferences, type ProseReference } from "./ledger-search.js";
+import { archivedCitations, archivedCitationsOf, missingProseReferences, suffixedFamilies, type ProseReference } from "./ledger-search.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
@@ -1343,13 +1343,11 @@ function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warni
  * suffixed sibling row (`22a` never registered the integer 22, round 41 E4).
  * `check` words them and `sync --expunged` retires them from this one list.
  */
-export function registeredRemovedIds(parsed: Ledger, references: readonly ProseReference[]): number[] {
+export function registeredRemovedIds(parsed: Ledger, references: readonly ProseReference[], framed: readonly IdSpan[] = []): number[] {
   const retired = expungedIds(parsed);
   const skippedHere = skippedIds(parsed).ids;
   const upperBound = allocatedMax(parsed);
-  const suffixed = new Set(retired.suffixedBases);
-  for (const row of [...parsed.rows.open, ...parsed.rows.closed]) for (const span of row.ids) if (span.suffix !== "") suffixed.add(span.start);
-  for (const row of [...parsed.unreadable, ...parsed.cited]) for (const span of row.ids ?? []) if (span.suffix !== "") suffixed.add(span.start);
+  const suffixed = suffixedFamilies(parsed, framed);
   // A close note still holds its id (W282 skips it too): not retired here.
   const noted = new Set(inventoryCloseNotes(parsed).reservedIds.map((id) => Number.parseInt(id, 10)));
   const found = new Set<number>();
@@ -1576,16 +1574,13 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: 
 
 function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope) {
 // Round 40 §11 S3: say why a number is taken. Expunged ids are not
-// reported; skipped ids and ids registered earlier (at or under the
+// reported (missingProseReferences drops them); skipped ids and ids registered earlier (at or under the
 // allocation upper bound, no row) each get their own wording.
-const expungedHere = expungedIds(parsed).ids;
 const skippedHere = skippedIds(parsed).ids;
 const proseReferences = missingProseReferences(parsed, framed);
-const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences));
+const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences, framed));
 for (const { id, line, start } of proseReferences) {
   const number = Number(id);
-  const exact = parseExactId(id);
-  if (exact && expungedHere.has(retirementId(exact))) continue;
   const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
   if (/^\d+$/.test(id) && skippedHere.has(number)) {
     warnings.push({ code: "W271", id, line, column,
@@ -1598,7 +1593,8 @@ for (const { id, line, start } of proseReferences) {
     });
   } else {
     warnings.push({ code: "W271", id, line, column,
-      message: `Prose references #${id}, which is not tracked in this ledger. This ID is reserved against reuse here. ` +
+      // `new` never allocates a suffixed id, so only a bare one is reserved against reuse.
+      message: `Prose references #${id}, which is not tracked in this ledger. ${/^\d+$/.test(id) ? "This ID is reserved against reuse here. " : ""}` +
         `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
     });
   }

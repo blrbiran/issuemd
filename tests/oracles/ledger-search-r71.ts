@@ -1,5 +1,7 @@
 // Round 72 test oracle: src/ledger-search.ts as of round 71, before the prose
 // fast path. Only prose-reference-contract.test.ts imports it.
+// Semantic changes since, mirrored so the fast-path comparison stays exact:
+// 2026-12-19 (dogfood #320 review) a possessor before 的 is a whole word.
 
 import { sectionFrameTitle } from "../../src/archive-file.js";
 import { IdSet, idText, parseId, type IdSpan } from "../../src/issue-id.js";
@@ -187,7 +189,11 @@ function possessiveMentions(text: string): { index: number; name: string }[] {
     // The name is the ASCII run directly before the particle; a Chinese
     // possessor (`本台账的`, `上一轮的`) never matches and stays a bare ref.
     const window = text.slice(Math.max(0, at - 40), at);
-    const name = ASCII_NAME_END.exec(window)?.[1];
+    const named = ASCII_NAME_END.exec(window);
+    const name = named?.[1];
+    // A name is a whole word: the `e` of `#646e 的` is the tail of an id
+    // (dogfood #320 review), not a ledger called `e`.
+    if (named && /[0-9_#]/.test(window[named.index - 1] ?? "")) continue;
     if (!name || /^(?:ledger|issue|file)$/iu.test(name) || COMMON_ASCII.has(name.toLowerCase())) continue;
     mentions.push({ index: at + 1, name });
   }
