@@ -384,8 +384,8 @@ function coinable(word: string): boolean {
     !/[：:，,；;。/]/u.test(word) && !PRIORITIES.includes(word.toUpperCase());
 }
 
-/** `--status-class NAME=open|closed`: the class of a word adopt adds (first-run spec §1). */
-export type StatusClasses = ReadonlyMap<string, StatusClass>;
+/** `--status-class NAME=open|closed` pairs in command-line order; names match words in any letter case (first-run spec §1, spec 3 §3). */
+export type StatusClasses = ReadonlyArray<readonly [string, StatusClass]>;
 
 /** A hint's argument, quoted only when a shell would split or expand it (CJK words stay readable). */
 const hintArgument = (text: string) => /[\s'"`$\\!*?&|;<>()[\]{}#~]/u.test(text) ? shellQuote(text) : text;
@@ -457,10 +457,19 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
       row.status = "word" in reading ? reading.word : undefined;
     }
   }
-  // --status-class names a candidate in any letter case; it applies to the word's first spelling.
-  const unknown = [...classes.keys()].filter((name) => !spelling.has(name.toLowerCase()));
-  if (unknown.length > 0) throw unaddedClasses(unknown, [...spelling.values()]);
-  const given = new Map([...classes].map(([name, kind]) => [spelling.get(name.toLowerCase())!, kind]));
+  // --status-class names a candidate in any letter case and applies to the
+  // word's first spelling; names that fold together must agree (spec 3 §3).
+  const named = new Map<string, readonly [string, StatusClass]>();
+  for (const [name, kind] of classes) {
+    const folded = name.toLowerCase();
+    const earlier = named.get(folded);
+    if (earlier && earlier[1] !== kind) {
+      throw Object.assign(new Error(`--status-class gives ${[...new Set([earlier[0], name])].map((text) => `「${text}」`).join(" and ")} two classes`), { code: "usage" });
+    }
+    named.set(folded, [name, kind]);
+  }
+  const unknown = [...named.values()].filter(([name]) => !spelling.has(name.toLowerCase())).map(([name]) => name);
+  const given = new Map([...named].filter(([folded]) => spelling.has(folded)).map(([folded, [, kind]]) => [spelling.get(folded)!, kind]));
 
   // 2. Deciding rows.
   const word = (row: Row) => row.reading && "word" in row.reading ? row.reading.word : undefined;
@@ -526,6 +535,9 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
     issues.set(id, resolved);
   }
 
+  // An unknown name is a usage error, told against the words this conversion
+  // adds and the other new words it reads (any of which a class may name).
+  if (unknown.length > 0) throw unaddedClasses(unknown, [...used.keys()], [...spelling.values()].filter((name) => !used.has(name)));
   for (const name of given.keys()) {
     if (!used.has(name)) changes.push(`「${name}」没有成为任何 issue 的状态，--status-class 未生效`);
   }
@@ -552,10 +564,12 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
 }
 
 /** `--status-class` named a word this conversion does not add: a usage error (exit 2), so a typo never passes. */
-function unaddedClasses(unknown: readonly string[], words: readonly string[]): Error {
+function unaddedClasses(unknown: readonly string[], adds: readonly string[], others: readonly string[]): Error {
+  const list = (words: readonly string[]) => words.map((name) => `「${name}」`).join("、");
   return Object.assign(new Error(
-    `--status-class names ${unknown.map((name) => `「${name}」`).join("、")}, which this conversion does not add; ` +
-      (words.length > 0 ? `the words it adds: ${words.map((name) => `「${name}」`).join("、")}` : "it adds no status words"),
+    `--status-class names ${list(unknown)}, which this conversion does not add; ` +
+      (adds.length > 0 ? `the words it adds: ${list(adds)}` : "it adds no status words") +
+      (others.length > 0 ? ` (other new words it reads: ${list(others)})` : ""),
   ), { code: "usage" });
 }
 
@@ -753,7 +767,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // W220 (a status outside the vocabulary) is the one warning adopt itself
   // reports on, so such a ledger still goes through the conversion.
   if (precheck.errors.length === 0 && !precheck.warnings.some(({ code }) => code === "W220")) {
-    if (options.statusClasses?.size) throw unaddedClasses([...options.statusClasses.keys()], []);
+    if (options.statusClasses?.length) throw unaddedClasses(options.statusClasses.map(([name]) => name), [], []);
     // A W225 table is not converted, but it is still there: saying only
     // "nothing to convert" hid the retained table from the reader (#56/#57).
     const cited = precheck.warnings.filter(({ code }) => code === "W225").length;
@@ -908,7 +922,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     groups.set(row.idText, group);
   }
   // From here on the vocabulary includes the ledger's own words (first-run spec §1).
-  const resolution = resolveStatuses(groups, statuses, options.statusClasses ?? new Map(), decisions, changes);
+  const resolution = resolveStatuses(groups, statuses, options.statusClasses ?? [], decisions, changes);
   statuses = resolution.statuses;
 
   const open: Row[] = [];

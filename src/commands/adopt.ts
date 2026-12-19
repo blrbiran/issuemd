@@ -24,12 +24,12 @@ export function cmdAdopt(context: RunContext, rest: string[], v: Values): CliRes
   // Round 73: planned by write/planners/adopt.ts, with no commit gate; the
   // executor writes --report after the ledger, and on a preview too.
   return executeWrite(context, file, !!v["dry-run"], { ...UNGUARDED, loadOnly: true, peek: { reportTarget: reportTargetProblem } },
-    planAdopt, { ...(v.report != null ? { report: v.report } : {}), ...(statusClasses.size > 0 ? { statusClasses } : {}) });
+    planAdopt, { ...(v.report != null ? { report: v.report } : {}), ...(statusClasses.length > 0 ? { statusClasses } : {}) });
 }
 
-/** `--status-class NAME=open|closed`, repeatable; split at the last `=` (a name may hold one). */
-function parseStatusClasses(values: readonly string[]): Map<string, StatusClass> | string {
-  const classes = new Map<string, StatusClass>();
+/** `--status-class NAME=open|closed`, repeatable; split at the last `=` (a name may hold one). Clashes are adopt's to judge: names match in any case. */
+function parseStatusClasses(values: readonly string[]): [string, StatusClass][] | string {
+  const classes: [string, StatusClass][] = [];
   for (const value of values) {
     const at = value.lastIndexOf("=");
     const name = value.slice(0, at).trim();
@@ -37,8 +37,7 @@ function parseStatusClasses(values: readonly string[]): Map<string, StatusClass>
     if (at < 0 || name === "" || (kind !== "open" && kind !== "closed")) {
       return `--status-class expects NAME=open or NAME=closed, got '${value}'`;
     }
-    if (classes.has(name) && classes.get(name) !== kind) return `--status-class gives 「${name}」 two classes`;
-    classes.set(name, kind);
+    classes.push([name, kind]);
   }
   return classes;
 }

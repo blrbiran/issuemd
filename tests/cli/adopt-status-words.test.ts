@@ -340,3 +340,31 @@ test("--status-class matches a word in any case, and names a class that decides 
   expect(kept.stdout).toContain("「挂起」没有成为任何 issue 的状态，--status-class 未生效");
   expect(kept.stdout).toContain("在已关闭表里有一份、保持关闭");
 });
+
+test("--status-class names fold by case before the clash check (#420)", async () => {
+  const path = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | Shipped | 一 |\n");
+  const before = text(path);
+  for (const pair of [["shipped=closed", "Shipped=open"], ["Shipped=closed", "SHIPPED=open"]]) {
+    const clash = await run(["adopt", path, "--dry-run", "--status-class", pair[0]!, "--status-class", pair[1]!]);
+    expect(clash.code).toBe(2);
+    expect(clash.stderr).toContain("two classes");
+  }
+  const same = await run(["adopt", path, "--dry-run", "--status-class", "shipped=closed", "--status-class", "Shipped=closed"]);
+  expect(same.code).toBe(0);
+  expect(same.stdout).toContain("+| Shipped | closed |");
+  expect(text(path)).toBe(before);
+});
+
+test("an unknown --status-class name: the words the conversion adds are told apart from the others it reads (#420)", async () => {
+  const losing = file("# T\n\n## 索引\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 2 | 开发中 | 甲 |\n\n" +
+    "## 已关闭\n\n| # | 状态 | 摘要 | 判据 |\n|---|---|---|---|\n| 2 | 已修 | 甲 | ok |\n");
+  const none = await run(["adopt", losing, "--dry-run", "--status-class", "开放中=closed"]);
+  expect(none.code).toBe(2);
+  expect(none.stderr).toContain("it adds no status words");
+  expect(none.stderr).not.toContain("the words it adds");
+  expect(none.stderr).toContain("other new words it reads: 「开发中」");
+  const adds = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | Shipped | 一 |\n");
+  const listed = await run(["adopt", adds, "--dry-run", "--status-class", "Shiped=closed"]);
+  expect(listed.code).toBe(2);
+  expect(listed.stderr).toContain("the words it adds: 「Shipped」");
+});
