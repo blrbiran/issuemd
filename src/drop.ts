@@ -557,7 +557,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   if (matches.length > 1) {
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
-  if (level === 2 && (isCoreSectionTitle(wanted, ledger.lines) || isTableSection(wanted))) {
+  if (level === 2 && (isCoreSectionTitle(wanted) || isTableSection(wanted))) {
     return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === ledgerVocabulary(ledger.lines).sections.appendix ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };

@@ -5,7 +5,7 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
-import { bothSpellings, declareLanguage, LEXICON, escapeRegExp, type Lang, ledgerVocabulary, sectionRoles, spellingsOf, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, declareLanguage, LEXICON, sectionRoleOf, type Lang, ledgerVocabulary, spellingsOf, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
@@ -448,7 +448,10 @@ function strayRows(
       // point at `#500` instead of only a line number (round 14).
       const first = ids[0]!;
       const id = first.start === first.end ? idText(first) : `${first.start}–${first.end}`;
-      const reason = `issue row under '## ${h2.title}' (outside ${tablesText}) is not read; run 'issuemd adopt ${LEDGER}' to move it`;
+      // A second section of a table role is E112's duplicate; its rows are not read either (#426).
+      const reason = h2.role
+        ? `issue row under the duplicate '## ${h2.title}' (E112) is not read; run 'issuemd adopt ${LEDGER}' to move it`
+        : `issue row under '## ${h2.title}' (outside ${tablesText}) is not read; run 'issuemd adopt ${LEDGER}' to move it`;
       errors.push({ code: "E124", line, id, message: reason });
       unreadable.push({ line, table: "stray", reason, ids });
     }
@@ -677,13 +680,16 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     const title = vocabulary.sections[role];
     const matches = role === "statuses" ? statusSections : h2s.filter((section) => section.role === role);
     if (matches.length === 0) errors.push({ code: "E112", line: 1, message: `Missing section: ${title}` });
-    for (const other of matches.slice(1)) {
-      errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${title}` });
-    }
     const first = matches[0];
+    // Round 11 (review I2): name the heading as written; a differently
+    // spelled duplicate also names the first heading of its role.
+    for (const other of matches.slice(1)) {
+      const same = other.title === first!.title ? "" : ` (same role as ${first!.title} at L${first!.line_start})`;
+      errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${other.title}${same}` });
+    }
     if (first) {
       if (previous && previous.line_start > first.line_start) {
-        errors.push({ code: "E112", line: first.line_start, message: `${title} must follow ${previous.title}` });
+        errors.push({ code: "E112", line: first.line_start, message: `${first.title} must follow ${previous.title}` });
       }
       previous = first;
     }
@@ -1233,32 +1239,18 @@ function ledgerSections(lines: string[], finalNewline: boolean, visible: Set<num
   // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
   const { headings } = scanHeadings(lines, (line) => visible.add(line));
   if (lines.some(retirementShape)) return physicalSectionLayout({ lines, finalNewline }).sections;
-  return withRoles(buildSections(headings, lines.length), lines);
+  return withRoles(buildSections(headings, lines.length));
 }
 
 /**
- * Name each H2 by the ledger section it is, in the ledger's declared
- * language (round 10 §1.3): the one place a heading's text becomes a role.
+ * Name each H2 by the ledger section it is (round 11 §3): the one place a
+ * heading's text becomes a role, either spelling in any ledger.
  */
-export function withRoles(sections: Section[], lines: readonly string[]): Section[] {
-  const vocabulary = ledgerVocabulary(lines);
-  const roles = sectionRoles(vocabulary);
-  const taken = new Set<SectionRole>();
+export function withRoles(sections: Section[]): Section[] {
   for (const section of sections) {
     if (section.level !== 2) continue;
-    const role = roles.get(section.title);
-    if (role) { section.role = role; taken.add(role); }
-  }
-  // An English-declared ledger whose structure is still spelled in zh (the
-  // starter of 2026-12-14 to round 10): a role whose English heading is
-  // absent falls back to its zh heading; W293 asks to convert (review B1).
-  if (vocabulary.lang === "en") {
-    const zh = sectionRoles(ZH_VOCABULARY);
-    for (const section of sections) {
-      if (section.level !== 2 || section.role) continue;
-      const role = zh.get(section.title);
-      if (role && !taken.has(role)) section.role = role;
-    }
+    const role = sectionRoleOf(section.title);
+    if (role) section.role = role;
   }
   return sections;
 }
@@ -1320,13 +1312,12 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
   const uncertain: (LineSpan & { reason: string })[] = [];
   let appendix = false;
   let frozenThrough = 0;
-  const roles = sectionRoles(ledgerVocabulary(lines));
   for (const heading of provisional) {
     const { line, level, title } = heading;
     if (line <= frozenThrough) continue;
     headings.push(heading);
     if (slotLines.has(line)) managedSlots.add(line);
-    if (level <= 2) appendix = level === 2 && roles.get(title) === "appendix";
+    if (level <= 2) appendix = level === 2 && sectionRoleOf(title) === "appendix";
     if (!appendix || level !== 3 || !ARCHIVE_HEADING.test(lines[line - 1]!)) continue;
     const version = lines[line]?.trim();
     const v2 = version === KEPT_BODY_VERSION_V2;
@@ -1367,7 +1358,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
         reason: refusal?.reason ?? "v3 archive has a hidden tail beyond a visible heading" });
     }
   }
-  const layout = { sections: withRoles(buildSections(headings, lines.length), lines), managedSlots, envelopes, uncertain, masks, inlineCode };
+  const layout = { sections: withRoles(buildSections(headings, lines.length)), managedSlots, envelopes, uncertain, masks, inlineCode };
   physicalLayouts.set(lines, layout);
   return layout;
 }
@@ -1566,12 +1557,8 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
   return out;
 }
 
-/** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2), in the ledger's language. */
-/** A role's H2 title in this ledger; an English ledger's zh fallback headings count too (W293, review finding 6). */
-export const isCoreSectionTitle = (title: string, lines: readonly string[]) => {
-  const vocabulary = ledgerVocabulary(lines);
-  return sectionRoles(vocabulary).has(title) || (vocabulary.lang === "en" && sectionRoles(ZH_VOCABULARY).has(title));
-};
+/** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2): a role's title in either spelling (round 11 §3). */
+export const isCoreSectionTitle = (title: string) => sectionRoleOf(title) !== undefined;
 
 type OwnerHeading = { line: number; level: number; title: string };
 
@@ -1672,15 +1659,8 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   return { appendices, archives, hiddenArchives, payloads, masks };
 }
 
-const appendixHeadingLines = new WeakMap<Vocabulary, RegExp>();
-function appendixHeadingLine(vocabulary: Vocabulary): RegExp {
-  let pattern = appendixHeadingLines.get(vocabulary);
-  if (!pattern) {
-    pattern = new RegExp(String.raw`^ {0,3}##[ \t]+${escapeRegExp(vocabulary.sections.appendix)}(?:[ \t]+#+)?[ \t]*$`);
-    appendixHeadingLines.set(vocabulary, pattern);
-  }
-  return pattern;
-}
+/** A line shaped like the appendix heading, in either spelling (review B1: archive writers refuse a hidden one). */
+const APPENDIX_HEADING_LINE = new RegExp(String.raw`^ {0,3}##[ \t]+(?:${bothSpellings((v) => v.sections.appendix)})(?:[ \t]+#+)?[ \t]*$`);
 
 /**
  * 1-based lines shaped like `## 附录` that archive writers refuse on (round 41
@@ -1700,9 +1680,8 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
   const lone = inventory.appendices.length === 0;
   let unclosedFence: number | null | undefined;
   const hidden: number[] = [];
-  const heading = appendixHeadingLine(ledgerVocabulary(lines));
   lines.forEach((line, at) => {
-    if (!heading.test(line)) return;
+    if (!APPENDIX_HEADING_LINE.test(line)) return;
     if (masks.fenced[at]) {
       unclosedFence ??= scanFences(lines, true).unclosed?.line ?? null;
       if (lone || (unclosedFence != null && unclosedFence <= at + 1)) hidden.push(at + 1);

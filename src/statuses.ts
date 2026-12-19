@@ -72,7 +72,7 @@ export function withAddedStatuses<S extends StatusDeclaration>(statuses: S, adde
   return { ...statuses, ...vocabulary([...statuses.entries, ...added], statuses.defaults) };
 }
 
-type SectionSpan = { line_start: number; line_end: number };
+type SectionSpan = { line_start: number; line_end: number; title: string };
 
 export const usesEnglishStarter = (status: Pick<StatusDeclaration, "defaults">) => status.defaults.marker === ENGLISH_STATUS_BEGIN;
 
@@ -119,7 +119,7 @@ export function readStatusDeclaration(
     ...DEFAULT_STATUSES, state: "malformed", problem: { line, message }, ...(report ? { diagnosticLine } : {}),
   });
   if (markers.length === 0) return duplicate
-    ? malformed(duplicate.line_start, "duplicate ## 状态口径 section")
+    ? malformed(duplicate.line_start, `duplicate ## ${duplicate.title} section`)
     : { ...DEFAULT_STATUSES, state: "default", diagnosticLine, section };
   const [begin, end] = markers;
   const profile = profiles.get(lines[begin! - 1]!);
@@ -162,7 +162,7 @@ export function readStatusDeclaration(
   }
   const missing = profile.names.filter((name) => !names.has(name));
   if (missing.length) return malformed(first, `missing built-in statuses: ${missing.join(" / ")}`);
-  if (duplicate) return malformed(duplicate.line_start, "duplicate ## 状态口径 section", false);
+  if (duplicate) return malformed(duplicate.line_start, `duplicate ## ${duplicate.title} section`, false);
   // A complete declaration without extensions has the exact built-in class map;
   // share it even when the author orders the display rows differently.
   const shared = entries.length === profile.entries.length ? profile.classOf : undefined;

@@ -120,7 +120,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
   const ownerAt = (line: number) => {
     const heading = cuts[lowerBound(cuts, line, atLine) - 1];
     if (!heading || line >= heading.span.end || !ordinary(heading) || inPayload(line)) return undefined;
-    if (heading.level === 2 && (isCoreSectionTitle(heading.title, ledger.lines) || isTableSection(heading.title))) return undefined;
+    if (heading.level === 2 && (isCoreSectionTitle(heading.title) || isTableSection(heading.title))) return undefined;
     return heading;
   };
   const positions = { boundaries, appendices, ordinaryHeadings: boundaries.filter(ordinary), ownerAt };
@@ -220,7 +220,7 @@ export function legacySectionInventory(ledger: Ledger) {
   for (const marker of pointers) {
     const { line, id: key, sha16 } = marker;
     const owner = ownerAt(line);
-    const misplaced = !owner || (owner.level === 2 && (isCoreSectionTitle(owner.title, ledger.lines) || isTableSection(owner.title)));
+    const misplaced = !owner || (owner.level === 2 && (isCoreSectionTitle(owner.title) || isTableSection(owner.title)));
     const entry = { key, sha16, line, labelLine: labels.get(line), owner, misplaced };
     byLine.set(line, entry);
     if (!owner) continue;

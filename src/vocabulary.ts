@@ -421,6 +421,14 @@ export function sectionRoles(vocabulary: Vocabulary): ReadonlyMap<string, Sectio
   return map;
 }
 
+/**
+ * Round 11 §3 (#426, D5): a heading is its role in either spelling, in any
+ * ledger — `## Appendix` in a Chinese ledger is its appendix, and a second
+ * heading of a role, however spelled, is a duplicate (E112).
+ */
+const ANY_ROLES: ReadonlyMap<string, SectionRole> = new Map([...sectionRoles(EN), ...sectionRoles(ZH)]);
+export const sectionRoleOf = (title: string): SectionRole | undefined => ANY_ROLES.get(title);
+
 export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** A regex alternation of one token in every language (readers of generated text). */
