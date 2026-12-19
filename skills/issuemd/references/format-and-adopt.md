@@ -11,12 +11,12 @@ If it is missing:
 
 If neither works, fall back to `lilmd` + a manual consistency pass, and say so once. Don't burn turns reinstalling.
 
-Starting a brand-new ledger? Copy the packaged `TEMPLATE.md` (it already passes `check`) and add the first issue with `issuemd new`.
+Starting a brand-new ledger? `issuemd new FILE --title "…" --create` lays out the packaged `TEMPLATE.md` and files the first issue; an existing empty file needs no `--create`. Without the flag a missing FILE is refused (a mistyped path never starts a second ledger) and the refusal prints the same command with `--create`. An empty ledger whose `<stem>.archive.md` exists is refused as probably truncated: restore it instead.
 
 ## Format rules that will bite you
 
 <a id="e120"></a>
-- **A ledger needs `## 索引`, `## 已关闭` and `## 正文`** (plus `## 怎么用` / `## 状态口径`). Missing any of the three core sections is `E120` — "not a ledger"; start from `TEMPLATE.md`.
+- **A ledger needs `## 索引`, `## 已关闭` and `## 正文`** (plus `## 怎么用` / `## 状态口径`). Missing any of the three core sections is `E120` — "not a ledger". Its message names the next step: `issuemd new FILE --title "…"` for an empty file, `issuemd adopt FILE --dry-run` for a Markdown ledger in another layout.
 <a id="e124"></a>
 - **Issue rows live only in `## 索引` and `## 已关闭`.** An issue table under an old ledger-table heading (`## 待处理`, `## 总览`) is not read: `check` reports `E124` per row, its ids are reserved, and `show` exits `3`. Run `issuemd adopt FILE` to move the rows in. Under any other heading (`## 复核记录`), a table whose header names an id column plus `摘要`/`标题` — or only an id column and one other (`| # | 说明 |`) — is treated as text: `check` warns `W225` once per table, adopt leaves it alone and says so (`cited-table`), and its ids are reserved (default numbering steps over them when it gets there; `new --id N` on one exits `2`; `list --json` lists them under `citedRows`). Move real issues into the tables by hand, or rename the `#` column if they are not issues. A row above the separator counts as a data row, not a header, only when it is plainly an issue row: an id, then a status word (`| 7 | 未决 | 甲 |`), or nothing below the separator.
 <a id="w225"></a>
@@ -63,4 +63,8 @@ issuemd adopt OLD.md --report decisions-applied.md     # then convert, using a f
 
 It does the mechanical part (add missing sections, merge a duplicated closed table, drop closed rows from the index, strip `（N）` from headings, add missing table separators, demote body `####` to bold labels, archive closed issues' bodies in the appendix) and **keeps everything else verbatim**: the H1's own prose stays in place, text around the controlled blocks stays, and notes, narrative sections and unmapped tables move to `## 附录`. It refuses to write if any input line would disappear, or if the result would still fail `check` (errors then name **source** lines). A ledger that already passes `check` with known statuses is left untouched. Conversion carries a valid declaration forward, applies the built-in vocabulary when the declaration is absent, and refuses to overwrite a malformed declaration.
 
-The report has three parts: mechanical changes, content kept verbatim, and the semantic defaults it applied (title conflicts, closed statuses inferred from group headings or `决定不改：…` cells, unknown statuses as `未分类`, multi-id rows). Read the last part and fix what you disagree with. `--report` creates a new file exclusively; an existing path (including an older report) is never overwritten, so choose a fresh name. Names reserved for issuemd locks are refused.
+The report has three parts: mechanical changes, content kept verbatim, and the semantic defaults it applied (title conflicts, closed statuses inferred from group headings or `决定不改：…` cells, status words it added, multi-id rows).
+
+**Status words.** A word in the status column that the vocabulary does not have (`待处理`, `进行中`, `已完成`) is kept on its row and added to `## 状态口径` (one `added-status` decision per word). Its class: `--status-class NAME=open|closed` if given; else the starter vocabulary's class (`Fixed` is closed); else closed when every issue using it is in a closed table; else open. Check each `added-status` line: when a guessed class is wrong, preview again with the printed `--status-class` option. A closed issue is never reopened by a word added as open.
+
+Decorated, differently cased or annotated known words (`**未决**`, `fixed`, `已修（v2）`, `延后：等 v2`) are read as that word. Cells that cannot be a word (a sentence, `已修 / 待验证`, `~~已修~~`) fall back to `未决` / `未分类`, with the cell kept as `原状态：…`. Open rows keep leftover criteria under `**原表格判据**` and extra columns plus the original status cell under `**原表格列**`. Read the last part and fix what you disagree with. `--report` creates a new file exclusively; an existing path (including an older report) is never overwritten, so choose a fresh name. Names reserved for issuemd locks are refused.

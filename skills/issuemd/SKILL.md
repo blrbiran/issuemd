@@ -12,7 +12,7 @@ Use the verb that changes all affected places, then run `check`. Hand repair is 
 
 ## Check the tool first
 
-Run `issuemd --version`; use the skill from that release tag or the checkout that built it. Missing: `npm install -g @blrbiran/issuemd` (Node.js 22+; release 0.1.0 runs on 20+) or `npm ci && npm run build && npm link` in a checkout. If neither works, read with `lilmd` and report the missing CLI before any write. Start a new ledger from the packaged `TEMPLATE.md`.
+Run `issuemd --version`; use the skill from that release tag or the checkout that built it. Missing: `npm install -g @blrbiran/issuemd` (Node.js 22+; release 0.1.0 runs on 20+) or `npm ci && npm run build && npm link` in a checkout. If neither works, read with `lilmd` and report the missing CLI before any write. Start a new ledger with `issuemd new FILE --title "…" --create` (no flag for an existing empty file); it lays out the packaged `TEMPLATE.md`.
 
 ## Non-negotiable rules
 

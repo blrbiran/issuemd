@@ -87,6 +87,12 @@ notes** before you upgrade scripts or agents.
   `--statuses --add`, `--appendix-strays`, `--repair-export`; `unlock` for a
   stale write lock.
 - Every write accepts `--json` and returns a one-line receipt envelope.
+- Starting a ledger: `new FILE --title T --create` lays out the packaged
+  `TEMPLATE.md` and files the first issue; an existing empty file needs no
+  flag. A missing file without `--create` is refused, and the refusal prints
+  the same command with `--create` (0.1.0 printed a template copy command).
+- `adopt --status-class NAME=open|closed` sets the class of a status word the
+  conversion adds (see Ledger compatibility).
 
 ### Diagnostics
 
@@ -97,6 +103,8 @@ notes** before you upgrade scripts or agents.
   is taken (expunged, skipped, registered). A suffixed reference such as
   `#646e` names a part of #646 and is not reported when #646 is tracked and
   has no suffixed rows (dogfood #320).
+- E120 names the next step: `new` for an empty file, `adopt --dry-run` for a
+  Markdown ledger in another layout.
 - `check` summarises warnings by bucket (`format`, `artifacts`, `strict`,
   `other`) and prints ledger size and body budget.
 
@@ -107,3 +115,11 @@ only when a command needs them: allocation high-water, expunged and skipped
 IDs, limits, archive pointers and review stamps. Do not edit them by hand. A
 0.1.0 writer does not understand companion frames: keep every writer on one
 version.
+
+`adopt` keeps a ledger's own status words. A word in the status column that
+the vocabulary lacks (`待处理`, `进行中`, `已完成`) stays on its row and is added
+to `## 状态口径`, closed when every issue using it is in a closed table (or it
+is a starter word such as `Fixed`), otherwise open; `--status-class`
+overrides the guess. 0.1.0 rewrote such words to `未决` / `未分类`, which
+reopened finished issues. Leftover table columns now go under
+`**原表格列**`; only criteria go under `**原表格判据**`.

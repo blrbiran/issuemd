@@ -51,13 +51,12 @@ The JSON lists open issues `2`, `3`, and `4`. The dry run prints the Markdown di
 
 ### Create a ledger from the template
 
-Stay in the clone and copy the template into a fresh temporary directory. In this empty ledger, `new` prints `1`, the ID you’ll use in the remaining commands. The starter uses English status values: `new` and `reopen` default to `Open`, and `close` defaults to `Fixed`. The starter also generates English body labels. `Acceptance criteria` and `验收判据` both work as canonical headings; use one per issue. Keep the template’s structural Markdown headings. Existing ledgers retain their status vocabulary and label spelling. [View the template.](TEMPLATE.md)
+Stay in the clone and start a ledger in a fresh temporary directory: `new --create` lays out the packaged template and files the first issue (an existing empty file needs no `--create`). `new` prints `1`, the ID you’ll use in the remaining commands. The starter uses English status values: `new` and `reopen` default to `Open`, and `close` defaults to `Fixed`. The starter also generates English body labels. `Acceptance criteria` and `验收判据` both work as canonical headings; use one per issue. Keep the template’s structural Markdown headings. Existing ledgers retain their status vocabulary and label spelling. [View the template.](TEMPLATE.md)
 
 ```bash
 demo=$(mktemp -d)
 ledger="$demo/issues.md"
-cp TEMPLATE.md "$ledger"
-issuemd new "$ledger" --title "Handle empty input"
+issuemd new "$ledger" --title "Handle empty input" --create
 issuemd criteria "$ledger" 1 --criteria "Reject empty input."
 issuemd list "$ledger"
 issuemd close "$ledger" 1 --keep-body --dry-run
