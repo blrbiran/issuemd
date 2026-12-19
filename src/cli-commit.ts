@@ -66,8 +66,7 @@ export function loadWritable(
   try {
     let path: string;
     try {
-      // `absent` belongs to this load: a retry may find the file there now.
-      if (context.startsLedger) delete context.startsLedger.absent;
+      delete context.startsLedger?.absent; // per load: a retry may find the file there now
       path = ledgerFilePath(file);
     } catch (error) {
       // `new` plans a missing file on a virtual empty source, with or without
