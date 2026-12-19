@@ -283,7 +283,10 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const archiveIndex = archiveInventory(ledger);
   const appendices = archiveIndex.appendices;
   const vocabulary = ledgerVocabulary(ledger.lines);
-  const fixed = found.row.status === ledger.statuses.defaults.fixed;
+  // The closed cell holds acceptance criteria after a fixed close, and on a
+  // misplaced open row (E112's reopen, #424); any other closed status's cell
+  // is a closing reason. One rule for the skeleton, the restore and promotion.
+  const fixed = found.row.status === ledger.statuses.defaults.fixed || ledger.statuses.classOf.get(found.row.status) === "open";
   const ambiguity = duplicateAppendixProblem(appendices, vocabulary);
   if (ambiguity) return refuse(`issuemd reopen: ${ambiguity}\n`, 2);
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
@@ -469,7 +472,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     bodyLines = [`### Issue ${spanText(found.span)}: ${found.row.summary}`, ...restored!];
   } else {
     const words = bodyVocabulary(ledger.statuses);
-    const label = found.row.status === ledger.statuses.defaults.fixed ? words.criteria : words.closingReason;
+    const label = fixed ? words.criteria : words.closingReason;
     // Only the record proves boundaries. Never write the compatibility
     // reader's guessed item split as a reconstructed list (#169).
     bodyLines = reopenSkeletonBody(spanText(found.span), found.row.summary, words, label, closedCell, criteriaSource.record ?? []);
@@ -501,7 +504,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // Only a cell that holds criteria is promoted: the skeleton path's rule
   // (已修 → 验收判据, any other closed status → 关闭理由) decides, so a
   // closure reason never becomes acceptance criteria.
-  if (hasRestoredBody && !matchesProjectedKeep && criteria !== "" && found.row.status === ledger.statuses.defaults.fixed) {
+  if (hasRestoredBody && !matchesProjectedKeep && criteria !== "" && fixed) {
     const occurrences = criteriaOccurrences(restored!);
     const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
     const tableItems = closedCriteriaItems(criteriaSource, occurrences).criteriaItems ?? [];

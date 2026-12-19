@@ -402,7 +402,9 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
       const written = proseSkipped.length > 0 ? new Map(reservedProseReferences(parseLedger(lines.join("\n")), reservingArchive).reverse().map((reference) => [reference.id, reference.line])) : new Map<string, number>();
       const cites = proseSkipped.map(({ id, line }) => ({ id, line: written.get(String(id)) ?? line }));
       const skippedJson = [...cites.map(({ id, line }) => ({ id, cited: [{ line }] })), ...jumped.map((id) => ({ id, cited: [] }))].sort((a, b) => a.id - b.id);
-      if (result.meta) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: skippedJson } };
+      // Only a plan that previews or applies names its id (#423): a refusal
+      // (a missing ledger without --create) allocated nothing.
+      if (result.meta && committed.code === 0) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: skippedJson } };
       const warnings: string[] = archiveWarning ? [archiveWarning] : [];
       if (committed.code === 0) {
         // Ids that went into the marker get one note each (below); the summary
