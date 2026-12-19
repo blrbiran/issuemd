@@ -231,6 +231,18 @@ orca 用「一个状态一个 H3 小节」表达分组，代价是**换状态要
 - `reopen` 把已关闭表的判据格当验收判据的条件是一条规则：已修关闭，**或**该行状态在词表里是 open（E112 指出的错表行，#424）；其他关闭状态的格子照旧是 `**关闭理由**`。
 - `new` 的失败结果不带计划分配的 `id`（#423）：只有预演与成功应用给 `id`。
 
+### 3.6 台账语言的两层规则（第十一轮，设计见 `docs/superpowers/specs/2026-12-20-ledger-language-design.md`）
+
+取代 §3.5 中与之冲突的条目（英文声明、中文结构的回退；`list`/`show` 显示文字随台账语言；adopt 报告语言；`new` 的语言判定；非已修 reopen 写 `**关闭时判据**`）。
+
+- **两层。** CLI 自己的叙述只有一种语言：英文（adopt 的报告与报错、list/show 的说明句、回执、诊断）。指称台账里某样东西的词（小节名、列名、状态词、标签、生成的标题）拼成台账里的样子：该角色在文件里有标题时用实际标题，没有时用台账语言的词表拼写（`sectionName`）。所以中文台账的诊断照旧写 `附录`，英文台账写 `Appendix`；没有台账可看时（参数解析）用英文概念词（the appendix、the status declaration）。
+- **词表是唯一处。** 写的拼写、读的同义词（`LEXICON`）都在 `src/vocabulary.ts`；读生成文字的正则由词表 `bothSpellings` 构造。`tests/tools/vocabulary-literals.test.ts` 按 TypeScript AST 计数：含汉字的字符串字面量在词表外为零（帮助文本与两个中文散文解析器除外，精确计数）；含汉字的正则字面量是中文散文解析器，按文件精确计数。
+- **角色不分拼写。** 任何台账里，任一语言的小节标题都是该角色（`sectionRoleOf`）；同一角色出现两次（不论拼写）是 E112，消息点名实际标题（拼写不同时再点名第一个同角色标题及行号）；重复的表格小节里的行是 E124「under the duplicate …」，`adopt` 合并它们。
+- **外语拼写一份清单。** `foreignSpellings` 列出用另一种语言拼写的格式词（角色标题、两张表头、状态表头、与另一起始台账逐字相同的「怎么用」块和前言行、占位 H1、开放正文行首的规范标签）；W293（advisory，任何台账）报告它，`adopt` 应用它（对已合规台账与每次转换的输出），所以 adopt 之后不再有 W293。带证明的内容（归档帧、保留正文、判据记录、格后缀、指针句）不改；同一正文里两种拼写的判据标签并存时跳过该正文。
+- **已关闭格的含义只有一条规则**（`closedCellIsCriteria`）：已修或词表里 open 类的错表行 → 判据；其他关闭状态 → 关闭理由。reopen 恢复归档正文时，格子等于正文判据则不写任何行；不等时判据格写 `**关闭时判据**`（W285 只看它），理由格写 `**关闭理由**`（最后一个单行标签块时就地更新）；close 只对判据格报 `closing criteria override`。
+- **`new` 的起始台账语言**在读完全部输入后判定：标题、状态、`--criteria`、`--criteria-file`、manifest 各条；给了起始词表里的状态词时以它为准，否则任一含汉字就用中文起始台账。
+- **`show --label`**：已关闭项的判据标签（两种拼写）与判据列名都读表格那一格，段落标签用台账语言。
+
 ---
 
 ## 4. 语义模型与解析规则
@@ -395,7 +407,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W280 | **只在写入时出现，`check` 永不报告**（同 W276：`check` 只看一份文件，看不到历史）。第三十八轮（#215）：`body --body-file` 整篇替换与 `body --from-manifest` 用同一个比较函数配对写前/写后的块（按标签 + 第几次出现；同标签先配文字相同的副本，再按顺序；重复标签剩下的一份可配给文字相同的新标签，或只加了编号（`复核记录` → `复核记录 2`）且内容对得上（内容相同，或原块第一行非空内容作为一行保留）的新标签，记为改名而不是删除；内容无关的 `复核记录 N` 算删除：报 W280 removed，manifest 照常要求 `allowRemove`），对每个**删除**、**清空**（标签留着、内容没了）或**缩水**（标签留着、非空行减少）的可见块，以及第一个标签前的散文 `(preamble)`，在 `--json` 的 `warnings` 放一条 `{code:"W280", id, line, message, label, occurrence?, change:"removed"\|"emptied"\|"shrunk", lines:{before, after}, bytes:{before, after}}`（`lines` 数非空行，**含标签行本身**：`**根因**：甲` 加四条列表项是 5，只剩标签行是 1，清空的块 `after` 为 1、删除的块为 0；`bytes` 去掉首尾空行；`occurrence` 只在写前该标签出现多次时给出；`line` 是该 issue 标题行）。不设门禁、缩水不需要 `allowRemove`（manifest 原有的删除/清空闸门不变）。只改写、非空行数不减不报。文本模式缩水另打一行 `warning: W280 #ID blocks shrank (non-empty lines): **根因** 5 → 1`（至多列 3 个）；删除/清空沿用 `removed non-empty block(s)`、`loses text in` 两行。 |
 | W290 | **非 advisory，会使 `--strict` 失败**（第四十四轮 #124/#155/#241）：判据列表之后，普通说明或短注意类标签后的可见候选列表并未进入 `criteriaItems`。候选不是归属断言。`check`、`show`、`list --with-body` 的 JSON 诊断带 `candidates: [{line, firstItemLine, reason}]`（台账绝对行号）。从正文取判据的单条和批量关闭退出 2，不写入；`--keep-body` 也不放行。审阅后修正文，或明确选择 选择关闭状态后传 `--criteria TEXT` / `--no-criteria`。明确独立标签、带章复核块及文字示例不算候选。 |
 | W292 | **非 advisory，会使 `--strict` 失败**（2026-12-19，标题模型，#401）：**只有代码围栏能遮住标题**——在 fence 之外的 ATX 标题对 issuemd 一律是结构（主解析、归档清单、`sectionOwners`、`read`、`adopt`、大小统计共用 `scan` 这一个来源），raw HTML 与注释都不遮标题。raw HTML 块在渲染里遮住结构标题（H1/H2、正文下的 `### Issue N:`、附录下的 H3）时，在块的起始行报一条，点名被遮的标题（至多 3 个，再 `and N more`）：`raw HTML block <pre> hides L70 "### Issue 3: …" from rendering, but it is still structure to issuemd. Quote examples in a code fence, or close the block before it`（`<div>` 等到空行结束的块提示 `put a blank line before it`）。注释的同类情形由 W262 报告并同样点名。写入新增 W292 时拒绝；`adopt` 遇到源文件里遮住结构标题的 raw HTML 或注释时拒绝转换；归档写入在结构 `## 附录` 被遮住时拒绝；`section --to-archive`/`drop` 的区间末尾仍在未闭合块里时拒绝（不把块切成两半）。段落里单独一行的标签（`text` 后接 `<img src=x>`，CommonMark 7 型）不能打断段落，不开 raw HTML 块。 |
-| W293 | advisory（第十轮）：台账声明英文状态词，但结构（H2、两张表头、状态表头）是中文拼写（2026-12-14 起的起始台账）。照常读写；给出 `issuemd adopt FILE --dry-run`，它只改结构拼写。 |
+| W293 | advisory（第十轮；第十一轮扩展，§3.6）：台账有格式词用另一种语言拼写（`foreignSpellings`：角色标题、表头、受管块、前言、开放正文的规范标签）。照常读写；给出 `issuemd adopt FILE --dry-run`，adopt 改成台账自己的拼写。消息不列行号与个数。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -1096,7 +1108,7 @@ issuemd adopt old.md --dry-run --report decisions.md
 - 已关闭仍有正文的条目，归档格式与 `close --keep-body` 相同（`reopen` 可恢复）。
 - 转换结果仍有 error 时，诊断给**源文件行号**（`source L…`）；决策的行号指向输出文件，定位不到时给 `源 L…`，不再出现 `L0`。
 - `--report PATH` 只允许独占创建新文件；已有文件（包括旧报告）、符号链接与锁保留名均拒绝，重复导出请用新路径。`--dry-run` 时照样写报告，台账不动。
-- 报告分三段：机械改动 / 原样保留的内容 / 已按默认处理、请复核的决定。
+- 报告分三段（第十一轮起为英文，§3.6）：Mechanical changes / Kept as is / Defaults to review。
 
 ---
 

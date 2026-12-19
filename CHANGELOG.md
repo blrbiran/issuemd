@@ -128,18 +128,30 @@ notes** before you upgrade scripts or agents.
   Summary | Criteria` headers, English status words and body labels, and
   English text for everything issuemd writes (archive pointers, close
   reviews, criteria records, `(full text in archive)`, `Criteria at close`).
-  `list` and `show` print in the ledger's language.
+- Two layers: what the CLI says is English for every ledger (including
+  `adopt`'s report and `list`/`show` notes); every word that names something
+  in the ledger — a section, column, status or label — is spelled the way the
+  ledger spells it. Diagnostics and receipts in an English ledger say
+  `Appendix`, `Details`, `**Archive pointer**`.
 - One declaration decides a ledger's language: the
   `<!-- issuemd:statuses:begin english -->` marker. Writes spell generated
   text in that language; reads accept both spellings, so older and mixed
   ledgers keep working.
-- A ledger started from the 2026-12-14 template (English statuses, Chinese
-  headings) reads as before. `check` notes it with the advisory W293;
-  `issuemd adopt FILE --dry-run` previews English headings and table headers
-  and changes nothing else.
+- A heading, column or label is the same in either spelling, in any ledger:
+  `## Appendix` in a Chinese ledger is its appendix, and a second heading of
+  the same role, however spelled, is E112.
+- Format words spelled in the other language (the 2026-12-14 template's
+  Chinese headings, English labels in a Chinese ledger) read as before;
+  `check` notes them with the advisory W293, and `adopt` gives headings,
+  table headers, the guide block and body labels the ledger's spelling. Tool
+  records (archive frames, kept bodies, pointers) keep theirs.
 - `adopt` on a ledger without a declaration writes English unless the input
   reads as Chinese (Chinese in an H1/H2, a table header or a status cell).
-  Its report is still in Chinese.
+- `new` on an empty or missing file chooses the starter's language from
+  everything it was given: title, status, `--criteria`, `--criteria-file`
+  and manifest items. A starter status word decides first.
+- `show --label` reads a closed issue's criteria from the table for the
+  label or column name in either spelling.
 
 ### Smaller companions
 
@@ -152,6 +164,10 @@ notes** before you upgrade scripts or agents.
 - `reopen` fills a body without criteria (or with one empty criteria block)
   from the closed table, with no history line; `Criteria at close` is added
   only when the body keeps different criteria.
+- A closed cell means criteria after `Fixed` and a closing reason after any
+  other closed status. `reopen` brings a reason back as `**Closing reason**`
+  (`**关闭理由**`), never as criteria history, so it no longer raises W285;
+  `close` reports a criteria override only for criteria.
 - A close without criteria is refused with two commands: record a
   conclusion with `--criteria 'TEXT'`, or close without one with
   `--no-criteria`. W261 suggests `issuemd criteria FILE ID --criteria 'TEXT'
