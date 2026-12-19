@@ -30,6 +30,8 @@ type Words = {
   readonly statusHeader: readonly [string, string];
   /** The label a non-fixed close uses for its conclusion. */
   readonly closingReason: string;
+  /** W261 receipt: where the closed table's criteria column comes from. */
+  readonly criteriaPromotion: (label: string) => string;
   /** The label reopen gives a restored body's replaced criteria. */
   readonly reopenHistory: string;
   /** Reopen's record of the criteria an issue was closed with. */
@@ -93,6 +95,7 @@ const ZH: Words = {
   columns: { status: "状态", priority: "P", summary: "摘要", criteria: "判据" },
   statusHeader: ["状态", "分类"],
   closingReason: "关闭理由",
+  criteriaPromotion: (label) => `闭表判据列只从正文 **${label}** 标签提升`,
   reopenHistory: "重开前的验收条件",
   criteriaAtClose: "关闭时判据",
   review: "复核记录",
@@ -228,6 +231,14 @@ export function ledgerLanguage(lines: readonly string[]): Lang {
 }
 
 export const ledgerVocabulary = (lines: readonly string[]): Vocabulary => VOCABULARIES[ledgerLanguage(lines)];
+
+/**
+ * Declare the language of a synthetic fragment (a payload parsed as if it sat
+ * in its ledger): it has no marker of its own (round 10 review I3).
+ */
+export function declareLanguage(lines: readonly string[], lang: Lang): void {
+  languages.set(lines, lang);
+}
 
 /** The canonical header of the index (`open`) or closed table. */
 export function tableColumns(vocabulary: Vocabulary, kind: "open" | "closed"): readonly string[] {

@@ -5,7 +5,7 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
-import { bothSpellings, escapeRegExp, ledgerVocabulary, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, declareLanguage, escapeRegExp, type Lang, ledgerVocabulary, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
@@ -611,10 +611,11 @@ export function isBlankLedger(lines: readonly string[]): boolean {
 }
 
 /** Parse the canonical layout into source-referenced sections and table rows. */
-export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, StatusClass>) {
+export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, StatusClass>, language?: Lang) {
   noteParseLedger();
   const finalNewline = src.endsWith("\n");
   const lines = ledgerLines(src);
+  if (language) declareLanguage(lines, language);
   const visible = new Set<number>();
   const sections = ledgerSections(lines, finalNewline, visible);
   const h2s = sections.filter((section) => section.level === 2);

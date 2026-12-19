@@ -1,4 +1,5 @@
 import { DEFAULT_STATUSES, type StatusClass } from "./statuses.js";
+import { ZH_VOCABULARY } from "./vocabulary.js";
 import { sectionFrameTitle } from "./archive-file.js";
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
@@ -444,7 +445,8 @@ export type ArchivedFrames = { frames: readonly { kind: string; key: string; pay
  * reserve ids by the same strayRows rule (spec round 39 §12 item 3);
  * parseLedger reads tables only once the core sections exist.
  */
-const EVIDENCE_PREFIX = ["# evidence", "## 索引", "## 已关闭", "## 正文"];
+/** A parsing device (zh-spelled, declared zh): the payload read as if it sat under its ledger's body. */
+const EVIDENCE_PREFIX = ["# evidence", ...(["index", "closed", "body"] as const).map((role) => `## ${ZH_VOCABULARY.sections[role]}`)];
 type StatusLookup = ReadonlyMap<string, StatusClass>;
 const framePseudos = new WeakMap<readonly string[], { statuses?: StatusLookup; ledger: Ledger; first: number }>();
 function framePseudo(kind: string, payload: readonly string[], vocabulary: StatusLookup): { ledger: Ledger; first: number } {
@@ -456,7 +458,7 @@ function framePseudo(kind: string, payload: readonly string[], vocabulary: Statu
   if (!pseudo || pseudo.statuses !== statuses) {
     noteProjection("framePseudo");
     pseudo = statuses
-      ? { statuses, ledger: parseLedger([...EVIDENCE_PREFIX, ...payload].join("\n"), statuses), first: EVIDENCE_PREFIX.length + 1 }
+      ? { statuses, ledger: parseLedger([...EVIDENCE_PREFIX, ...payload].join("\n"), statuses, "zh"), first: EVIDENCE_PREFIX.length + 1 }
       : { ledger: parseLedger(payload.join("\n")), first: 1 };
     framePseudos.set(payload, pseudo);
   }
@@ -862,7 +864,7 @@ export function findScope(
   // `check` already rejects. `check` names the cause (E112 etc.); find just
   // must not claim `complete` (review finding 6).
   const tableParsed = (table: "open" | "closed") =>
-    ledger.sections.some((section) => section.level === 2 && section.title === (table === "open" ? "索引" : "已关闭"));
+    ledger.sections.some((section) => section.role === (table === "open" ? "index" : "closed"));
   const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
   const destinations = inventoryExpungeTo(ledger);
   const notSearched = exports === undefined

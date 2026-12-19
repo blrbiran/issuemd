@@ -9,7 +9,7 @@
 import { bodyBlocksFor } from "../document-index.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "../round-stamps.js";
 import { clip, LEDGER, shortenNote } from "../cli-text.js";
-import { bodyVocabulary, criteriaLabelName } from "../vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, vocabularyOf } from "../vocabulary.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
 import { effectiveLimits, htmlBlockLines, parseLedger, type Diagnostic } from "../ledger.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";
@@ -69,7 +69,7 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
   // An unclosed fence would swallow every heading after the body — including
   // `## 附录` — and `check` would still pass, so refuse it up front when a
   // heading written after the body would be fenced (either fence reading).
-  if (fencedAfter(lines, "## 附录")) {
+  if (fencedAfter(lines, "## heading")) {
     return invalid(`${where} ends inside an unclosed code fence`);
   }
   // The same for an HTML comment or raw HTML block (#400): `<pre>`,
@@ -132,7 +132,7 @@ export function criteriaAliasWriteHint(file: string, lines: string[], id: string
     const hint = missingCriteriaHint(bodyLines, block.line - 1, undefined, undefined, { file, id, label });
     if (!hint) return "";
     const repair = criteriaAliasRepair(bodyLines, block.line - 1);
-    const mapping = `闭表判据列只从正文 **${label}** 标签提升`;
+    const mapping = vocabularyOf(candidate.statuses).criteriaPromotion(label);
     const base = `W261: #${id} has no non-empty **${label}** at L${hint.line}; ${mapping}`;
     const timing = pending ? "After applying this preview: " : "";
     // Same line and same unreadable-line hint as `check` (round 39 #239).

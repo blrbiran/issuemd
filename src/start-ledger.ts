@@ -15,6 +15,7 @@ import type { Loaded } from "./edit-plan.js";
 import { ABSENT_STAT, currentFile, joinDocument, type Document } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
 import { packagedTemplate } from "./package-root.js";
+import { ledgerLanguage, VOCABULARIES } from "./vocabulary.js";
 
 /**
  * Why no ledger can start at `path` (first-run spec 2, §6), or nothing: the
@@ -93,13 +94,21 @@ export function absentLedger(context: RunContext, file: string, expected: string
  * missing file previewed without --create, first, that the path is new
  * (`creates` in --json), so a mistyped path is seen before its next command.
  */
+/** The title placeholder of the packaged template (`<Project>` / `<项目名>`), from its own H1. */
+function templatePlaceholder(): string {
+  const template = packagedTemplate();
+  const h1 = "text" in template ? template.text.split("\n", 1)[0] ?? "" : "";
+  const lang = "text" in template ? ledgerLanguage(template.text.split("\n")) : "zh";
+  return /<[^>]+>/.exec(h1)?.[0] ?? VOCABULARIES[lang].templateProject;
+}
+
 export function startedLedger(context: RunContext, result: CliResult): CliResult {
   if (result.code !== 0 || !context.freshLedger) return result;
   const absent = context.startsLedger?.absent === true;
   const missing = absent && !context.startsLedger!.create ? `note: '${context.file}' does not exist; applying creates it (the next command carries --create)\n` : "";
   return {
     ...result,
-    stderr: `${missing}${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title\n`,
+    stderr: `${missing}${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '${templatePlaceholder()}' title\n`,
     ...absent ? { meta: { ...result.meta, extra: { ...result.meta?.extra, creates: true } } } : {},
   };
 }

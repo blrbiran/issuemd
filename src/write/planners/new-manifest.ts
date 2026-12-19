@@ -1,4 +1,5 @@
 import { allocationCitations } from "../../allocation-citations.js";
+import { ZH_VOCABULARY } from "../../vocabulary.js";
 import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
 import { resolveBodyEvidence } from "../../archived-body-claims.js";
 import { createHash } from "node:crypto";
@@ -177,7 +178,8 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     if (fenced.at(-1) || bodyVisibility(seam, fenced).hidden.at(-1) || htmlBlockLines(seam, fenced).at(-1)) {
       return fail("close the HTML block, comment or fence before adding another body", 3);
     }
-    const fragment = parseLedger(["# Batch body", "## 索引", "## 已关闭", "## 正文", ...block, "", "## 附录"].join("\n"), statuses.classOf);
+    // A parsing device: the body read as if it sat in a (zh-spelled) ledger.
+    const fragment = parseLedger([`# Batch body`, ...(["index", "closed", "body"] as const).map((role) => `## ${ZH_VOCABULARY.sections[role]}`), ...block, "", `## ${ZH_VOCABULARY.sections.appendix}`].join("\n"), statuses.classOf, "zh");
     if (bodyBlocks(fragment).length !== 1) return fail("body headings make ownership ambiguous", 3);
     if (new IdSet(fragment.cited.flatMap(({ ids }) => ids ?? [])).has(parsedId)) return fail(`#${id} is reserved by a table in this item`);
     const refs = proseReferences(fragment);
