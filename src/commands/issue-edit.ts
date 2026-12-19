@@ -78,9 +78,7 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
-  // `new` starts a ledger in an empty or missing file (--create: a missing one; first-run spec §3);
-  // its language is set once the input is read (round 11 §7).
-  context.startsLedger = { create: v.create === true };
+  context.startsLedger = { create: v.create === true }; // an empty/missing file starts a ledger; its language follows the input (round 11 §7)
   return startedLedger(context, cmdNewOne(context, file, v));
 }
 

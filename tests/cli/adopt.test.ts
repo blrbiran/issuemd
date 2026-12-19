@@ -83,7 +83,7 @@ describe("adopt: guards", () => {
     const result = await run(["adopt", path, "--dry-run"]);
     expect(result.code).toBe(0);
     // A check-clean ledger is left alone entirely (dogfood #12).
-    expect(result.stdout).toContain("已是规范台账");
+    expect(result.stdout).toContain("already a canonical ledger");
     expect(result.stdout).toContain("(no changes)");
     expect(result.stdout).not.toContain("open-title-conflict");
     expect(result.stdout).not.toContain("closed-with-body");
@@ -139,7 +139,7 @@ describe("adopt: regressions found in review", () => {
       .replace("| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |",
                "| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 1 | 未决 | P3 | 登录页闪烁 | |"));
     const result = await run(["adopt", path, "--dry-run"]);
-    expect(result.stdout).toContain("两处状态矛盾");
+    expect(result.stdout).toContain("the copies' statuses disagree");
   });
 
   test("an id covered by a retired range is flagged before check refuses", async () => {
@@ -151,13 +151,13 @@ describe("adopt: regressions found in review", () => {
     // must still name the cause rather than a bare check dump.
     const result = await run(["adopt", path, "--dry-run"]);
     expect(result.code).toBe(3);
-    expect(result.stderr).toContain("已被区间 7–20 覆盖");
+    expect(result.stderr).toContain("is inside the range 7–20");
   });
 
   test("report line numbers point into the converted output", async () => {
     const path = copy("cafe-shaped.md");
     const result = await run(["adopt", path, "--dry-run"]);
-    const match = /L(\d+) #1 表格摘要与正文标题不一致/.exec(result.stdout);
+    const match = /L(\d+) #1 the table summary differs from the body title/.exec(result.stdout);
     expect(match).not.toBeNull();
     // The converted document is what `--report` describes; convert and look.
     await run(["adopt", path]);
@@ -369,7 +369,7 @@ describe("adopt: third review round", () => {
       .replace("| 4 | 观察 | P3 | 长列表滚动掉帧 |", "| 8a | 观察 | P3 | 后缀八 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |")
       .replace("### Issue 4: 长列表滚动掉帧", "### Issue 8a: 后缀八\n\n**现象**：八甲。\n\n### Issue 4: 长列表滚动掉帧"));
     const result = await run(["adopt", path, "--dry-run"]);
-    expect(result.stdout).not.toContain("8a 已被区间");
+    expect(result.stdout).not.toContain("8a is inside the range");
   });
 
   test("demoting #### keeps a trailing C# intact", async () => {

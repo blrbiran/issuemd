@@ -190,7 +190,7 @@ describe("adopt: diffs apply to BOM ledgers, and a no-op repeats itself", () => 
     const result = await run(["adopt", path]);
     expect(result.code).toBe(0);
     expect(result.stdout.startsWith("(no changes)\n")).toBe(true);
-    expect(result.stdout).toContain("已是规范台账");
+    expect(result.stdout).toContain("already a canonical ledger");
   });
 });
 
@@ -216,7 +216,7 @@ describe("adopt report: a count only on the body heading names the issue", () =>
     const adopted = await run(["adopt", path]);
     expect(adopted.code).toBe(0);
     expect(adopted.stdout).toContain("#21");
-    expect(adopted.stdout).toContain("（3）");
+    expect(adopted.stdout).toContain("removed (N) counts from headings");
     expect(text(path)).toContain("### Issue 21: 草稿不会自动保存\n");
   });
 });

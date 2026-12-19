@@ -135,7 +135,10 @@ type UnreadableRow = { line: number; table: TableKind | "stray" | "cited"; reaso
  * H2 titles whose tables are ledger data in the pre-canonical layouts (cafe
  * `## 状态总览`, orca `## 待处理`). adopt migrates them; check reports them.
  */
-export const isTableSection = (title: string) => /索引|总览|待处理|待办|已关闭|closed|open|issues?/i.test(title);
+export const isTableSection = (title: string) => {
+  const role = sectionRoleOf(title);
+  return role === "index" || role === "closed" || /索引|总览|待处理|待办|已关闭|closed|open|issues?/i.test(title);
+};
 /** How adopt reads an issue table's columns; also the one definition of
  * "issue table" that E124 uses, so check flags exactly what adopt migrates. */
 export type Mapping = {

@@ -76,7 +76,7 @@ test("adopt refuses any source structural error when note signatures exist", asy
   const path = fixture(source);
   const result = await run(["adopt", path]);
   expect(result.code).toBe(3);
-  expect(result.stderr).toContain("结构");
+  expect(result.stderr).toContain("structural errors");
   expect(readFileSync(path, "utf8")).toBe(source);
 });
 

@@ -38,14 +38,14 @@ test("words of a single table are kept; common words take their class, one decis
   expect(out).not.toContain("原状态");
   expect(out).not.toContain("原表格");
   expect(result.stdout).toContain("added-status x3");
-  expect(result.stdout).toContain("常见的关闭词");
+  expect(result.stdout).toContain("a common closed word");
   expect(result.stdout).not.toContain("unknown-status");
   expect(result.stdout).not.toContain("extra-columns");
   // A guessed class carries the way back, written for the mode it ran in.
-  expect(result.stdout).toContain("把「## 状态口径」里「进行中」的分类改成 closed");
-  expect(result.stdout).not.toContain("预览时加 --status-class");
+  expect(result.stdout).toContain("change the class of '进行中' in ## 状态口径 to closed");
+  expect(result.stdout).not.toContain("preview with --status-class");
   const preview = await run(["adopt", file(single), "--dry-run"]);
-  expect(preview.stdout).toContain("预览时加 --status-class 进行中=closed");
+  expect(preview.stdout).toContain("preview with --status-class 进行中=closed");
   const warnings = await codes(path);
   expect(warnings).not.toContain("W220");
   expect(warnings).not.toContain("W264");
@@ -158,7 +158,7 @@ test("a word split across both sides is open, and its closed issues are not reop
   expect(out).toContain("| 挂起 | open |");
   expect(out).toMatch(/## 已关闭[\s\S]*\| 1 \| 未分类 \| {2}\| 甲 \| 测过；原状态：挂起 \|/);
   expect(out).toContain("| 2 | 挂起 |");
-  expect(result.stdout).toContain("#1 保持关闭");
+  expect(result.stdout).toContain("#1, with a copy there, stay closed");
   expect((await run(["check", path])).code).toBe(0);
 });
 
@@ -225,7 +225,7 @@ test("the copy that decides the status coins; a losing copy's word is a note (sp
   expect(out).toMatch(/\| 3 \| 搁置 \|[^\n]*原状态：未决/);
   expect(out).toContain("| 搁置 | closed |");
   expect(out).toContain("| 开发中 | open |");
-  expect(result.stdout).toContain("两处状态矛盾");
+  expect(result.stdout).toContain("the copies' statuses disagree");
 });
 
 test("#415: an index word never overrides the closed copy's word, and is not added", async () => {
@@ -258,13 +258,13 @@ test("a known open word: in 已关闭 itself it reopens with a decision; from th
   const reopened = await run(["adopt", own]);
   expect(reopened.code).toBe(0);
   expect(text(own)).toMatch(/## 索引[\s\S]*\| 1 \| 未决 \|[\s\S]*## 已关闭/);
-  expect(reopened.stdout).toMatch(/#1 [^\n]*在已关闭表里，而「未决」是开放状态：已移回索引/);
+  expect(reopened.stdout).toMatch(/#1 [^\n]*is in the closed table but '未决' is an open status: moved back to the index/);
   const index = file("# T\n\n## 索引\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | 未决 | 甲 |\n\n" +
     "## 已关闭\n\n| # | 摘要 | 判据 |\n|---|---|---|\n| 1 | 甲 | ok |\n");
   const kept = await run(["adopt", index]);
   expect(kept.code).toBe(0);
   expect(text(index)).toMatch(/\| 1 \| 未分类 \| +\| 甲 \| ok；原状态：未决 \|/);
-  expect(kept.stdout).toMatch(/#1 [^\n]*未决[^\n]*按 未分类 处理/);
+  expect(kept.stdout).toMatch(/#1 [^\n]*未决[^\n]*read as 未分类/);
 });
 
 test("#418: case and emphasis are neutral; a priority in any case is never a word", async () => {
@@ -284,9 +284,9 @@ test("#418: case and emphasis are neutral; a priority in any case is never a wor
   expect(result.stdout).not.toContain("去掉格式后");
   const chinese = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | fixed | 一 |\n| 2 | **未决** | 二 |\n| 3 | 未决（50%） | 三 |\n");
   const report = await run(["adopt", chinese]);
-  expect(report.stdout).not.toMatch(/状态格「(fixed|\*\*未决\*\*)」/);
+  expect(report.stdout).not.toMatch(/status cell '(fixed|\*\*未决\*\*)'/);
   // A trailing note is more than costume: kept, and reported.
-  expect(report.stdout).toContain("状态格「未决（50%）」去掉格式后按「未决」处理");
+  expect(report.stdout).toContain("status cell '未决（50%）' read as '未决' without its formatting");
   expect(text(chinese)).toContain("原状态：未决（50%）");
 });
 
@@ -295,7 +295,7 @@ test("common words match whole, case-folded; candidates fold to their first spel
   const result = await run(["adopt", path, "--dry-run"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("+| 未完成 | open |");
-  expect(result.stdout).toContain("状态「未完成」不在词表里：已加入「状态口径」，分类 open（用到它的 issue 都不在已关闭表里）");
+  expect(result.stdout).toContain("status '未完成' is not in the vocabulary: added to 状态口径 as open (no issue using it is in the closed table)");
   expect(result.stdout).toContain("+| Doing | open |");
   expect(result.stdout).not.toContain("+| doing |");
   expect(result.stdout).toContain("+| 3 | Doing |");
@@ -309,7 +309,7 @@ test("--status-class naming a word that decides nothing is accepted and named (r
     "## 已关闭\n\n| # | 状态 | 摘要 | 判据 |\n|---|---|---|---|\n| 2 | 已修 | 甲 | ok |\n");
   const result = await run(["adopt", path, "--dry-run", "--status-class", "开发中=closed"]);
   expect(result.code).toBe(0);
-  expect(result.stdout).toContain("「开发中」没有成为任何 issue 的状态，--status-class 未生效");
+  expect(result.stdout).toContain("'开发中' is no issue's status: --status-class had no effect");
   expect((await run(["adopt", path, "--dry-run", "--status-class", "开放中=closed"])).code).toBe(2);
 });
 
@@ -337,8 +337,8 @@ test("--status-class matches a word in any case, and names a class that decides 
     "## 已关闭\n\n| # | 摘要 | 判据 |\n|---|---|---|\n| 2 | 甲 | ok |\n");
   const kept = await run(["adopt", held, "--dry-run", "--status-class", "挂起=open"]);
   expect(kept.code).toBe(0);
-  expect(kept.stdout).toContain("「挂起」没有成为任何 issue 的状态，--status-class 未生效");
-  expect(kept.stdout).toContain("在已关闭表里有一份、保持关闭");
+  expect(kept.stdout).toContain("'挂起' is no issue's status: --status-class had no effect");
+  expect(kept.stdout).toContain("it has a copy in the closed table and stays closed");
 });
 
 test("--status-class names fold by case before the clash check (#420)", async () => {
@@ -362,9 +362,9 @@ test("an unknown --status-class name: the words the conversion adds are told apa
   expect(none.code).toBe(2);
   expect(none.stderr).toContain("it adds no status words");
   expect(none.stderr).not.toContain("the words it adds");
-  expect(none.stderr).toContain("other new words it reads: 「开发中」");
+  expect(none.stderr).toContain("other new words it reads: '开发中'");
   const adds = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | Shipped | 一 |\n");
   const listed = await run(["adopt", adds, "--dry-run", "--status-class", "Shiped=closed"]);
   expect(listed.code).toBe(2);
-  expect(listed.stderr).toContain("the words it adds: 「Shipped」");
+  expect(listed.stderr).toContain("the words it adds: 'Shipped'");
 });

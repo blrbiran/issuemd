@@ -24,15 +24,15 @@ const table = "| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | 未决 | 甲 |\n| 2
 
 test("a table with # and 状态 columns is read under any heading, or none", async () => {
   for (const [shape, named] of [
-    [`# T\n\n## 问题列表\n\n${table}`, "「## 问题列表」"],
-    [`# T\n\n## Bugs（2）\n\n${table}`, "「## Bugs（2）」"],
-    [`# T\n\n${table}`, "H1 下"],
-    [table, "文件开头"],
+    [`# T\n\n## 问题列表\n\n${table}`, "'## 问题列表'"],
+    [`# T\n\n## Bugs（2）\n\n${table}`, "'## Bugs（2）'"],
+    [`# T\n\n${table}`, "under the H1"],
+    [table, "at the top of the file"],
   ] as const) {
     const path = file(shape);
     const result = await run(["adopt", path]);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain(`按表头识别为 issue 表：${named}`);
+    expect(result.stdout).toContain(`read as issue tables by their header: ${named}`);
     const out = text(path);
     expect(out).toMatch(/## 索引\n\n\| # \| 状态 \| P \| 摘要 \|\n\|---\|---\|---\|---\|\n\| 1 \| 未决 \|  \| 甲 \|/);
     expect(out).toMatch(/## 已关闭[\s\S]*\| 2 \| 已修 \|/);
@@ -47,7 +47,7 @@ test("a citing table without a 状态 column and a table inside an issue body st
     "## 正文\n\n### Issue 4: 丁\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 5 | 未决 | 例子 |\n");
   const result = await run(["adopt", path, "--dry-run"]);
   expect(result.code).toBe(3);
-  expect(result.stderr).toContain("「## 复核记录」（L5）");
+  expect(result.stderr).toContain("'## 复核记录' (L5)");
   expect(result.stderr).toContain("状态");
   expect(result.stderr).toContain("--create");
 });
@@ -64,7 +64,7 @@ test("a file that already has a canonical index keeps the keyword rule", async (
   const canonical = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
   const path = file(canonical.replace("| 2 | 未决 |", "| 2 | 排队中 |") + "\n## 讨论\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 9 | 未决 | 旁注 |\n");
   const result = await run(["adopt", path, "--dry-run"]);
-  expect(result.stdout).not.toContain("按表头识别");
+  expect(result.stdout).not.toContain("read as issue tables by their header");
   expect(result.stdout).not.toContain("+| 9 | 未决 |");
 });
 
@@ -74,7 +74,7 @@ test("a table inside an issue body is that issue's content, never issue rows (co
   for (const ledger of [path, legacy]) {
     const result = await run(["adopt", ledger]);
     expect(result.code).toBe(0);
-    expect(result.stdout).not.toContain("两处状态矛盾");
+    expect(result.stdout).not.toContain("statuses disagree");
     const out = text(ledger);
     expect(out).toContain("| 1 | 通过 | 打开 |");
     expect(out).toMatch(/\| 1 \| 未决 \| +\| 甲 \|/);
@@ -85,9 +85,9 @@ test("the no-rows error names only unread tables with issue ids, before the H1 t
   const path = file("| # | 摘要 |\n|---|---|\n| 3 | 前言 |\n\n# T\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n\n## 笔记\n\n| # | 摘要 |\n|---|---|\n| 4 | 见上 |\n");
   const result = await run(["adopt", path, "--dry-run"]);
   expect(result.code).toBe(3);
-  expect(result.stderr).not.toContain("「## 索引」");
-  expect(result.stderr).toContain("文件开头（L1）");
-  expect(result.stderr).toContain("「## 笔记」（L14）");
+  expect(result.stderr).not.toContain("'## 索引'");
+  expect(result.stderr).toContain("at the top of the file (L1)");
+  expect(result.stderr).toContain("'## 笔记' (L14)");
   // Not a first conversion: adding a 状态 column would not help, so it is not offered.
   expect(result.stderr).not.toContain("状态 column");
 });
@@ -97,7 +97,7 @@ test("an issue table without a summary column is named, with the column to add (
     const path = file(`# T\n\n${heading}\n\n| # | 状态 |\n|---|---|\n| 1 | 未决 |\n`);
     const result = await run(["adopt", path, "--dry-run"]);
     expect(result.code).toBe(3);
-    expect(result.stderr).toContain(`「${heading}」（L5）`);
+    expect(result.stderr).toContain(`'${heading}' (L5)`);
     expect(result.stderr).toContain("摘要");
     expect(result.stderr).not.toContain("no table with a '#' column");
   }
@@ -113,7 +113,7 @@ test("a conversion that succeeds still names a summary-less issue table it left 
   const result = await run(["adopt", path, "--dry-run"]);
   expect(result.code).toBe(0);
   expect(result.stdout).toContain("titleless-table x1");
-  expect(result.stdout).toContain("源 L12 「## 遗留」的表有编号和状态列、没有摘要列");
+  expect(result.stdout).toContain("source L12 the table '## 遗留' has id and status columns but no 摘要 column");
 });
 
 test("a summary-less table is named only where a titled one would be read (code review I1)", async () => {
@@ -126,5 +126,5 @@ test("a summary-less table is named only where a titled one would be read (code 
   const both = file("# T\n\n## 待处理\n\n| # | 状态 |\n|---|---|\n| 1 | 未决 |\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n\n## 笔记\n\n| # | 摘要 |\n|---|---|\n| 4 | 见上 |\n");
   const error = (await run(["adopt", both, "--dry-run"])).stderr;
   expect(error).toContain("no 摘要 column");
-  expect(error).toContain("「## 笔记」");
+  expect(error).toContain("'## 笔记'");
 });

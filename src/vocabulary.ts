@@ -32,6 +32,12 @@ type Words = {
   readonly starterStatuses: readonly (readonly [string, "open" | "closed"])[];
   /** The starter words a write picks by default. */
   readonly statusDefaults: { readonly open: string; readonly fixed: string; readonly merged: string; readonly unclassified: string };
+  /** adopt's appendix headings for kept text: a table section's notes, a body already in the appendix, an orphan body. */
+  readonly sectionNotesHeading: (title: string) => string;
+  readonly appendixBodySuffix: string;
+  readonly orphanBodySuffix: string;
+  /** The H1 adopt gives a converted file that has none. */
+  readonly defaultTitle: string;
   /** W271's example of a prose prefix that names another ledger. */
   readonly sourcePrefixExamples: string;
   /** A placeholder label in an example (`'**名称**：…'`). */
@@ -152,6 +158,10 @@ const ZH_WORDS: Omit<Words, "display"> = {
   movedCriteriaLabel: "判据（外移原文）",
   labelPlaceholder: "名称",
   sourcePrefixExamples: "'Orca 台账 #N' or 'Orca 的 #N'",
+  defaultTitle: "Issue 台账",
+  sectionNotesHeading: (title) => `### 「${title}」小节的说明`,
+  appendixBodySuffix: "（附录里原有的正文）",
+  orphanBodySuffix: "（adopt 保留的孤立正文）",
   progressFromTable: "进展（来自旧表）",
   closingReason: "关闭理由",
   criteriaPromotion: (label) => `闭表判据列只从正文 **${label}** 标签提升`,
@@ -231,6 +241,10 @@ const EN_WORDS: Omit<Words, "display"> = {
   movedCriteriaLabel: "Criteria (archived original)",
   labelPlaceholder: "Name",
   sourcePrefixExamples: "'Orca ledger #N'",
+  defaultTitle: "Issue Ledger",
+  sectionNotesHeading: (title) => `### Notes of '${title}'`,
+  appendixBodySuffix: " (body already in the appendix)",
+  orphanBodySuffix: " (orphan body kept by adopt)",
   progressFromTable: "Progress (from the old table)",
   closingReason: "Closing reason",
   criteriaPromotion: (label) => `the closed table's criteria column is promoted only from the body's **${label}** label`,

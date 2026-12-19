@@ -1478,7 +1478,25 @@ function exportEffect(session: unknown[]) {
   };
 }
 
-async function sameFilesAsBase(fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1, compare = (values: unknown[]): unknown => values) {
+/**
+ * Round 11 §8 (D1): adopt's report is English for every ledger; the base
+ * build's is Chinese. The golden corpus pins the report; here it is masked so
+ * the ledger, archive, codes and tokens still compare byte for byte.
+ */
+const ADOPT_REPORT = /adopt: [^\n]*\n+(?:机械改动：|Mechanical changes:)[\s\S]*/u;
+const maskAdoptReport = (value: unknown): unknown => {
+  if (typeof value === "string") {
+    if (value.startsWith("{")) {
+      try { return JSON.stringify(maskAdoptReport(JSON.parse(value))); } catch { /* not JSON: plain text */ }
+    }
+    return value.replace(ADOPT_REPORT, "adopt: <REPORT>");
+  }
+  if (Array.isArray(value)) return value.map(maskAdoptReport);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, maskAdoptReport(field)]));
+  return value;
+};
+const maskAdoptReports = (values: unknown[]): unknown => maskAdoptReport(values);
+async function sameFilesAsBase(fixtureName: string, steps: (runner: Run, path: string) => Promise<CliResult[]>, setup?: Setup, copies = 1, compare = maskAdoptReports) {
   const base = await loadBase();
   const expected = await filesSession(base, base, fixtureName, steps, setup, copies);
   expect(compare(await filesSession(run, base, fixtureName, steps, setup, copies))).toEqual(compare(expected));

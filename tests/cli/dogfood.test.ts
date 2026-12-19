@@ -312,7 +312,7 @@ describe("#12 adopt leaves a canonical ledger alone", () => {
     const before = text(path);
     const result = await run(["adopt", path]);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("已是规范台账");
+    expect(result.stdout).toContain("already a canonical ledger");
     expect(text(path)).toBe(before);
   });
 });
@@ -942,7 +942,7 @@ describe("#46 adopt reports its conservation check", () => {
     );
     const result = await run(["adopt", path, "--dry-run"]);
     expect(result.code).toBe(0);
-    expect(result.stdout + result.stderr).toMatch(/守恒自检：issue 4 → 4/);
+    expect(result.stdout + result.stderr).toMatch(/conservation check: issues 4 → 4/);
   });
 });
 
@@ -1102,7 +1102,7 @@ describe("probe: adopt keeps every row's summary visible", () => {
     expect(result.code).toBe(0);
     expect(text(path)).toContain("| 11 | 已修 |  | 关闭表的摘要 | 已在 v2 修复；原状态：未决 |");
     expect(result.stdout).toContain("开放表的摘要");
-    expect(result.stdout).toContain("两处状态矛盾（未决 / 已修）");
+    expect(result.stdout).toContain("the copies' statuses disagree (未决 / 已修)");
   });
 
   test("two rows in one table: the dropped summary is named, not called 多张表", async () => {
@@ -1110,9 +1110,9 @@ describe("probe: adopt keeps every row's summary visible", () => {
     const result = await run(["adopt", path]);
     expect(result.code).toBe(0);
     expect(text(path)).toContain("| 12 | 未决 |  | 甲 |");
-    const line = result.stdout.split("\n").find((l) => l.includes("#12") && l.includes("合并"));
+    const line = result.stdout.split("\n").find((l) => l.includes("#12") && l.includes("merged"));
     expect(line).toBeDefined();
-    expect(line).not.toContain("多张表");
+    expect(line).not.toContain("several tables");
     expect(result.stdout).toContain("乙");
   });
 });
@@ -1214,12 +1214,12 @@ describe("probe: adopt names rows it cannot read as issues", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("9–7");
     expect(result.stdout).toContain("1–9007199254740993");
-    expect(result.stdout).toMatch(/不是合法的编号/);
+    expect(result.stdout).toMatch(/is not a valid id/);
   });
 
   test("cells beyond the header are reported, not silently joined into 判据", async () => {
     const result = await run(["adopt", file(legacy)]);
-    expect(result.stdout).toMatch(/#20 .*多 \d 格/);
+    expect(result.stdout).toMatch(/#20 this row has \d cell\(s\) more than its header/);
   });
 });
 
@@ -1995,7 +1995,7 @@ describe("round 12 probe", () => {
     const adopted = await run(["adopt", path]);
     expect(adopted.code).toBe(0);
     expect(text(path)).toContain("#### 复核里的四级标题");
-    expect(adopted.stdout).not.toContain("加粗标签");
+    expect(adopted.stdout).not.toContain("bold label");
   });
 
   test("adopt still demotes an H4 under an H3 subsection of an H2 issue body (cafe shape)", async () => {

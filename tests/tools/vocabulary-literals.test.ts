@@ -20,9 +20,9 @@ import ts from "typescript";
  * compaction.ts parses Chinese round numerals (`第十二轮`) and ledger-search.ts
  * Chinese prose cues for references to other ledgers.
  */
-const STRINGS: Record<string, number> = {"cli-help.ts":23,"compaction.ts":4,"ledger-search.ts":4,"adopt.ts":115,"write/planners/adopt.ts":10};
+const STRINGS: Record<string, number> = {"cli-help.ts":23,"compaction.ts":4,"ledger-search.ts":4};
 /** Parsers of Chinese prose, by file (exact counts). */
-const REGEXES: Record<string, number> = {"adopt.ts":5,"compaction.ts":12,"ledger-edit.ts":14,"ledger-search.ts":5,"ledger.ts":1,"progress-matcher.ts":1,"write/review-note.ts":1};
+const REGEXES: Record<string, number> = {"adopt.ts":4,"compaction.ts":12,"ledger-edit.ts":14,"ledger-search.ts":5,"ledger.ts":1,"progress-matcher.ts":1,"write/review-note.ts":1};
 
 const root = fileURLToPath(new URL("../../src", import.meta.url));
 const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {

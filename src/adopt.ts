@@ -22,7 +22,7 @@
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { bothSpellings, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoles, tableColumns, VOCABULARIES, ZH_VOCABULARY, type Lang, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { respellStructure } from "./respell.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
@@ -118,19 +118,18 @@ type Row = {
 /** A `## 已关闭`-style section, whatever it is exactly called. */
 const isClosedSection = (title: string) => /已关闭|closed/i.test(title);
 /** Sections adopt regenerates itself; every other H2 is preserved verbatim. */
-const KNOWN_SECTION = /^(怎么用|索引|已关闭|正文|附录)(?:\s*[（(][^）)]*[）)])?$/;
-/** An English section title reads as its role's internal (zh) name (round 10). */
-const ROLE_NAMES = new Map([...sectionRoles(VOCABULARIES.en)].map(([title, role]) => [title, ZH_VOCABULARY.sections[role]]));
+const REGENERATED: ReadonlySet<SectionRole> = new Set(["guide", "index", "closed", "body", "appendix"]);
 /**
  * `## 正文（按编号）` is the canonical 正文 with a note attached. Matching the
  * bare name only made adopt copy the whole section to 附录 *and* use its
  * bodies, duplicating every open issue.
  */
 const bareName = (title: string) => title.replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
-const canonicalName = (title: string) => ROLE_NAMES.get(bareName(title)) ?? bareName(title);
-const isStatusHeadingExample = (title: string) => title !== "状态口径" &&
-  (canonicalName(title) === "状态口径" || stripCountSuffixes(title) === "状态口径");
-const isCanonical = (section: Section, name: string) => section.level === 2 && canonicalName(section.title) === name;
+/** A heading's ledger role, either spelling, with a note attached or not (round 11 §3). */
+const roleOfTitle = (title: string) => sectionRoleOf(bareName(title));
+const isStatusHeadingExample = (title: string) => sectionRoleOf(title) !== "statuses" &&
+  (roleOfTitle(title) === "statuses" || sectionRoleOf(stripCountSuffixes(title)) === "statuses");
+const isCanonical = (section: Section, role: SectionRole) => section.level === 2 && roleOfTitle(section.title) === role;
 const fold = (text: string) => text.trim().replace(/\s+/g, " ");
 const PROGRESS = /已落地|仍缺|仍无|仍逐|仍走/;
 const isSeparator = (cells: string[]) => cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
@@ -249,7 +248,7 @@ type Titleless = { line: number; section: Section | undefined };
 /** An issue body heading's title (`### Issue 12: …`). */
 const ISSUE_BODY = /^Issue\s+\S+?\s*[:：]/;
 /** H2s whose tables are never issue tables, whatever their header says. */
-const NEVER_TABLES = new Set(["正文", "附录", "状态口径", "怎么用"]);
+const NEVER_TABLES: ReadonlySet<SectionRole> = new Set(["body", "appendix", "statuses", "guide"]);
 
 /**
  * Which headings hold issue tables (first-run spec 2 §5). The keyword
@@ -264,18 +263,19 @@ const NEVER_TABLES = new Set(["正文", "附录", "状态口径", "怎么用"]);
  */
 /** How the report names where a table sits: its H2, under the H1, or at the top of the file. */
 const headingLabel = (h2: Section | undefined, line: number, h1: Section | undefined) =>
-  h2 ? `「## ${h2.title}」` : h1 && h1.line_start < line ? "H1 下" : "文件开头";
+  h2 ? `'## ${h2.title}'` : h1 && h1.line_start < line ? "under the H1" : "at the top of the file";
 
 function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: StatusDeclaration): { reads: (title: string) => boolean; byHeader: Map<string, string>; first: boolean } {
   const byHeader = new Map<string, string>();
   const h2s = source.sections.filter((section) => section.level === 2);
-  const first = !h2s.some((section) => isCanonical(section, "索引") || isCanonical(section, "已关闭"));
+  const first = !h2s.some((section) => isCanonical(section, "index") || isCanonical(section, "closed"));
   if (first) {
     const h1 = source.sections.find((section) => section.level === 1);
     for (const block of pipeBlocks(source.lines, source.sections, statuses, new Set(), () => true)) {
       if (!block.header || block.mapping.status == null || isTableSection(block.section)) continue;
       const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
-      if (h2 && NEVER_TABLES.has(canonicalName(h2.title))) continue;
+      const role = h2 && roleOfTitle(h2.title);
+      if (role && NEVER_TABLES.has(role)) continue;
       byHeader.set(stripCountSuffixes(block.section), headingLabel(h2, block.line, h1));
     }
   }
@@ -393,7 +393,7 @@ function readCell(raw: string, named: boolean, statuses: StatusDeclaration): Rea
   const word = neutral ?? known(unchecked) ?? (base ? known(base) ?? base : unchecked);
   // Only a header-named 状态 column adds a word to the vocabulary (spec §1).
   if (!statuses.classOf.has(word) && !(named && coinable(word))) {
-    return { fallback: named ? "不能当作状态名" : "不在具名的「状态」列里（列是按位置猜的），不造新词" };
+    return { fallback: named ? "cannot be a status name" : "is not in a named status column (the column was guessed by position), so it coins no word" };
   }
   return { word, lossy: neutral == null && word !== emphasisFree };
 }
@@ -417,10 +417,9 @@ export type StatusClasses = ReadonlyArray<readonly [string, StatusClass]>;
  * §1): before the write, --status-class; after it, the 状态口径 row, then
  * `check`, whose E112 for each misplaced row names the command that moves it.
  */
-export function reclassHint(file: string, { name, to }: NonNullable<Decision["reclass"]>, dryRun: boolean): string {
-  const meaning = to === "closed" ? "关闭" : "开放";
-  if (dryRun) return `；若它表示${meaning}，预览时加 --status-class ${hintWord(`${name}=${to}`)}`;
-  return `；若它表示${meaning}：把「## 状态口径」里「${name}」的分类改成 ${to}，再运行 issuemd check ${ledgerArgument(file)}，每条 E112 给出移动它的命令`;
+export function reclassHint(file: string, { name, to }: NonNullable<Decision["reclass"]>, dryRun: boolean, statuses: string): string {
+  if (dryRun) return `; if it means ${to}, preview with --status-class ${hintWord(`${name}=${to}`)}`;
+  return `; if it means ${to}: change the class of '${name}' in ## ${statuses} to ${to}, then run issuemd check ${ledgerArgument(file)}; each E112 names the command that moves its row`;
 }
 
 /** Add `value` to the list kept under `key`. */
@@ -523,17 +522,17 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
       resolved = { closed: hasClosed };
     } else if (name == null) {
       const reason = (row.reading as { fallback: string }).fallback;
-      resolved = { closed: hasClosed, deciding: row, message: `状态格「${cell}」${reason}；按 ${hasClosed ? statuses.defaults.unclassified : statuses.defaults.open} 处理，` +
-        `原格以「原状态：」写进${hasClosed ? "判据" : "正文的 **原表格列**"}，需人工确认` };
+      resolved = { closed: hasClosed, deciding: row, message: `status cell '${cell}' ${reason}; read as ${hasClosed ? statuses.defaults.unclassified : statuses.defaults.open}, ` +
+        `the cell kept as '${words.originalStatus}${words.colon}' in ${hasClosed ? "the criteria" : `the body's **${words.leftoverColumns}**`}; review it` };
     } else if (!hasClosed || classOf(name) === "closed") {
       resolved = { status: name, closed: classOf(name) === "closed", deciding: row,
-        ...(row.reading as { lossy: boolean }).lossy ? { message: `状态格「${cell}」去掉格式后按「${name}」处理，需人工确认` } : {} };
+        ...(row.reading as { lossy: boolean }).lossy ? { message: `status cell '${cell}' read as '${name}' without its formatting; review it` } : {} };
     } else if (isClosedSection(row.section) && knownClass(name)) {
-      resolved = { status: name, closed: false, deciding: row, message: `状态格「${cell}」在已关闭表里，而「${name}」是开放状态：已移回索引，需人工确认` };
+      resolved = { status: name, closed: false, deciding: row, message: `status cell '${cell}' is in the closed table but '${name}' is an open status: moved back to the index; review it` };
     } else {
       append(held, name, id);
-      resolved = { closed: true, deciding: row, message: `状态格「${cell}」所在 issue 在已关闭表里有一份，而「${name}」是开放状态；` +
-        `按 ${statuses.defaults.unclassified} 处理，原格以「原状态：」写进判据，需人工确认` };
+      resolved = { closed: true, deciding: row, message: `status cell '${cell}': its issue has a copy in the closed table but '${name}' is an open status; ` +
+        `read as ${statuses.defaults.unclassified}, the cell kept as '${words.originalStatus}${words.colon}' in the criteria; review it` };
     }
     if (resolved.status != null && coined.has(resolved.status)) append(used, resolved.status, id);
     // 5. The cell of every row that does not read neutrally as the final status is kept.
@@ -549,24 +548,24 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
   // adds and the other new words it reads (any of which a class may name).
   if (unknown.length > 0) throw unaddedClasses(unknown, [...used.keys()], [...spelling.values()].filter((name) => !used.has(name)));
   for (const name of given.keys()) {
-    if (!used.has(name)) changes.push(`「${name}」没有成为任何 issue 的状态，--status-class 未生效`);
+    if (!used.has(name)) changes.push(`'${name}' is no issue's status: --status-class had no effect`);
   }
   const entries: StatusEntry[] = [];
   for (const name of used.keys()) {
     const { kind, source } = coined.get(name)!;
     const kept = held.get(name) ?? [];
-    const reason = source === "given" ? "按 --status-class"
-      : source === "starter" ? "它是起始词表里的词"
-      : source === "common" ? `常见的${kind === "closed" ? "关闭" : "开放"}词`
-      : kind === "closed" ? "用到它的 issue 都在已关闭表里"
-      : kept.length > 0 ? `用到它的 issue 不全在已关闭表里；在已关闭表里有一份的 ${kept.map((id) => `#${id}`).join("、")} 保持关闭`
-      : "用到它的 issue 都不在已关闭表里";
+    const reason = source === "given" ? "by --status-class"
+      : source === "starter" ? "a starter word"
+      : source === "common" ? `a common ${kind} word`
+      : kind === "closed" ? "every issue using it is in the closed table"
+      : kept.length > 0 ? `not every issue using it is in the closed table; ${kept.map((id) => `#${id}`).join(", ")}, with a copy there, stay closed`
+      : "no issue using it is in the closed table";
     entries.push({ name, kind });
     decisions.push({
       kind: "added-status",
       line: 0,
       anchor: statusRowLine({ name, kind }),
-      message: `状态「${name}」不在词表里：已加入「状态口径」，分类 ${kind}（${reason}）`,
+      message: `status '${name}' is not in the vocabulary: added to ${words.sections.statuses} as ${kind} (${reason})`,
       ...(source === "common" || source === "tables" ? { reclass: { name, to: kind === "open" ? "closed" as const : "open" as const } } : {}),
     });
   }
@@ -575,7 +574,7 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
 
 /** `--status-class` named a word this conversion does not add: a usage error (exit 2), so a typo never passes. */
 function unaddedClasses(unknown: readonly string[], adds: readonly string[], others: readonly string[]): Error {
-  const list = (words: readonly string[]) => words.map((name) => `「${name}」`).join("、");
+  const list = (words: readonly string[]) => words.map((name) => `'${name}'`).join(", ");
   return Object.assign(new Error(
     `--status-class names ${list(unknown)}, which this conversion does not add; ` +
       (adds.length > 0 ? `the words it adds: ${list(adds)}` : "it adds no status words") +
@@ -646,7 +645,7 @@ function dropStatusLabels(
       kind: "status-in-body",
       id,
       line,
-      message: `正文里的 **状态** 标签已删除（状态只存在于表格）`,
+      message: "removed the body's status label (status lives only in the tables)",
     });
   }
   return kept;
@@ -820,8 +819,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       lines: original,
       decisions: [],
       changes: [cited > 0
-        ? `结构合法（check 0 error）；另有 ${cited} 张表按 W225 原样保留、不迁移，无需转换`
-        : "已是规范台账（check 0 error），无需转换"],
+        ? `the structure is valid (check: 0 errors); ${cited} table(s) stay as they are under W225 and are not migrated; nothing to convert`
+        : "already a canonical ledger (check: 0 errors); nothing to convert"],
     };
   }
 
@@ -865,10 +864,10 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // Mechanical rewrites first, so every later coordinate refers to the text
   // that will actually be written.
   const demoted = demoteHeadings(original, protectedArchiveLines);
-  if (demoted.count > 0) changes.push(`正文 H4 → **加粗标签**：${demoted.count} 处`);
+  if (demoted.count > 0) changes.push(`body H4 → **bold label**: ${demoted.count}`);
   const stripped = stripCounts(demoted.lines, protectedArchiveLines, legacyGroups);
   const separated = fixSeparators(stripped.lines, protectedArchiveLines);
-  if (separated.count > 0) changes.push(`补表格分隔行：${separated.count} 处`);
+  if (separated.count > 0) changes.push(`added table separator rows: ${separated.count}`);
   const lines = separated.lines;
   /** 1-based line in `lines` → the line it came from in the source file. */
   const sourceLineOf = (finalLine: number) => separated.origin[finalLine - 1] ?? finalLine;
@@ -885,7 +884,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     line.replace(/^ {0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
   if (stripped.count > 0) {
     // Name the changed headings: a bare count left the reader unable to tell
-    // which section the report's "原样移入附录" was talking about (#72).
+    // which section the report's "moved to the appendix as is" was talking about (#72).
     // These are source coordinates: the output order (bodies sorted, sections
     // rebuilt) is not known yet, and the decisions carry the output L.
     const named = [...renames].slice(0, 5)
@@ -893,26 +892,28 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         // A body heading names the issue whose count was stripped, so the
         // reader does not have to map a line number back to an id (round 14).
         const issue = /^Issue\s+([^:\s]+)\s*:/.exec(headingText(rename.before));
-        return `源 L${sourceLineOf(line)}${issue ? ` #${issue[1]}` : ""}` +
-          `「${headingText(rename.before)}」→「${headingText(rename.after)}」`;
+        return `source L${sourceLineOf(line)}${issue ? ` #${issue[1]}` : ""}` +
+          ` '${headingText(rename.before)}' → '${headingText(rename.after)}'`;
       })
-      .join("、");
-    changes.push(`去掉标题里的（N）计数：${stripped.count} 处` + (named ? `（${named}${renames.size > 5 ? "…" : ""}）` : ""));
+      .join(", ");
+    changes.push(`removed (N) counts from headings: ${stripped.count}` + (named ? ` (${named}${renames.size > 5 ? "…" : ""})` : ""));
   }
 
   const headings = scan(lines.join("\n"));
   const sections = buildSections(headings, lines.length);
   const ownsStatus = (section: Section) => section.level === 2 && sourceLineOf(section.line_start) === statuses.section?.line_start;
-  const knownSection = (section: Section) =>
-    KNOWN_SECTION.test(section.title) || KNOWN_SECTION.test(ROLE_NAMES.get(bareName(section.title)) ?? "") || ownsStatus(section);
+  const knownSection = (section: Section) => {
+    const role = roleOfTitle(section.title);
+    return (role !== undefined && REGENERATED.has(role)) || ownsStatus(section);
+  };
   const h1 = sections.find((section) => section.level === 1);
-  const title = h1?.title ?? (words.lang === "en" ? "Issue Ledger" : "Issue 台账");
-  const appendix = sections.find((section) => isCanonical(section, "附录"));
-  const bodySection = sections.find((section) => isCanonical(section, "正文"));
+  const title = h1?.title ?? words.defaultTitle;
+  const appendix = sections.find((section) => isCanonical(section, "appendix"));
+  const bodySection = sections.find((section) => isCanonical(section, "body"));
   const annotated = sections.filter((section) =>
     section.level === 2 && knownSection(section) && bareName(section.title) !== section.title);
   if (annotated.length > 0) {
-    changes.push(`规范小节标题去掉括注：${annotated.map((section) => `${section.title} → ${bareName(section.title)}`).join("，")}`);
+    changes.push(`dropped notes from canonical section headings: ${annotated.map((section) => `${section.title} → ${bareName(section.title)}`).join(", ")}`);
   }
 
   // ---- rows ----------------------------------------------------------
@@ -921,10 +922,10 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // the header rule reads (issueTableHeadings).
   const titleless: Titleless[] = [];
   const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic, tables.reads,
-    { out: titleless, reads: tables.first ? (title) => !NEVER_TABLES.has(canonicalName(title)) : tables.reads });
+    { out: titleless, reads: tables.first ? (title) => !NEVER_TABLES.has(roleOfTitle(title)!) : tables.reads });
   /** Where a table sits, for a message: its heading and source line. */
   const tableAt = (line: number, h2 = sections.filter((s) => s.level === 2 && s.line_start < line).at(-1)) =>
-    `${headingLabel(h2, line, h1)}（L${sourceLineOf(line)}）`;
+    `${headingLabel(h2, line, h1)} (L${sourceLineOf(line)})`;
   const badIds: BadIdRow[] = [];
   const plainRows: number[] = [];
   const rows = rowsOf(blocks, statuses, badIds, plainRows);
@@ -953,13 +954,13 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
   if (rows.length === 0) {
     // Name the tables that have an id column but were not read, and why.
-    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !tables.reads(title) && !NEVER_TABLES.has(canonicalName(title)))
+    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !tables.reads(title) && !NEVER_TABLES.has(roleOfTitle(title)!))
       .filter((block) => rowsOf([block], statuses, [], []).length > 0)
       .map((block) => tableAt(block.line));
     const reasons = [
-      ...titleless.length > 0 ? [`the issue tables under ${titleless.map(({ line, section }) => tableAt(line, section)).join("、")} have no 摘要 column; add a 摘要 column with each issue's title`] : [],
-      ...seen.length > 0 ? [`the tables with issue ids under ${seen.join("、")} are not read as issue tables; ` +
-        `${tables.first ? "give the issue table a 状态 column, or " : ""}move the issue rows under ## 索引`] : [],
+      ...titleless.length > 0 ? [`the issue tables under ${titleless.map(({ line, section }) => tableAt(line, section)).join(", ")} have no ${words.columns.summary} column; add a ${words.columns.summary} column with each issue's title`] : [],
+      ...seen.length > 0 ? [`the tables with issue ids under ${seen.join(", ")} are not read as issue tables; ` +
+        `${tables.first ? `give the issue table a ${words.columns.status} column, or ` : ""}move the issue rows under ## ${words.sections.index}`] : [],
     ];
     throw Object.assign(
       new Error(
@@ -974,10 +975,10 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // A table that could not be read for want of a title column is named, so its issues are not lost from sight (spec 3 §4, review I1).
   for (const table of titleless) {
     decisions.push({ kind: "titleless-table", line: table.line,
-      message: `${headingLabel(table.section, table.line, h1)}的表有编号和状态列、没有摘要列，没有迁移成 issue 行；给它加一列「摘要」写标题后重跑 adopt` });
+      message: `the table ${headingLabel(table.section, table.line, h1)} has id and status columns but no ${words.columns.summary} column, so its rows were not migrated; add a ${words.columns.summary} column with the titles and run adopt again` });
   }
   const viaHeader = [...new Set(rows.map((row) => tables.byHeader.get(stripCountSuffixes(row.section))).filter((name) => name != null))];
-  if (viaHeader.length > 0) changes.push(`按表头识别为 issue 表：${viaHeader.join("、")}`);
+  if (viaHeader.length > 0) changes.push(`read as issue tables by their header: ${viaHeader.join(", ")}`);
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
     const group = groups.get(row.idText) ?? [];
@@ -1029,14 +1030,14 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "unknown-status",
         id: idText,
         line: group[0]!.line,
-        message: `这一行没有声明状态；暂按「${assumed}」处理，需人工确认`,
+        message: `this row declares no status; read as '${assumed}' for now; review it`,
       });
     }
     if (group.length > 1) {
       const declaredStatuses = [...new Set(group.map((row) => row.status).filter((value) => value != null))];
       const where = new Set(group.map((row) => row.section)).size > 1
-        ? "在多张表里各有一行"
-        : `在同一张表里有 ${group.length} 行`;
+        ? "has a row in several tables"
+        : `has ${group.length} rows in one table`;
       // Only one summary survives; every other wording is named here so the
       // merge never loses text silently. The closed-vs-index pair of a closed
       // issue is reported (with both texts) as closed-title-conflict below.
@@ -1051,15 +1052,15 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         id: idText,
         line: group[1]!.line,
         message:
-          `#${idText} ${where}；已按字段合并（${resolved.deciding && isClosedSection(resolved.deciding.section) ? "状态取已关闭表那一行，优先级取索引"
-            : resolved.closed && closedSection && status == null ? "在已关闭表里有一份、保持关闭，优先级取索引" : "状态与优先级取索引"}，各处不同的判据都保留，以「；」连接）` +
+          `#${idText} ${where}; merged field by field (${resolved.deciding && isClosedSection(resolved.deciding.section) ? "the status from the closed table's row, the priority from the index"
+            : resolved.closed && closedSection && status == null ? "it has a copy in the closed table and stays closed; the priority from the index" : "the status and priority from the index"}; every differing criteria text is kept, joined with '；')` +
           (dropped.length > 0
-            ? `；摘要取「${merged.summary}」，未采用：${dropped.map((text) => `「${text}」`).join("、")}`
+            ? `; the summary is '${merged.summary}', not used: ${dropped.map((text) => `'${text}'`).join(", ")}`
             : "") +
           (declaredStatuses.length > 1
-            ? `；两处状态矛盾（${declaredStatuses.join(" / ")}），需人工确认`
+            ? `; the copies' statuses disagree (${declaredStatuses.join(" / ")}); review it`
             : "") +
-          (priorities.length > 1 ? `；优先级不一致（${priorities.join(" / ")}），采用 ${merged.priority}` : ""),
+          (priorities.length > 1 ? `; the priorities differ (${priorities.join(" / ")}); took ${merged.priority}` : ""),
       });
     }
     const overflowing = group.find((row) => row.overflow > 0);
@@ -1068,7 +1069,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "extra-columns",
         id: idText,
         line: overflowing.line,
-        message: `这一行比表头多 ${overflowing.overflow} 格（多半是没转义的 |）；多出的格已以「；」接在判据后，请人工核对`,
+        message: `this row has ${overflowing.overflow} cell(s) more than its header (most likely an unescaped |); the extra cells were joined to the criteria with '；'; review it`,
       });
     }
     if (merged.ids.length > 1) {
@@ -1076,11 +1077,11 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "multi-id-row",
         id: idText,
         line: merged.line,
-        message: `一格多号（${idText}）；已原样保留，需要逐条操作时用 issuemd split FILE ${idText.split(/[,，、\s]+/)[0]} 拆行`,
+        message: `several ids in one cell (${idText}); kept as is; to work on them one by one, split the row with issuemd split FILE ${idText.split(/[,，、\s]+/)[0]}`,
       });
     }
     if (/[–~-]/.test(idText)) {
-      decisions.push({ kind: "id-range", id: idText, line: merged.line, message: `编号区间（${idText}）；已原样保留` });
+      decisions.push({ kind: "id-range", id: idText, line: merged.line, message: `an id range (${idText}); kept as is` });
       // An older ledger may also carry an explicit row for an id inside the
       // range. That is E103 in the canonical format, so name it here rather
       // than letting the final check refuse the whole conversion blind.
@@ -1097,7 +1098,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
           kind: "id-range",
           id: otherId,
           line: otherGroup[0]!.line,
-          message: `#${otherId} 已被区间 ${idText} 覆盖；规范化后是 E103，需要人工删掉其中一行`,
+          message: `#${otherId} is inside the range ${idText}; that is E103 in the canonical form; delete one of the rows by hand`,
         });
       }
     }
@@ -1114,14 +1115,14 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
           kind: "closed-title-conflict",
           id: idText,
           line: closedSection.line,
-          message: "已关闭表摘要与索引摘要不一致；默认采用已关闭表的摘要",
+          message: "the closed table's summary differs from the index's; took the closed table's by default",
           table: indexCopy.summary,
           body: closedSection.summary,
         });
       }
     }
   }
-  if (rows.length !== groups.size) changes.push(`合并重复表行：${rows.length - groups.size} 行`);
+  if (rows.length !== groups.size) changes.push(`merged duplicate table rows: ${rows.length - groups.size}`);
 
   // ---- bodies --------------------------------------------------------
   // A row that looks like an issue but whose id does not parse stays text
@@ -1132,7 +1133,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       kind: "id-range",
       line: bad.line,
       anchor: consumedBlockLines.has(bad.line) ? `\\${raw.trimStart()}` : raw,
-      message: `首格「${bad.idText}」不是合法的编号或区间；整行按原文移入附录，其中的编号不会被保留，需人工改正后重新 adopt 或手工补行`,
+      message: `first cell '${bad.idText}' is not a valid id or range; the row moved to the appendix verbatim and its ids are not reserved; correct it and adopt again, or add the row by hand`,
     });
   }
   for (const line of plainRows) {
@@ -1141,7 +1142,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       kind: "kept-row",
       line,
       anchor: `\\${lines[line - 1]!.trimStart()}`,
-      message: `表里「${lines[line - 1]!.trim()}」这一行没有编号，不是 issue 行；按原文移入附录，需人工确认`,
+      message: `table row '${lines[line - 1]!.trim()}' has no id, so it is not an issue row; moved to the appendix verbatim; review it`,
     });
   }
   // An `### Issue N:` already inside 附录 is history (an old archive, a
@@ -1204,7 +1205,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
             kind: "open-title-conflict",
             id: row.idText,
             line: body.line,
-            message: "表格摘要与正文标题的（N）计数不同；默认按 --prefer=body 采用正文标题",
+            message: "the table summary and the body title carry different (N) counts; took the body title (--prefer=body) by default",
             table: rawSummary,
             body: rawTitle,
           });
@@ -1224,7 +1225,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
           kind: "summary-count-stripped",
           id: row.idText,
           line: row.line,
-          message: `表格摘要末尾的（N）计数已去掉，与正文标题一致（${rawSummary} → ${strippedSummary}）；请复核`,
+          message: `removed the (N) count from the table summary to match the body title (${rawSummary} → ${strippedSummary}); review it`,
           table: rawSummary,
           body: strippedSummary,
         });
@@ -1234,7 +1235,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     // Otherwise leave the summary untouched; the conflict loop below reports
     // the drift exactly as it does for any other mismatch.
   }
-  if (summaryCounts > 0) changes.push(`去掉开放项摘要里的（N）计数：${summaryCounts} 处`);
+  if (summaryCounts > 0) changes.push(`removed (N) counts from open issue summaries: ${summaryCounts}`);
   for (const row of open) {
     const body = bodyById.get(fullId(row));
     if (!body) {
@@ -1245,7 +1246,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
           kind: "missing-body",
           id: row.idText,
           line: row.line,
-          message: "索引有行、没有正文块；已补一个只有标签的骨架",
+          message: "listed in the index without a body block; added a skeleton with labels only",
         });
       }
       continue;
@@ -1256,7 +1257,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "open-title-conflict",
         id: row.idText,
         line: body.line,
-        message: "表格摘要与正文标题不一致；默认按 --prefer=body 采用正文标题",
+        message: "the table summary differs from the body title; took the body title (--prefer=body) by default",
         table: row.summary,
         body: body.title,
       });
@@ -1270,7 +1271,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       kind: "closed-with-body",
       id: row.idText,
       line: body.line,
-      message: "已关闭但仍有正文；判据提升进表，正文移入附录",
+      message: "closed but still has a body; its criteria went into the table and the body to the appendix",
     });
     if (!row.criteria) row.criteria = criteriaOf(lines.slice(body.line, body.end)) ?? "";
   }
@@ -1285,7 +1286,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "progress-text",
         id: row.idText,
         line: row.line,
-        message: "摘要含进展词；建议移进正文（--move-progress）或明确丢弃（--drop-progress）",
+        message: "the summary carries progress words; move them into the body (--move-progress) or drop them (--drop-progress)",
       });
     }
   }
@@ -1306,8 +1307,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       kind: "unknown-group",
       line: section.line_start,
       message:
-        `分组标题「${section.title}」不对应任何状态词；其下 ${ids.length} 行（${ids.join("、")}）` +
-        `按行内状态处理；行内也没有的，在开放表里记为「${statuses.defaults.open}」、在已关闭表里记为「${statuses.defaults.unclassified}」，需人工确认`,
+        `group heading '${section.title}' names no status word; its ${ids.length} row(s) (${ids.join(", ")}) ` +
+        `take their own status cell; rows without one read as '${statuses.defaults.open}' in the open table and '${statuses.defaults.unclassified}' in the closed table; review them`,
     });
   }
 
@@ -1333,7 +1334,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "id-range",
         id: row.idText,
         line: row.line,
-        message: `开放的区间/多号行 ${row.idText} 超过 ${MAX_EXPANDED} 个编号，没有逐号生成正文；请先人工拆分或关闭`,
+        message: `the open range/multi-id row ${row.idText} has more than ${MAX_EXPANDED} ids, so no body was made per id; split or close it by hand first`,
       });
       continue;
     }
@@ -1350,7 +1351,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
           kind: "open-title-conflict",
           id,
           line: body.line,
-          message: `多号行 ${row.idText} 的每条正文标题必须等于行摘要；#${id} 的正文标题已改为行摘要，原标题留在正文开头的 **原正文标题**`,
+          message: `every body title of the multi-id row ${row.idText} must equal its summary; #${id}'s body title became the summary, the old one stays at the top of the body as **${words.originalTitle}**`,
           table: row.summary,
           body: body.title,
         });
@@ -1373,12 +1374,12 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       if (columnsLeft !== "") content.push("", labelLine(words, words.leftoverColumns, columnsLeft));
       // The status note is reported by the status decision; this one names table columns.
       if ((criteriaLeft !== "" || row.extras !== "") && !leftoverReported) {
-        const labels = [criteriaLeft !== "" ? "**原表格判据**" : "", row.extras !== "" ? "**原表格列**" : ""].filter(Boolean).join("、");
+        const labels = [criteriaLeft !== "" ? `**${words.tableCriteria}**` : "", row.extras !== "" ? `**${words.leftoverColumns}**` : ""].filter(Boolean).join(", ");
         decisions.push({
           kind: "extra-columns",
           id: row.idText,
           line: row.line,
-          message: `开放项的表格里带有判据/附加列；已追加到正文末尾的 ${labels}，请人工合并`,
+          message: `the open issue's table row has criteria or extra columns; appended to the end of the body as ${labels}; merge them by hand`,
         });
         leftoverReported = true;
       }
@@ -1389,7 +1390,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "missing-body",
         id: row.idText,
         line: row.line,
-        message: `多号行里 ${skeletonIds.map((id) => `#${id}`).join("、")} 没有正文块；已各补一个只有标签的骨架`,
+        message: `${skeletonIds.map((id) => `#${id}`).join(", ")} in a multi-id row had no body block; added a skeleton with labels only to each`,
       });
     }
   }
@@ -1442,12 +1443,12 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     // An H2 copied under `## 附录` keeps its level (so a table inside it is
     // still seen by W225 and its ids stay reserved); say so rather than
     // silently promoting appendix content to a sibling section.
-    const levelNote = section.level === 2 ? "；以原级别 H2 并入附录" : "";
+    const levelNote = section.level === 2 ? "; kept as an H2 in the appendix" : "";
     const renamed: string[] = [];
     for (let line = section.line_start; line <= section.line_end; line++) {
       const rename = renames.get(line);
       if (rename) {
-        renamed.push(`源 L${sourceLineOf(line)}「${headingText(rename.before)}」→「${headingText(rename.after)}」`);
+        renamed.push(`source L${sourceLineOf(line)} '${headingText(rename.before)}' → '${headingText(rename.after)}'`);
       }
     }
     const content: string[] = [];
@@ -1456,10 +1457,10 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       content.push(lines[line - 1]!);
       preservedLines.add(line);
     }
-    const opaqueStatusHeading = section.level === 2 && (section.title === "状态口径" || isStatusHeadingExample(section.title));
+    const opaqueStatusHeading = section.level === 2 && (sectionRoleOf(section.title) === "statuses" || isStatusHeadingExample(section.title));
     keep(opaqueStatusHeading ? `\\${heading.trimStart()}` : heading, trimBlank(content), section.line_start,
-      `未识别的小节「${section.title}」；` +
-        (renamed.length ? `标题去掉（N）计数后移入附录（${renamed.join("、")}）` : "原样移入附录") + levelNote);
+      `unrecognized section '${section.title}'; ` +
+        (renamed.length ? `moved to the appendix without its (N) count (${renamed.join(", ")})` : "moved to the appendix as is") + levelNote);
     preservedSections++;
   }
   // Inside a converted table section only the rows are data. Group notes
@@ -1470,7 +1471,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   let sectionProseCount = 0;
   const tableSections = sections.filter(
     (section) => section.level === 2 &&
-      (isCanonical(section, "索引") || isCanonical(section, "已关闭") ||
+      (isCanonical(section, "index") || isCanonical(section, "closed") ||
         (tables.reads(section.title) && rowSections.has(section.title))),
   );
   // An `### Issue N:` block inside a table section is an issue body, not
@@ -1496,7 +1497,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       const kept = trimBlank(content);
       if (kept.length === 0) return;
       const own = at === 0 ? undefined : groups[at - 1]!;
-      const heading = own ? lines[own.line_start - 1]! : `### 「${section.title}」小节的说明`;
+      const heading = own ? lines[own.line_start - 1]! : words.sectionNotesHeading(section.title);
       sectionProseOut.push(...neutralizePreserved([heading]), "");
       for (const line of neutralizePreserved(kept)) sectionProseOut.push(line);
       sectionProseOut.push("");
@@ -1505,7 +1506,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "section-prose",
         line: start,
         anchor: neutralizePreserved([heading])[0],
-        message: `「${section.title}${own ? ` › ${own.title}` : ""}」里表格行以外的内容（${kept.length} 行）；原样移入附录`,
+        message: `'${section.title}${own ? ` › ${own.title}` : ""}' holds text besides table rows (${kept.length} line(s)); moved to the appendix as is`,
       });
     });
   }
@@ -1525,7 +1526,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       kind: "preamble",
       line: 1,
       anchor: neutralizePreserved(preamble)[0],
-      message: "标题之前或与标题并列的说明文字；原样移入附录",
+      message: "notes before or beside the headings; moved to the appendix as is",
     });
   }
   // Prose directly inside 正文 (before/between issue bodies) and H3s that are
@@ -1546,8 +1547,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       // `### Issue 3–5:` names no single id, so no body can carry it.
       keep(heading, trimBlank(lines.slice(section.line_start, section.line_end)), section.line_start,
         /^Issue\s/.test(section.title)
-          ? `正文标题「${section.title}」不是单个编号，无法挂到某条 issue；原样移入附录，需要时用 issuemd body 逐号写入`
-          : `正文里的非 Issue 小节「${section.title}」；原样移入附录`);
+          ? `body heading '${section.title}' is not a single id, so it belongs to no issue; moved to the appendix as is; write it per id with issuemd body if needed`
+          : `non-Issue section '${section.title}' in the body section; moved to the appendix as is`);
       for (let line = section.line_start + 1; line <= section.line_end; line++) preservedLines.add(line);
     }
     const prose: string[] = [];
@@ -1556,13 +1557,13 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     }
     const proseContent = trimBlank(prose);
     if (proseContent.some((line) => line.trim() !== "")) {
-      keep(undefined, proseContent, bodySection.line_start, "正文里不属于任何 Issue 的段落；原样移入附录");
+      keep(undefined, proseContent, bodySection.line_start, "text in the body section that belongs to no Issue; moved to the appendix as is");
     }
   }
   const appendixOut: string[] = [];
   if (appendix) {
     const retitled = new Map(appendixBodies.map((body) =>
-      [body.line, `### #${body.idText} ${body.title}（附录里原有的正文）`]));
+      [body.line, `### #${body.idText} ${body.title}${words.appendixBodySuffix}`]));
     const existing = trimBlank(lines.slice(appendix.line_start, appendix.line_end)
       .map((text, at) => retitled.get(appendix.line_start + 1 + at) ?? text));
     if (existing.length > 0) {
@@ -1575,14 +1576,14 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "orphan-body",
         id: body.idText,
         line: body.line,
-        message: `附录里原有的正文块 #${body.idText} 留在附录，标题改为非 Issue 形式` +
-          (open ? `；#${body.idText} 是开放项，正文里用的是另一份正文或新补的骨架，需要时用 issuemd body 换成这段` : ""),
+        message: `the body block #${body.idText} already in the appendix stays there under a non-Issue heading` +
+          (open ? `; #${body.idText} is open and its body is another copy or a new skeleton; swap this text in with issuemd body if needed` : ""),
       });
     }
   }
   if (archived.length > 0 && endsInFence(appendixOut)) {
     throw Object.assign(
-      new Error("refusing to convert: existing 附录 ends inside an unclosed code fence; close the fence before archiving issue bodies"),
+      new Error(`refusing to convert: the existing ${appendix?.title ?? words.sections.appendix} ends inside an unclosed code fence; close the fence before archiving issue bodies`),
       { code: "lost-content" },
     );
   }
@@ -1607,7 +1608,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
   const orphans = bodies.filter((body) => !usedBodyIds.has(body.idText));
   for (const body of orphans) {
-    appendixOut.push(`### #${body.idText} ${body.title}（adopt 保留的孤立正文）`, "");
+    appendixOut.push(`### #${body.idText} ${body.title}${words.orphanBodySuffix}`, "");
     const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line, words));
     for (const line of content.length ? content : [words.emptyBody]) appendixOut.push(line);
     appendixOut.push("");
@@ -1615,7 +1616,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       kind: "orphan-body",
       id: body.idText,
       line: body.line,
-      message: `正文块 #${body.idText} 在表格里没有对应行（或多号行无法挂载）；已原样移入附录`,
+      message: `body block #${body.idText} has no row in the tables (or its multi-id row cannot take it); moved to the appendix as is`,
     });
   }
   // Section prose comes before foreign sections, whose H2 would otherwise
@@ -1625,9 +1626,9 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // a spread past ~120k arguments overflows the call stack.
   for (const line of sectionProseOut) appendixOut.push(line);
   for (const line of foreignOut) appendixOut.push(line);
-  if (archived.length > 0) changes.push(`已关闭项的正文移入附录：${archived.length} 条`);
-  if (preservedSections > 0) changes.push(`未识别的小节原样移入附录：${preservedSections} 处`);
-  if (sectionProseCount > 0) changes.push(`表格小节里的说明文字/叙述小节移入附录：${sectionProseCount} 处`);
+  if (archived.length > 0) changes.push(`closed issues' bodies moved to the appendix: ${archived.length}`);
+  if (preservedSections > 0) changes.push(`unrecognized sections moved to the appendix as is: ${preservedSections}`);
+  if (sectionProseCount > 0) changes.push(`notes and narrative sections in table sections moved to the appendix: ${sectionProseCount}`);
 
   // The H1's own prose (scope notes, criteria conventions) stays where it
   // was; the template blurb is only a default for a ledger without one.
@@ -1641,13 +1642,13 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const header = headerOwn.length > 0
     ? neutralizePreserved(headerOwn)
     : [...words.preamble];
-  if (headerOwn.length > 0) changes.push(`保留 H1 下的原有说明：${headerOwn.length} 行`);
+  if (headerOwn.length > 0) changes.push(`kept the notes under the H1: ${headerOwn.length} line(s)`);
 
   // Only the marker block is regenerated; the rest of 怎么用/状态口径
   // (writing conventions, command notes) is kept around it.
-  const controlled = (name: string, begin: string, end: string, range?: { begin: number; end: number }) => {
-    const statusBlock = name === "状态口径";
-    const section = sections.find((candidate) => statusBlock ? ownsStatus(candidate) : isCanonical(candidate, name));
+  const controlled = (role: "guide" | "statuses", begin: string, end: string, range?: { begin: number; end: number }) => {
+    const statusBlock = role === "statuses";
+    const section = sections.find((candidate) => statusBlock ? ownsStatus(candidate) : isCanonical(candidate, role));
     if (!section) return { before: [] as string[], after: [] as string[], block: undefined };
     const fenced = fencedLines(lines, true);
     const inside = (target: string) => {
@@ -1669,17 +1670,17 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       decisions.push({
         kind: "kept-section-text",
         line: section.line_start,
-        anchor: `## ${name}`,
-        message: `「${name}」里受控块以外的文字（${kept} 行）已原样保留；如已过时请手动删改`,
+        anchor: `## ${words.sections[role]}`,
+        message: `${words.sections[role]} keeps its text outside the managed block (${kept} line(s)); edit or delete it by hand if it is out of date`,
       });
     }
     return { before, after, block: ordered ? { from: from!, to: to! } : undefined };
   };
-  const guide = controlled("怎么用", "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->");
-  const statusText = controlled("状态口径", statuses.defaults.marker, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
+  const guide = controlled("guide", "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->");
+  const statusText = controlled("statuses", statuses.defaults.marker, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
   const around = (part: string[]) => (part.length > 0 ? [...neutralizePreserved(part), ""] : []);
-  changes.push("重写「怎么用」与「状态口径」受控块（块外文字保留）");
-  if (bodySection) changes.push("正文块改为按编号升序");
+  changes.push(`rewrote the managed blocks of ${words.sections.guide} and ${words.sections.statuses} (text around them kept)`);
+  if (bodySection) changes.push("sorted the body blocks by id");
 
   const out = [
     `# ${title}`,
@@ -1794,7 +1795,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       );
     }
     const keptLines = lines.filter((text, index) => text.trim() !== "" && !regenerated.has(index + 1)).length;
-    changes.push(`守恒自检：issue ${before.size} → ${after.size}；表格行以外的 ${keptLines} 行原文都在输出里`);
+    changes.push(`conservation check: issues ${before.size} → ${after.size}; all ${keptLines} source line(s) besides table rows are in the output`);
   }
 
   // Decision line numbers were collected while scanning the *input*; report

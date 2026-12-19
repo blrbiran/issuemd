@@ -38,7 +38,7 @@ test("apply → edit the 状态口径 row → check names each move; criteria th
   const adopted = await run(["adopt", path]);
   expect(adopted.code).toBe(0);
   expect(text(path)).toContain("| 已上线 | open |");
-  expect(adopted.stdout).toContain(`把「## 状态口径」里「已上线」的分类改成 closed，再运行 issuemd check ${ledgerArgument(path)}，每条 E112 给出移动它的命令`);
+  expect(adopted.stdout).toContain(`change the class of '已上线' in ## 状态口径 to closed, then run issuemd check ${ledgerArgument(path)}; each E112 names the command that moves its row`);
   expect(adopted.stdout).not.toContain("--status-class");
 
   reclass(path, "已上线", "open", "closed");
@@ -110,7 +110,7 @@ test("the other way: a word guessed closed is reopened with the command its E112
   const path = file("# T\n\n## 已关闭\n\n| # | 状态 | 摘要 | 判据 |\n|---|---|---|---|\n| 1 | 搁置 | 甲 | ok |\n");
   const adopted = await run(["adopt", path]);
   expect(adopted.code).toBe(0);
-  expect(adopted.stdout).toContain(`把「## 状态口径」里「搁置」的分类改成 open，再运行 issuemd check ${ledgerArgument(path)}`);
+  expect(adopted.stdout).toContain(`change the class of '搁置' in ## 状态口径 to open, then run issuemd check ${ledgerArgument(path)}`);
   reclass(path, "搁置", "closed", "open");
   expect((await misplaced(path))[0]).toContain(`issuemd reopen ${ledgerArgument(path)} 1 --status 搁置 --dry-run`);
   await previewThenApply(["reopen", path, "1", "--status", "搁置"]);

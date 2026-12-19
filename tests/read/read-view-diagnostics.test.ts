@@ -127,7 +127,7 @@ describe("#57 adopt does not claim there is nothing left to look at", () => {
     const dry = await run(["adopt", path, "--dry-run"]);
     expect(dry.code).toBe(0);
     expect(dry.stdout).toContain("W225");
-    expect(dry.stdout).toContain("不迁移");
+    expect(dry.stdout).toContain("not migrated");
   });
 
 });
@@ -138,8 +138,8 @@ describe("#72 adopt reports a renamed foreign heading and keeps 附录 structure
     // Old layout, so adopt really converts the file.
     const path = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | 未决 | 甲 |\n\n## 正文\n\n### Issue 1: 甲\n\nx\n\n## 复核记录\n\n本轮结论：通过。\n");
     const dry = await run(["adopt", path, "--dry-run"]);
-    expect(dry.stdout).toContain("原样移入附录");
-    expect(dry.stdout).not.toContain("去掉（N）计数后移入附录");
+    expect(dry.stdout).toContain("moved to the appendix as is");
+    expect(dry.stdout).not.toContain("without its (N) count");
   });
 });
 
@@ -265,7 +265,7 @@ describe("review 13", () => {
     const path = file(source);
     const sourceLine = source.split("\n").findIndex((line) => line.includes("第三轮复核（3）")) + 1;
     const dry = await run(["adopt", path, "--dry-run"]);
-    expect(dry.stdout).toContain(`源 L${sourceLine}「第三轮复核（3）」`);
+    expect(dry.stdout).toContain(`source L${sourceLine} '第三轮复核（3）'`);
   });
 
   test("a fenced Gherkin step is ordinary criteria content", async () => {

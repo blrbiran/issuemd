@@ -10,7 +10,7 @@ import { joinDocument } from "../../io.js";
 import { parseId } from "../../issue-id.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { closeNotesPreserved } from "../../close-note-protection.js";
-import { validateSerializedArchive, parseLedger, type Diagnostic } from "../../ledger.js";
+import { validateSerializedArchive, parseLedger, sectionName, type Diagnostic } from "../../ledger.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { inventoryExpungeTo } from "../../expunge-to.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
@@ -25,7 +25,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statu
   const sourceNotes = inventoryCloseNotes(sourceLedger);
   // `source.errors` checks the ledger only now (the adopt open checks lazily).
   if ((sourceNotes.notes.length > 0 || sourceNotes.problems.length > 0 || sourceNotes.reservedIds.length > 0) && snap.source.errors.length > 0) {
-    return err("issuemd adopt: 源台账存在结构错误；请先修复结构，再迁移关闭复核记录\n", 3);
+    return err("issuemd adopt: the source ledger has structural errors; fix the structure before migrating close notes\n", 3);
   }
   if (reportPath != null) {
     const refused = snap.peek(reportPath, { reportTarget: true });
@@ -86,9 +86,9 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statu
     .map(({ line }) => ({
       kind: "cited-table",
       line,
-      message: "这张表看起来像 issue 表，但不在台账表小节下：不迁移、原样保留（W225）；表里的编号已被占用，new 不会再发",
+      message: "this table looks like an issue table but sits outside the ledger's table sections: kept as is, not migrated (W225); its ids are reserved, so new will not reuse them",
     }));
-  const report = renderAdoptReport(file, result.changes, [...result.decisions, ...citedTables], snap.dryRun);
+  const report = renderAdoptReport(file, result.changes, [...result.decisions, ...citedTables], snap.dryRun, sectionName(convertedLedger, "statuses"));
   return {
     change: { candidate: result.lines },
     gate: {
@@ -135,15 +135,16 @@ function convertedErrors(converted: readonly string[], source: readonly string[]
 
 const KEPT_KINDS = new Set<Decision["kind"]>(["cited-table", "kept-row", "foreign-section", "preamble", "orphan-body", "section-prose", "kept-section-text"]);
 
-function renderAdoptReport(file: string, changes: string[], decisions: Decision[], dryRun = false): string {
+/** Round 11 §8 (D1, #429): the report is CLI prose, English for every ledger; quoted ledger words stay as written. */
+function renderAdoptReport(file: string, changes: string[], decisions: Decision[], dryRun: boolean, statuses: string): string {
   const out = [`adopt: ${file}`, ""];
-  out.push("机械改动：");
-  out.push(...(changes.length ? changes.map((change) => `  - ${change}`) : ["  （无）"]));
+  out.push("Mechanical changes:");
+  out.push(...(changes.length ? changes.map((change) => `  - ${change}`) : ["  (none)"]));
   const kept = decisions.filter((decision) => KEPT_KINDS.has(decision.kind));
   const defaults = decisions.filter((decision) => !KEPT_KINDS.has(decision.kind));
   const section = (title: string, list: Decision[]) => {
-    out.push("", `${title}（${list.length}）：`);
-    if (list.length === 0) out.push("  （无）");
+    out.push("", `${title} (${list.length}):`);
+    if (list.length === 0) out.push("  (none)");
     const group = new Map<string, Decision[]>();
     for (const decision of list) {
       const entries = group.get(decision.kind) ?? [];
@@ -155,18 +156,18 @@ function renderAdoptReport(file: string, changes: string[], decisions: Decision[
       for (const decision of entries) {
         const id = decision.id ? ` #${decision.id}` : "";
         const pair = decision.table != null
-          ? `\n      表: ${decision.table}\n      文: ${decision.body ?? ""}`
+          ? `\n      table: ${decision.table}\n      body: ${decision.body ?? ""}`
           : "";
         // `L` is the output file; a decision with nothing left to point at in
         // the output falls back to the input coordinate, never a fake `L0`.
         const where = decision.line > 0
           ? `L${decision.line}`
-          : decision.sourceLine != null ? `源 L${decision.sourceLine}` : "L?";
-        out.push(`    ${where}${id} ${decision.message}${decision.reclass ? reclassHint(file, decision.reclass, dryRun) : ""}${pair}`);
+          : decision.sourceLine != null ? `source L${decision.sourceLine}` : "L?";
+        out.push(`    ${where}${id} ${decision.message}${decision.reclass ? reclassHint(file, decision.reclass, dryRun, statuses) : ""}${pair}`);
       }
     }
   };
-  section("原样保留的内容", kept);
-  section(dryRun ? "将按默认处理、请复核的决定（真实运行时会写入）" : "已按默认处理、请复核的决定（已写入）", defaults);
+  section("Kept as is", kept);
+  section(dryRun ? "Defaults to review (written when applied)" : "Defaults to review (written)", defaults);
   return out.join("\n") + "\n";
 }
