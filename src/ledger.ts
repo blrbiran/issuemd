@@ -597,6 +597,11 @@ function readLedgerTables(
   return rows;
 }
 
+/** A ledger file with nothing but whitespace: `new` starts a ledger in it (first-run spec §3). */
+export function isBlankLedger(lines: readonly string[]): boolean {
+  return lines.every((line) => line.trim() === "");
+}
+
 /** Parse the canonical layout into source-referenced sections and table rows. */
 export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, StatusClass>) {
   noteParseLedger();
@@ -622,7 +627,10 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     : []);
   const statuses = readStatusDeclaration(lines, statusSections, blocks, visible, hidden);
   if (missing.length > 0) {
-    errors.push({ code: "E120", line: 1, message: `Canonical ledger sections missing: ${missing.join(", ")}` });
+    // The next step (first-run spec §2): `new` starts an empty file, adopt converts anything else.
+    errors.push({ code: "E120", line: 1, message: isBlankLedger(lines)
+      ? `the file is empty; issuemd new ${LEDGER} --title "…" lays out a new ledger in it`
+      : `Canonical ledger sections missing: ${missing.join(", ")}; to convert an existing Markdown ledger, preview issuemd adopt ${LEDGER} --dry-run` });
     return { lines, finalNewline, visible, sections, rows: { open: [] as LedgerRow[], closed: [] as LedgerRow[] }, statuses, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
   }
 
