@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { archiveCloseNoteSpans } from "../../src/archive-claims.js";
 import { registeredRemovedIds } from "../../src/ledger-check.js";
 import { missingProseReferences } from "../../src/ledger-search.js";
 import { parseLedger } from "../../src/ledger.js";
@@ -95,4 +96,16 @@ test("an id before 的 is not a ledger name, so later references on the line sta
   expect(found.map(({ id }) => id)).toEqual(["21"]);
   // A real ASCII possessor still names another ledger.
   expect(await w271(fresh(withAppendix("Orca 的 #21 已修。")))).toEqual([]);
+  // A hashtag or underscore-led run is not a whole word either, and the word
+  // boundary is read from the line, not from the 40-character lookback.
+  for (const prose of ["#orca 的 #21 未登记。", "_bar 的 #21 未登记。", `3${"a".repeat(40)} 的 #21 未登记。`]) {
+    expect((await w271(fresh(withAppendix(prose)))).map(({ id }) => id)).toEqual(["21"]);
+  }
+});
+
+test("an archived close note holds its exact owner: 22a's note neither holds 22 nor lets #22b pass as a part", () => {
+  const framed = archiveCloseNoteSpans([{ kind: "close-note", key: "22a.1" }, { kind: "close-note", key: "22a.2" }]);
+  expect(framed).toEqual([{ start: 22, end: 22, suffix: "a" }]);
+  const ledger = parseLedger(withPreamble("<!-- issuemd:high-water: 22 -->", withAppendix("见 #22a 与 #22b。")));
+  expect(missingProseReferences(ledger, framed).map(({ id }) => id)).toEqual(["22b"]);
 });

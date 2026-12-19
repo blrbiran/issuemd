@@ -1,17 +1,22 @@
 import type { FrameIdentities } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js";
-import { frameIssueId, type IdSpan } from "./issue-id.js";
+import { exactKey, frameIssueId, singletonSpan, type IdSpan } from "./issue-id.js";
 
-/** W271, W282 and both retirement sources project note ownership alike. */
+/**
+ * W271, W282 and both retirement sources project note ownership alike. The
+ * owner keeps its suffix: a note for `22a` holds 22a, not the bare 22
+ * (round 41 E4), and makes 22 a suffixed family (dogfood #320). W282 still
+ * marks the base, as for any suffixed span.
+ */
 export function archiveCloseNoteSpans(frames: readonly { kind: string; key: string }[]): IdSpan[] {
-  const ids = new Set<number>();
+  const ids = new Map<string, IdSpan>();
   for (const { kind, key } of frames) {
     if (kind !== "close-note") continue;
     const owner = frameIssueId(kind, key);
-    if (owner) ids.add(owner.base);
+    if (owner) ids.set(exactKey(owner), singletonSpan(owner));
   }
-  return [...ids].map((id) => ({ start: id, end: id, suffix: "" }));
+  return [...ids.values()];
 }
 
 export type ArchiveClaim = { kind: string; id: string; sha16: string };

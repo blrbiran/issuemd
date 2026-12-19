@@ -192,8 +192,13 @@ function possessiveMentions(text: string): { index: number; name: string }[] {
     const named = ASCII_NAME_END.exec(window);
     const name = named?.[1];
     // A name is a whole word: the `e` of `#646e 的` is the tail of an id
-    // (dogfood #320 review), not a ledger called `e`.
-    if (named && /[0-9_#]/.test(window[named.index - 1] ?? "")) continue;
+    // (dogfood #320 review), not a ledger called `e`; a word longer than the
+    // lookback is no ledger name either.
+    if (named) {
+      const from = Math.max(0, at - 40);
+      const before = text[from + named.index - 1] ?? "";
+      if (/[0-9_#]/.test(before) || (named.index === 0 && /[A-Za-z.-]/.test(before))) continue;
+    }
     if (!name || /^(?:ledger|issue|file)$/iu.test(name) || COMMON_ASCII.has(name.toLowerCase())) continue;
     mentions.push({ index: at + 1, name });
   }
