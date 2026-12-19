@@ -1110,12 +1110,12 @@ describe("probe: adopt keeps every row's summary visible", () => {
 });
 
 describe("probe: adopt never turns extra columns into criteria", () => {
-  test("an open row without a body: extras go to 原表格判据 with a decision, not 验收判据", async () => {
+  test("an open row without a body: extras go to 原表格列 with a decision, not 验收判据", async () => {
     const path = file("# T\n\n## 待处理\n\n| # | 状态 | 优先级 | 摘要 | 负责人 |\n|---|---|---|---|---|\n| 1 | 未决 | P1 | 一 | alice |\n");
     const result = await run(["adopt", path]);
     expect(result.code).toBe(0);
     expect(text(path)).not.toMatch(/\*\*验收判据\*\*：负责人/);
-    expect(text(path)).toContain("**原表格判据**：负责人：alice");
+    expect(text(path)).toContain("**原表格列**：负责人：alice");
     expect(result.stdout).toContain("extra-columns");
     // A plain close must not promote the owner column as criteria.
     expect((await run(["close", path, "1", "--drop-body"])).code).toBe(2);
@@ -1125,7 +1125,7 @@ describe("probe: adopt never turns extra columns into criteria", () => {
     const path = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 | 判据 | 负责人 |\n|---|---|---|---|---|\n| 1 | 未决 | 一 | 能登录 | bob |\n");
     expect((await run(["adopt", path])).code).toBe(0);
     expect(text(path)).toContain("**验收判据**：能登录");
-    expect(text(path)).toContain("**原表格判据**：负责人：bob");
+    expect(text(path)).toContain("**原表格列**：负责人：bob");
   });
 
   test("closed rows keep criteria then extras in the 判据 cell", async () => {
@@ -1186,12 +1186,15 @@ describe("probe: adopt status words", () => {
     expect((await run(["check", path])).code).toBe(0);
   });
 
-  test("unknown words survive in the file, not only in the report", async () => {
+  test("unknown words are kept as words of the ledger, classed by their issues' table", async () => {
     const path = file(legacy);
     expect((await run(["adopt", path])).code).toBe(0);
     const out = text(path);
-    expect(out).toContain("**原表格判据**：原状态：进行中");
-    expect(out).toMatch(/\| 5 \| 未分类 \| {2}\| 五 \| ok；原状态：done \|/);
+    expect(out).toContain("| 1 | 进行中 |  | 一 |");
+    expect(out).toContain("| 进行中 | open |");
+    expect(out).toMatch(/\| 5 \| done \| {2}\| 五 \| ok \|/);
+    expect(out).toContain("| done | closed |");
+    expect(out).not.toContain("原状态：进行中");
   });
 });
 
@@ -1434,10 +1437,13 @@ test("review: negated or doubtful status cells are not read as closed", async ()
   const path = file("# T\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 1 | ❌ 已修 | P2 | reverted fix |\n| 3 | 已修？ | P2 | unsure |\n| 4 | ~~已修~~ | P2 | struck |\n| 5 | ✅ 已修 | P2 | done |\n\n## 正文\n\n### Issue 1: reverted fix\n\n**现象**：x\n\n### Issue 3: unsure\n\nz\n\n### Issue 4: struck\n\nq\n");
   expect((await run(["adopt", path])).code).toBe(0);
   const out = text(path);
-  for (const [id, raw] of [["1", "❌ 已修"], ["3", "已修？"], ["4", "~~已修~~"]] as const) {
-    expect(out).toContain(`| ${id} | 未决 | P2 |`);
-    expect(out).toContain(`原状态：${raw}`);
+  // Negated and doubtful spellings stay open words of their own; a struck one cannot be a name (first-run spec §1).
+  for (const [id, word] of [["1", "❌ 已修"], ["3", "已修？"]] as const) {
+    expect(out).toContain(`| ${id} | ${word} | P2 |`);
+    expect(out).toContain(`| ${word} | open |`);
   }
+  expect(out).toContain("| 4 | 未决 | P2 |");
+  expect(out).toContain("原状态：~~已修~~");
   expect(out).toMatch(/\| 5 \| 已修 \| P2 \| done \| 原状态：✅ 已修 \|/);
 });
 

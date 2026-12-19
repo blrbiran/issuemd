@@ -44,6 +44,21 @@ const ENGLISH_STATUSES = vocabulary([
 ], english);
 const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));
 
+/** The class a starter vocabulary (either one) gives this word, if any: adopt reads `Fixed` in a Chinese ledger as closed. */
+export function starterClass(name: string): StatusClass | undefined {
+  for (const profile of profiles.values()) {
+    const kind = profile.classOf.get(name);
+    if (kind) return kind;
+  }
+  return undefined;
+}
+
+/** The same declaration with `added` words appended (adopt keeps a ledger's own words, first-run spec §1). */
+export function withAddedStatuses<S extends StatusDeclaration>(statuses: S, added: readonly StatusEntry[]): S {
+  if (added.length === 0) return statuses;
+  return { ...statuses, ...vocabulary([...statuses.entries, ...added], statuses.defaults) };
+}
+
 type SectionSpan = { line_start: number; line_end: number };
 
 export const usesEnglishStarter = (status: Pick<StatusDeclaration, "defaults">) => status.defaults.marker === ENGLISH_STATUS_BEGIN;

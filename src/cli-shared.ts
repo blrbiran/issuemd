@@ -215,6 +215,7 @@ export const OPTIONS = {
   "drop-progress": { type: "boolean" },
   // adopt
   report: { type: "string" },
+  "status-class": { type: "string", multiple: true },
   // list
   expand: { type: "boolean" },
   "ids-only": { type: "boolean" },

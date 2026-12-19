@@ -24,8 +24,12 @@ import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
-import { checkParsedLedger } from "./ledger-check.js";
-import { DEFAULT_STATUSES, STATUS_END, malformedStatusMessage, statusBlockLines, type StatusDeclaration } from "./statuses.js";
+import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
+import { shellQuote } from "./cli-text.js";
+import {
+  DEFAULT_STATUSES, STATUS_END, malformedStatusMessage, starterClass, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
+  type StatusClass, type StatusDeclaration, type StatusEntry,
+} from "./statuses.js";
 
 
 type DecisionKind =
@@ -35,6 +39,7 @@ type DecisionKind =
   | "progress-text"
   | "closed-with-body"
   | "unknown-status"
+  | "added-status"
   | "multi-id-row"
   | "id-range"
   | "unknown-group"
@@ -93,6 +98,10 @@ type Row = {
   extras: string;
   /** The status cell as written, when formatting had to be stripped to read it. */
   rawStatus?: string;
+  /** `原状态：…`: the cell as written, kept in the output when it says more than the word (first-run spec §1). */
+  statusNote?: string;
+  /** Why the declared cell could not be used as a status (the row falls back to the default word). */
+  fallback?: string;
   /** Cells past the mapped columns (usually an unescaped `|`); joined into extras. */
   overflow: number;
   /** The H2 section the row was found in, used to infer its table. */
@@ -231,7 +240,9 @@ function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[]
         return;
       }
       const ids = spans.map((span) => span.start);
-      const declared = mapping.status != null ? cells[mapping.status]?.trim() : undefined;
+      // A cell with no letter (`-`, `—`, `?`) declares nothing (first-run spec §1).
+      const statusCell = mapping.status != null ? cells[mapping.status]?.trim() : undefined;
+      const declared = statusCell && /\p{L}/u.test(statusCell) ? statusCell : undefined;
       let criteria = (mapping.criteria != null ? cells[mapping.criteria] : "")?.trim() ?? "";
       // `决定不改：没有逐条可执行清单` in a verdict column is the row's own
       // status plus its reason. It is more specific than a group heading.
@@ -256,21 +267,9 @@ function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[]
       // Keep the declared string even when it is not in the vocabulary, so
       // the decision report can name what the ledger actually said. A group
       // heading wins only when the row itself declares nothing.
-      let status = declared || verdict?.word || block.groupStatus;
-      let rawStatus: string | undefined;
-      if (declared && !statuses.classOf.has(declared)) {
-        // `**未决**`, `✅ 已修`, `已修（v2）` are vocabulary words in costume;
-        // anything else stays unknown. Either way the cell as written is kept
-        // in the output when it carries more than the word itself.
-        const plain = plainStatus(declared, statuses);
-        if (plain) {
-          rawStatus = declared;
-          status = plain.word;
-          if (plain.keepRaw) extras.push(`原状态：${declared}`);
-        } else {
-          extras.push(`原状态：${declared}`);
-        }
-      }
+      // An unknown word is resolved later, against the whole conversion's rows
+      // (extendVocabulary): it may become a word of this ledger.
+      const status = declared || verdict?.word || block.groupStatus;
       out.push({
         line: block.line + index,
         idText,
@@ -281,7 +280,6 @@ function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[]
         summary: (cells[mapping.summary] ?? "").trim(),
         criteria,
         extras: extras.join("；"),
-        rawStatus,
         overflow,
         section: block.section,
       });
@@ -303,18 +301,111 @@ function statusVerdict(criteria: string, statuses: StatusDeclaration): { word: s
 
 /**
  * A status word in costume: Markdown emphasis (`**未决**`), a leading check
- * mark (`✅ 已修`) or a trailing （note）. Only these neutral wrappers are
- * removed: `❌ 已修`, `已修？`, `~~已修~~` negate or doubt the word and stay
- * unknown. `keepRaw` is true when more than emphasis was removed, so the
- * original cell is written into the ledger.
+ * mark (`✅ 已修`), a trailing （note）, or a different letter case (`fixed`).
+ * Only these neutral wrappers are removed: `❌ 已修`, `已修？`, `~~已修~~`
+ * negate or doubt the word and keep their spelling. `keepRaw` is true when
+ * more than emphasis was changed, so the original cell is written into the
+ * ledger.
  */
-function plainStatus(raw: string, statuses: StatusDeclaration): { word: string; keepRaw: boolean } | undefined {
+function statusCostume(raw: string, statuses: StatusDeclaration): { word: string; keepRaw: boolean } {
   const emphasisFree = raw.replace(/\*\*|__|`/g, "").trim();
-  let text = emphasisFree.replace(/^(?:✅|✔️|✔|☑️|☑)\s*/u, "").trim();
-  if (statuses.classOf.has(text)) return { word: text, keepRaw: text !== emphasisFree };
-  const annotated = /^([\s\S]*?)\s*[（(]([^（）()]*)[）)]$/.exec(text);
-  if (annotated && statuses.classOf.has(annotated[1]!.trim())) text = annotated[1]!.trim();
-  return statuses.classOf.has(text) ? { word: text, keepRaw: text !== emphasisFree } : undefined;
+  let word = emphasisFree.replace(/^(?:✅|✔️|✔|☑️|☑)\s*/u, "").trim();
+  const known = (text: string) => statuses.classOf.has(text) ? text
+    : statuses.names.find((name) => name.toLowerCase() === text.toLowerCase());
+  const base = /^([\s\S]*?)\s*[（(][^（）()]*[）)]$/.exec(word)?.[1]!.trim();
+  word = known(word) ?? (base ? known(base) ?? base : word);
+  return { word, keepRaw: word !== emphasisFree };
+}
+
+/**
+ * Whether a cell can be coined as a status word of this ledger: a valid name
+ * that reads like a word, not a sentence, a pair, a placeholder or a priority
+ * (first-run spec §1, rule 3).
+ */
+function coinable(word: string): boolean {
+  return validStatusName(word) && [...word].length <= 12 && /\p{L}/u.test(word) &&
+    !/[：:，,；;。/]/u.test(word) && !PRIORITIES.includes(word);
+}
+
+/** A hint's argument, quoted only when a shell would split or expand it (CJK words stay readable). */
+const hintArgument = (text: string) => /[\s'"`$\\!*?&|;<>()[\]{}#~]/u.test(text) ? shellQuote(text) : text;
+
+/** `--status-class NAME=open|closed`: the class of a word adopt adds (first-run spec §1). */
+export type StatusClasses = ReadonlyMap<string, StatusClass>;
+
+/**
+ * Resolve every row's declared status cell and add the ledger's own words to
+ * the vocabulary (first-run spec §1). A known word in costume (or at the head
+ * of a reason, `延后：等 v2`) is that word; a word-shaped cell becomes a word
+ * of this ledger, with the class the option, a starter vocabulary or its
+ * issues' tables give it (open by default: a wrong open stays visible); any
+ * other cell falls back to the default word with the cell kept as a note.
+ * Coining a word never moves an issue out of 已关闭. Returns the vocabulary
+ * every later step reads.
+ */
+function extendVocabulary<S extends StatusDeclaration>(groups: ReadonlyMap<string, Row[]>, statuses: S, classes: StatusClasses, decisions: Decision[]): S {
+  /** Each word to add, with the issues (id groups) that carry it. */
+  const added = new Map<string, Set<string>>();
+  for (const [idText, group] of groups) {
+    for (const row of group) {
+      const raw = row.status;
+      if (raw == null || statuses.classOf.has(raw)) continue;
+      const verdict = statusVerdict(raw, statuses);
+      const { word, keepRaw } = verdict ? { word: verdict.word, keepRaw: true } : statusCostume(raw, statuses);
+      if (!statuses.classOf.has(word) && !coinable(word)) {
+        row.status = undefined;
+        row.statusNote = `原状态：${raw}`;
+        row.fallback = "不能当作状态名";
+        continue;
+      }
+      row.status = word;
+      if (word !== raw) row.rawStatus = raw;
+      if (keepRaw) row.statusNote = `原状态：${raw}`;
+      if (!statuses.classOf.has(word)) added.set(word, (added.get(word) ?? new Set()).add(idText));
+    }
+  }
+  const unknown = [...classes.keys()].filter((name) => !added.has(name));
+  if (unknown.length > 0) {
+    const words = [...added.keys()];
+    throw Object.assign(new Error(
+      `--status-class names ${unknown.map((name) => `「${name}」`).join("、")}, which this conversion does not add; ` +
+        (words.length > 0 ? `the words it adds: ${words.map((name) => `「${name}」`).join("、")}` : "it adds no status words"),
+    ), { code: "usage" });
+  }
+  const entries: StatusEntry[] = [];
+  for (const [name, ids] of added) {
+    const given = classes.get(name);
+    const starter = starterClass(name);
+    const filed = [...ids].map((id) => groups.get(id)!);
+    const closedCopy = (group: Row[]) => group.some((row) => isClosedSection(row.section));
+    const kind = given ?? starter ?? (filed.every(closedCopy) ? "closed" : "open");
+    // An issue filed in 已关闭 is never reopened by a word coined as open: it
+    // keeps the default closed word, with the cell kept as a note.
+    const held = kind === "open" ? [...ids].filter((id) => closedCopy(groups.get(id)!)) : [];
+    for (const id of held) {
+      for (const row of groups.get(id)!) {
+        if (row.status !== name) continue;
+        row.statusNote ??= `原状态：${row.rawStatus ?? name}`;
+        row.status = undefined;
+        row.fallback = `在已关闭表里，而「${name}」按 open 加入了词表`;
+      }
+    }
+    const reason = given ? "按 --status-class"
+      : starter ? "它是起始词表里的词"
+      : kind === "closed" ? "用到它的 issue 都在已关闭表里"
+      : held.length > 0 ? `用到它的 issue 不全在已关闭表里；在已关闭表里的 ${held.map((id) => `#${id}`).join("、")} 保持关闭`
+      : "用到它的 issue 都不在已关闭表里";
+    const other = kind === "open" ? "closed" : "open";
+    const hint = given || starter ? "" : `；若它表示${other === "closed" ? "关闭" : "开放"}，预览时加 --status-class ${hintArgument(`${name}=${other}`)}`;
+    entries.push({ name, kind });
+    decisions.push({
+      kind: "added-status",
+      line: 0,
+      anchor: statusRowLine({ name, kind }),
+      message: `状态「${name}」不在词表里：已加入「状态口径」，分类 ${kind}（${reason}）${hint}`,
+    });
+  }
+  return withAddedStatuses(statuses, entries);
 }
 
 type Body = { idText: string; id: number; title: string; line: number; end: number };
@@ -494,13 +585,15 @@ function stripCounts(lines: string[], protectedArchiveLines: ReadonlySet<number>
   return { lines: out, count, renames };
 }
 
-export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult {
+export function adopt(src: string, sourceLedger = parseLedger(src), options: { statusClasses?: StatusClasses } = {}): AdoptResult {
   const decisions: Decision[] = [];
   const changes: string[] = [];
-  const { lines: original, statuses } = sourceLedger;
-  if (statuses.state === "malformed") {
-    throw Object.assign(new Error(malformedStatusMessage(statuses)), { code: "lost-content" });
+  const { lines: original, statuses: declared } = sourceLedger;
+  if (declared.state === "malformed") {
+    throw Object.assign(new Error(malformedStatusMessage(declared)), { code: "lost-content" });
   }
+  // Extended with the ledger's own words once the rows are read (extendVocabulary).
+  let statuses = declared;
 
   // A ledger that already passes `check` has nothing mechanical left to do.
   // Re-running the conversion on it used to delete an empty `## 附录` and
@@ -641,7 +734,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     throw Object.assign(
       new Error(
         "no issue rows to migrate (no table with a '#' column and issue ids); file left unchanged. " +
-          "For a notes-only file, start from TEMPLATE.md and keep the prose under '## 附录'",
+          "For a notes-only file, start a ledger beside it with issuemd new NEWFILE --title \"…\" --create and keep the notes as prose",
       ),
       { code: "no-rows" },
     );
@@ -652,6 +745,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     group.push(row);
     groups.set(row.idText, group);
   }
+  // From here on the vocabulary includes the ledger's own words (first-run spec §1).
+  statuses = extendVocabulary(groups, statuses, options.statusClasses ?? new Map(), decisions);
 
   const open: Row[] = [];
   const closed: Row[] = [];
@@ -680,19 +775,21 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
       criteria: [...new Set([closedSection, ...group].filter((row): row is Row => row != null)
         .map((row) => row.criteria).filter((value) => value !== ""))].join("；"),
       extras: [...new Set(group.map((row) => row.extras).filter((value) => value !== ""))].join("；"),
+      statusNote: [...new Set(group.flatMap((row) => row.statusNote ?? []))].join("；") || undefined,
       priority: indexCopy?.priority || (group.find((row) => row.priority !== "")?.priority ?? ""),
     };
     const priorities = [...new Set(group.map((row) => row.priority).filter((value) => value !== ""))];
 
-    const declared = group.find((row) => row.status != null && !statuses.classOf.has(row.status))?.status;
+    const fallback = group.find((row) => row.fallback != null);
     const decorated = group.find((row) => row.rawStatus != null);
-    if (declared != null) {
+    if (fallback) {
+      const closedIssue = category === "closed";
       decisions.push({
         kind: "unknown-status",
         id: idText,
         line: group[0]!.line,
-        message: `状态「${declared}」不在词表里；按 ${category === "closed" ? statuses.defaults.unclassified : statuses.defaults.open} 处理，原词以「原状态：」写进` +
-          `${category === "closed" ? "判据" : "正文的 **原表格判据**"}，需人工确认`,
+        message: `状态格「${fallback.statusNote!.slice("原状态：".length)}」${fallback.fallback}；按 ${closedIssue ? statuses.defaults.unclassified : statuses.defaults.open} 处理，` +
+          `原格以「原状态：」写进${closedIssue ? "判据" : "正文的 **原表格列**"}，需人工确认`,
       });
     } else if (decorated) {
       decisions.push({
@@ -1047,22 +1144,22 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
         : ["**现象**：", "", "**根因**：", "", "**期望**：", "", `**验收判据**：${row.criteria}`];
       // The index has no criteria column. Criteria (or extra columns) an open
       // row carried in the old table go into its body instead of vanishing.
-      // Extra columns are never 验收判据: a later `close` would promote them.
-      const leftover = [
-        body && row.criteria !== "" && !content.some((line) => line.includes(row.criteria)) ? row.criteria : "",
-        row.extras,
-      ].filter((value) => value !== "").join("；");
-      if (leftover !== "") {
-        content.push("", `**原表格判据**：${leftover}`);
-        if (!leftoverReported) {
-          decisions.push({
-            kind: "extra-columns",
-            id: row.idText,
-            line: row.line,
-            message: "开放项的表格里带有判据/附加列；已追加到正文末尾的 **原表格判据**，请人工合并",
-          });
-          leftoverReported = true;
-        }
+      // Extra columns and the status cell are never 验收判据: a later `close`
+      // would promote them, so they sit under their own label (first-run spec §1).
+      const criteriaLeft = body && row.criteria !== "" && !content.some((line) => line.includes(row.criteria)) ? row.criteria : "";
+      const columnsLeft = [row.extras, row.statusNote ?? ""].filter((value) => value !== "").join("；");
+      if (criteriaLeft !== "") content.push("", `**原表格判据**：${criteriaLeft}`);
+      if (columnsLeft !== "") content.push("", `**原表格列**：${columnsLeft}`);
+      // The status note is reported by the status decision; this one names table columns.
+      if ((criteriaLeft !== "" || row.extras !== "") && !leftoverReported) {
+        const labels = [criteriaLeft !== "" ? "**原表格判据**" : "", row.extras !== "" ? "**原表格列**" : ""].filter(Boolean).join("、");
+        decisions.push({
+          kind: "extra-columns",
+          id: row.idText,
+          line: row.line,
+          message: `开放项的表格里带有判据/附加列；已追加到正文末尾的 ${labels}，请人工合并`,
+        });
+        leftoverReported = true;
       }
       bodyEntries.push({ span, lines: [...out, ...content, ""] });
     }
@@ -1398,7 +1495,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src)): AdoptResult
     formatRow(["#", "状态", "P", "摘要", "判据"]),
     "|---|---|---|---|---|",
     ...closed.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.unclassified, row.priority, row.summary,
-      [row.criteria, row.extras].filter((value) => value !== "").join("；")])),
+      [row.criteria, row.extras, row.statusNote ?? ""].filter((value) => value !== "").join("；")])),
     "",
     "## 正文",
     "",

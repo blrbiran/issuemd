@@ -14,12 +14,12 @@ import { validateSerializedArchive, parseLedger, type Diagnostic } from "../../l
 import { checkParsedLedger } from "../../ledger-check.js";
 import { inventoryExpungeTo } from "../../expunge-to.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
-import { adopt, type Decision } from "../../adopt.js";
+import { adopt, type Decision, type StatusClasses } from "../../adopt.js";
 import type { Planner } from "../types.js";
 
-type AdoptInput = { report?: string };
+type AdoptInput = { report?: string; statusClasses?: StatusClasses };
 
-export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => {
+export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statusClasses }) => {
   const { file } = snap;
   const { loaded, ledger: sourceLedger } = snap.source;
   const sourceNotes = inventoryCloseNotes(sourceLedger);
@@ -34,9 +34,10 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath }) => 
 
   let result;
   try {
-    result = adopt(loaded.doc.text, sourceLedger);
+    result = adopt(loaded.doc.text, sourceLedger, statusClasses ? { statusClasses } : {});
   } catch (error) {
     const code = (error as { code?: string }).code;
+    if (code === "usage") return err(`issuemd adopt: ${(error as Error).message}\n`, 2);
     if (code === "no-rows" || code === "lost-content") {
       return err(`issuemd adopt: ${(error as Error).message}\n`, 3);
     }

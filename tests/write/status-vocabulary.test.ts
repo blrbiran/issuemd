@@ -154,7 +154,9 @@ test("guide normalizes and preserves a custom declaration while adopt carries it
   expect(converted).toContain("| 待复测 | open |\n| 观察 | open |\n| 观察（2） | closed |\n| 已废弃 | closed |");
   expect(converted).toContain("| 1 | 观察（2） | P3 |");
   expect(converted).toContain("| 3 | 待复测 | P2 |");
-  expect(converted).toContain("原状态：旧状态");
+  // An unknown word in the closed table is kept as a closed word of this ledger (first-run spec §1).
+  expect(converted).toContain("| 未分类 | closed |\n| 旧状态 | closed |");
+  expect(converted).toMatch(/\| 5 \| 旧状态 \|/);
   await command("adopt", legacy);
   expect(readFileSync(legacy, "utf8")).toBe(converted);
 });

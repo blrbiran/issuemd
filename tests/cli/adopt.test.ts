@@ -113,12 +113,13 @@ describe("adopt: regressions found in review", () => {
     expect(after).toContain("| 99 | Fake | yes |");
   });
 
-  test("an unknown status is named in the report", async () => {
+  test("an unknown status word is added to the vocabulary and named in the report", async () => {
     const path = copy("canonical-clean.md");
     writeFileSync(path, readFileSync(path, "utf8").replace("| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |", "| 3 | 拼错的状态 | P2 | 导出 CSV 丢空行 |"));
     const result = await run(["adopt", path, "--dry-run"]);
-    expect(result.stdout).toContain("unknown-status x1");
+    expect(result.stdout).toContain("added-status x1");
     expect(result.stdout).toContain("拼错的状态");
+    expect(result.stdout).toContain("+| 拼错的状态 | open |");
   });
 
   test("`2` and `2a` keep their own bodies", async () => {

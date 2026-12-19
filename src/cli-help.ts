@@ -80,7 +80,7 @@ export const COMMANDS = {
     options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "closed-records", "ids", "dry-run", "if-plan", "json"],
   },
   archive: { mode: "write", usage: "issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]", options: ["adopt", "dry-run", "if-plan", "json"] },
-  adopt: { mode: "write", usage: "issuemd adopt   FILE [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]", options: ["dry-run", "report", "if-unchanged", "json"] },
+  adopt: { mode: "write", usage: "issuemd adopt   FILE [--status-class NAME=open|closed …] [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]", options: ["status-class", "dry-run", "report", "if-unchanged", "json"] },
   relate: { mode: "write", tagId: true, usage: `issuemd relate  FILE ID --depends-on ID [--remove] ${LEDGER_PREVIEW} [--json]`,
     options: ["depends-on", "remove", "dry-run", "if-unchanged", "json"] },
   unlock: { mode: "standalone", usage: "issuemd unlock  FILE (--dry-run | --confirm) [--legacy] [--json]", options: ["dry-run", "confirm", "legacy", "json"] },
@@ -341,6 +341,8 @@ const OPTION_HELP: Record<string, string> = {
   "move-progress": "--move-progress           sync --titles: move progress text into the body",
   "drop-progress": "--drop-progress           sync --titles: discard progress text",
   report: "--report <path>           adopt: create a new decision-list file even with --dry-run; never overwrite an existing report",
+  "status-class": "--status-class <NAME=open|closed>  adopt: the class of a status word the conversion adds to 状态口径 (repeatable).\n" +
+    "                            Without it a word is closed only when every issue using it is in a closed table",
   "dry-run": "--dry-run                 write: print a unified diff, don't modify the file; stderr gives its snapshot",
   "if-unchanged":
     "--if-unchanged <S|S-I>    write: apply a preview with its ifUnchanged token (S-I) or run its nextCommand.\n" +
