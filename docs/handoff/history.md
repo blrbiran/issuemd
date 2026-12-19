@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第七批，2026-12-19 第八轮，逐字移自 handoff.md）
+
+### #320 后缀子部分引用（2026-12-19 第六轮，上一轮）
+
+- **接手入口。** 分支 `fix/suffix-part-refs` 已快进合入 `main` 并按本轮授权推送：`docs(spec)` ×2（规格与审阅修订、代码审阅后续）、`fix(references)` ×2（规则与代码审阅后续）、`docs(release)`（CHANGELOG 草稿）、`docs(check-codes)`（W271 子部分规则单列一条，技能行限 1,000 字符）。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。审计基线构建 `.dist-suffix-base`（上一版 main）。
+- **分诊（owner 授权「按推荐」）。** 测试者台账 0 开放；未修的 12 条逐条重看：只重开 #320（真实台账里唯一的 W271 就是它，且无法消除）；#370/#371/#27/#349/#377/#285/#319 维持（建议级或无消费者，#319 的主体已由第五轮 `golden.mjs audit/record --rebless-retired` 覆盖）；#328/#213/#273 无需处理。另一个体验小项（缺伴档时 `show` 对同一原因打三条消息）判不值得做。
+- **设计（取代上一轮提的 `sync --expunged --ids 646e` 方案）。** `new` 从不自动分配后缀号，所以后缀引用的「防重用」从不成立，剩下的只是「悬空」；`#646e` 落在 #646 上就不悬空。规则：`#Ns`（一个小写字母，含 `本台账 #Ns`）本身无行时，若 N 有行（含区间/合并/无法解析行/外部引用表/已外移轮次的表）或是 expunged 裸号，且 N 这一族在任何地方都没有后缀编号（行、外部引用表、已外移表、归档关闭备注的 owner、expunged 标记），读作 #N 的一部分。族里已有后缀行（如 `393b`）时照旧报，提示可能漏登。规则 (b) 非单调：登记 `646e` 后其余 `#646d` 重新报（规格写明为接受的限制）。后缀号的 W271 文案去掉「reserved against reuse」。规格 `docs/superpowers/specs/2026-12-19-suffix-part-references-design.md`，计划同名在 `plans/`。
+- **顺带修（审阅发现）。** ① `possessiveMentions` 把 `#646e 的` 的 `e` 当成台账名，同行后续 `#N` 全被当外部引用豁免；现在所有格必须是完整单词（前一字符不是数字/`_`/`#`，超过 40 字回看窗口的长词不算名字），镜像到 round-71 oracle。② `archiveCloseNoteSpans` 只保留 owner 的整数，`22a` 的备注让裸 22「有行」；现在保留后缀（W282 仍标整数）。③ 「expunged 的号不报」从 `checkProseReferences` 挪进 `missingProseReferences`，一处维护。
+- **验证。** typecheck；合入后 main 全量 **3,678 过 / 5 跳过 / 0 失败**（分支中途一条技能行超长已修）；win32 模拟 **2,961 / 712 / 0**；黄金 **9,346/9,346**（2 例 × 2 平台有意改写：`#5a` 父号无行，W271 文案去掉 reserved 句；`audit` 逐例确认，cases/inputs 逐字节不变）；增长门禁对 `.dist-suffix-base` 全 PASS（close-dry 17,600 项约 3.1 s，不变）；三份真实台账 `check --json`：cafe、issuemd dogfood 逐字节相同，Orca 只少了唯一一条 W271（`#646e`）。两次独立审阅：规格（0 阻断 4 重要 5 次要，全部并入）、代码（0 阻断 3 次要，全部已修）。CI 结果见本节末「推送后 CI」。
+- **踩到的坑。** ① 技能文档单行不能超过 1,000 字符（`tests/archive/close-note-frame-editing.test.ts` 的 #224 守卫），长说明拆成子条目。② 改 `proseScan` 语义时要同步改 `tests/oracles/ledger-search-r71.ts`（两个契约测试按它比对快路径），并在 oracle 文件头记一笔。③ `golden.mjs verify` 约 80 秒；`npm test` 与 win32 模拟都写 `.dist-test`，不要并行跑。
+- **推送后 CI。** run 50433896653 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第六轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#320 重开并已修待复测；其余未修条目维持原状态及理由。
+
 ## 交接正文旧稿（第六批，2026-12-19 第七轮，逐字移自 handoff.md）
 
 ### #401 标题部分：统一标题模型（2026-12-19 第五轮，上一轮）
