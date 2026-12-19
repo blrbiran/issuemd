@@ -8,7 +8,7 @@ import {
 } from "./ledger.js";
 import { lowerBound, sectionSpan, type LineSpan } from "./sections.js";
 
-export const MANAGED_APPENDIX_H3 = /^(?:Evidence from Issue #|关闭复核记录(?=[\s#（(]|$)|关闭判据记录(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*（已关闭，正文保留）$)/u;
+export const MANAGED_APPENDIX_H3 = new RegExp(String.raw`^(?:Evidence from Issue #|(?:${bothSpellings((v) => v.closeNote)}|${bothSpellings((v) => v.criteriaRecord)})(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*(?:${bothSpellings((v) => v.keptBodySuffix)})$)`, "u");
 const RETIREMENT = new RegExp(String.raw`^### (?:${bothSpellings((v) => v.retiredSection)}) <!-- issuemd:section-retired:v1 key=(s-[0-9a-f]{12}) sha256=([0-9a-f]{64}) -->$`, "u");
 const blank = (text: string) => /^[ \t]*$/.test(text);
 

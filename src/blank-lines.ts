@@ -1,6 +1,9 @@
 import { archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
 import { noteProjection } from "./ledger-facts.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { spellingsOf } from "./vocabulary.js";
+
+const CLOSE_NOTE_HEADS = [...spellingsOf((v) => `### ${v.closeNote} #`)];
 
 type Ledger = ReturnType<typeof parseLedger>;
 type BlankRun = { start: number; end: number; lines: number };
@@ -57,7 +60,7 @@ export function appendixBlankRuns(ledger: Ledger): BlankRun[] {
   let noteEdges: { starts: Set<number>; ends: Set<number> } | undefined;
   const betweenNotes = (start: number, end: number) => {
     // Cheap shape check only; inventory proves the actual boundaries.
-    if (lines[start - 1] !== "<!-- issuemd:close-note:end -->" || !lines[end]?.startsWith("### 关闭复核记录 #")) return false;
+    if (lines[start - 1] !== "<!-- issuemd:close-note:end -->" || !CLOSE_NOTE_HEADS.some((head) => lines[end]?.startsWith(head))) return false;
     if (!noteEdges) {
       const notes = inventoryCloseNotes(ledger);
       const lost = new Set(notes.lost.map(({ key }) => key));

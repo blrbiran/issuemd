@@ -1,5 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary, ZH_VOCABULARY } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, criteriaLabelName, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary, ZH_VOCABULARY } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -414,7 +414,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
       message: `Competing criteria at ${locations}; reconcile these blocks in a body copy, then preview replacing it with issuemd body ${LEDGER} ${target.id} --body-file PATH --dry-run` };
   }
   const likely = blocks.find(({ label }) => !isCanonicalCriteriaLabel(label) && !historicalCriteriaLabel(label) &&
-    (label.includes("判据") || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
+    (label.includes(LEXICON.criteriaWord) || CRITERIA_SYNONYMS.includes(label)) && !sentenceShaped(label));
   if (likely) {
     const at = likely.line + offset;
     return { line: at, message: `review **${likely.label}** and write current **${canonical}** explicitly; no automatic rename was proven` };
@@ -432,7 +432,7 @@ function criteriaLabelHint(lines: string[], offset: number, fenced: boolean[], r
  * `close` then refuses with no line to look at (dogfood #185). Shared by the
  * write verbs, W261 and the close refusal so all three name the same line.
  */
-const BARE_LABEL_WORDS = new Set(["验收判据", "判据", "现象", "根因", "期望"]);
+const BARE_LABEL_WORDS = new Set(Object.values(VOCABULARIES).flatMap((v) => [v.criteria, v.columns.criteria, v.symptom, v.rootCause, v.expected]));
 const BARE_LIST_ITEM = /^[ \t]*(?:\d{1,9}[.)]|[-*+])[ \t]+\S/u;
 export function bareLabelHint(lines: string[], offset = 0): { line: number; label: string } | undefined {
   const fenced = bodyFences(lines);
@@ -455,6 +455,7 @@ export function bareLabelHint(lines: string[], offset = 0): { line: number; labe
  * read as a label, e.g. `**验收判据**（全局）说明文字`. W261 names it instead of
  * only saying the criteria are missing (round 39 §4.6, #239).
  */
+const CRITERIA_LABEL_OPEN = new RegExp(String.raw`^ {0,3}\*\*(${bothSpellings((v) => v.criteria)})`, "u");
 function unreadableCriteriaLabelHint(
   lines: string[],
   offset = 0,
@@ -465,7 +466,8 @@ function unreadableCriteriaLabelHint(
   for (let index = 0; index < lines.length; index++) {
     if (fenced[index] || visibility.hidden[index]) continue;
     const text = visibility.text[index]!;
-    if (!/^ {0,3}\*\*验收判据/u.test(text)) continue;
+    const opened = CRITERIA_LABEL_OPEN.exec(text);
+    if (!opened) continue;
     blocks ??= labelBlocksIn(lines, 1, lines.length, fenced, visibility);
     const line = index + 1;
     // A label, or content of another criteria block (round 39 §12 item 6):
@@ -473,7 +475,7 @@ function unreadableCriteriaLabelHint(
     if (blocks.some((block) => block.line === line ||
       (isCriteriaLabel(block.label) && line > block.line && line < block.line + block.lines.length))) continue;
     const at = line + offset;
-    return { line: at, message: `'${text.trim()}' is not read as a label; write **验收判据**： and put the text after the colon` };
+    return { line: at, message: `'${text.trim()}' is not read as a label; write ${labelLine(VOCABULARIES[opened[1] === ZH_VOCABULARY.criteria ? "zh" : "en"], opened[1]!)} and put the text after the colon` };
   }
   return undefined;
 }
@@ -513,23 +515,23 @@ export function criteriaLabelRepairCommand(id: string): string {
 
 /** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
 function relabelCommand(id: string, label: string, to: string): string {
-  return `issuemd body ${LEDGER} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${to === "验收判据" ? to : shellQuote(to)}`;
+  return `issuemd body ${LEDGER} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${to === ZH_VOCABULARY.criteria ? to : shellQuote(to)}`;
 }
 
 /** The one sentence `check`, the write receipts and `sync --criteria-labels` share for a qualified criteria label. */
-export function relabelAdvice(id: string, label: string, to = "验收判据"): string {
+export function relabelAdvice(id: string, label: string, to = ZH_VOCABULARY.criteria): string {
   const qualifier = label.slice(label.search(/[（(]/));
   return `preview with ${relabelCommand(id, label, to)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
 }
 
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
-const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
+const CRITERIA_SYNONYMS: readonly string[] = LEXICON.criteriaSynonyms;
 
-export const historicalCriteriaLabel = (label: string) => isCriteriaAtCloseLabel(label) || /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u.test(label);
+export const historicalCriteriaLabel = (label: string) => isCriteriaAtCloseLabel(label) || LEXICON.historicalCriteria.test(label);
 
 function isCriteriaAlias(label: string): boolean {
   if (historicalCriteriaLabel(label)) return false;
-  return label === "判据" || CRITERIA_SYNONYMS.includes(label) || label.endsWith("的判据") || ["验收判据", "追加判据", "修复判据", "判据（"].some((prefix) => label.startsWith(prefix));
+  return label === LEXICON.criteriaWord || CRITERIA_SYNONYMS.includes(label) || label.endsWith(LEXICON.criteriaAliasSuffix) || LEXICON.criteriaAliasPrefixes.some((prefix) => label.startsWith(prefix));
 }
 
 type CriteriaAliasRepair = {
@@ -1462,7 +1464,7 @@ export function criteriaBoundaryHints(
         if (!standalone && !/^(?:[（(][^（）]*[）)])?[ \t]*[:：]/u.test(rest)) continue;
         const sentence = /[。！？.!?]$/u.test(bold[1]!.trim()) ||
           (!standalone && ([...bold[1]!.trim()].length > SENTENCE_LABEL_CHARS || /[。！？]$/u.test(rest)));
-        if (isCriteriaLabel(name) || ["复核记录", "非目标", "风险点"].includes(name) ||
+        if (isCriteriaLabel(name) || (LEXICON.stopLabels as readonly string[]).includes(name) ||
             (/^(?:\d{4}-\d{2}-\d{2}|第.+?轮|本轮|下一轮).*?(?:复核|复测|实测|核对|边界)/u.test(name) || /(?:复核|复测|实测|核对|边界)$/u.test(name)) ||
             (isReviewSectionLabel(name) && !/^(?:本轮|下一轮)/u.test(name) && !/[。！？.!?]$/u.test(name))) break;
         // Round 41 E2 (#262): a round stamp is written only by the tool on an
@@ -1861,7 +1863,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBl
     if (fresh.length > 0) {
       append(fresh);
       for (const line of fresh) {
-        const item = criteriaItemsFromBlock(["**验收判据**", line])[0];
+        const item = criteriaItemsFromBlock([`**${ZH_VOCABULARY.criteria}**`, line])[0];
         if (item != null) rememberItem(item);
       }
     }

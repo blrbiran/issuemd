@@ -318,7 +318,7 @@ export const RETIRED_REACH = [
   // round39-paren-label "paren label without colon anchors --label and --before"
   { name: "reach: colon-less paren label not a label", edits: [{ find: "if (bare && /^[ \\t]*$/.test(after)) return", replace: "if (bare && /^[ \\t]+$/.test(after)) return" }] },
   // round39-paren-label "W261 receipt and check name the same line and the unreadable line"
-  { name: "reach: unreadable criteria label wording", edits: [{ find: "' is not read as a label; write **验收判据**：", replace: "' is not read as label; write **验收判据**：" }] },
+  { name: "reach: unreadable criteria label wording", edits: [{ find: "' is not read as a label; write ${labelLine(", replace: "' is not read as label; write ${labelLine(" }] },
   // round39-paren-label "an unreadable-looking line inside another criteria block is not named"
   { name: "reach: unreadable line inside another criteria block named", edits: [{ find: "(isCriteriaLabel(block.label) && line > block.line && line < block.line + block.lines.length))) continue;", replace: "false)) continue;" }] },
   // round40-expunge "a second expunge appends rows only, under the same header"

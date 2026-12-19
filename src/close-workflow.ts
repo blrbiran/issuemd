@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { legacyCloseForTest } from "./closed-record.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
@@ -92,10 +92,11 @@ function proseOf(payload: string[], promotes: boolean): { lines: number; bytes: 
   return { lines: counted.length, bytes: Buffer.byteLength(counted.map(({ line }) => line).join("\n"), "utf8"), labels };
 }
 
+const CRITERIA_LABEL_TEXT = new RegExp(String.raw`\*\*(?:${bothSpellings((v) => v.criteria)})\*\*`, "u");
 /** True when a `**验收判据**` line exists only as fenced example text (dogfood #104). */
 function fencedCriteriaLabel(body: string[]): boolean {
   const fenced = fencedLines(body, true);
-  return body.some((line, index) => fenced[index] && /\*\*验收判据\*\*/u.test(line));
+  return body.some((line, index) => fenced[index] && CRITERIA_LABEL_TEXT.test(line));
 }
 
 /**

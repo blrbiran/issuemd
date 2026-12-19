@@ -28,6 +28,12 @@ type Words = {
   readonly columns: { readonly status: string; readonly priority: string; readonly summary: string; readonly criteria: string };
   /** The status declaration's header cells. */
   readonly statusHeader: readonly [string, string];
+  /** The starter status words in declaration order, with their class. */
+  readonly starterStatuses: readonly (readonly [string, "open" | "closed"])[];
+  /** The starter words a write picks by default. */
+  readonly statusDefaults: { readonly open: string; readonly fixed: string; readonly merged: string; readonly unclassified: string };
+  /** `**判据（外移原文）**`: show's label for a closed cell's archived original text. */
+  readonly movedCriteriaLabel: string;
   /** The label a non-fixed close uses for its conclusion. */
   readonly closingReason: string;
   /** W261 receipt: where the closed table's criteria column comes from. */
@@ -112,6 +118,12 @@ const ZH: Words = {
   sections: { guide: "怎么用", statuses: "状态口径", index: "索引", closed: "已关闭", body: "正文", appendix: "附录" },
   columns: { status: "状态", priority: "P", summary: "摘要", criteria: "判据" },
   statusHeader: ["状态", "分类"],
+  starterStatuses: [
+    ["未决", "open"], ["部分解决", "open"], ["观察", "open"],
+    ["已修", "closed"], ["延后", "closed"], ["决定不改", "closed"], ["不是缺陷", "closed"], ["范围外", "closed"], ["撤回", "closed"], ["并入", "closed"], ["未分类", "closed"],
+  ],
+  statusDefaults: { open: "未决", fixed: "已修", merged: "并入", unclassified: "未分类" },
+  movedCriteriaLabel: "判据（外移原文）",
   closingReason: "关闭理由",
   criteriaPromotion: (label) => `闭表判据列只从正文 **${label}** 标签提升`,
   reopenHistory: "重开前的验收条件",
@@ -193,6 +205,12 @@ const EN: Words = {
   sections: { guide: "How to use", statuses: "Statuses", index: "Index", closed: "Closed", body: "Details", appendix: "Appendix" },
   columns: { status: "Status", priority: "P", summary: "Summary", criteria: "Criteria" },
   statusHeader: ["Status", "Class"],
+  starterStatuses: [
+    ["Open", "open"], ["Partially Resolved", "open"], ["Watching", "open"],
+    ["Fixed", "closed"], ["Deferred", "closed"], ["Won't Fix", "closed"], ["Not a Bug", "closed"], ["Out of Scope", "closed"], ["Withdrawn", "closed"], ["Merged", "closed"], ["Unclassified", "closed"],
+  ],
+  statusDefaults: { open: "Open", fixed: "Fixed", merged: "Merged", unclassified: "Unclassified" },
+  movedCriteriaLabel: "Criteria (archived original)",
   closingReason: "Closing reason",
   criteriaPromotion: (label) => `the closed table's criteria column is promoted only from the body's **${label}** label`,
   reopenHistory: "Criteria before reopen",
@@ -267,6 +285,46 @@ const EN: Words = {
 };
 
 export type Vocabulary = Words;
+
+/**
+ * Words issuemd reads in a ledger but never writes (round 11 §2): synonyms
+ * and common spellings authors use, in both languages. Parsers of a
+ * language's grammar (Chinese round numerals, prose cues) stay with their
+ * parser and are named in the literal gate's allow-list.
+ */
+export const LEXICON = {
+  /** Common status words outside both starters, by class (adopt guesses a class from them). */
+  commonStatusWords: {
+    closed: ["已完成", "完成", "已解决", "已关闭", "关闭", "已取消", "取消", "作废", "不修", "重复",
+      "done", "closed", "resolved", "completed", "complete", "cancelled", "canceled", "duplicate", "wontfix", "invalid", "rejected"],
+    open: ["进行中", "处理中", "开发中", "待处理", "待办", "新建", "待验证",
+      "todo", "doing", "pending", "blocked", "new", "in progress", "wip"],
+  },
+  /** Columns that explain why an issue is closed; criteria when there is no criteria column. */
+  verdictColumns: ["裁决", "说明", "理由", "原因", "结论", "备注", "Resolution", "Reason", "Notes", "Note"],
+  /** Extra header names, beyond the vocabularies' own column words. */
+  priorityColumns: ["优先级", "Priority"],
+  summaryColumns: ["标题", "Title"],
+  idColumns: ["编号", "ID", "Id", "id"],
+  /** Whole-word synonyms authors use for the criteria label (dogfood #104). */
+  criteriaSynonyms: ["判定标准", "完成标准", "验收标准", "必须满足"],
+  /** A label word that marks criteria (`追加判据`, `判据（v2）`). */
+  criteriaWord: "判据",
+  /** Criteria aliases: these prefixes, or a label ending in the suffix (`登录的判据`). */
+  criteriaAliasPrefixes: ["验收判据", "追加判据", "修复判据", "判据（"],
+  criteriaAliasSuffix: "的判据",
+  /** Labels that end the evidence a review block owns (compaction's stop list). */
+  stopLabels: ["复核记录", "非目标", "风险点"],
+  /** Labels that hold past criteria, not current ones. */
+  historicalCriteria: /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u,
+  /** Review-label stems (`复核记录`, `复测`, `复跑记录（…）`); the vocabularies' `review`/`retest` are what issuemd writes. */
+  reviewStems: ["复核", "复测", "复跑"],
+  recordSuffix: "记录",
+  /** Review labels authors reuse every round; a duplicate gets a round-qualified name. */
+  roundLabels: ["用户原话", "结论"],
+  /** The qualifier such a rename appends. */
+  thisRound: "本轮",
+} as const;
 
 /** A generated label line: `**X**：rest` (zh) / `**X**: rest` (en); no rest gives `**X**：` / `**X**:`. */
 export const labelLine = (vocabulary: Vocabulary, label: string, rest = "") => `**${label}**${plainLabel(vocabulary, "", rest)}`;
@@ -422,6 +480,15 @@ export function statusLabelPattern(vocabulary: Vocabulary): RegExp {
   }
   return pattern;
 }
+
+const DATE_QUALIFIED = String.raw`（\d{4}-\d{2}-\d{2}）`;
+/**
+ * A dated review label issuemd generates or authors write: `复核记录（2026-12-20）`
+ * / `Review (2026-12-20)`, optionally ` 2` (group 1: the label without the serial).
+ */
+export const REVIEW_FAMILY_LABEL = new RegExp(String.raw`^((?:${LEXICON.reviewStems.join("|")})${LEXICON.recordSuffix}${DATE_QUALIFIED}|(?:${escapeRegExp(EN.review)}|${escapeRegExp(EN.retest)}) \(\d{4}-\d{2}-\d{2}\))(?: \d+)?$`, "u");
+/** A review label with any qualifier (`复核`, `复测记录（v2）`, `Review (CLI pairing) 2`). */
+export const EXPLICIT_REVIEW_LABEL = new RegExp(String.raw`^(?:(?:${LEXICON.reviewStems.join("|")})(?:${LEXICON.recordSuffix})?(?:（[^）]+）|\([^()]+\))?|(?:${escapeRegExp(EN.review)}|${escapeRegExp(EN.retest)})(?: \([^()]+\))?)(?: [1-9]\d*)?$`, "u");
 
 /** Han ideographs: the one test for "reads as Chinese" (adopt's output language, new's starter). */
 export const hasCjk = (text: string) => /[\u3400-\u9fff\uf900-\ufaff]/u.test(text);

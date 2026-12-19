@@ -5,7 +5,7 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
-import { bothSpellings, declareLanguage, escapeRegExp, type Lang, ledgerVocabulary, sectionRoles, spellingsOf, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, declareLanguage, LEXICON, escapeRegExp, type Lang, ledgerVocabulary, sectionRoles, spellingsOf, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
@@ -151,13 +151,13 @@ export type Mapping = {
 };
 
 /** Columns that explain why an issue is closed; criteria when there is no 判据. */
-const VERDICT_COLUMNS = ["裁决", "说明", "理由", "原因", "结论", "备注", "Resolution", "Reason", "Notes", "Note"];
+const VERDICT_COLUMNS: readonly string[] = LEXICON.verdictColumns;
 
 /** Header names of the ledger columns, in either vocabulary (round 10). */
 export const COLUMN_NAMES = {
   status: [...spellingsOf((v) => v.columns.status)],
-  priority: ["P", "优先级", "Priority"],
-  summary: [...spellingsOf((v) => v.columns.summary), "标题", "Title"],
+  priority: [...spellingsOf((v) => v.columns.priority), ...LEXICON.priorityColumns],
+  summary: [...spellingsOf((v) => v.columns.summary), ...LEXICON.summaryColumns],
   criteria: [...spellingsOf((v) => v.columns.criteria)],
 } as const;
 
@@ -213,7 +213,7 @@ export function mappingFor(header: string[] | undefined, width: number): Mapping
 }
 
 /** The header names of an id column. */
-export const ID_COLUMN = ["#", "编号", "ID", "Id", "id"];
+export const ID_COLUMN = ["#", ...LEXICON.idColumns];
 
 const isSeparatorRow = (cells: string[]) => cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
 

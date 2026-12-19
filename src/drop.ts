@@ -6,7 +6,7 @@
  * records, `issuemd:` markers, reserved ids, link targets) refuses instead.
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
-import { ledgerVocabulary } from "./vocabulary.js";
+import { bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary } from "./vocabulary.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
@@ -422,9 +422,10 @@ function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFram
 }
 
 const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
+const CLOSE_NOTE_TITLE = new RegExp(String.raw`^(?:${bothSpellings((v) => v.closeNote)})(?:[ \t]*#([1-9]\d*[a-z]?))?`, "u");
 /** The refusal for a 附录 H3 issuemd manages, naming the verb that moves it. */
 function managedFrameError(wanted: string, verb: string): string {
-  const note = /^关闭复核记录(?:[ \t]*#([1-9]\d*[a-z]?))?/u.exec(wanted);
+  const note = CLOSE_NOTE_TITLE.exec(wanted);
   if (note) {
     const id = note[1] ?? "ID";
     if (verb === "read") return `'### ${wanted}' is a close note frame; read it with 'issuemd show ${LEDGER} ${id}'`;
@@ -637,7 +638,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   if (matches.length === 0) return { code: 2, error: `no visible **${wanted}** label in #${idText}`, candidates: available };
   // **关闭时判据** is reopen's history line, not criteria: dropping it is
   // one of W285's ways out (round 41 I4).
-  if (wanted === "验收判据" || isCriteriaLabel(wanted)) {
+  if (isCanonicalCriteriaLabel(wanted) || isCriteriaLabel(wanted)) {
     return { code: 2, error: `**${wanted}** is criteria; edit it with 'issuemd criteria' or 'narrow'` };
   }
   if (occurrence != null && occurrence > matches.length) {

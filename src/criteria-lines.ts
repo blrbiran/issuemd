@@ -5,6 +5,7 @@
  */
 import { provenCellParts } from "./criteria-items-record.js";
 import { bodyLabels } from "./ledger-edit.js";
+import { labelLine, ZH_VOCABULARY } from "./vocabulary.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
 
 export const CRITERIA_ONE_LINE_HINT = "pass the criteria as a list with --criteria-file PATH|-";
@@ -80,6 +81,6 @@ function parseLabelLineSafe(line: string): boolean {
   // that would split the criteria block; `bodyLabels` is the authority. Read
   // it under a criteria label: a colon-less `**X**（…）` there is content
   // (round 39 §12 item 6), not a split.
-  return [...bodyLabels(["**验收判据**：", line], 1, 2)].some((found) => found.line === 2);
+  return [...bodyLabels([labelLine(ZH_VOCABULARY, ZH_VOCABULARY.criteria), line], 1, 2)].some((found) => found.line === 2);
 }
 

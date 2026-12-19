@@ -1,12 +1,11 @@
 import { err } from "../cli-result.js";
-import { criteriaLabelName, labelLine, qualified, type Vocabulary, ZH_VOCABULARY } from "../vocabulary.js";
+import { criteriaLabelName, labelLine, LEXICON, qualified, REVIEW_FAMILY_LABEL, type Vocabulary, ZH_VOCABULARY } from "../vocabulary.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 import { LEDGER, shellWord } from "../cli-text.js";
 
-const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 
 type AppendInsertion = { at: number; padded: readonly string[]; inputLine: (additionIndex: number) => number | undefined };
 
@@ -38,8 +37,8 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
       });
       // A label new in both appended copies has no "existing" part (round 37).
       const where = [existing ? `existing at ${existing}` : "", added ? `new at ${added}` : ""].filter(Boolean).join(", ");
-      const rename = label === "用户原话" || label === "结论"
-        ? `rename it to **${unusedReviewLabel(`${label}（本轮）`, new Set(afterLabels.keys()))}** or use a unique round-qualified name`
+      const rename = (LEXICON.roundLabels as readonly string[]).includes(label)
+        ? `rename it to **${unusedReviewLabel(qualified(ZH_VOCABULARY, label, LEXICON.thisRound), new Set(afterLabels.keys()))}** or use a unique round-qualified name`
         : "rename it (e.g. a new label)";
       const message = `issuemd body: append would create duplicate label **${label}** in #${idText}` +
         `${where ? ` (${where})` : ""}; ` +
@@ -75,7 +74,7 @@ export function prepareAppend(currentBody: string[], incoming: string[], idText:
   // there (round 39 §12 item 6), so it is folded into the injected label
   // like any other bold heading the reader does not split on.
   const placedLabels = underCriteria
-    ? [...bodyLabels(["**验收判据**：", ...incoming], 1, incoming.length + 1)].filter(({ line }) => line > 1).map(({ label, line }) => ({ label, line: line - 1 }))
+    ? [...bodyLabels([labelLine(ZH_VOCABULARY, ZH_VOCABULARY.criteria), ...incoming], 1, incoming.length + 1)].filter(({ line }) => line > 1).map(({ label, line }) => ({ label, line: line - 1 }))
     : incomingLabels;
   const opensWithLabel = boldOpen != null && placedLabels[0]?.line === firstContent + 1;
   let addition = incoming;

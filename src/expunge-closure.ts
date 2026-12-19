@@ -1,5 +1,6 @@
 import type { FrameIdentity } from "./archive-file.js";
 import { anySpelling, escapeRegExp, spellingsOf } from "./vocabulary.js";
+const ARCHIVED_TEXT = new RegExp(String.raw`issuemd:archived|issuemd-evidence-|${[...spellingsOf((v) => v.lostRecordPrefix.replace(/[：:]\s*$/u, ""))].map(escapeRegExp).join("|")}`, "u");
 import { parseCloseNotePointer } from "./close-notes.js";
 import { exactKey, frameIssueId } from "./issue-id.js";
 import { archiveMasks, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
@@ -51,7 +52,7 @@ export function exportClosure(id: string, criteriaMoved: boolean) {
   let criteria = false;
   return {
     text(lines: string[], inBodyFrame: boolean) {
-      if (!lines.some((line) => /issuemd:archived|issuemd-evidence-|外移内容已丢失/u.test(line))) return;
+      if (!lines.some((line) => ARCHIVED_TEXT.test(line))) return;
       const masks = archiveMasks(lines);
       for (const [at, line] of lines.entries()) {
         if (masks.fenced[at] || masks.comments[at]) continue;

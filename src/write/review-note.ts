@@ -1,4 +1,4 @@
-import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, qualified } from "../vocabulary.js";
+import { EXPLICIT_REVIEW_LABEL, isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, qualified } from "../vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";
@@ -9,7 +9,7 @@ import { stripSeqStamp, visibleStamp } from "../round-stamp-syntax.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 
 export type ReviewNoteDraft = { lines: string[]; authorLabel?: string; copiedStamp?: true };
-const explicitReview = /^(?:复核|复测|复跑)(?:记录)?(?:(?:（[^）]+）)|(?:\([^()]+\)))?(?: [1-9]\d*)?$/u;
+const explicitReview = EXPLICIT_REVIEW_LABEL;
 const isReview = (label: string) => {
   const kind = classifyLabel(label, false);
   return kind !== "stop" && kind !== "continue" && (explicitReview.test(label) ||

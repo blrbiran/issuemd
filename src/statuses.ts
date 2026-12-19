@@ -1,18 +1,6 @@
-import { ENGLISH_STATUS_BEGIN, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
-/** The default status vocabulary (状态口径): word → which table it lives in. */
-export const STATUS_CLASSES = {
-  未决: "open",
-  部分解决: "open",
-  观察: "open",
-  已修: "closed",
-  延后: "closed",
-  决定不改: "closed",
-  不是缺陷: "closed",
-  范围外: "closed",
-  撤回: "closed",
-  并入: "closed",
-  未分类: "closed",
-} as const satisfies Record<string, StatusClass>;
+import { EN_VOCABULARY, ENGLISH_STATUS_BEGIN, LEXICON, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+/** The default status vocabulary (the zh starter's 状态口径): word → which table it lives in. */
+export const STATUS_CLASSES: Readonly<Record<string, StatusClass>> = Object.fromEntries(ZH_VOCABULARY.starterStatuses);
 
 export type StatusClass = "open" | "closed";
 export type StatusEntry = { readonly name: string; readonly kind: StatusClass };
@@ -21,8 +9,8 @@ export const STATUS_BEGIN = "<!-- issuemd:statuses:begin -->";
 export const STATUS_END = "<!-- issuemd:statuses:end -->";
 
 type StatusDefaults = { marker: string; open: string; fixed: string; merged: string; unclassified: string };
-const legacy: StatusDefaults = { marker: STATUS_BEGIN, open: "未决", fixed: "已修", merged: "并入", unclassified: "未分类" };
-const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, open: "Open", fixed: "Fixed", merged: "Merged", unclassified: "Unclassified" };
+const legacy: StatusDefaults = { marker: STATUS_BEGIN, ...ZH_VOCABULARY.statusDefaults };
+const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, ...EN_VOCABULARY.statusDefaults };
 
 function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, shared?: ReadonlyMap<string, StatusClass>) {
   return {
@@ -35,12 +23,9 @@ function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, s
   };
 }
 
-export const DEFAULT_STATUSES = vocabulary(Object.entries(STATUS_CLASSES).map(([name, kind]) => ({ name, kind })), legacy);
-const ENGLISH_STATUSES = vocabulary([
-  ...[english.open, "Partially Resolved", "Watching"].map((name) => ({ name, kind: "open" as const })),
-  ...[english.fixed, "Deferred", "Won't Fix", "Not a Bug", "Out of Scope", "Withdrawn", english.merged, english.unclassified]
-    .map((name) => ({ name, kind: "closed" as const })),
-], english);
+const starterEntries = (words: Vocabulary): StatusEntry[] => words.starterStatuses.map(([name, kind]) => ({ name, kind }));
+export const DEFAULT_STATUSES = vocabulary(starterEntries(ZH_VOCABULARY), legacy);
+const ENGLISH_STATUSES = vocabulary(starterEntries(EN_VOCABULARY), english);
 const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));
 
 /** The starter status vocabulary of a language. */
@@ -74,14 +59,9 @@ export function starterWord(name: string): StatusEntry | undefined {
  * already uses; the ledger keeps its own spelling. Whole words, any case:
  * `未完成` is not `完成`. Every entry is a permanent guess, so the list stays short.
  */
-const COMMON_WORDS = new Map<string, StatusClass>([
-  ...["已完成", "完成", "已解决", "已关闭", "关闭", "已取消", "取消", "作废", "不修", "重复",
-    "done", "closed", "resolved", "completed", "complete", "cancelled", "canceled", "duplicate", "wontfix", "invalid", "rejected"]
-    .map((name) => [name, "closed"] as const),
-  ...["进行中", "处理中", "开发中", "待处理", "待办", "新建", "待验证",
-    "todo", "doing", "pending", "blocked", "new", "in progress", "wip"]
-    .map((name) => [name, "open"] as const),
-]);
+const COMMON_WORDS = new Map<string, StatusClass>(
+  (["closed", "open"] as const).flatMap((kind) => LEXICON.commonStatusWords[kind].map((name) => [name, kind] as const)),
+);
 
 /** The class a common word suggests, or undefined (whole word, any letter case). */
 export const commonWordClass = (name: string): StatusClass | undefined => COMMON_WORDS.get(name.toLowerCase());
