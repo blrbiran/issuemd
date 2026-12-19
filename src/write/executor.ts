@@ -265,7 +265,7 @@ function appliedNoChanges(loaded: Loaded, receipt: string | undefined, report: s
  * Returns the notes to print after the receipt, or the refusal.
  */
 function writeLedger(context: RunContext, file: string, loaded: Loaded, content: string, { beforeWrite, beforeReplace }: CommitOptions = {}, localRetry = false): string | CliResult {
-  const readOnly = readOnlyRefusal(file, loaded);
+  const readOnly = readOnlyRefusal(context, file, loaded);
   if (readOnly) return readOnly;
   try {
     const check = context.readSet ? () => readSetRefusal(context, true) ?? beforeWrite?.() : beforeWrite;
@@ -359,7 +359,7 @@ function commitWithTarget(
   }
   const changedInputs = inputsRefusal(context, file, loaded.path);
   if (changedInputs) return changedInputs;
-  const readOnly = readOnlyRefusal(file, loaded);
+  const readOnly = readOnlyRefusal(context, file, loaded);
   if (readOnly) return readOnly;
   const sourceSha = loaded.doc.stat.sha256;
   let landed = false, verified = false, ledgerReplaced = false;
@@ -520,7 +520,7 @@ function commitWithFrames(
   if (unchangedLedger && append.text === "") {
     return { result: appliedNoChanges(loaded, receipt, report) };
   }
-  const readOnly = readOnlyRefusal(file, loaded);
+  const readOnly = readOnlyRefusal(context, file, loaded);
   if (readOnly) return { result: readOnly };
 
   const sourceSha = loaded.doc.stat.sha256;

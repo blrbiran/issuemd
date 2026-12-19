@@ -19,7 +19,7 @@ import { checkLedger, checkLedgerWithIndex, checkParsedLedger, CheckScope } from
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 
 import { snapshotOf } from "./ledger-document.js";
-import { absentLedger, existsEntry, freshLedger } from "./start-ledger.js";
+import { absentLedger, existsEntry, freshLedger, uncreatedRefusal } from "./start-ledger.js";
 import { bindWriteSource, terminate, EditSource, Loaded } from "./edit-plan.js";
 import { diagnosticText, formatDiagnostics } from "./cli-format.js";
 import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
@@ -66,14 +66,11 @@ export function loadWritable(
   try {
     let path: string;
     try {
-      path = ledgerFilePath(file, () => {
-        if (!context.target) context.ledgerMissing = true;
-      });
+      path = ledgerFilePath(file);
     } catch (error) {
-      // `new --create` plans a missing file on a virtual empty source; the commit creates it.
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || existsEntry(file)) throw error;
-      context.ledgerMissing = true;
-      if (!context.startsLedger?.create) throw error;
+      // `new` plans a missing file on a virtual empty source, with or without
+      // --create, which only permits the commit (first-run spec 3 §2).
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || existsEntry(file) || !context.startsLedger) throw error;
       return absentLedger(context, file, expected, beforeToken);
     }
     context.target = { file, path };
@@ -772,9 +769,10 @@ export function lockedWrite(
 }
 
 /** Honor read-only files even when the parent directory permits replacement. */
-export function readOnlyRefusal(file: string, loaded: Loaded): CliResult | undefined {
-  // A ledger `new --create` is about to create has no mode yet; its directory decides.
-  if (loaded.absent) return undefined;
+export function readOnlyRefusal(context: RunContext, file: string, loaded: Loaded): CliResult | undefined {
+  // A ledger `new` is about to create has no mode yet; its directory decides,
+  // and only --create permits it (first-run spec 3 §2).
+  if (loaded.absent) return context.startsLedger?.create ? undefined : uncreatedRefusal(context, file);
   try {
     accessSync(loaded.path, fsConstants.W_OK);
     return undefined;

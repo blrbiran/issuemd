@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 
 // The apply-only gates and presentation flags never describe the write.
-const PRESENTATION = new Set(["dry-run", "json", "confirm", "if-unchanged", "if-plan", "report", "archive-patch"]);
+// `create` permits creating a missing ledger; the plan is the same without it.
+const PRESENTATION = new Set(["dry-run", "json", "confirm", "if-unchanged", "if-plan", "report", "archive-patch", "create"]);
 const FILE_INPUTS = new Set(["body-file", "criteria-file", "note-file"]);
 
 type ParsedOptions = Readonly<Record<string, string | boolean | readonly string[] | undefined>>;

@@ -67,12 +67,14 @@ export const existsEntry = (path: string): boolean => currentFile(path) !== unde
 export const directoryShaped = (file: string): boolean => file.endsWith("/") || (process.platform === "win32" && file.endsWith("\\"));
 
 /**
- * `new --create` on a missing file: a virtual empty source, planned like an
- * empty file in preview and apply alike, so a preview token applies. The
- * commit creates the file (`writeAtomically` with an absent source).
+ * `new` on a missing file: a virtual empty source, planned like an empty file
+ * in preview and apply alike, so a preview token applies (first-run spec 3
+ * §2). Only `--create` lets the commit create the file (`writeAtomically`
+ * with an absent source; `readOnlyRefusal` refuses it otherwise).
  */
 export function absentLedger(context: RunContext, file: string, expected: string | undefined, beforeToken?: (content: string) => void): Loaded | CliResult {
   context.target = { file, path: file };
+  context.startsLedger = { ...context.startsLedger!, absent: true };
   const empty: Document = { text: "", bom: false, eol: "\n", finalNewline: true, stat: ABSENT_STAT };
   const snapshot = snapshotOf("");
   const laid = freshLedger(context, file, file, empty);
@@ -86,20 +88,30 @@ export function absentLedger(context: RunContext, file: string, expected: string
   return { ...laid, path: file, links: 1, snapshot, diffBase: [], absent: true };
 }
 
-/** The first-run notes of `new`: the template note, or how to create a missing file. */
+/**
+ * The first-run notes of a successful `new`: the template note, and for a
+ * missing file previewed without --create, first, that the path is new
+ * (`creates` in --json), so a mistyped path is seen before its next command.
+ */
 export function startedLedger(context: RunContext, result: CliResult): CliResult {
-  if (result.code === 0 && context.freshLedger) {
-    return { ...result, stderr: `${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title\n` };
-  }
-  if (result.code === 0 || !context.ledgerMissing || context.startsLedger?.create || context.file == null) return result;
-  // `--create` is offered only where it can succeed (#417): otherwise the
-  // obstacle is named and there is no next command.
-  const blocked = startBlocker(context.file, context.file, true);
-  if (blocked) return { ...result, stderr: `${result.stderr}This path cannot start a ledger: ${blocked.reason}\n` };
-  const nextCommand = replayCommand(context.argv, new Set(), "--create");
+  if (result.code !== 0 || !context.freshLedger) return result;
+  const absent = context.startsLedger?.absent === true;
+  const missing = absent && !context.startsLedger!.create ? `note: '${context.file}' does not exist; applying creates it (the next command carries --create)\n` : "";
   return {
     ...result,
-    stderr: `${result.stderr}To start a new ledger here, rerun with --create (an existing empty file is laid out too).\nnext: ${nextCommand}\n`,
-    meta: { ...result.meta, nextCommand },
+    stderr: `${missing}${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title\n`,
+    ...absent ? { meta: { ...result.meta, extra: { ...result.meta?.extra, creates: true } } } : {},
+  };
+}
+
+/**
+ * An apply on a missing file without --create (first-run spec 3 §2): the
+ * whole command planned there, so the same command with --create succeeds.
+ */
+export function uncreatedRefusal(context: RunContext, file: string): CliResult {
+  const nextCommand = replayCommand(context.argv, new Set(), "--create");
+  return {
+    ...err(`issuemd: cannot open '${file}': not found; to start a new ledger here, rerun with --create\nnext: ${nextCommand}\n`, 2),
+    meta: { nextCommand },
   };
 }

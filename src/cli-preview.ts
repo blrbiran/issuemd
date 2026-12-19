@@ -17,7 +17,7 @@ export type ApplyMode = { kind: "if-unchanged" } | { kind: "confirm" } | { kind:
 
 /** The flags that gate an apply: they are replaced, never carried over from the preview's argv. */
 const APPLY_GATE_VALUES = new Set(["--if-unchanged", "--if-plan", "--report"]);
-const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm", "--archive-patch"]);
+const APPLY_GATE_SWITCHES = new Set(["--dry-run", "--json", "--confirm", "--archive-patch", "--create"]);
 
 export { shellWord } from "./cli-text.js";
 
@@ -27,7 +27,7 @@ export { shellWord } from "./cli-text.js";
  * plus the apply flags. `token` is the `--if-unchanged` value, `S` or `S-I`.
  * `adopt --report` is dropped too: the preview already wrote that new file.
  */
-function nextCommandFor(argv: string[], apply: ApplyMode, token: string): string {
+function nextCommandFor(argv: string[], apply: ApplyMode, token: string, create: boolean): string {
   const kept: string[] = [];
   let positional = false;
   for (let index = 0; index < argv.length; index++) {
@@ -43,6 +43,8 @@ function nextCommandFor(argv: string[], apply: ApplyMode, token: string): string
   const gate = apply.kind === "if-plan" ? ["--if-plan", apply.token]
     : apply.kind === "confirm" ? ["--confirm", "--if-unchanged", token]
     : ["--if-unchanged", token];
+  // A plan on a missing ledger applies only with the permission to create it.
+  if (create) gate.unshift("--create");
   // After `--` every word is positional, so the gate goes before it.
   const end = kept.indexOf("--");
   const words = end < 0 ? [...kept, ...gate] : [...kept.slice(0, end), ...gate, ...kept.slice(end)];
@@ -194,12 +196,12 @@ export type RunContext = {
    * `ApplyPolicy`; `executeWrite` installs that value on every attempt.
    */
   readSet?: () => readonly ReadSetEntry[];
-  ledgerMissing?: true;
   /**
-   * Set by `new` (first-run spec §3): an empty ledger file is planned against
-   * the packaged template, and with `create` so is a missing one.
+   * Set by `new` (first-run spec §3, spec 3 §2): an empty ledger file is
+   * planned against the packaged template, and so is a missing one (`absent`,
+   * set by the load); `create` permits committing a missing one.
    */
-  startsLedger?: { create: boolean };
+  startsLedger?: { create: boolean; absent?: true };
   /** Set when this run's ledger was laid out from the template. */
   freshLedger?: true;
   target?: { file: string; path: string };
@@ -479,7 +481,7 @@ export function withNextCommand(context: RunContext, result: CliResult): CliResu
       } },
     };
   }
-  const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot);
+  const nextCommand = nextCommandFor(argv, apply, meta.ifUnchanged ?? meta.snapshot, context.startsLedger?.absent === true);
   const end = argv.indexOf("--");
   const options = end < 0 ? argv : argv.slice(0, end);
   const stdin = options.some((word, index) => INPUT_FLAGS.some((flag) => word === `--${flag}=-` || (word === "-" && options[index - 1] === `--${flag}`)));

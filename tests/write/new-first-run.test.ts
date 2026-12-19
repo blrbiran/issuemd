@@ -193,16 +193,62 @@ test.skipIf(skipOnWin32(WIN32.manifest))("new --from-manifest --create starts a 
   const path = fresh();
   const manifest = join(dir, `m-${counter++}.json`);
   writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ title: "甲" }, { title: "乙" }] }));
+  // Without --create the preview is the same plan; its next command carries --create (spec 3 §2).
   const missing = await run(["new", path, "--from-manifest", manifest, "--dry-run"]);
-  expect(missing.code).toBe(2);
-  const next = /next: (.*)\n/.exec(missing.stderr)![1]!;
-  expect(next).toContain("--create");
+  expect(missing.code).toBe(0);
+  expect(/next: (.*)\n/.exec(missing.stderr)![1]!).toContain("--create --if-plan");
   const preview = await run(["new", path, "--from-manifest", manifest, "--create", "--dry-run"]);
   expect(preview.code).toBe(0);
   expect(existsSync(path)).toBe(false);
   const plan = /plan: (\S+)/.exec(preview.stderr)![1]!;
+  expect(/plan: (\S+)/.exec(missing.stderr)![1]!).toBe(plan);
+  const refused = await run(["new", path, "--from-manifest", manifest, "--if-plan", plan]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("rerun with --create");
+  expect(existsSync(path)).toBe(false);
   const applied = await run(["new", path, "--from-manifest", manifest, "--create", "--if-plan", plan]);
   expect(applied.code).toBe(0);
   expect(text(path)).toContain("### Issue 2: 乙");
   expect((await run(["check", path])).code).toBe(0);
+});
+
+test("a missing file previews as the ledger it would start; the next command carries --create (#422)", async () => {
+  const path = fresh();
+  for (const json of [false, true]) {
+    const preview = await run(["new", path, "--title", "第一条", "--dry-run", ...(json ? ["--json"] : [])]);
+    expect(preview.code).toBe(0);
+    expect(existsSync(path)).toBe(false);
+    if (json) {
+      const body = JSON.parse(preview.stdout);
+      expect(body.creates).toBe(true);
+      expect(body.nextCommand).toMatch(/ --create --if-unchanged \S+$/);
+    } else {
+      expect(preview.stderr.split("\n")[0]).toContain("does not exist; applying creates it");
+      expect(preview.stdout).toContain("+# <项目名> Issue 台账");
+    }
+  }
+  const preview = await run(["new", path, "--title", "第一条", "--dry-run"]);
+  const applied = await run(["new", path, "--title", "第一条", "--create", "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
+  expect(applied.code).toBe(0);
+  expect((await run(["check", path])).code).toBe(0);
+});
+
+test("an input error on a missing file is that error, never a --create offer (#422)", async () => {
+  const path = fresh();
+  const manifest = join(dir, `bad-${counter++}.json`);
+  writeFileSync(manifest, JSON.stringify({ version: 1, items: [{ title: "" }] }));
+  const cases = [
+    ["--title", "T", "--status", "nonsense"],
+    ["--title", "T", "--body-file", join(dir, "nope.txt")],
+    ...process.platform === "win32" ? [] : [["--from-manifest", manifest]],
+  ];
+  for (const args of cases) {
+    for (const mode of [["--dry-run"], ["--dry-run", "--json"], []]) {
+      const result = await run(["new", path, ...args, ...mode]);
+      expect(result.code).toBe(2);
+      expect(result.stderr + result.stdout).not.toContain("--create");
+      if (mode.includes("--json")) expect(JSON.parse(result.stdout).nextCommand).toBeUndefined();
+      expect(existsSync(path)).toBe(false);
+    }
+  }
 });

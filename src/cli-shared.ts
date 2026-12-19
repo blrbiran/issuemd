@@ -260,14 +260,8 @@ export function onceArchive(file: string): () => ArchiveRead | undefined {
   return () => (read ??= { value: archiveForCheck(file) }).value;
 }
 
-export function ledgerFilePath(file: string, onMissingEntry?: () => void): string {
-  let symlink: boolean;
-  try {
-    symlink = lstatSync(file).isSymbolicLink();
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") onMissingEntry?.();
-    throw error;
-  }
+export function ledgerFilePath(file: string): string {
+  const symlink = lstatSync(file).isSymbolicLink();
   // ENOENT here means the link exists but its target is missing.
   return symlink ? realpathSync(file) : file;
 }
