@@ -306,7 +306,12 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
 }
 
 /** Serialize one frame. The date is for people only; it is not part of the frame's identity. */
-export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+export function serializeArchiveFrame(frame: FrameInput): string[] {
+  return serializeArchiveFrameIn(frame, ZH_VOCABULARY);
+}
+
+/** `serializeArchiveFrame` with headings in one vocabulary (the ledger's). */
+export function serializeArchiveFrameIn({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary): string[] {
   if (!validFrameKey(kind, key) || !validDate(date)) {
     throw new Error("Invalid archive frame kind, key or date");
   }
@@ -1425,7 +1430,7 @@ function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]
     if (appended) {
       present.add(identity);
       dates?.set(identity, frame.date);
-      fresh.push(serializeArchiveFrame(frame, prepared.vocabulary));
+      fresh.push(serializeArchiveFrameIn(frame, prepared.vocabulary ?? ZH_VOCABULARY));
     }
     if (frameDates) {
       const date = dates?.get(identity) ?? existingDates?.get(identity);

@@ -36,9 +36,10 @@ test("ledgerArgument: one quoting rule for suggested commands", () => {
 });
 
 test("source guard: runtime messages never spell a literal FILE in a suggested command", () => {
-  // Persisted ledger text (pointer labels, the guide) is path-free on purpose
-  // and the help text documents the grammar; everything else uses LEDGER.
-  const allowed = new Set(["cli-help.ts", "api-types.ts", "compaction.ts:pointer", "close-notes.ts:label", "ledger-edit.ts:guide", "cli.ts:nofile", "adopt.ts:report"]);
+  // Persisted ledger text (pointer labels, the guide: vocabulary.ts since
+  // round 10) is path-free on purpose and the help text documents the
+  // grammar; everything else uses LEDGER.
+  const allowed = new Set(["cli-help.ts", "api-types.ts", "vocabulary.ts", "cli.ts:nofile", "adopt.ts:report"]);
   const offenders: string[] = [];
   const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -52,9 +53,6 @@ test("source guard: runtime messages never spell a literal FILE in a suggested c
       // Any spelling of a command before FILE (#395): issuemd VERB, a template
       // verb (${verb}), or a bare verb in prose ('show FILE ID', use read FILE).
       if (!/(?:issuemd [a-z-]+|\$\{[^}]+\}|\b(?:show|read|body|new|close|check|sync|criteria|prune|split|expunge|adopt))(?: --?[a-z-]+)* FILE\b/u.test(line)) return;
-      if (name === "compaction.ts" && /已外移到归档文件/u.test(line) && allowed.has("compaction.ts:pointer")) return;
-      if (name === "close-notes.ts" && /已外移到归档文件/u.test(line) && allowed.has("close-notes.ts:label")) return;
-      if (name === "ledger-edit.ts" && /^\s*"\| /u.test(line) && allowed.has("ledger-edit.ts:guide")) return;
       if (name === "cli.ts" && /Try 'issuemd list FILE'/u.test(line) && allowed.has("cli.ts:nofile")) return;
       // adopt's decisions are also written to --report files: persisted, so path-free.
       if (name === "adopt.ts" && allowed.has("adopt.ts:report")) return;

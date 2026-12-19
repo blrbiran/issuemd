@@ -29,7 +29,8 @@ export const RESIDENT = [
   { name: "diagnostic order", edits: [{ find: "const compare = (a: Diagnostic, b: Diagnostic) => a.line - b.line || a.code.localeCompare(b.code);", replace: "const compare = (a: Diagnostic, b: Diagnostic) => b.line - a.line || a.code.localeCompare(b.code);" }] },
   { name: "W290 read note", edits: [{ find: "has possible criteria at L${line} outside", replace: "has maybe criteria at L${line} outside" }] },
   { name: "cell escaping", edits: [{ find: "slashes.length % 2 === 1 ? `${slashes}|` : `${slashes}\\\\|`", replace: "slashes.length % 2 === 0 ? `${slashes}|` : `${slashes}\\\\|`" }] },
-  { name: "closed table title on write", edits: [{ find: "const title = kind === \"open\" ? \"索引\" : \"已关闭\";", replace: "const title = kind === \"open\" ? \"索引\" : \"已关闭 \";" }] },
+  // Round 10: the table section is found by role; the mutant swaps the closed role.
+  { name: "closed table title on write", edits: [{ find: "const role = kind === \"open\" ? \"index\" : \"closed\";", replace: "const role = kind === \"open\" ? \"index\" : \"body\";" }] },
   { name: "show miss text", edits: [{ find: "noMatch(`(no such issue: ${id})\\n`)", replace: "noMatch(`(no such issue ${id})\\n`)" }] },
   // Round 72 final review: the manifest path (body --from-manifest) had no mutation.
   { name: "manifest: not an open issue", edits: [{ find: "is not an open issue\\n`, 2);", replace: "is not an open issue\\n`, 3);" }] },
