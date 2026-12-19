@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第六批，2026-12-19 第七轮，逐字移自 handoff.md）
+
+### #401 标题部分：统一标题模型（2026-12-19 第五轮，上一轮）
+
+- **接手入口。** 分支 `fix/heading-model` 已快进合入 `main` 并按本轮授权推送：`feat(golden)`（审计/重录工具）、`docs(spec)`（规格与计划）、`fix(structure)` ×3（实现、黄金审计后的修正、代码审阅后的修正）、`test(golden)`（48 例重录）。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。审计基线构建 `.dist-heading-base`（上一版 main）。
+- **设计（owner 本轮批准模型 B）。** 一句话：**只有代码围栏能遮住标题**。fence 外的 ATX 标题对 issuemd 一律是结构，raw HTML 与注释都不遮标题；所有视图（主解析、`physicalSectionLayout`、归档清单、`sectionOwners`、状态口径、W262 范围、W284、`read`、`isLedger`、`adopt`、大小统计）共用 `scanHeadings`。否决的模型 A（跟随渲染）：一个手误的 `<pre>`/`<!--` 会删掉后面的 issue，要靠截断规则兜底，截断又偏离渲染；只换来 `<pre>## 示例</pre>` 能写入，而 fence 能表达同样内容、真实台账一次没用过。受管权威（退休槽、kept-body 帧）另外要求标题在渲染中可见：被注释/raw HTML 包住的帧是结构边界但不是帧（进 `hiddenArchives`，show/reopen/prune 照旧拒绝）。
+- **报告。** W292（新，integrity）：raw HTML 块遮住结构标题（H1/H2、正文下 `### Issue N:`、附录下 H3），在块起始行点名（至多 3 个），提示 fence / 闭合 / `<div>` 类补空行。W262 在注释遮住结构时同样点名。W266 的「被遮」只剩 fence 情形和 W262/W292 都没点名的情形（如表格行里开的注释）；W269 的「被遮」只剩 fence 情形。W262/W292 的身份只看码（点名的标题是细节）。
+- **写入。** adopt 遇到源文件里遮住结构的 raw HTML/注释拒绝转换；归档写入在结构 `## 附录` 被渲染遮住时拒绝（理由写明是什么遮住）；`section` 移动/删除在结束它的标题被未闭合块遮住时拒绝并点名；前言标记与 relations 块写在遮住首个 H2 的块之前。
+- **顺带统一。** `scan` 原来用不认列表缩进的围栏，整本台账视图用认列表缩进的 `fencedLines(lines, true)`；现在同一条（黄金 `a16d7d79`：原来 `read FILE 附录` 报两个附录、check 报一个）。W240 保留文档写明的「列表 fence 里的 hash 也验证」，用显式的无缩进围栏扫描。`markdownBlockMasks` 按 CommonMark 处理 7 型（段落后的单独标签不开块，主题分隔/setext 下划线/缩进代码之后可以）。`size-scan.ts` 删除。
+- **验证（合入前分支，合入为快进）。** typecheck；全量 **3,667 过 / 5 跳过 / 0 失败**；win32 模拟 **2,950 / 712 / 0**；黄金 **9,346/9,346**；增长门禁对 `.dist-heading-base` 全 PASS（close-dry 17,600 项约 3.05 s，不变）；三份真实台账 `check --json`/`list --all --with-body --json` 新旧逐字节相同。黄金改写 48 例（32 例退役），96 个 posix/win32 差异逐例全文审计并分类写进提交说明；cases/inputs 逐字节不变。两次独立审阅：规格（2 阻断 5 重要，已全部改进规格）、代码（0 阻断 2 重要，已修；2 条接受的限制写在规格末尾）。推送后第一次 CI 的原生 Windows job 失败：新加的 full-view 回放测试在原生 Windows 上没有 harvest 记录，已按同文件其它回放测试的 `skipOnWin32(WIN32.golden)` 跳过；之后 CI run 50386485218 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。
+- **踩到的坑。** ⓪ 依赖 golden harvest 的测试在原生 Windows 上要 `skipOnWin32(WIN32.golden)`。① 写 `docs/spec.md` 表格时用脚本插行误截掉了后半部分，`git diff --stat` 发现后从 HEAD 补回——改大文件后先看 diff stat。② 消息里写 `issuemd <小写词>` 会被技能文档命令检查当成命令（`skill-consistency.test.ts`），所以写成 `still structure to issuemd.`。③ `golden.mjs audit` 的 `--out` 必须是新目录。
+
+#### 交给测试者的意见（第五轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#401 判据 2 的标题部分按 owner 批准改写为「不静默改读 + W292/W262 点名」，全部判据可复测。
+
 ## 交接正文旧稿（第五批，2026-12-19 第六轮，逐字移自 handoff.md）
 
 ### #401 正文部分与诊断行号（2026-12-19 第四轮，上一轮）
