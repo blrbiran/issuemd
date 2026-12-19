@@ -27,7 +27,7 @@ import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysic
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
-import { citedRowsField, criteriaCutNote, diagnosticsField, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
+import { citedRowsField, criteriaCutNote, diagnosticsField, diagnosticText, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
 import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS, LIST_BODY_FIELDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
@@ -202,11 +202,11 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
         }
         const group = rolled.length > 0 ? all.filter((diagnostic) => diagnostic[MISSING_ARCHIVE_ADVICE] === undefined) : all;
         const displayed = groupCode === "W202" ? group : group.slice(0, 3);
-        for (const { line, column, id, message, expected, actual } of displayed) {
+        for (const { line, column, id, message, next, expected, actual } of displayed) {
           const details = expected === undefined
             ? ""
             : ` (expected ${JSON.stringify(expected)}, found ${JSON.stringify(actual)})`;
-          lines.push(`  L${line}${column == null ? "" : `:${column}`}${id ? ` #${id}` : ""}: ${message}${details}`);
+          lines.push(`  L${line}${column == null ? "" : `:${column}`}${id ? ` #${id}` : ""}: ${diagnosticText({ message, next })}${details}`);
         }
         if (groupCode !== "W202" && group.length > 3) lines.push(`  … (${group.length - 3} more, use --json for all)`);
       }

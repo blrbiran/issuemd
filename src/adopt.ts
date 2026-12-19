@@ -25,7 +25,7 @@ import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHidd
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
-import { ledgerArgument, shellQuote } from "./cli-text.js";
+import { hintWord, ledgerArgument } from "./cli-text.js";
 import {
   DEFAULT_STATUSES, STATUS_END, commonWordClass, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
   type StatusClass, type StatusDeclaration, type StatusEntry,
@@ -71,7 +71,7 @@ export type Decision = {
   table?: string;
   body?: string;
   /** A guessed class (added-status): the way to the other class, rendered by mode (spec 2 §4). */
-  reclass?: { name: string; to: StatusClass; ids: string[] };
+  reclass?: { name: string; to: StatusClass };
 };
 
 type AdoptResult = {
@@ -400,31 +400,17 @@ function coinable(word: string): boolean {
 /** `--status-class NAME=open|closed` pairs in command-line order; names match words in any letter case (first-run spec §1, spec 3 §3). */
 export type StatusClasses = ReadonlyArray<readonly [string, StatusClass]>;
 
-/** A hint's argument, quoted only when a shell would split or expand it (CJK words stay readable). */
-const hintArgument = (text: string) => /[\s'"`$\\!*?&|;<>()[\]{}#~]/u.test(text) ? shellQuote(text) : text;
 
 /**
- * The way to the other class of a guessed word (first-run spec 2 §4): before
- * the write, --status-class; after it, the 状态口径 row and the verb that
- * moves the issues (close repairs its own misplaced row, reopen takes one id).
+ * The way to the other class of a guessed word (first-run spec 2 §4, spec 3
+ * §1): before the write, --status-class; after it, the 状态口径 row, then
+ * `check`, whose E112 for each misplaced row names the command that moves it.
  */
-export function reclassHint(file: string, { name, to, ids }: NonNullable<Decision["reclass"]>, dryRun: boolean): string {
+export function reclassHint(file: string, { name, to }: NonNullable<Decision["reclass"]>, dryRun: boolean): string {
   const meaning = to === "closed" ? "关闭" : "开放";
-  if (dryRun) return `；若它表示${meaning}，预览时加 --status-class ${hintArgument(`${name}=${to}`)}`;
-  const ledger = ledgerArgument(file);
-  // A multi-id row (`1, 2`) is addressed by its first id; a long list is left
-  // to `list --status`, so the hint stays one readable command.
-  const first = ids.map((id) => id.split(/[,，、\s]+/)[0]!);
-  const which = first.length <= RECLASS_IDS ? first : undefined;
-  const move = to === "closed"
-    ? `再预览 issuemd close ${ledger} ${which ? which.join(" ") : "ID…"} --status ${hintArgument(name)} --no-criteria --dry-run`
-    : `再逐条运行 issuemd reopen ${ledger} ID --status ${hintArgument(name)}`;
-  const listed = which ? `（${which.map((id) => `#${id}`).join("、")}）` : `（${first.length} 条，用 issuemd list ${ledger} --all --status ${hintArgument(name)} 列出）`;
-  return `；若它表示${meaning}：把「## 状态口径」里「${name}」的分类改成 ${to}，${move}${to === "open" || !which ? listed : ""}`;
+  if (dryRun) return `；若它表示${meaning}，预览时加 --status-class ${hintWord(`${name}=${to}`)}`;
+  return `；若它表示${meaning}：把「## 状态口径」里「${name}」的分类改成 ${to}，再运行 issuemd check ${ledgerArgument(file)}，每条 E112 给出移动它的命令`;
 }
-/** At most this many ids are spelled out in a reclass hint. */
-const RECLASS_IDS = 20;
-
 
 /** Add `value` to the list kept under `key`. */
 function append<K, V>(map: Map<K, V[]>, key: K, value: V): void {
@@ -555,7 +541,7 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
     if (!used.has(name)) changes.push(`「${name}」没有成为任何 issue 的状态，--status-class 未生效`);
   }
   const entries: StatusEntry[] = [];
-  for (const [name, ids] of used) {
+  for (const name of used.keys()) {
     const { kind, source } = coined.get(name)!;
     const kept = held.get(name) ?? [];
     const reason = source === "given" ? "按 --status-class"
@@ -570,7 +556,7 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
       line: 0,
       anchor: statusRowLine({ name, kind }),
       message: `状态「${name}」不在词表里：已加入「状态口径」，分类 ${kind}（${reason}）`,
-      ...(source === "common" || source === "tables" ? { reclass: { name, to: kind === "open" ? "closed" as const : "open" as const, ids } } : {}),
+      ...(source === "common" || source === "tables" ? { reclass: { name, to: kind === "open" ? "closed" as const : "open" as const } } : {}),
     });
   }
   return { statuses: withAddedStatuses(statuses, entries), issues };

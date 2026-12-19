@@ -6,13 +6,13 @@ import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, type IdSpan } from "./issue-id.js";
+import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveRecovery, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
-import { LEDGER } from "./cli-text.js";
+import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archivePruneFacts } from "./ledger.js";
@@ -32,6 +32,7 @@ import { archivedCriteriaPointers, criteriaItemsRecordFor, CRITERIA_MOVED_SUFFIX
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaReplacementPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
+import { bodyBlocksFor } from "./document-index.js";
 import { bodyView, plainBodyFences, scanFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
@@ -329,8 +330,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       // deleted criteria block leaves an open item that is not verifiable at
       // all (dogfood #62). Closed rows keep criteria in their table column and
       // are deliberately not judged here.
-      const occurrences = criteriaOccurrencesFromLabelBlocks(sourceBlocks, line - 1);
-      const criteria = criteriaTextFromOccurrences(occurrences);
+      const { occurrences, text: criteria } = bodyCriteria(sourceBlocks, line - 1);
       if (ids.open.has(span) && !criteria) {
         const bare = bareLabelHint(bodyLines, line - 1);
         const hint = bare
@@ -400,6 +400,41 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
 
 const foldWhitespace = (text: string) => text.trim().replace(/\s+/g, " ");
 
+/**
+ * How a row whose status belongs in the other table moves (first-run spec 3
+ * §1). A row of several ids is split first (split keeps the row's E112 on
+ * each piece). One id is reopened, or closed: with its merge target for the
+ * merge status, with --no-criteria when its body records no criteria (W261's
+ * predicate), else promoting the criteria its body records.
+ */
+function misplacedRowMove(ledger: Ledger, row: LedgerRow, id: string, to: TableKind): string {
+  const width = row.ids.reduce((sum, span) => sum + span.end - span.start + 1, 0);
+  if (width > 1) {
+    return width > SPLIT_ID_LIMIT
+      ? `the row holds ${width} ids, more than split takes (${SPLIT_ID_LIMIT}): split it by hand`
+      : `the row holds several ids: split it first with issuemd split ${LEDGER} ${id}`;
+  }
+  const status = hintWord(row.status);
+  if (to === "open") return `preview the move with issuemd reopen ${LEDGER} ${id} --status ${status} --dry-run`;
+  const criteria = row.status === ledger.statuses.defaults.merged ? ` --criteria ${hintWord(`${row.status} #N`)}`
+    : bodyRecordsCriteria(ledger, id) ? "" : " --no-criteria";
+  return `preview the move with issuemd close ${LEDGER} ${id} --status ${status}${criteria} --dry-run`;
+}
+
+/** The criteria an open issue's body records, as close promotes them: W261 reports their absence. */
+function bodyCriteria(blocks: ReturnType<typeof labelBlocksIn>, offset: number) {
+  const occurrences = criteriaOccurrencesFromLabelBlocks(blocks, offset);
+  return { occurrences, text: criteriaTextFromOccurrences(occurrences) };
+}
+
+function bodyRecordsCriteria(ledger: Ledger, id: string): boolean {
+  const [block] = bodyBlocksFor(ledger, id);
+  if (!block) return false;
+  const bodyLines = ledger.lines.slice(block.line - 1, block.end);
+  const fenced = fencesOf(bodyLines).fenced;
+  return !!bodyCriteria(labelBlocksIn(bodyLines, 2, bodyLines.length, fenced, visibilityOf(bodyLines, fenced)), block.line - 1).text;
+}
+
 function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
   const { rows, errors, warnings } = ledger;
   for (const kind of ["open", "closed"] as const) {
@@ -411,7 +446,7 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
         warnings.push({ ...info, code: "W221", message: `Undeclared priority: ${row.priority} (expected P0–P3 or empty)` });
       }
       if (!category) warnings.push({ ...info, code: "W220", message: `Undeclared status: ${row.status}` });
-      else if (category !== kind) errors.push({ ...info, code: "E112", message: `Status ${row.status} belongs in the ${category} table` });
+      else if (category !== kind) errors.push({ ...info, code: "E112", message: `Status ${row.status} belongs in the ${category} table`, next: misplacedRowMove(ledger, row, id, category) });
       const progress = kind === "open" ? matchProgressCue(row.summary) : undefined;
       if (progress) {
         warnings.push({

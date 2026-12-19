@@ -14,12 +14,15 @@ import { LEDGER } from "./cli-text.js";
 
 export function formatDiagnostics(diagnostics: Diagnostic[]): string {
   return diagnostics
-    .map(({ code, line, id, message }) => `  L${line}${id ? ` #${id}` : ""} ${code}: ${message}`)
+    .map((diagnostic) => `  L${diagnostic.line}${diagnostic.id ? ` #${diagnostic.id}` : ""} ${diagnostic.code}: ${diagnosticText(diagnostic)}`)
     .join("\n");
 }
 
+/** A diagnostic's message with its next step, the one way every text view prints it. */
+export const diagnosticText = ({ message, next }: Pick<Diagnostic, "message" | "next">): string => next ? `${message}; ${next}` : message;
+
 const readFields = [
-  "code", "line", "id", "column", "cue", "message", "expected", "actual", "lines", "candidates", "missingIds", "gapScope",
+  "code", "line", "id", "column", "cue", "message", "next", "expected", "actual", "lines", "candidates", "missingIds", "gapScope",
 ] as const satisfies readonly (keyof Diagnostic)[];
 const readDiagnosticKeys: ReadonlySet<string> = new Set(readFields);
 type ReadDiagnostic = Pick<Diagnostic, typeof readFields[number]>;

@@ -21,7 +21,7 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { snapshotOf } from "./ledger-document.js";
 import { absentLedger, existsEntry, freshLedger } from "./start-ledger.js";
 import { bindWriteSource, terminate, EditSource, Loaded } from "./edit-plan.js";
-import { formatDiagnostics } from "./cli-format.js";
+import { diagnosticText, formatDiagnostics } from "./cli-format.js";
 import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
@@ -460,7 +460,7 @@ function gateCandidateIn(
         const fix = diagnostic.code === "E106" && diagnostic.id
           ? `; align its title with 'issuemd rename ${LEDGER} ${diagnostic.id} \"…\"' or 'issuemd sync ${LEDGER} --titles'`
           : "; repair the existing error before closing (run 'issuemd check')";
-        return `  L${diagnostic.line}${diagnostic.id ? ` #${diagnostic.id}` : ""} ${diagnostic.code}: ${diagnostic.message}${fix}`;
+        return `  L${diagnostic.line}${diagnostic.id ? ` #${diagnostic.id}` : ""} ${diagnostic.code}: ${diagnosticText(diagnostic)}${fix}`;
       }).join("\n");
       return err(`issuemd close: refusing to make ${lost.length} existing error(s) disappear:\n${detail}\n`, 3);
     }

@@ -5,6 +5,9 @@ export const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}
  * A word that pastes back unchanged in sh, bash and zsh stays bare; anything
  * else is single-quoted. A leading `=` is quoted too: zsh expands `=cmd` to a path.
  */
+/** A word in a suggested command, quoted only when a shell would split or expand it (CJK words stay readable). */
+export const hintWord = (text: string) => /[\s'"`$\\!*?&|;<>()[\]{}#~]/u.test(text) ? shellQuote(text) : text;
+
 export const shellWord = (value: string) => /^[A-Za-z0-9_@%+:,./-][A-Za-z0-9_@%+=:,./-]*$/.test(value) ? value : shellQuote(value);
 
 /**

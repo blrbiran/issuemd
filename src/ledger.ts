@@ -74,6 +74,13 @@ export type Diagnostic = {
   cue?: string;
   message: string;
   id?: string;
+  /**
+   * The command that repairs it (E112: how a misplaced row moves). Printed
+   * after the message, carried as `next` in --json, and not part of the
+   * diagnostic's identity: the write gate compares messages, and the move
+   * may change with the issue's body (first-run spec 3 §1, review B1).
+   */
+  next?: string;
   /** W290: possible criteria outside the canonical block. */
   candidates?: { line: number; firstItemLine: number; reason: "prose" | "short-label" }[];
   /** W282: every gap in the sources actually inspected. */

@@ -474,12 +474,13 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
   const addedW212: Diagnostic[] = [];
   return {
     change: { candidate: lines },
-    // The ids this row covers are the only E102s split may multiply: they were
-    // already reported (once, for the first missing one) before the split.
+    // Split changes no status: the row's own errors may reappear on each of
+    // its ids — E102 (reported once, for the first missing body) and E112
+    // (a status in the other table's class, first-run spec 3 §1).
     gate: {
       receipt: `#${idText} split into ${rowIds.size} rows`,
       previewReceipt: `split #${idText} into ${rowIds.size} rows`,
-      tolerate: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && rowIds.has(diagnostic.id),
+      tolerate: (diagnostic) => (diagnostic.code === "E102" || diagnostic.code === "E112") && diagnostic.id != null && rowIds.has(diagnostic.id),
       observeCheck: (report) => void addedW212.push(...diagnosticsBeyond(report.warnings.filter(({ code }) => code === "W212"), priorW212)),
     },
     finish: (result: CliResult) => {
