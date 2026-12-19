@@ -27,7 +27,7 @@ import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
 import { shellQuote } from "./cli-text.js";
 import {
-  DEFAULT_STATUSES, STATUS_END, malformedStatusMessage, starterClass, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
+  DEFAULT_STATUSES, STATUS_END, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses,
   type StatusClass, type StatusDeclaration, type StatusEntry,
 } from "./statuses.js";
 
@@ -102,6 +102,8 @@ type Row = {
   statusNote?: string;
   /** Why the declared cell could not be used as a status (the row falls back to the default word). */
   fallback?: string;
+  /** The status cell is from a header-named 状态 column, the only place a new word is coined from (spec §1). */
+  namedStatus: boolean;
   /** Cells past the mapped columns (usually an unescaped `|`); joined into extras. */
   overflow: number;
   /** The H2 section the row was found in, used to infer its table. */
@@ -282,6 +284,7 @@ function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[]
         extras: extras.join("；"),
         overflow,
         section: block.section,
+        namedStatus: block.header && mapping === block.mapping && mapping.status != null,
       });
     });
   }
@@ -344,56 +347,65 @@ export type StatusClasses = ReadonlyMap<string, StatusClass>;
  * every later step reads.
  */
 function extendVocabulary<S extends StatusDeclaration>(groups: ReadonlyMap<string, Row[]>, statuses: S, classes: StatusClasses, decisions: Decision[]): S {
-  /** Each word to add, with the issues (id groups) that carry it. */
-  const added = new Map<string, Set<string>>();
-  for (const [idText, group] of groups) {
+  const fallBack = (row: Row, raw: string, why: string) => {
+    row.status = undefined;
+    row.statusNote ??= `原状态：${raw}`;
+    row.fallback = why;
+  };
+  // 1. Each row's cell as a word: known (in costume, any case, with a reason),
+  // a candidate for a new word, or a fallback.
+  const candidates = new Set<Row>();
+  for (const group of groups.values()) {
     for (const row of group) {
       const raw = row.status;
       if (raw == null || statuses.classOf.has(raw)) continue;
       const verdict = statusVerdict(raw, statuses);
-      const { word, keepRaw } = verdict ? { word: verdict.word, keepRaw: true } : statusCostume(raw, statuses);
-      if (!statuses.classOf.has(word) && !coinable(word)) {
-        row.status = undefined;
-        row.statusNote = `原状态：${raw}`;
-        row.fallback = "不能当作状态名";
+      let { word, keepRaw } = verdict ? { word: verdict.word, keepRaw: true } : statusCostume(raw, statuses);
+      const starter = statuses.classOf.has(word) ? undefined : starterWord(word);
+      if (starter) word = starter.name;
+      const known = statuses.classOf.has(word);
+      if (!known && !(row.namedStatus && coinable(word))) {
+        fallBack(row, raw, row.namedStatus ? "不能当作状态名" : "不在具名的「状态」列里（列是按位置猜的），不造新词");
         continue;
       }
       row.status = word;
       if (word !== raw) row.rawStatus = raw;
       if (keepRaw) row.statusNote = `原状态：${raw}`;
-      if (!statuses.classOf.has(word)) added.set(word, (added.get(word) ?? new Set()).add(idText));
+      if (!known) candidates.add(row);
     }
   }
-  const unknown = [...classes.keys()].filter((name) => !added.has(name));
-  if (unknown.length > 0) {
-    const words = [...added.keys()];
-    throw Object.assign(new Error(
-      `--status-class names ${unknown.map((name) => `「${name}」`).join("、")}, which this conversion does not add; ` +
-        (words.length > 0 ? `the words it adds: ${words.map((name) => `「${name}」`).join("、")}` : "it adds no status words"),
-    ), { code: "usage" });
+  // 2. Only the copy that decides an issue's status coins its word (the merge
+  // takes the index copy, else the first copy with a status).
+  const added = new Map<string, Set<string>>();
+  for (const [idText, group] of groups) {
+    const index = group.find((row) => !isClosedSection(row.section));
+    const winner = index?.status != null ? index : group.find((row) => row.status != null);
+    if (winner && candidates.has(winner)) added.set(winner.status!, (added.get(winner.status!) ?? new Set()).add(idText));
   }
+  for (const row of candidates) {
+    if (!added.has(row.status!)) fallBack(row, row.rawStatus ?? row.status!, "同一 issue 另一份表行的状态优先");
+  }
+  const unknown = [...classes.keys()].filter((name) => !added.has(name));
+  if (unknown.length > 0) throw unaddedClasses(unknown, [...added.keys()]);
+  // 3. Classes, and the issues a word coined as open must not reopen.
   const entries: StatusEntry[] = [];
   for (const [name, ids] of added) {
     const given = classes.get(name);
-    const starter = starterClass(name);
-    const filed = [...ids].map((id) => groups.get(id)!);
-    const closedCopy = (group: Row[]) => group.some((row) => isClosedSection(row.section));
-    const kind = given ?? starter ?? (filed.every(closedCopy) ? "closed" : "open");
-    // An issue filed in 已关闭 is never reopened by a word coined as open: it
-    // keeps the default closed word, with the cell kept as a note.
-    const held = kind === "open" ? [...ids].filter((id) => closedCopy(groups.get(id)!)) : [];
+    const starter = starterWord(name)?.kind;
+    const closedCopy = (id: string) => groups.get(id)!.some((row) => isClosedSection(row.section));
+    const kind = given ?? starter ?? ([...ids].every(closedCopy) ? "closed" : "open");
+    // An issue with a copy in 已关闭 is never reopened by a word coined as
+    // open: it keeps the closed copy's word or the default, with the cell as a note.
+    const held = kind === "open" ? [...ids].filter(closedCopy) : [];
     for (const id of held) {
       for (const row of groups.get(id)!) {
-        if (row.status !== name) continue;
-        row.statusNote ??= `原状态：${row.rawStatus ?? name}`;
-        row.status = undefined;
-        row.fallback = `在已关闭表里，而「${name}」按 open 加入了词表`;
+        if (row.status === name) fallBack(row, row.rawStatus ?? name, `所在 issue 在已关闭表里有一份，而「${name}」按 open 加入了词表`);
       }
     }
     const reason = given ? "按 --status-class"
       : starter ? "它是起始词表里的词"
       : kind === "closed" ? "用到它的 issue 都在已关闭表里"
-      : held.length > 0 ? `用到它的 issue 不全在已关闭表里；在已关闭表里的 ${held.map((id) => `#${id}`).join("、")} 保持关闭`
+      : held.length > 0 ? `用到它的 issue 不全在已关闭表里；在已关闭表里有一份的 ${held.map((id) => `#${id}`).join("、")} 保持关闭`
       : "用到它的 issue 都不在已关闭表里";
     const other = kind === "open" ? "closed" : "open";
     const hint = given || starter ? "" : `；若它表示${other === "closed" ? "关闭" : "开放"}，预览时加 --status-class ${hintArgument(`${name}=${other}`)}`;
@@ -406,6 +418,14 @@ function extendVocabulary<S extends StatusDeclaration>(groups: ReadonlyMap<strin
     });
   }
   return withAddedStatuses(statuses, entries);
+}
+
+/** `--status-class` named a word this conversion does not add: a usage error (exit 2), so a typo never passes. */
+function unaddedClasses(unknown: readonly string[], words: readonly string[]): Error {
+  return Object.assign(new Error(
+    `--status-class names ${unknown.map((name) => `「${name}」`).join("、")}, which this conversion does not add; ` +
+      (words.length > 0 ? `the words it adds: ${words.map((name) => `「${name}」`).join("、")}` : "it adds no status words"),
+  ), { code: "usage" });
 }
 
 type Body = { idText: string; id: number; title: string; line: number; end: number };
@@ -602,6 +622,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   // W220 (a status outside the vocabulary) is the one warning adopt itself
   // reports on, so such a ledger still goes through the conversion.
   if (precheck.errors.length === 0 && !precheck.warnings.some(({ code }) => code === "W220")) {
+    if (options.statusClasses?.size) throw unaddedClasses([...options.statusClasses.keys()], []);
     // A W225 table is not converted, but it is still there: saying only
     // "nothing to convert" hid the retained table from the reader (#56/#57).
     const cited = precheck.warnings.filter(({ code }) => code === "W225").length;
@@ -788,7 +809,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         kind: "unknown-status",
         id: idText,
         line: group[0]!.line,
-        message: `状态格「${fallback.statusNote!.slice("原状态：".length)}」${fallback.fallback}；按 ${closedIssue ? statuses.defaults.unclassified : statuses.defaults.open} 处理，` +
+        message: `状态格「${fallback.statusNote!.slice("原状态：".length)}」${fallback.fallback}；按 ${status ?? (closedIssue ? statuses.defaults.unclassified : statuses.defaults.open)} 处理，` +
           `原格以「原状态：」写进${closedIssue ? "判据" : "正文的 **原表格列**"}，需人工确认`,
       });
     } else if (decorated) {

@@ -37,3 +37,9 @@ test("a Markdown file that is not a ledger points at adopt, in text and JSON", a
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(json.errors[0].message).toContain(`issuemd adopt ${path} --dry-run`);
 });
+
+test("the empty-file hint is in JSON too", async () => {
+  const path = file("");
+  const json = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(json.errors[0].message).toBe(`the file is empty; issuemd new ${path} --title "…" lays out a new ledger in it`);
+});

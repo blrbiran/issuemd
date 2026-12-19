@@ -269,3 +269,26 @@ Independent review of the draft (1 blocking, 5 important, 8 minor):
   a missing entry through its real parent, symlinked parent tested; M7 profile
   mismatch noted; M8 manifest operation digest is computed from the same
   effective (template) content in preview and apply.
+
+## Code review follow-ups
+
+Independent review of the implementation (0 blocking, 3 important, 7 minor):
+
+- I1 `new` could lay a ledger out at an archive or lock name → refused with
+  the same `reservedCompanionName` rule adopt's `--report` uses.
+- I2 `new --create` warned that the archive next to the not-yet-created
+  ledger could not be read → no warning when the ledger itself is missing.
+- I3 header-less 4/5-column tables coined words from a positional guess →
+  only a header-named 状态 column coins; guessed columns fall back.
+- M1 the held-issue decision named the wrong result → it names the status the
+  issue ends with. M2 a word only on a losing copy was added → only the copy
+  that decides an issue's status coins; a losing copy's word is a note.
+  M3 starter words match in any case and take the starter's spelling.
+  M4 `--status-class` on an already canonical ledger is refused.
+  M5 one `directoryShaped`, `existsEntry` uses `currentFile`, and
+  `writeAtomically` has one replace path for an existing or an absent file
+  (`readSource` / `claimAbsent`). M6 a failed claim removal never hides the
+  write's own result.
+- M7 accepted: an archive companion that appears between planning and the
+  commit of `new --create` is not re-checked under the lock (the window is the
+  length of one write; the next `check` reports the pair).

@@ -197,3 +197,43 @@ test("a file without issue rows is pointed at new --create (review M4)", async (
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("--create");
 });
+
+test("a header-less table's guessed status column never coins a word (code review I3)", async () => {
+  const path = file("# T\n\n## 索引\n\n| 1 | 张三 | P1 | 甲 |\n| 2 | 李四 | P2 | 乙 |\n");
+  const result = await run(["adopt", path]);
+  expect(result.code).toBe(0);
+  const out = text(path);
+  expect(out).not.toContain("| 张三 | open |");
+  expect(result.stdout).not.toContain("added-status");
+  expect(out).toContain("原状态：张三");
+});
+
+test("the copy that decides the status coins; a losing copy's word is a note (code review M1, M2)", async () => {
+  const path = file("# T\n\n## 索引\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | 开发中 | 甲 |\n| 2 | 开发中 | 乙 |\n| 3 | 未决 | 丙 |\n\n" +
+    "## 已关闭\n\n| # | 状态 | 摘要 | 判据 |\n|---|---|---|---|\n| 2 | 已修 | 乙 | 测过 |\n| 3 | 搁置 | 丙 | x |\n\n## 正文\n\n### Issue 1: 甲\n\n**现象**：a\n\n### Issue 3: 丙\n\n**现象**：c\n");
+  const result = await run(["adopt", path]);
+  expect(result.code).toBe(0);
+  const out = text(path);
+  // #2 has a closed copy: it stays closed with that copy's word, and the report says so.
+  expect(out).toMatch(/\| 2 \| 已修 \|[^\n]*原状态：开发中/);
+  expect(result.stdout).toMatch(/#2 状态格「开发中」所在 issue 在已关闭表里有一份[^\n]*按 已修 处理/);
+  // 搁置 decides nothing (#3 takes the index copy's 未决): it is not added.
+  expect(out).not.toContain("| 搁置 |");
+  expect(out).toContain("原状态：搁置");
+  expect(out).toContain("| 开发中 | open |");
+});
+
+test("a starter word in another case takes the starter's spelling and class (code review M3)", async () => {
+  const path = file("# T\n\n## 待处理\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | fixed | 一 |\n");
+  expect((await run(["adopt", path])).code).toBe(0);
+  const out = text(path);
+  expect(out).toContain("| Fixed | closed |");
+  expect(out).toMatch(/## 已关闭[\s\S]*\| 1 \| Fixed \|/);
+});
+
+test("--status-class on a ledger that is already canonical is refused (code review M4)", async () => {
+  const path = file(readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8"));
+  const result = await run(["adopt", path, "--dry-run", "--status-class", "x=open"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("adds no status words");
+});

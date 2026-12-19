@@ -44,11 +44,15 @@ const ENGLISH_STATUSES = vocabulary([
 ], english);
 const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));
 
-/** The class a starter vocabulary (either one) gives this word, if any: adopt reads `Fixed` in a Chinese ledger as closed. */
-export function starterClass(name: string): StatusClass | undefined {
+/**
+ * A starter vocabulary's word (either profile, any letter case) with its own
+ * spelling and class: adopt reads `fixed` in a Chinese ledger as `Fixed`, closed.
+ */
+export function starterWord(name: string): StatusEntry | undefined {
+  const folded = name.toLowerCase();
   for (const profile of profiles.values()) {
-    const kind = profile.classOf.get(name);
-    if (kind) return kind;
+    const entry = profile.entries.find((candidate) => candidate.name.toLowerCase() === folded);
+    if (entry) return entry;
   }
   return undefined;
 }

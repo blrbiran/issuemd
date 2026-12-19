@@ -80,7 +80,8 @@ export function joinDocument(lines: string[], doc: Document): string {
   return (doc.bom ? "﻿" : "") + (doc.eol === "\r\n" ? body.replaceAll("\n", "\r\n") : body);
 }
 
-function currentFile(path: string): Stats | undefined {
+/** The entry at `path` without following a link, or undefined when nothing is there. */
+export function currentFile(path: string): Stats | undefined {
   try {
     return lstatSync(path);
   } catch (error) {
@@ -109,23 +110,16 @@ export function writeAtomically(
   /** Last dependency check, after source CAS and lock ownership but before rename. */
   finalDependencies?: () => boolean,
 ): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
-  if (expected === ABSENT_STAT) return createAtomically(path, content, stillOwned, verifyDependencies, finalDependencies);
-  // The bytes, not the stat fields, decide: on real Windows the stat fields
-  // can match a different file of the same size and mtime (CI run
-  // 48796360314). stat stays as a cheap pre-filter; the digest is read once,
-  // right before the rename, where it is safety-relevant (the frames and
-  // target branches also hold the lock and have compared the bytes under it).
-  const before = currentFile(path);
-  if (before && !before.isFile()) throw new Error("expected a regular file (symbolic links are unsupported)");
-  if (!before || !sameSnapshot(expected, before)) return { ok: false, stale: true };
+  const source = expected === ABSENT_STAT ? claimAbsent(path) : readSource(path, expected);
+  if ("stale" in source) return source;
 
   const temp = join(dirname(path), `.issuemd-${randomUUID()}.tmp`);
-  const fd = openSync(temp, "wx", 0o600);
   let renamed = false;
   try {
+    const fd = openSync(temp, "wx", 0o600);
     try {
       writeFileSync(fd, content, "utf8");
-      fchmodSync(fd, before.mode & 0o7777);
+      fchmodSync(fd, source.mode & 0o7777);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -138,8 +132,7 @@ export function writeAtomically(
         testStage("ledger-only-before-replace");
         if (!verifyDependencies()) return { ok: false as const, lockLost: true as const };
       }
-      const now = currentFile(path);
-      if (!now?.isFile() || !sameSnapshot(expected, now) || currentSha(path) !== expected.sha256) return { ok: false as const, stale: true as const };
+      if (!source.unchanged()) return { ok: false as const, stale: true as const };
       if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
       if (finalDependencies && !finalDependencies()) return { ok: false as const, lockLost: true as const };
       return undefined;
@@ -148,25 +141,46 @@ export function writeAtomically(
     renamed = true;
     return { ok: true };
   } finally {
-    if (!renamed) unlinkSync(temp);
+    if (!renamed) {
+      try { unlinkSync(temp); } catch { /* The temp file was never created. */ }
+      source.release();
+    }
   }
 }
 
+type WriteSource = { mode: number; unchanged: () => boolean; release: () => void } | { ok: false; stale: true };
+
 /**
- * Create a ledger that did not exist (`new --create`): claim the name
- * exclusively (`wx`, so a file someone else created in the meantime is never
- * replaced; the mode comes from the umask), then atomically replace the empty
- * claim with the content. A replace that does not happen removes the claim,
- * which this writer made under its lock moments before. A crash in between
- * leaves an empty file, which `new` treats as a ledger to lay out.
+ * The file a write replaces, as read: its mode, and whether it is still those
+ * bytes. The bytes, not the stat fields, decide: on real Windows the stat
+ * fields can match a different file of the same size and mtime (CI run
+ * 48796360314). stat stays as a cheap pre-filter; the digest is read once,
+ * right before the rename, where it is safety-relevant (the frames and target
+ * branches also hold the lock and have compared the bytes under it).
  */
-function createAtomically(
-  path: string,
-  content: string,
-  stillOwned?: () => boolean,
-  verifyDependencies?: () => boolean,
-  finalDependencies?: () => boolean,
-): { ok: true } | { ok: false; stale: true } | { ok: false; lockLost: true } {
+function readSource(path: string, expected: SnapshotIdentity): WriteSource {
+  const before = currentFile(path);
+  if (before && !before.isFile()) throw new Error("expected a regular file (symbolic links are unsupported)");
+  if (!before || !sameSnapshot(expected, before)) return { ok: false, stale: true };
+  return {
+    mode: before.mode,
+    unchanged: () => {
+      const now = currentFile(path);
+      return !!now?.isFile() && sameSnapshot(expected, now) && currentSha(path) === expected.sha256;
+    },
+    release: () => {},
+  };
+}
+
+/**
+ * A ledger that did not exist (`new --create`, first-run spec §3): claim the
+ * name exclusively (`wx`, so a file someone else created in the meantime is
+ * never replaced; the mode comes from the umask), and replace the empty claim.
+ * A replace that does not happen removes the claim, which this writer made
+ * under its lock moments before; a removal that fails leaves an empty file,
+ * which `new` lays out next time, as after a crash.
+ */
+function claimAbsent(path: string): WriteSource {
   let claim: number;
   try {
     claim = openSync(path, "wx", 0o666);
@@ -180,36 +194,17 @@ function createAtomically(
   } finally {
     closeSync(claim);
   }
-  const temp = join(dirname(path), `.issuemd-${randomUUID()}.tmp`);
-  let renamed = false;
-  try {
-    const fd = openSync(temp, "wx", 0o600);
-    try {
-      writeFileSync(fd, content, "utf8");
-      fchmodSync(fd, claimed.mode & 0o7777);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-    const refused = replaceFile(temp, path, () => {
-      if (verifyDependencies && !verifyDependencies()) return { ok: false as const, lockLost: true as const };
-      // Still the empty file this writer claimed.
-      const now = currentFile(path);
-      if (!now?.isFile() || now.ino !== claimed.ino || now.dev !== claimed.dev || now.size !== 0) return { ok: false as const, stale: true as const };
-      if (stillOwned && !stillOwned()) return { ok: false as const, lockLost: true as const };
-      if (finalDependencies && !finalDependencies()) return { ok: false as const, lockLost: true as const };
-      return undefined;
-    });
-    if (refused) return refused;
-    renamed = true;
-    return { ok: true };
-  } finally {
-    if (!renamed) {
-      try { unlinkSync(temp); } catch { /* never written */ }
-      const now = currentFile(path);
-      if (now?.isFile() && now.ino === claimed.ino && now.dev === claimed.dev && now.size === 0) unlinkSync(path);
-    }
-  }
+  const unchanged = () => {
+    const now = currentFile(path);
+    return !!now?.isFile() && now.ino === claimed.ino && now.dev === claimed.dev && now.size === 0;
+  };
+  return {
+    mode: claimed.mode,
+    unchanged,
+    release: () => {
+      try { if (unchanged()) unlinkSync(path); } catch { /* An empty file is a valid start. */ }
+    },
+  };
 }
 
 // ---- byte-level writes (round 36: the archive file) --------------------

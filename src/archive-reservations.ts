@@ -1,3 +1,4 @@
+import { currentFile } from "./io.js";
 import { readArchiveFor, withArchiveManifest, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js";
@@ -21,6 +22,8 @@ export function archiveForReservations(file: string, ledger?: ReturnType<typeof 
     read = readArchiveFor(file);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    // A ledger `new --create` has not created yet has no archive (start-ledger refused a present one).
+    if (code === "ENOENT" && currentFile(file) === undefined) return { warning: "" };
     return { warning: `warning: the archive file next to '${file}' could not be read${code ? ` (${code})` : ""}; ids cited only inside it are not reserved\n` };
   }
   // A missing archive is normal, unless the ledger points into one (`new`

@@ -131,3 +131,40 @@ test.skipIf(skipOnWin32(WIN32.manifest))("new --from-manifest lays out an empty 
   expect(text(path)).toContain("### Issue 2: 乙");
   expect((await run(["check", path])).code).toBe(0);
 });
+
+test("new never lays a ledger out at an archive or lock name (code review I1)", async () => {
+  writeFileSync(fresh("x.md"), template);
+  for (const name of ["x.archive.md", ".x.md.issuemd-lock"]) {
+    const result = await run(["new", join(dir, name), "--title", "b", "--create"]);
+    expect(result.code).toBe(2);
+    expect(existsSync(join(dir, name))).toBe(false);
+  }
+  writeFileSync(fresh("y.archive.md"), "");
+  expect((await run(["new", join(dir, "y.archive.md"), "--title", "b"])).code).toBe(2);
+});
+
+test("--create prints no archive warning for the ledger it is about to create (code review I2)", async () => {
+  const path = fresh();
+  const preview = await run(["new", path, "--title", "x", "--create", "--dry-run"]);
+  const applied = await run(["new", path, "--title", "x", "--create"]);
+  expect(preview.stderr + applied.stderr).not.toContain("warning: the archive");
+});
+
+test("a file created between the --create preview and its apply is never overwritten (E130)", async () => {
+  const path = fresh();
+  const preview = await run(["new", path, "--title", "x", "--create", "--dry-run"]);
+  writeFileSync(path, "someone else's bytes\n");
+  const applied = await run(["new", path, "--title", "x", "--create", "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
+  expect(applied.code).toBe(4);
+  expect(text(path)).toBe("someone else's bytes\n");
+});
+
+test("an empty file with a BOM or CRLF keeps it", async () => {
+  const path = fresh();
+  writeFileSync(path, "\uFEFF\r\n");
+  expect((await run(["new", path, "--title", "x"])).code).toBe(0);
+  const raw = readFileSync(path, "utf8");
+  expect(raw.startsWith("\uFEFF# ")).toBe(true);
+  expect(raw).toContain("\r\n## 索引\r\n");
+  expect((await run(["check", path])).code).toBe(0);
+});

@@ -5,14 +5,14 @@
  * notes. The commit itself is the ordinary locked write (`writeAtomically`
  * creates an absent file).
  */
-import { lstatSync, statSync, type Stats } from "node:fs";
+import { statSync, type Stats } from "node:fs";
 import { dirname } from "node:path";
-import { archiveCompanionPresent } from "./archive-file.js";
+import { archiveCompanionPresent, reservedCompanionName } from "./archive-file.js";
 import { inputsRefusal, replayCommand, type RunContext } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
 import { isLocalReview, retryPreview } from "./cli-token.js";
 import type { Loaded } from "./edit-plan.js";
-import { ABSENT_STAT, joinDocument, type Document } from "./io.js";
+import { ABSENT_STAT, currentFile, joinDocument, type Document } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
 import { packagedTemplate } from "./package-root.js";
 
@@ -23,6 +23,9 @@ import { packagedTemplate } from "./package-root.js";
  * likely truncated) or the template cannot be read.
  */
 export function freshLedger(context: RunContext, file: string, path: string, doc: Document): { doc: Document; lines: string[] } | CliResult {
+  // An archive file or a lock name belongs to another ledger: never lay a ledger out there.
+  const reserved = reservedCompanionName(path);
+  if (reserved) return err(`issuemd: refusing to lay out a new ledger in '${file}': ${reserved}\n`, 2);
   const archive = archiveCompanionPresent(path);
   if (archive) {
     return err(`issuemd: refusing to lay out a new ledger in '${file}': the ledger is ${doc.stat === ABSENT_STAT ? "missing" : "empty"} but its archive '${archive}' exists; ` +
@@ -36,15 +39,10 @@ export function freshLedger(context: RunContext, file: string, path: string, doc
 }
 
 /** Whether anything (a file, a link, a directory) is at `path`. */
-export function existsEntry(path: string): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-}
+export const existsEntry = (path: string): boolean => currentFile(path) !== undefined;
+
+/** A path that names a directory (`dir/`, or `dir\` on Windows): never a ledger file to create. */
+export const directoryShaped = (file: string): boolean => file.endsWith("/") || (process.platform === "win32" && file.endsWith("\\"));
 
 /**
  * `new --create` on a missing file: a virtual empty source, planned like an
@@ -52,7 +50,7 @@ export function existsEntry(path: string): boolean {
  * commit creates the file (`writeAtomically` with an absent source).
  */
 export function absentLedger(context: RunContext, file: string, expected: string | undefined, beforeToken?: (content: string) => void): Loaded | CliResult {
-  if (/[\\/]$/.test(file)) return err(`issuemd: cannot create '${file}': the path names a directory; --create makes a ledger file\n`, 2);
+  if (directoryShaped(file)) return err(`issuemd: cannot create '${file}': the path names a directory; --create makes a ledger file\n`, 2);
   const directory = dirname(file);
   let parent: Stats;
   try {
@@ -81,7 +79,7 @@ export function startedLedger(context: RunContext, result: CliResult): CliResult
     return { ...result, stderr: `${result.stderr}note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title\n` };
   }
   // A directory-shaped path (`dir/`) is never offered as a file to create.
-  if (result.code === 0 || !context.ledgerMissing || context.startsLedger?.create || directoryShaped(context.file)) return result;
+  if (result.code === 0 || !context.ledgerMissing || context.startsLedger?.create || context.file == null || directoryShaped(context.file)) return result;
   const nextCommand = replayCommand(context.argv, new Set(), "--create");
   return {
     ...result,
@@ -90,4 +88,3 @@ export function startedLedger(context: RunContext, result: CliResult): CliResult
   };
 }
 
-const directoryShaped = (file: string | undefined) => file == null || file.endsWith("/") || (process.platform === "win32" && file.endsWith("\\"));
