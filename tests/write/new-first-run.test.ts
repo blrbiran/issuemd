@@ -24,7 +24,7 @@ test("an empty file is laid out from the template with the new issue", async () 
     expect(preview.code).toBe(0);
     expect(preview.stdout).toContain("+## 索引");
     expect(preview.stdout).toContain("+### Issue 1: 第一条");
-    expect(preview.stderr).toContain("laid out a new ledger (the Chinese starter, from the Chinese title or criteria)");
+    expect(preview.stderr).toContain("laid out a new ledger (the Chinese starter, from the Chinese title, status or criteria)");
     expect(text(path)).toBe(initial);
     const applied = await run(["new", path, "--title", "第一条"]);
     expect(applied.code).toBe(0);

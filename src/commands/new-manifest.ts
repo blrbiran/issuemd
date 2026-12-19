@@ -4,6 +4,7 @@ import { retryPreview } from "../cli-token.js";
 import { err } from "../cli-result.js";
 import { ManifestError, parsePlanToken } from "../body-manifest.js";
 import { captureNewManifest, type NewManifest } from "../new-manifest.js";
+import { inputLanguage } from "../start-ledger.js";
 import { dryRunOrIfPlan, executeWrite } from "../write/executor.js";
 import { newManifestStale, planNewManifest } from "../write/planners/new-manifest.js";
 
@@ -21,7 +22,12 @@ export function cmdNewManifest(context: RunContext, file: string, values: Values
     planToken: { gatesApply: true, ...(token !== undefined ? { given: token } : {}) },
     ...(token !== undefined ? { stalePlanning: newManifestStale } : {}),
   }, planNewManifest, { thunk() {
-    try { return { manifest: captureNewManifest(input) }; }
+    try {
+      const manifest = captureNewManifest(input);
+      // Round 11 §7 (D4): the items decide the starter's language, before the ledger is opened.
+      if (context.startsLedger) context.startsLedger.lang = inputLanguage(manifest.items);
+      return { manifest };
+    }
     catch (error) {
       const message = `${verb}: ${(error as Error).message}; nothing written\n`;
       return token !== undefined || error instanceof ManifestError && error.code === 4 ? retryPreview(context, message, "inputs-changed") : err(message, 2);

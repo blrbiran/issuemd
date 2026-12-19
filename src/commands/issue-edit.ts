@@ -78,8 +78,9 @@ export function cmdNew(context: RunContext, rest: string[], v: Values): CliResul
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.new.usage}\n`, 2);
   }
-  // `new` starts a ledger in an empty or missing file (--create: a missing one; first-run spec §3); Chinese input, a Chinese one.
-  context.startsLedger = { create: v.create === true, lang: inputLanguage(v.title, v.criteria, v.status) };
+  // `new` starts a ledger in an empty or missing file (--create: a missing one; first-run spec §3);
+  // its language is set once the input is read (round 11 §7).
+  context.startsLedger = { create: v.create === true };
   return startedLedger(context, cmdNewOne(context, file, v));
 }
 
@@ -102,6 +103,7 @@ function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   if (inputRefusal) return inputRefusal;
   const criteria = v.criteria != null || v["criteria-file"] != null ? criteriaInput(context, v, "new") : undefined;
   if (criteria && "code" in criteria) return criteria;
+  context.startsLedger!.lang = inputLanguage([{ title, status: v.status, criteria: criteria?.lines }]);
   return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNew, {
     title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody, criteria: criteria?.lines });
 }

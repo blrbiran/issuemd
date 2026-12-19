@@ -19,8 +19,25 @@ import { STATUS_END, starterStatuses, statusBlockLines } from "./statuses.js";
 import { hasCjk, tableColumns, VOCABULARIES, type Lang } from "./vocabulary.js";
 
 
-/** The starter's language for `new` on an empty file: Chinese input starts a Chinese ledger, anything else English (round 10). */
-export const inputLanguage = (...texts: readonly (string | undefined)[]): Lang => (texts.some((text) => text !== undefined && hasCjk(text)) ? "zh" : "en");
+/** What a new issue puts into the tables: the starter's language is read from these. */
+export type StarterInput = { readonly title?: string; readonly status?: string; readonly criteria?: string | readonly string[] };
+
+/**
+ * The starter's language for `new` on an empty or missing file (round 11 §7,
+ * #428, D4), from every issue's table text once it is read: a status that is
+ * a starter word decides (review I7: `--status 未决` with an English title is
+ * a Chinese ledger); otherwise a title, status or criteria with a Han
+ * character starts a Chinese ledger, anything else English. Bodies are prose
+ * and do not count.
+ */
+export function inputLanguage(items: readonly StarterInput[]): Lang {
+  for (const { status } of items) {
+    const lang = status === undefined ? undefined : (["zh", "en"] as const).find((candidate) => starterStatuses(candidate).names.includes(status));
+    if (lang) return lang;
+  }
+  const texts = items.flatMap(({ title, status, criteria }) => [title, status, ...(typeof criteria === "string" ? [criteria] : criteria ?? [])]);
+  return texts.some((text) => text !== undefined && hasCjk(text)) ? "zh" : "en";
+}
 
 /**
  * The starter ledger of a language, from the vocabulary — the only copy of
@@ -121,8 +138,8 @@ export function absentLedger(context: RunContext, file: string, expected: string
  */
 /** What `new` says after laying a starter out, and how to get the other language. */
 const starterNote = (lang: Lang) => lang === "en"
-  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES.en.templateProject}' title (a Chinese title or criteria starts a Chinese ledger)\n`
-  : `note: laid out a new ledger (the Chinese starter, from the Chinese title or criteria); rename its '${VOCABULARIES.zh.templateProject}' title\n`;
+  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES.en.templateProject}' title (a Chinese title, status or criteria starts a Chinese ledger)\n`
+  : `note: laid out a new ledger (the Chinese starter, from the Chinese title, status or criteria); rename its '${VOCABULARIES.zh.templateProject}' title\n`;
 
 export function startedLedger(context: RunContext, result: CliResult): CliResult {
   if (result.code !== 0 || !context.freshLedger) return result;
