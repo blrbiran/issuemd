@@ -37,11 +37,14 @@ type Words = {
   /** `narrow --note`'s review label stem and `body --append`'s retest stem. */
   readonly review: string;
   readonly retest: string;
-  /** Wrap a date as a label qualifier: `复核记录（D）` / `Review (D)`. */
-  readonly dated: (stem: string, date: string) => string;
+  /** A parenthesised qualifier: `（` + text + `）` (zh) or ` (` + text + `)` (en). */
+  readonly open: string;
+  readonly close: string;
   /** The archive pointer label stem: `外移记录` / `Archived`. */
   readonly pointer: string;
   readonly closeNote: string;
+  /** The close-note pointer block's label sentence after the pointer label. */
+  readonly closeNotesMoved: (count: number, id: string) => string;
   readonly criteriaRecord: string;
   /** Kept-body H3 suffix after the summary. */
   readonly keptBodySuffix: string;
@@ -57,15 +60,24 @@ type Words = {
   readonly evidenceLink: string;
   readonly unsortedAppendix: string;
   readonly retiredLayoutTitle: string;
-  readonly archiveTitle: (ledgerName: string) => string;
-  readonly managed: string;
+  /** The archive file's title line suffix after the ledger name (`归档` / `archive`). */
+  readonly archiveTitleWord: string;
+  /** Frame heading lines (the marker under them is the frame's identity). */
+  readonly frameHeadings: {
+    readonly body: (key: string) => string;
+    readonly criteria: (key: string) => string;
+    readonly closeNote: (key: string) => string;
+    readonly record: (key: string) => string;
+    readonly section: (title: string) => string;
+    readonly evidence: (key: string, label: string, blocks: number) => string;
+    /** Reads a section frame's title back from its heading. */
+    readonly sectionTitle: RegExp;
+  };
   readonly h1Placeholder: string;
   readonly templateProject: string;
   readonly preamble: readonly string[];
   readonly guideRows: readonly string[];
 };
-
-const zhDated = (stem: string, date: string) => `${stem}（${date}）`;
 
 const ZH: Words = {
   lang: "zh",
@@ -79,9 +91,11 @@ const ZH: Words = {
   criteriaAtClose: "关闭时判据",
   review: "复核记录",
   retest: "复测记录",
-  dated: zhDated,
+  open: "（",
+  close: "）",
   pointer: "外移记录",
   closeNote: "关闭复核记录",
+  closeNotesMoved: (count, id) => `${count} 条关闭复核记录已外移到归档文件（逐字保留；issuemd show FILE ${id} 可读）`,
   criteriaRecord: "关闭判据记录",
   keptBodySuffix: "（已关闭，正文保留）",
   movedSuffix: "（全文已外移）",
@@ -94,8 +108,16 @@ const ZH: Words = {
   evidenceLink: "移动证据",
   unsortedAppendix: "未归类附录",
   retiredLayoutTitle: "退休小节布局 v1",
-  archiveTitle: (name) => `# ${name} 归档`,
-  managed: "issuemd 外置，勿手改",
+  archiveTitleWord: "归档",
+  frameHeadings: {
+    body: (key) => `### #${key} 关闭正文（issuemd 外置，勿手改）`,
+    criteria: (key) => `### #${key} 外移的判据（issuemd 外置，勿手改）`,
+    closeNote: (key) => `### #${key} 外移的关闭复核记录（issuemd 外置，勿手改）`,
+    record: (key) => `### #${key} 关闭记录（issuemd 外置，勿手改）`,
+    section: (title) => `### 外移的小节「${title}」（issuemd 外置，勿手改）`,
+    evidence: (key, label, blocks) => `### #${key} 外移的旧轮次：${label}（${blocks} 块；issuemd 外置，勿手改）`,
+    sectionTitle: /^### 外移的小节「(.*)」（issuemd 外置，勿手改）$/,
+  },
   h1Placeholder: "# <项目名> Issue 台账",
   templateProject: "<项目名>",
   preamble: [
@@ -127,6 +149,33 @@ const EN: Words = {
 };
 
 export type Vocabulary = Words;
+
+/** `stem（qualifier）` / `stem (qualifier)`. */
+export const qualified = (vocabulary: Vocabulary, stem: string, qualifier: string) => `${stem}${vocabulary.open}${qualifier}${vocabulary.close}`;
+/** The regex source of `qualified` with `inner` (a regex source) as the qualifier. */
+export const qualifiedPattern = (vocabulary: Vocabulary, stem: string, inner: string) =>
+  `${escapeRegExp(stem)}${escapeRegExp(vocabulary.open)}${inner}${escapeRegExp(vocabulary.close)}`;
+
+/**
+ * One reader over every vocabulary's spelling of a generated token: `build`
+ * gives the pattern for one vocabulary; identical patterns are tried once.
+ */
+export function anySpelling(build: (vocabulary: Vocabulary) => RegExp): { exec(text: string): RegExpExecArray | null; test(text: string): boolean } {
+  const patterns = [...new Map(Object.values(VOCABULARIES).map((vocabulary) => {
+    const pattern = build(vocabulary);
+    return [pattern.source + "/" + pattern.flags, pattern] as const;
+  })).values()];
+  return {
+    exec(text) {
+      for (const pattern of patterns) {
+        const match = pattern.exec(text);
+        if (match) return match;
+      }
+      return null;
+    },
+    test(text) { return patterns.some((pattern) => pattern.test(text)); },
+  };
+}
 export const VOCABULARIES: Readonly<Record<Lang, Vocabulary>> = { zh: ZH, en: EN };
 export const ZH_VOCABULARY: Vocabulary = ZH;
 export const EN_VOCABULARY: Vocabulary = EN;
@@ -183,6 +232,15 @@ export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g
 export function bothSpellings(pick: (vocabulary: Vocabulary) => string): string {
   return [...new Set([pick(ZH), pick(EN)])].map(escapeRegExp).join("|");
 }
+
+/** Every spelling of one token, for exact-match readers. */
+export function spellingsOf(pick: (vocabulary: Vocabulary) => string): ReadonlySet<string> {
+  return new Set(Object.values(VOCABULARIES).map(pick));
+}
+
+const criteriaAtClose = spellingsOf((v) => v.criteriaAtClose);
+/** Reopen's `**关闭时判据**` / `**Criteria at close**` history label. */
+export const isCriteriaAtCloseLabel = (label: string) => criteriaAtClose.has(label);
 
 // ---- body labels (formerly body-vocabulary.ts) -----------------------------
 

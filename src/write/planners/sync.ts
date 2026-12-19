@@ -9,6 +9,7 @@
  *   archive file as lost, and collapse blank runs in 附录. Each previews with `--dry-run` and applies with
  *   `--if-unchanged` once there is something to write (checked after the open, in the old order).
  */
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
@@ -47,13 +48,13 @@ export const planSyncGuide: Planner<NoInput> = (snap) => {
   const guideStart = "<!-- issuemd:guide:begin -->";
   const guideEnd = "<!-- issuemd:guide:end -->";
   const guide = ledger.sections.find(({ role }) => role === "guide");
-  if (!guide) return err("issuemd sync --guide: the 怎么用 section is missing\n", 3);
+  if (!guide) return err(`issuemd sync --guide: the ${ledgerVocabulary(ledger.lines).sections.guide} section is missing\n`, 3);
   const pair = markerPair(loaded.lines, guideStart, guideEnd, { start: guide.line_start, end: guide.line_end });
   if (!pair) return err(`issuemd sync --guide: 「怎么用」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
 
   const { statuses } = ledger;
   if (statuses.state === "default" && statuses.diagnosticLine === undefined) {
-    return err("issuemd sync --guide: the 状态口径 section is missing\n", 3);
+    return err(`issuemd sync --guide: the ${ledgerVocabulary(ledger.lines).sections.statuses} section is missing\n`, 3);
   }
   if (statuses.state === "default" || (statuses.state === "malformed" && statuses.problem.message === "expected one visible, ordered status marker pair")) {
     return err(`issuemd sync --guide: 「状态口径」 must contain exactly one ordered ${STATUS_BEGIN} / ${STATUS_END} pair\n`, 3);
@@ -103,7 +104,7 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
   // resolve to the same body block.
   const byId = new Map([...bodyIdsOf(ledger)].map(([id, list]) => [id, list.at(-1)!] as const));
   const index = tableRange(ledger, "open");
-  if (!index) return err("issuemd sync: the 索引 table is missing\n", 3);
+  if (!index) return err(`issuemd sync: the ${ledgerVocabulary(ledger.lines).sections.index} table is missing\n`, 3);
 
   type Change = { id: string; oldSummary: string; title: string; rowLine: number; bodyLine?: number };
   const changes: Change[] = [];

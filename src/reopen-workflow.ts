@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
@@ -79,19 +79,20 @@ function inlineCodeCommitHashes(text: string): string {
  * wrote it), the last one is updated in place instead of adding a second
  * (round 41 I3).
  */
-function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string): string[] {
+function restoreArchivedBody(criteria: string, payload: string[], criterionEvidence: string, vocabulary: Vocabulary): string[] {
+  const historyLine = `**${vocabulary.criteriaAtClose}**${vocabulary.colon}${vocabulary.colon === ":" ? " " : ""}${criterionEvidence}`;
   const restored = [...payload];
   const archivedCriteria = extractCriteria(restored);
   if (criteria === "" || archivedCriteria === criteria) return restored;
-  const history = labelBlocksIn(restored).filter(({ label }) => label === "关闭时判据").at(-1);
+  const history = labelBlocksIn(restored).filter(({ label }) => isCriteriaAtCloseLabel(label)).at(-1);
   if (history) {
     if ([history.inline, ...history.lines.slice(1)].join("\n").trimEnd() === criterionEvidence) return restored;
     // Only the one-line form is rewritten; a hand-written block with more
     // lines stays, and the new line goes after it (the last one counts).
     if (history.lines.slice(1).every((line) => line.trim() === "")) {
       const at = history.line - 1;
-      if (/^\*\*关闭时判据\*\*[:：]/.test(restored[at]!)) {
-        restored[at] = `**关闭时判据**：${criterionEvidence}`;
+      if (CRITERIA_AT_CLOSE_LINE.test(restored[at]!)) {
+        restored[at] = historyLine;
         return restored;
       }
     }
@@ -101,7 +102,7 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
   // the trailing blank left a double blank above and none below).
   let end = restored.length;
   while (end > 0 && restored[end - 1]!.trim() === "") end--;
-  restored.splice(end, 0, "", `**关闭时判据**：${criterionEvidence}`);
+  restored.splice(end, 0, "", historyLine);
   return restored;
 }
 
@@ -111,8 +112,7 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
  * criteria label or alias, a review/round head, or a sentence label: it holds
  * history, so `close --criteria-from-body` and `criteriaItems` skip it.
  */
-export { REOPEN_HISTORY_LABEL } from "./labels.js";
-import { REOPEN_HISTORY_LABEL } from "./labels.js";
+const CRITERIA_AT_CLOSE_LINE = new RegExp(String.raw`^\*\*(?:${bothSpellings((v) => v.criteriaAtClose)})\*\*[:：]`);
 import { LEDGER } from "./cli-text.js";
 
 const LEADING_BOLD_LABEL = /^( {0,3})\*\*([^*]+?)([:：]?)\*\*/;
@@ -166,7 +166,7 @@ function rewriteLabelSpan(
  * criteria block, or when the result does not read back as exactly one
  * criteria block holding `items` (the caller then keeps round 38's restore).
  */
-function promoteTableCriteria(restored: string[], items: string[], words: ReturnType<typeof bodyVocabulary>): string[] | undefined {
+function promoteTableCriteria(restored: string[], items: string[], words: Vocabulary): string[] | undefined {
   const fenced = fencedLines(restored, true);
   const visibility = bodyVisibility(restored, fenced);
   const blocks = labelBlocksIn(restored, 1, restored.length, fenced, visibility).filter(({ label }) => isCriteriaLabel(label));
@@ -174,7 +174,7 @@ function promoteTableCriteria(restored: string[], items: string[], words: Return
   if (!first || items.length === 0) return undefined;
   const lines = [...restored];
   const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, (name, colon) =>
-    `**${REOPEN_HISTORY_LABEL}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);
+    `**${words.reopenHistory}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);
   if (renamed === undefined) return undefined;
   const history = [renamed, ...first.lines.slice(1)];
   for (const block of blocks.slice(1)) {
@@ -260,13 +260,14 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // heading that claims the (now open) issue still has a kept body.
   const archiveIndex = archiveInventory(ledger);
   const appendices = archiveIndex.appendices;
-  const ambiguity = duplicateAppendixProblem(appendices);
+  const vocabulary = ledgerVocabulary(ledger.lines);
+  const ambiguity = duplicateAppendixProblem(appendices, vocabulary);
   if (ambiguity) return refuse(`issuemd reopen: ${ambiguity}\n`, 2);
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
   if (archivedCandidates.length > 1) {
     const locations = archivedCandidates.map(({ section }) => `L${section.line_start}`).join(", ");
     return refuse(
-      `issuemd reopen: multiple archives for #${idText} in 附录 (${locations}); merge or remove duplicates first\n`,
+      `issuemd reopen: multiple archives for #${idText} in ${vocabulary.sections.appendix} (${locations}); merge or remove duplicates first\n`,
       3,
     );
   }
@@ -283,7 +284,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const pointers = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
   if (archived && pointers.length > 0) {
     return refuse(
-      `issuemd reopen: #${idText} has both a kept-body archive in 附录 (L${archived.line_start}) and an archive pointer ` +
+      `issuemd reopen: #${idText} has both a kept-body archive in ${vocabulary.sections.appendix} (L${archived.line_start}) and an archive pointer ` +
         `(L${pointers[0]!.line}); remove the one that is stale by hand, then retry\n`,
       3,
     );
@@ -356,12 +357,12 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
         criteriaViewText(current) === closedCell &&
         JSON.stringify(criteriaItemsFromOccurrences(current)) === JSON.stringify(criteriaSource.record);
     }
-    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence);
+    if (!matchesProjectedKeep) restored = restoreArchivedBody(criteria, restored, criterionEvidence, vocabulary);
     const leadingBlank = loaded.lines[archived.line_start - 2] === "" && appendixBlankLines(ledger)[archived.line_start - 2];
     archiveSpan = { start: leadingBlank ? archived.line_start - 1 : archived.line_start, end: range.framingEnd };
   } else if (framePayload) {
     provePayload = true;
-    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence);
+    restored = restoreArchivedBody(criteria, framePayload, criterionEvidence, vocabulary);
   }
 
   // Reclaim only the exact generated section, and only if every remaining
@@ -414,7 +415,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
 
   const fresh = structuralView(lines, loaded.doc.finalNewline);
   const index = tableRange(fresh, "open");
-  if (!index) return refuse("issuemd reopen: the 索引 table is missing\n", 3);
+  if (!index) return refuse(`issuemd reopen: the ${ledgerVocabulary(ledger.lines).sections.index} table is missing\n`, 3);
   const insertAt = (() => {
     for (const row of fresh.rows.open) {
       // Full ids: `2` sorts before `2a`.
@@ -432,7 +433,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const bodySection = reopened.sections.find(
     (section) => section.role === "body",
   );
-  if (!bodySection) return refuse("issuemd reopen: the 正文 section is missing\n", 3);
+  if (!bodySection) return refuse(`issuemd reopen: the ${ledgerVocabulary(ledger.lines).sections.body} section is missing\n`, 3);
   const hasRestoredBody = (archived != null || framePayload != null) && restored != null;
   const bodyBlocksAfterReopen = bodyBlocks(reopened);
   const hasLaterBody = bodyBlocksAfterReopen.some((block) => compareIds(block.id, found.span) > 0);
@@ -445,7 +446,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
     bodyLines = [`### Issue ${spanText(found.span)}: ${found.row.summary}`, ...restored!];
   } else {
     const words = bodyVocabulary(ledger.statuses);
-    const label = found.row.status === ledger.statuses.defaults.fixed ? words.criteria : "关闭理由";
+    const label = found.row.status === ledger.statuses.defaults.fixed ? words.criteria : words.closingReason;
     // Only the record proves boundaries. Never write the compatibility
     // reader's guessed item split as a reconstructed list (#169).
     bodyLines = reopenSkeletonBody(spanText(found.span), found.row.summary, words, label, closedCell, criteriaSource.record ?? []);

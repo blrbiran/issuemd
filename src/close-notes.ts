@@ -1,4 +1,5 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
+import { anySpelling, escapeRegExp, qualified, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
 import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
@@ -33,8 +34,13 @@ type CloseNotePointer = { id: string; key: string; sha16: string; line: number; 
 type UnreadableNote = { id: string; key: string; line: number; reason: string };
 type Problem = { line: number; id?: string; message: string };
 
-const heading = /^### 关闭复核记录 #([1-9]\d*[a-z]?)（(\d{4}-\d{2}-\d{2})）$/;
-const headingSignature = /^[ \t]*(?:>[ \t]*)*#{1,6}[ \t]*关闭复核记录(?=[ \t#（(]|$)/;
+const heading = anySpelling((v) => new RegExp(String.raw`^### ${escapeRegExp(v.closeNote)} #([1-9]\d*[a-z]?)${escapeRegExp(v.open)}(\d{4}-\d{2}-\d{2})${escapeRegExp(v.close)}$`));
+/**
+ * Any heading that starts like a close note (a damaged frame). zh keeps its
+ * idiosyncratic word with a loose tail; English needs the `#ID` form, since
+ * the words alone are ordinary prose (round 10 review I5).
+ */
+const headingSignature = anySpelling((v) => new RegExp(String.raw`^[ \t]*(?:>[ \t]*)*#{1,6}[ \t]*${escapeRegExp(v.closeNote)}${v.lang === "zh" ? String.raw`(?=[ \t#（(]|$)` : String.raw`(?=[ \t]+#[1-9])`}`));
 const ownerAfterHeading = /^[ \t]*#(\d+[a-z]?)(?![\w-])/;
 // `supersedes=ID.N` is optional and sits between key and lines (round 40 §6).
 const marker = /^<!-- issuemd:close-note:v1 key=([1-9]\d*[a-z]?)\.([1-9]\d*)(?: supersedes=([1-9]\d*[a-z]?\.[1-9]\d*))? lines=([1-9]\d*) -->$/;
@@ -52,8 +58,8 @@ export function parseCloseNotePointer(text: string): { id: string; key: string; 
 }
 
 /** The visible label of one id's pointer block: `count` frames moved. */
-export function closeNotePointerLabel(id: string, count: number): string {
-  return `**外移记录**：${count} 条关闭复核记录已外移到归档文件（逐字保留；issuemd show FILE ${id} 可读）`;
+export function closeNotePointerLabel(id: string, count: number, vocabulary: Vocabulary = ZH_VOCABULARY): string {
+  return `**${vocabulary.pointer}**${vocabulary.colon}${vocabulary.colon === ":" ? " " : ""}${vocabulary.closeNotesMoved(count, id)}`;
 }
 
 /** One pointer marker line. */
@@ -70,7 +76,7 @@ function hasPayload(lines: string[]): boolean {
   return lines.some((line) => line.trim() !== "") && lines.every((line) => !/[\r\n]/.test(line));
 }
 
-export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[], supersedes?: string): string[] {
+export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[], supersedes?: string, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
   if (owner(id) !== id || !validDate(date) || !Number.isSafeInteger(sequence) || sequence < 1 || !hasPayload(lines)) {
     throw new Error("Invalid close note identifier, date, sequence, or payload");
   }
@@ -80,7 +86,7 @@ export function serializeCloseNote(id: string, date: string, sequence: number, l
   }
   const fence = fenceFor(lines);
   return [
-    `### 关闭复核记录 #${id}（${date}）`,
+    `### ${qualified(vocabulary, `${vocabulary.closeNote} #${id}`, date)}`,
     `<!-- issuemd:close-note:v1 key=${id}.${sequence}${supersedes == null ? "" : ` supersedes=${supersedes}`} lines=${lines.length} -->`,
     fence, ...lines, fence, endMarker,
   ];

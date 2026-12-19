@@ -16,6 +16,7 @@
  * Legacy code never sees a record pointer: callers expand before handing a
  * ledger to it.
  */
+import { ledgerVocabulary, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
@@ -70,11 +71,11 @@ export function parseRecordPayload(payload: readonly string[], id: string): Reco
 }
 
 /** The legacy appendix lines the members stand for: body/criteria pointers and one labelled close-note block. */
-export function memberLines(id: string, members: readonly RecordMember[]): { pointers: RecordMember[]; noteBlock: string[] } {
+export function memberLines(id: string, members: readonly RecordMember[], vocabulary: Vocabulary = ZH_VOCABULARY): { pointers: RecordMember[]; noteBlock: string[] } {
   const notes = members.filter(({ kind }) => kind === "close-note").sort(memberOrder);
   return {
     pointers: members.filter(({ kind }) => kind !== "close-note"),
-    noteBlock: notes.length === 0 ? [] : [closeNotePointerLabel(id, notes.length), ...notes.map(({ key, sha16 }) => closeNotePointerLine(key, sha16))],
+    noteBlock: notes.length === 0 ? [] : [closeNotePointerLabel(id, notes.length, vocabulary), ...notes.map(({ key, sha16 }) => closeNotePointerLine(key, sha16))],
   };
 }
 
@@ -224,7 +225,7 @@ export function expandRecords(source: readonly string[], members: ReadonlyMap<st
     const own = row.record && singleRecordRow(row) ? members.get(row.record.id) : undefined;
     if (!own || idText(row.ids[0]!) !== row.record!.id) continue;
     lines[row.line - 1] = setRowRecord(lines[row.line - 1]!, undefined);
-    const { pointers, noteBlock } = memberLines(row.record!.id, own);
+    const { pointers, noteBlock } = memberLines(row.record!.id, own, ledgerVocabulary(source));
     added.push("", ...pointers.map(({ kind, key, sha16 }) => archivedPointerLine(key, sha16, kind as "body" | "criteria")));
     if (noteBlock.length > 0) added.push(...(pointers.length > 0 ? [""] : []), ...noteBlock);
   }
@@ -243,7 +244,7 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
   if (!appendix) {
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
-    return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, ...added]);
+    return insertLines(lines, last + 1, ["", `## ${ledgerVocabulary(lines).sections.appendix}`, APPENDIX_AUTO, ...added]);
   }
   const anchor = appendixTopAnchor(ledger, appendix.line_start);
   const next = lines[anchor];

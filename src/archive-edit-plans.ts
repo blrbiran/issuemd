@@ -110,7 +110,7 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   const runs = snapshot && identities && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed, identities) : [run];
   const frames: FrameInput[] = runs.map(({ key, payload }) => ({ kind: "section", key, date, payload, title: section.title }));
   try {
-    frames.forEach(serializeArchiveFrame);
+    frames.forEach((frame) => serializeArchiveFrame(frame));
   } catch (error) {
     return { error: `section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}`, code: 2 as const };
   }

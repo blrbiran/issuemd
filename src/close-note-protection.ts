@@ -1,11 +1,15 @@
 import { payloadSha } from "./archive-file.js";
+import { anySpelling, escapeRegExp, spellingsOf, VOCABULARIES } from "./vocabulary.js";
 import { closeNotePointerLabel, inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { archiveInventory, type parseLedger } from "./ledger.js";
+
+const CLOSE_NOTE_WORDS = [...spellingsOf((v) => v.closeNote)];
+const heading = anySpelling((v) => new RegExp(String.raw`^ {0,3}### ${escapeRegExp(v.closeNote)} #[1-9]\d*[a-z]?${escapeRegExp(v.open)}\d{4}-\d{2}-\d{2}${escapeRegExp(v.close)}$`));
 
 type Ledger = ReturnType<typeof parseLedger>;
 
 export function hasCloseNoteSignatures(lines: string[]): boolean {
-  return lines.some((line) => line.includes("issuemd:close-note") || line.includes("关闭复核记录") || line.includes("kind=close-note"));
+  return lines.some((line) => line.includes("issuemd:close-note") || CLOSE_NOTE_WORDS.some((word) => line.includes(word)) || line.includes("kind=close-note"));
 }
 
 /** Protect identifiable frames without treating unrelated appendix prose as history. */
@@ -15,7 +19,6 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
   if (!hasCloseNoteSignatures(lines)) return protectedLines;
   const changes = new Int32Array(lines.length + 2);
   const add = (start: number, end: number) => { changes[start]++; changes[Math.min(end + 1, lines.length + 1)]--; };
-  const heading = /^ {0,3}### 关闭复核记录 #[1-9]\d*[a-z]?（\d{4}-\d{2}-\d{2}）$/;
   const metadata = /^ {0,3}<!-- issuemd:close-note:v1 (?:(?!-->).)* -->$/;
   const endMarker = /^ {0,3}<!-- issuemd:close-note:end -->$/;
   for (let index = 0; index < lines.length; index++) {
@@ -158,7 +161,7 @@ function historyPreserved(before: Ledger, old: CloseNoteInventory, after: Ledger
   const right = labels(after, next);
   for (const [key, was] of left) {
     const now = right.get(key);
-    if (!now || (was.label !== undefined && now.label !== was.label && now.label !== closeNotePointerLabel(now.id, now.count))) return false;
+    if (!now || (was.label !== undefined && now.label !== was.label && !Object.values(VOCABULARIES).some((vocabulary) => now.label === closeNotePointerLabel(now.id, now.count, vocabulary)))) return false;
   }
   return true;
 }

@@ -10,6 +10,7 @@
  *   manifest (`ApplyPolicy.open`), computes and compares the plan token (`manifestPlanTokenOf`), and previews
  *   without the gate, as before.
  */
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
 import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
@@ -499,7 +500,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
     }
   } else {
     const section = ledger.sections.find((candidate) => candidate.role === "body");
-    if (!section) return err("issuemd body: the 正文 section is missing\n", 3);
+    if (!section) return err(`issuemd body: the ${ledgerVocabulary(ledger.lines).sections.body} section is missing\n`, 3);
     const at = bodyInsertAt(ledger, found.span, section.line_end);
     // A new body has no stamps to keep: any stamp in it is foreign (§8 R7).
     if (!append) {

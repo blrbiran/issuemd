@@ -11,6 +11,7 @@
  * (spec §4). The CLI owns the lock and the ledger write.
  */
 
+import { bothSpellings, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -132,13 +133,13 @@ const HEADER_MARKER = /^<!-- issuemd:archive-file:v1 ledger=(.+) -->$/;
  * The two fixed header lines that tie an archive file to one ledger, so two
  * ledgers can never share one archive and one ledger lock covers every writer.
  */
-export function ARCHIVE_HEADER(ledgerName: string): [string, string] {
+export function ARCHIVE_HEADER(ledgerName: string, vocabulary: Vocabulary = ZH_VOCABULARY): [string, string] {
   // The value sits inside an HTML comment: `-->` would end it early, and a
   // line break or control character would split or hide the header.
   if (ledgerName === "" || ledgerName.includes("-->") || /[\u0000-\u001f\u007f\u2028\u2029]/.test(ledgerName)) {
     throw new Error(`Ledger name cannot be recorded in an archive header: ${JSON.stringify(ledgerName)}`);
   }
-  return [`# ${ledgerName} 归档`, `<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->`];
+  return [`# ${ledgerName} ${vocabulary.archiveTitleWord}`, `<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->`];
 }
 
 /**
@@ -157,7 +158,7 @@ export function archiveHeaderLedger(text: string): string | undefined {
   const first = strip(text.slice(start, firstEnd));
   const second = strip(text.slice(firstEnd + 1, secondEnd < 0 ? text.length : secondEnd));
   const marker = HEADER_MARKER.exec(second);
-  return marker && /^# .+ 归档$/.test(first) ? marker[1] : undefined;
+  return marker && ARCHIVE_TITLE.test(first) ? marker[1] : undefined;
 }
 
 /**
@@ -230,7 +231,9 @@ export type ParsedArchive = {
 };
 
 const END_MARKER = "<!-- issuemd:archive:end -->";
-const bodyHeading = (key: string) => `### #${key} 关闭正文（issuemd 外置，勿手改）`;
+/** The archive title line in either language (`# NAME 归档` / `# NAME archive`). */
+const ARCHIVE_TITLE = new RegExp(`^# .+ (?:${bothSpellings((v) => v.archiveTitleWord)})$`);
+const bodyHeadings = (key: string) => Object.values(VOCABULARIES).map(({ frameHeadings }) => frameHeadings.body(key));
 const SECTION_KEY = /^s-[0-9a-f]{12}$/;
 
 /** sha256 of the payload's UTF-8 bytes: lines joined by LF, no trailing newline, no BOM. */
@@ -273,36 +276,41 @@ function headingText(what: string, text: string | undefined): string {
  * The human-readable heading of a frame (round 37 spec §3). Throws on a key
  * that does not fit the kind, or on missing or unsafe label/title text.
  */
-const SECTION_HEADING = /^### 外移的小节「(.*)」（issuemd 外置，勿手改）$/;
 
 /** The title a section frame's heading names (`### 外移的小节「TITLE」（…）`), or undefined. */
 export function sectionFrameTitle(heading: string | undefined): string | undefined {
-  return heading === undefined ? undefined : SECTION_HEADING.exec(heading)?.[1];
+  if (heading === undefined) return undefined;
+  for (const { frameHeadings } of Object.values(VOCABULARIES)) {
+    const title = frameHeadings.sectionTitle.exec(heading)?.[1];
+    if (title !== undefined) return title;
+  }
+  return undefined;
 }
 
-export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label?: string; title?: string; blocks?: number } = {}): string {
+export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label?: string; title?: string; blocks?: number } = {}, vocabulary: Vocabulary = ZH_VOCABULARY): string {
   if (!validFrameKey(kind, key)) throw new Error(`Invalid archive frame key for kind=${kind}: ${key}`);
+  const headings = vocabulary.frameHeadings;
   switch (kind) {
-    case "body": return bodyHeading(key);
-    case "criteria": return `### #${key} 外移的判据（issuemd 外置，勿手改）`;
-    case "close-note": return `### #${key} 外移的关闭复核记录（issuemd 外置，勿手改）`;
-    case "record": return `### #${key} 关闭记录（issuemd 外置，勿手改）`;
-    case "section": return `### 外移的小节「${headingText("title", extra.title)}」（issuemd 外置，勿手改）`;
+    case "body": return headings.body(key);
+    case "criteria": return headings.criteria(key);
+    case "close-note": return headings.closeNote(key);
+    case "record": return headings.record(key);
+    case "section": return headings.section(headingText("title", extra.title));
     case "evidence": {
       const { blocks } = extra;
       if (blocks === undefined || !Number.isSafeInteger(blocks) || blocks < 1) throw new Error("Archive evidence frame needs a positive block count");
-      return `### #${key} 外移的旧轮次：${headingText("label", extra.label)}（${blocks} 块；issuemd 外置，勿手改）`;
+      return headings.evidence(key, headingText("label", extra.label), blocks);
     }
     default: throw new Error(`Invalid archive frame kind: ${kind as string}`);
   }
 }
 
 /** Serialize one frame. The date is for people only; it is not part of the frame's identity. */
-export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput): string[] {
+export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
   if (!validFrameKey(kind, key) || !validDate(date)) {
     throw new Error("Invalid archive frame kind, key or date");
   }
-  const heading = archiveFrameHeading(kind, key, { label, title, blocks });
+  const heading = archiveFrameHeading(kind, key, { label, title, blocks }, vocabulary);
   // Written bytes are LF only (spec §2): a CR inside a line would make the
   // frame unreadable to this same parser.
   if (!payload.some((line) => line.trim() !== "") || payload.some((line) => /[\r\n]/.test(line))) {
@@ -413,7 +421,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   const end = cursor.next();
   if (!close || !end) return { problem: truncated };
   if (close.text !== fence || end.text !== END_MARKER) return misplaced();
-  if (kind === "body" && (heading.text !== bodyHeading(key) || !canonicalKey(key))) {
+  if (kind === "body" && (!bodyHeadings(key).includes(heading.text) || !canonicalKey(key))) {
     return { problem: "archive body frame heading does not match its key" };
   }
   if (!nonBlank || breaksFence) return { problem: brokenFence };
@@ -458,7 +466,7 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
   const first = cursor.offset;
   const heading = cursor.next();
   const marker = HEADER_MARKER.exec(cursor.next()?.text ?? "");
-  if (marker && /^# .+ 归档$/.test(heading?.text ?? "")) {
+  if (marker && ARCHIVE_TITLE.test(heading?.text ?? "")) {
     ledger = marker[1];
     line += 2;
   } else cursor.offset = first;
@@ -1055,6 +1063,8 @@ export type PreparedArchive = {
   path: string;
   /** The ledger's real directory entry name, recorded in a new header. */
   ledgerName: string;
+  /** The ledger's vocabulary: new frame headings and a new header are spelled in it (round 10). */
+  vocabulary?: Vocabulary;
   ledgerMode: number;
   /** "absent", or the sha256 of the bytes read here; re-checked under the lock. */
   sha: string;
@@ -1415,7 +1425,7 @@ function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]
     if (appended) {
       present.add(identity);
       dates?.set(identity, frame.date);
-      fresh.push(serializeArchiveFrame(frame));
+      fresh.push(serializeArchiveFrame(frame, prepared.vocabulary));
     }
     if (frameDates) {
       const date = dates?.get(identity) ?? existingDates?.get(identity);
@@ -1435,7 +1445,7 @@ export function planArchiveAppend(prepared: PreparedPublication, frames: readonl
   const { fresh, ...facts } = planFrames(prepared, frames, reviewDates);
   if (fresh.length === 0) return { text: "", ...facts };
   const body = fresh.map((lines) => lines.join("\n")).join("\n\n") + "\n";
-  if (!prepared.current) return { text: `${ARCHIVE_HEADER(prepared.ledgerName).join("\n")}\n\n${body}`, ...facts };
+  if (!prepared.current) return { text: `${ARCHIVE_HEADER(prepared.ledgerName, prepared.vocabulary).join("\n")}\n\n${body}`, ...facts };
   const old = prepared.current.raw;
   const separator = old.length === 0 || (old.at(-1) === 10 && old.at(-2) === 10) ? "" : old.at(-1) === 10 ? "\n" : "\n\n";
   return { text: separator + body, ...facts };

@@ -1,4 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
+import { isCriteriaAtCloseLabel, ledgerVocabulary, spellingsOf, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
@@ -22,6 +23,7 @@ import { LEDGER, shellQuote } from "./cli-text.js";
 import { bodyFences, bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
 export { bodyFences, endsInFence, fencedAfter, fencedLines } from "./scan.js";
+const CRITERIA_AT_CLOSE_SPELLINGS = [...spellingsOf((v) => v.criteriaAtClose)];
 
 // ---- cells -------------------------------------------------------------
 
@@ -186,12 +188,12 @@ export function trimBlank(lines: string[]): string[] {
  * `rename`, and reported by `check` (W250/W251/W252). It is deliberately not
  * an `Issue N:` heading: 附录 must not hold issue headings (E123).
  */
-export const archiveHeading = (id: string, summary: string) => `### #${id} ${summary}（已关闭，正文保留）`;
+export const archiveHeading = (id: string, summary: string, vocabulary: Vocabulary = ZH_VOCABULARY) => `### #${id} ${summary}${vocabulary.keptBodySuffix}`;
 
 /** Serialize a counted v3 payload; payload records may contain marker text verbatim. */
-export function serializeKeptBodyV3(id: string, summary: string, payloadLines: string[]): string[] {
+export function serializeKeptBodyV3(id: string, summary: string, payloadLines: string[], vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
   return [
-    archiveHeading(id, summary),
+    archiveHeading(id, summary, vocabulary),
     KEPT_BODY_VERSION_V3,
     KEPT_BODY_START,
     keptBodyLinesMarker(payloadLines.length),
@@ -227,7 +229,8 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   const headings = ledger.sections.filter((section) => section.role === "appendix");
   // A second or hidden 附录 makes "the top of 附录" ambiguous; callers refuse
   // that first (W266), so reaching here is a programming error.
-  if (appendices.length > 1 || headings.length !== appendices.length) throw new Error("Archive pointers need exactly one visible ## 附录");
+  const appendixHeading = `## ${ledgerVocabulary(lines).sections.appendix}`;
+  if (appendices.length > 1 || headings.length !== appendices.length) throw new Error(`Archive pointers need exactly one visible ${appendixHeading}`);
   const appendix = appendices[0];
   const pointers = archivedPointers(ledger);
   // Nothing to remove: leave every byte, including odd spacing, alone.
@@ -240,8 +243,8 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
     // non-blank line, keeping the document's trailing blank lines after it.
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
-    if (fencedAfter(lines.slice(0, last), "## 附录")) throw new Error("Ledger ends inside an unclosed fence; a new ## 附录 would be swallowed");
-    return insertLines(lines, last + 1, ["", "## 附录", APPENDIX_AUTO, "", archivedPointerLine(id, sha16, kind)]);
+    if (fencedAfter(lines.slice(0, last), appendixHeading)) throw new Error(`Ledger ends inside an unclosed fence; a new ${appendixHeading} would be swallowed`);
+    return insertLines(lines, last + 1, ["", appendixHeading, APPENDIX_AUTO, "", archivedPointerLine(id, sha16, kind)]);
   }
 
   // 1-indexed: the block starts after `anchor`, at the first non-blank line.
@@ -523,7 +526,7 @@ export function relabelAdvice(id: string, label: string, to = "验收判据"): s
 /** Whole-word synonyms authors use for 验收判据; renamed like 判据 aliases (dogfood #104). */
 const CRITERIA_SYNONYMS = ["判定标准", "完成标准", "验收标准", "必须满足"];
 
-export const historicalCriteriaLabel = (label: string) => label === "关闭时判据" || /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u.test(label);
+export const historicalCriteriaLabel = (label: string) => isCriteriaAtCloseLabel(label) || /(?:关闭历史|关闭时判据|仅供追溯|历史判据)/u.test(label);
 
 function isCriteriaAlias(label: string): boolean {
   if (historicalCriteriaLabel(label)) return false;
@@ -1141,13 +1144,13 @@ export const criteriaReplacementPreview = (file: string, id: string, closed = fa
   `issuemd criteria ${LEDGER} ${id} --criteria-file PATH --dry-run (${closed ? "a closed issue keeps one table cell: list items join with ；" : "use a Markdown list such as '- item' for multiple criteria"}${file === "-" ? " and FILE with the ledger path" : ""})`;
 
 /** Render W285 and the close refusal from the same actual current label. */
-export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous = false): string {
+export function closingCriteriaAdvice(file: string, id: string, label: string, ambiguous = false, historyLabel = ZH_VOCABULARY.criteriaAtClose): string {
   const current = ambiguous ? "the current criteria blocks" : `**${label}**`;
   const read = file === "-" ? "Read the issue body from the named ledger" : `Read both with issuemd show ${LEDGER} ${id} --body-only`;
   const reconcile = ambiguous
     ? "reconcile the competing labels or boundaries before editing; alternatively preview close with an explicit closed --status and reviewed --criteria text"
     : `If ${current} is unambiguous and needs correction, preview it with ${criteriaReplacementPreview(file, id)}; otherwise reconcile competing blocks or preview close with an explicit closed --status and reviewed --criteria text`;
-  return `**关闭时判据** differs from ${current}; ${read}. Keep the history. ${reconcile}`;
+  return `**${historyLabel}** differs from ${current}; ${read}. Keep the history. ${reconcile}`;
 }
 
 /**
@@ -1160,10 +1163,10 @@ export function closingCriteriaAdvice(file: string, id: string, label: string, a
  */
 export function closingCriteriaMismatch(bodyLines: string[], offset: number): { line: number } | undefined {
   // Cheap gate: `check` asks this for every open body.
-  if (!bodyLines.some((line) => line.includes("关闭时判据"))) return undefined;
+  if (!bodyLines.some((line) => CRITERIA_AT_CLOSE_SPELLINGS.some((word) => line.includes(word)))) return undefined;
   const blocks = labelBlocksIn(bodyLines);
   const closing = blocks
-    .filter(({ label }) => label === "关闭时判据")
+    .filter(({ label }) => isCriteriaAtCloseLabel(label))
     .map((block) => ({ block, items: closingHistoryItems(block) }))
     .filter(({ items }) => items.length > 0)
     .at(-1);
@@ -1647,19 +1650,10 @@ export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutat
 
 // ---- controlled blocks -------------------------------------------------
 
-export function guideBlockLines(): string[] {
-  return [
-    "| 你想做什么 | 命令 |",
-    "|---|---|",
-    "| 查看开放项 | `issuemd list FILE` |",
-    "| 读一条 | `issuemd show FILE ID` |",
-    "| 新增 | `issuemd new FILE --title \"…\"` |",
-    "| 关闭 | `issuemd close FILE ID --criteria-from-body` |",
-    "| 改状态 | `issuemd status FILE ID 状态` |",
-    "| 重命名 | `issuemd rename FILE ID \"新标题\"` |",
-    "| 校验 | `issuemd check FILE` |",
-  ];
+export function guideBlockLines(vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+  return [...vocabulary.guideRows];
 }
+
 
 /**
  * Locate `begin` / `end` markers, optionally only inside one section
@@ -2046,8 +2040,8 @@ export function reclaimEmptyAutoAppendix(lines: string[]): string[] {
   return removeLines(lines, start, appendix.line_end - start + 1);
 }
 
-export function duplicateAppendixProblem(appendices: readonly { line_start: number }[]): string | undefined {
+export function duplicateAppendixProblem(appendices: readonly { line_start: number }[], vocabulary: Vocabulary = ZH_VOCABULARY): string | undefined {
   if (appendices.length <= 1) return undefined;
   const locations = appendices.map(({ line_start }) => `L${line_start}`).join(", ");
-  return `W266 multiple ## 附录 sections (${locations}); resolve the duplicate headings before writing archives`;
+  return `W266 multiple ## ${vocabulary.sections.appendix} sections (${locations}); resolve the duplicate headings before writing archives`;
 }

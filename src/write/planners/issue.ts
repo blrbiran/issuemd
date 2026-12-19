@@ -10,6 +10,7 @@ import { bodyVocabulary } from "../../vocabulary.js";
  * - `reopen`: move a closed row back to the open table and rebuild its body (from a backup frame, a kept body in 附录,
  *   or a skeleton). An id already open is a no-op, or a plain status update when `--status` names another open status.
  */
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { statusCategory, expungedRefusal, isExpunged } from "../../cli-shared.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import { type LineEdit, renameEdits } from "../../edit-plan.js";
@@ -37,7 +38,7 @@ import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
-import { planReopenCandidate, REOPEN_HISTORY_LABEL } from "../../reopen-workflow.js";
+import { planReopenCandidate } from "../../reopen-workflow.js";
 import { planOnLegacyForm } from "../record-source.js";
 
 type CellInput = {
@@ -331,7 +332,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   }
 
   const index = tableRange(ledger, "open");
-  if (!index) return err("issuemd new: the 索引 table is missing\n", 3);
+  if (!index) return err(`issuemd new: the ${ledgerVocabulary(ledger.lines).sections.index} table is missing\n`, 3);
 
   // Keep the index ascending: insert before the first row with a larger id.
   const insertAt = (() => {
@@ -346,7 +347,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // and therefore shifts every later line by one.
   const afterIndex = parseLedger(lines.join("\n"));
   const shiftedBody = afterIndex.sections.find((section) => section.role === "body");
-  if (!shiftedBody) return err("issuemd new: the 正文 section is missing\n", 3);
+  if (!shiftedBody) return err(`issuemd new: the ${ledgerVocabulary(ledger.lines).sections.body} section is missing\n`, 3);
   lines = insertBlock(lines, bodyInsertAt(afterIndex, span, shiftedBody.line_end), body);
   // Ids stepped over for a prose reference go into the skipped marker in the
   // same write; filing a skipped id with --id N takes it out.
@@ -655,7 +656,7 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
       if (committed.code !== 0) return committed;
       const promotedNote = criteriaPromoted
         ? `note: #${idText} criteria in the table differ from the body; the table's ${criteriaPromoted.to.length} item${criteriaPromoted.to.length === 1 ? "" : "s"} ` +
-          `${dryRun ? "would become" : "are now"} ${bodyVocabulary(snap.source.ledger.statuses).criteria}, the old block is kept as **${REOPEN_HISTORY_LABEL}**\n`
+          `${dryRun ? "would become" : "are now"} ${bodyVocabulary(snap.source.ledger.statuses).criteria}, the old block is kept as **${bodyVocabulary(snap.source.ledger.statuses).reopenHistory}**\n`
         : "";
       const result = promotedNote ? { ...committed, stderr: committed.stderr + promotedNote } : committed;
       // With no kept-body archive the reopened body is a skeleton rebuilt from the
@@ -675,7 +676,7 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
       }
       return {
         ...result,
-        stderr: result.stderr + skeletonNote + `issuemd reopen: #${idText} has no acceptance criteria; add **验收判据** before closing (W261)\n`,
+        stderr: result.stderr + skeletonNote + `issuemd reopen: #${idText} has no acceptance criteria; add **${bodyVocabulary(snap.source.ledger.statuses).criteria}** before closing (W261)\n`,
       };
     },
   };

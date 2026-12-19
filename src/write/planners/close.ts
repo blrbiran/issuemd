@@ -25,6 +25,7 @@ import { materializedFrameIdentities } from "../../archive-file.js";
  * `section --drop | --to-archive | --from-archive`: delete a custom section, move it to a frame (leaving pointer
  * blocks), or put its pointer blocks back from the frames. The executor publishes every frame.
  */
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions, manifestRetryReason, type StalePlan } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
@@ -324,7 +325,8 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
   while (used.has(`${idText}.${sequence}`)) sequence++;
   const date = closeDate;
   const key = `${idText}.${sequence}`;
-  const frame = serializeCloseNote(idText, date, sequence, note.lines, supersedes);
+  const vocabulary = ledgerVocabulary(loaded.lines);
+  const frame = serializeCloseNote(idText, date, sequence, note.lines, supersedes, vocabulary);
   const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
   const index = discoverArchives(before);
   // An earlier note, a kept body or an issue body may quote a literal
@@ -333,13 +335,13 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
   const appendixProblem = hiddenAppendixGuard(before) ?? duplicateAppendixRefusal("close", index.appendices, 3);
   if (appendixProblem) return appendixProblem;
   const appendix = index.appendices[0];
-  if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+  if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err(`issuemd close: ${vocabulary.sections.appendix} ends inside an unclosed fence\n`, 3);
   let lines = loaded.lines;
   if (appendix) {
     lines = insertNoteFrames(lines, before, appendix.line_start, idText, frame);
   } else {
     if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-    lines = [...lines, "", "## 附录", "", ...frame, "", APPENDIX_AUTO];
+    lines = [...lines, "", `## ${vocabulary.sections.appendix}`, "", ...frame, "", APPENDIX_AUTO];
   }
   // A closed-row note has its own plan (dogfood #221), bound to this
   // snapshot and candidate. A token from the earlier open-row close was

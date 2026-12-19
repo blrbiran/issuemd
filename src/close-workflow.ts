@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, mixedCriteriaLines } from "./vocabulary.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
@@ -125,17 +125,18 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
     duplicateAppendixRefusal("close", index.appendices.length > 1 ? discoverArchives(ledger).appendices : [], 3) ??
     duplicateAppendixRefusal("close", index.appendices, 3);
   if (problem) return problem;
+  const vocabulary = ledgerVocabulary(ledger.lines);
   const appendix = index.appendices[0];
   if (appendix) {
-    if (endsInFence(lines.slice(0, appendix.line_end), true)) return err("issuemd close: 附录 ends inside an unclosed fence\n", 3);
+    if (endsInFence(lines.slice(0, appendix.line_end), true)) return err(`issuemd close: ${vocabulary.sections.appendix} ends inside an unclosed fence\n`, 3);
     return insertNoteFrames(lines, view, appendix.line_start, id, frames);
   }
   if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-  return [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
+  return [...lines, "", `## ${vocabulary.sections.appendix}`, "", ...frames, "", APPENDIX_AUTO];
 }
 
-export function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2): CliResult | undefined {
-  const problem = duplicateAppendixProblem(appendices);
+export function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2, vocabulary?: Vocabulary): CliResult | undefined {
+  const problem = duplicateAppendixProblem(appendices, vocabulary);
   return problem === undefined ? undefined : err(`issuemd ${verb}: ${problem}\n`, code);
 }
 
@@ -155,7 +156,7 @@ export function hiddenAppendixGuard(source: ReturnType<typeof parseLedger>, plan
   if (structural || discoverArchives(ledger).appendices.length === 0) {
     return err(`issuemd close: ${hiddenAppendixReason(ledger, line)}; ${structural ? "close that block before it" : "move it out or remove it"}, then retry\n`, 3);
   }
-  return err(`issuemd close: ## 附录 at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
+  return err(`issuemd close: ## ${ledgerVocabulary(ledger.lines).sections.appendix} at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
 }
 
 export function criteriaPipeNote(criteria: string, raw: string): string {
@@ -279,6 +280,8 @@ export function planOpenClose(input: {
   // Match the full id: `2` and `2a` are distinct issues with distinct bodies.
   const block = bodyBlocksFor(ledger, idText)[0];
   const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
+  const vocabulary = ledgerVocabulary(ledger.lines);
+  const appendixName = vocabulary.sections.appendix;
   let keepBody = !!v["keep-body"] && block != null;
   const h2Sections = ledger.sections.filter((section) => section.level === 2);
   const bodySection = h2Sections.find((section) => section.role === "body");
@@ -290,7 +293,7 @@ export function planOpenClose(input: {
     const existing = archiveIndex.archives.find(({ id }) => id === idText)?.section;
     if (existing) {
       return err(
-        `issuemd close: 附录 already has an archive for #${idText} (L${existing.line_start}); ` +
+        `issuemd close: ${appendixName} already has an archive for #${idText} (L${existing.line_start}); ` +
           "merge or remove it first, then close --keep-body\n",
         3,
       );
@@ -334,8 +337,8 @@ export function planOpenClose(input: {
     : undefined;
   if (closingMismatch) {
     const advice = fromBody
-      ? closingCriteriaAdvice(file, idText, activeCriteriaLabel)
-      : `**关闭时判据** is historical, not current **${activeCriteriaLabel}**. Add current criteria or use reviewed --criteria TEXT or --no-criteria`;
+      ? closingCriteriaAdvice(file, idText, activeCriteriaLabel, false, vocabulary.criteriaAtClose)
+      : `**${vocabulary.criteriaAtClose}** is historical, not current **${activeCriteriaLabel}**. Add current criteria or use reviewed --criteria TEXT or --no-criteria`;
     return err(`issuemd close: #${idText}: L${closingMismatch.line}: ${advice}; nothing written\n`, 2);
   }
   const bare = block ? bareLabelHint(bodyText, block.line - 1) : undefined;
@@ -399,7 +402,7 @@ export function planOpenClose(input: {
         (bareText || (labelHint ? `L${labelHint.line}: ${labelHint.message}. ` : "")) +
         `Pass a closed status (for example --status ${ledger.statuses.defaults.fixed}) together with --criteria TEXT to record a conclusion, or --no-criteria to leave the cell empty ` +
         `(the body is backed up to ${snap.archiveNameHint()}, and reopen restores it; add --drop-body to delete it without a backup (the file shrinks), ` +
-        "or --keep-body to keep it inline in 附录 (the file grows; prune later when reopen is no longer needed))\n",
+        `or --keep-body to keep it inline in ${appendixName} (the file grows; prune later when reopen is no longer needed))\n`,
       2,
     );
   }
@@ -416,7 +419,7 @@ export function planOpenClose(input: {
     return err(
       `issuemd close: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it; ` +
         "choose a closed status and pass --criteria with the text as it should read in the table, or close with --no-criteria: the body, criteria included, " +
-        `is then backed up verbatim to ${snap.archiveNameHint()} (add --keep-body to keep it inline in 附录 instead)\n`,
+        `is then backed up verbatim to ${snap.archiveNameHint()} (add --keep-body to keep it inline in ${appendixName} instead)\n`,
       2,
     );
   }
@@ -433,7 +436,7 @@ export function planOpenClose(input: {
     const payload = bodyText.slice(1);
     const prose = proseOf(payload, promotes);
     const words = bodyVocabulary(ledger.statuses);
-    const label = status === ledger.statuses.defaults.fixed ? words.criteria : "关闭理由";
+    const label = status === ledger.statuses.defaults.fixed ? words.criteria : vocabulary.closingReason;
     if (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words)) {
       if (!snap.archive().writesSupported()) {
         const problem = keptBodyRefusal();
@@ -451,7 +454,7 @@ export function planOpenClose(input: {
           meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
         } : {
           stderr: `issuemd close: #${idText} body has ${unrepresented.lines} line(s), ${unrepresented.bytes} bytes ${what} (labels: ${unrepresented.labels.slice(0, 6).join(", ")}${unrepresented.labels.length > 6 ? `, … ${unrepresented.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
-            "Choose: --keep-body (archive the body in 附录; reopen restores it) or --drop-body (delete it; git history keeps it)\n",
+            `Choose: --keep-body (archive the body in ${appendixName}; reopen restores it) or --drop-body (delete it; git history keeps it)\n`,
           meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose: unrepresented },
         };
         backup = { payload, refusal, prose: unrepresented, what };
@@ -483,7 +486,7 @@ export function planOpenClose(input: {
         );
       }
       archivedPayloadLines = kept;
-      archive = serializeKeptBodyV3(idText, found.row.summary, kept);
+      archive = serializeKeptBodyV3(idText, found.row.summary, kept, vocabulary);
     }
     lines = removeLines(lines, block.line, block.end - block.line + 1);
   }
@@ -495,7 +498,7 @@ export function planOpenClose(input: {
     const hiddenAppendix = hiddenAppendixGuard(ledger, afterRemoval);
     if (hiddenAppendix) return hiddenAppendix;
     if (archiveIndex.appendices.length > 1) {
-      return err(`issuemd close: duplicate ## 附录 headings (W266); resolve them before archiving\n`, 3);
+      return err(`issuemd close: duplicate ## ${appendixName} headings (W266); resolve them before archiving\n`, 3);
     }
     const target = archiveIndex.appendices[0];
     // Place the archive before the appendix's existing trailing blank lines so
@@ -510,9 +513,9 @@ export function planOpenClose(input: {
     // whether the first inserted line would be fenced under either fence
     // reading (S75 bug 5): an outdented ``` can reopen a list fence, while a
     // list fence the heading itself closes swallows nothing.
-    if (fencedAfter(lines.slice(0, insertAt - 1), target ? archive[0]! : "## 附录")) {
+    if (fencedAfter(lines.slice(0, insertAt - 1), target ? archive[0]! : `## ${appendixName}`)) {
       return err(
-        `issuemd close: 附录 ends inside an unclosed code fence; close the fence first, ` +
+        `issuemd close: ${appendixName} ends inside an unclosed code fence; close the fence first, ` +
           "or the kept body would be swallowed by it\n",
         3,
       );
@@ -521,7 +524,7 @@ export function planOpenClose(input: {
       lines = insertLines(lines, insertAt, ["", ...archive]);
       archiveLine = insertAt + 1;
     } else {
-      lines = insertLines(lines, insertAt, ["", "## 附录", APPENDIX_AUTO, "", ...archive]);
+      lines = insertLines(lines, insertAt, ["", `## ${appendixName}`, APPENDIX_AUTO, "", ...archive]);
       archiveLine = insertAt + 4;
     }
   }
@@ -534,7 +537,7 @@ export function planOpenClose(input: {
   if (!rowNow) return err(`issuemd close: #${idText} disappeared from the index during the edit\n`, 2);
   lines = removeLines(lines, rowNow.row.line, 1);
   const closedAt = tableRange(structuralView(lines, loaded.doc.finalNewline), "closed");
-  if (!closedAt) return err("issuemd close: the 已关闭 table is missing\n", 3);
+  if (!closedAt) return err(`issuemd close: the ${vocabulary.sections.closed} table is missing\n`, 3);
   lines = insertLines(lines, closedAt.end + 1, [
     formatRow([idText, status, found.row.priority, found.row.summary, criteria]),
   ]);
@@ -579,7 +582,7 @@ export function planOpenClose(input: {
     }
     const existing = records.records.find((record) => record.id === idText);
     if (existing) {
-      return err(`issuemd close: 附录 already has a criteria items record for #${idText} (L${existing.start}); remove it before closing again\n`, 3);
+      return err(`issuemd close: ${appendixName} already has a criteria items record for #${idText} (L${existing.start}); remove it before closing again\n`, 3);
     }
     // The record format has hard limits; exceeding them must be a named
     // refusal, not an exception that kills the CLI (second independent review
@@ -603,7 +606,7 @@ export function planOpenClose(input: {
     while (used.has(`${idText}.${sequence}`)) sequence++;
     const date = closeDate;
     noteKey = note ? `${idText}.${sequence}` : undefined;
-    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes) : undefined;
+    noteFrame = note ? serializeCloseNote(idText, date, sequence, note.lines, supersedes, vocabulary) : undefined;
     const withFrames = insertCloseFrames(ledger, lines, loaded.doc.finalNewline, idText, [...(itemsFrame ?? []), ...(noteFrame ?? [])]);
     if ("code" in withFrames) return withFrames;
     lines = withFrames;
@@ -639,7 +642,7 @@ export function planOpenClose(input: {
       lines = removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText);
     }
   } catch (error) {
-    return err(`issuemd close: cannot update the archive pointer in 附录: ${(error as Error).message}\n`, 3);
+    return err(`issuemd close: cannot update the archive pointer in ${appendixName}: ${(error as Error).message}\n`, 3);
   }
 
   // Reuse the plan's parse at the gate when the bytes match. An unadorned
@@ -675,13 +678,13 @@ export function planOpenClose(input: {
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const archiveName = backup ? archiveNameOf(loaded.path) ?? "the archive file" : undefined;
   const bodyNotice = block == null ? "" : keepBody
-    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in 附录${archiveLine ? ` at L${archiveLine}` : ""}${automaticInline ? " (this platform cannot write the companion archive)" : ""}\n`
+    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in ${appendixName}${archiveLine ? ` at L${archiveLine}` : ""}${automaticInline ? " (this platform cannot write the companion archive)" : ""}\n`
     : backup
     ? v["dry-run"]
       ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`
       : `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
     : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
-      (v["drop-body"] ? "\n" : "; use --keep-body to keep the body in 附录\n");
+      (v["drop-body"] ? "\n" : `; use --keep-body to keep the body in ${appendixName}\n`);
   // Prose references (#N) in the body kept those ids reserved for `new`;
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6). Only a body backup
