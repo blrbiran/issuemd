@@ -526,7 +526,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   if (appendices.length > 1) {
     for (const appendix of appendices) warnings.push({
       code: "W266", line: appendix.line_start,
-      message: `Duplicate ## ${sectionName(ledger, "appendix")} heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
+      message: `Duplicate ## ${appendix.title} heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
     });
   }
   // The same judgement the archive writers refuse on (round 41 E1), so a
@@ -866,7 +866,7 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   // A closed cell that says its text moved needs the pointer that leads to
   // the frame; without it reads give no criteria and reopen refuses (§6.3).
   const criteriaPointers = archivedCriteriaPointers(ledger);
-  const appendixName = ledgerVocabulary(ledger.lines).sections.appendix;
+  const appendixName = sectionName(ledger, "appendix");
   for (const row of ledger.rows.closed) {
     // A record carries the criteria frame; checkRecordFrames proves it.
     if (row.record) continue;

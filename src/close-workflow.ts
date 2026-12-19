@@ -1,4 +1,4 @@
-import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES } from "./vocabulary.js";
 import { legacyCloseForTest } from "./closed-record.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
@@ -12,7 +12,7 @@ import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaIte
 import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
-import { APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
+import { sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
 import { closedCellIsCriteria, malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
@@ -130,15 +130,15 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
   const vocabulary = ledgerVocabulary(ledger.lines);
   const appendix = index.appendices[0];
   if (appendix) {
-    if (endsInFence(lines.slice(0, appendix.line_end), true)) return err(`issuemd close: ${vocabulary.sections.appendix} ends inside an unclosed fence\n`, 3);
+    if (endsInFence(lines.slice(0, appendix.line_end), true)) return err(`issuemd close: ${appendix.title} ends inside an unclosed fence\n`, 3);
     return insertNoteFrames(lines, view, appendix.line_start, id, frames);
   }
   if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
   return [...lines, "", `## ${vocabulary.sections.appendix}`, "", ...frames, "", APPENDIX_AUTO];
 }
 
-export function duplicateAppendixRefusal(verb: string, appendices: { line_start: number }[], code = 2, vocabulary?: Vocabulary): CliResult | undefined {
-  const problem = duplicateAppendixProblem(appendices, vocabulary);
+export function duplicateAppendixRefusal(verb: string, appendices: readonly { line_start: number; title: string }[], code = 2): CliResult | undefined {
+  const problem = duplicateAppendixProblem(appendices);
   return problem === undefined ? undefined : err(`issuemd ${verb}: ${problem}\n`, code);
 }
 
@@ -158,7 +158,7 @@ export function hiddenAppendixGuard(source: ReturnType<typeof parseLedger>, plan
   if (structural || discoverArchives(ledger).appendices.length === 0) {
     return err(`issuemd close: ${hiddenAppendixReason(ledger, line)}; ${structural ? "close that block before it" : "move it out or remove it"}, then retry\n`, 3);
   }
-  return err(`issuemd close: ## ${ledgerVocabulary(ledger.lines).sections.appendix} at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
+  return err(`issuemd close: ## ${sectionName(ledger, "appendix")} at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
 }
 
 export function criteriaPipeNote(criteria: string, raw: string): string {
@@ -283,7 +283,7 @@ export function planOpenClose(input: {
   const block = bodyBlocksFor(ledger, idText)[0];
   const bodyText = block ? ledger.lines.slice(block.line - 1, block.end) : [];
   const vocabulary = ledgerVocabulary(ledger.lines);
-  const appendixName = vocabulary.sections.appendix;
+  const appendixName = sectionName(ledger, "appendix");
   let keepBody = !!v["keep-body"] && block != null;
   const h2Sections = ledger.sections.filter((section) => section.level === 2);
   const bodySection = h2Sections.find((section) => section.role === "body");
@@ -651,7 +651,7 @@ export function planOpenClose(input: {
       // The pointer goes into 附录: the same guards as any frame written there
       // (before round 10 a one-item criteria record always ran them first).
       const view = structuralView(lines, loaded.doc.finalNewline);
-      const guarded = hiddenAppendixGuard(ledger, view) ?? duplicateAppendixRefusal("close", discoverArchives(view).appendices, 3, vocabulary);
+      const guarded = hiddenAppendixGuard(ledger, view) ?? duplicateAppendixRefusal("close", discoverArchives(view).appendices, 3);
       if (guarded) return guarded;
       frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
       lines = setArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, payloadSha(backup.payload).slice(0, 16));

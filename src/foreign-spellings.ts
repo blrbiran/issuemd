@@ -10,7 +10,7 @@
  * records, cell suffixes, pointer sentences and close-note frames stay as
  * written (they are read in both spellings). Every edit replaces one line.
  */
-import { bodyBlocks, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
+import { archiveMasks, bodyBlocks, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
 import { formatRow } from "./ledger-edit.js";
 import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, sectionRoleOf, tableColumns, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 
@@ -30,7 +30,9 @@ export function foreignSpellings(ledger: Ledger): Respelling {
   const words = ledgerVocabulary(ledger.lines);
   const other = VOCABULARIES[words.lang === "en" ? "zh" : "en"];
   const edits = new Map<number, string>();
-  const { lines, visible } = ledger;
+  const { lines } = ledger;
+  // A heading of a role that is there twice is E112/W266's to resolve: respelling it would fix the ambiguity in place (review I-2).
+  const single = (role: string) => ledger.sections.filter((section) => section.level === 2 && section.role === role).length === 1;
 
   if (lines[0] === other.h1Placeholder) edits.set(1, words.h1Placeholder);
   const firstH2 = ledger.sections.find((section) => section.level === 2)?.line_start ?? lines.length + 1;
@@ -39,7 +41,7 @@ export function foreignSpellings(ledger: Ledger): Respelling {
     if (at >= 0 && words.preamble[at] !== undefined) edits.set(line, words.preamble[at]!);
   }
   for (const section of ledger.sections) {
-    if (section.level !== 2 || !section.role || section.title !== other.sections[section.role]) continue;
+    if (section.level !== 2 || !section.role || section.title !== other.sections[section.role] || !single(section.role)) continue;
     edits.set(section.line_start, `## ${words.sections[section.role]}`);
   }
   for (const kind of ["open", "closed"] as const) {
@@ -59,19 +61,28 @@ export function foreignSpellings(ledger: Ledger): Respelling {
   if (begin >= 0 && other.guideRows.every((row, at) => lines[begin + 1 + at] === row) && other.guideRows.length === words.guideRows.length) {
     words.guideRows.forEach((row, at) => edits.set(begin + 2 + at, row));
   }
-  respellBodies(ledger, words, other, visible, edits);
+  respellBodies(ledger, words, other, edits);
+  // A line already in the ledger's spelling is no edit (`|---|---|` is shared).
+  for (const [line, text] of edits) if (lines[line - 1] === text) edits.delete(line);
   cache.set(ledger.lines, edits);
   return edits;
 }
 
-/** Open bodies' canonical labels; a body with both spellings of its criteria label is left alone (review I3). */
-function respellBodies(ledger: Ledger, words: Vocabulary, other: Vocabulary, visible: ReadonlySet<number>, edits: Map<number, string>): void {
+/**
+ * Open bodies' canonical labels on rendered lines (not in a fence, an HTML
+ * comment or a raw HTML block: review I-1); a body with both spellings of
+ * its criteria label is left alone (review I3).
+ */
+function respellBodies(ledger: Ledger, words: Vocabulary, other: Vocabulary, edits: Map<number, string>): void {
   const ours = new Map(BODY_LABELS.map((key) => [other[key], words[key]] as const));
-  for (const block of bodyBlocks(ledger)) {
+  const blocks = bodyBlocks(ledger);
+  if (blocks.length === 0) return;
+  const { fenced, comments, rawHtml } = archiveMasks(ledger.lines);
+  for (const block of blocks) {
     const found: { line: number; label: string; rest: string }[] = [];
     const criteriaSpellings = new Set<string>();
     for (let line = block.line + 1; line <= block.end; line++) {
-      if (!visible.has(line)) continue;
+      if (fenced[line - 1] || comments[line - 1] || rawHtml[line - 1]) continue;
       const match = LABEL_LINE.exec(ledger.lines[line - 1]!);
       if (!match) continue;
       if (isCanonicalCriteriaLabel(match[1])) criteriaSpellings.add(match[1]!);

@@ -2045,8 +2045,10 @@ export function reclaimEmptyAutoAppendix(lines: string[]): string[] {
   return removeLines(lines, start, appendix.line_end - start + 1);
 }
 
-export function duplicateAppendixProblem(appendices: readonly { line_start: number }[], vocabulary: Vocabulary = ZH_VOCABULARY): string | undefined {
+export function duplicateAppendixProblem(appendices: readonly { line_start: number; title: string }[]): string | undefined {
   if (appendices.length <= 1) return undefined;
-  const locations = appendices.map(({ line_start }) => `L${line_start}`).join(", ");
-  return `W266 multiple ## ${vocabulary.sections.appendix} sections (${locations}); resolve the duplicate headings before writing archives`;
+  // Round 11 (review): the headings as written; two spellings are named each at its line.
+  const same = appendices.every(({ title }) => title === appendices[0]!.title);
+  const locations = appendices.map(({ line_start, title }) => same ? `L${line_start}` : `## ${title} at L${line_start}`).join(", ");
+  return `W266 multiple ${same ? `## ${appendices[0]!.title} ` : "appendix "}sections (${locations}); resolve the duplicate headings before writing archives`;
 }

@@ -22,7 +22,7 @@
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { bothSpellings, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, escapeRegExp, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { foreignSpellings, respelled } from "./foreign-spellings.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
@@ -1842,4 +1842,3 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   return { lines: outRespelled ?? out, decisions: located, changes, archivePayloads };
 }
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

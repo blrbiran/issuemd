@@ -29,7 +29,7 @@ import {
   type CriteriaOccurrence,
 } from "./ledger-edit.js";
 import { parseId, spanCovers } from "./issue-id.js";
-import { archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
+import { sectionName, archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 import { LEDGER } from "./cli-text.js";
 
 export { archivedCriteriaPointers } from "./criteria-items-record.js";
@@ -79,7 +79,7 @@ export function closedCriteriaSource(
     // summary is not the criteria, and reading it as such would turn it into
     // the criteria on reopen (W278 names the state).
     if (hasMovedSuffix(cell)) {
-      return { cell, unavailable: `#${id}'s cell ends with ${movedSuffixOf(cell)!.movedSuffix} but ${ledgerVocabulary(ledger.lines).sections.appendix} has no criteria pointer for it; see W278` };
+      return { cell, unavailable: `#${id}'s cell ends with ${movedSuffixOf(cell)!.movedSuffix} but ${sectionName(ledger, "appendix")} has no criteria pointer for it; see W278` };
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
     const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell) ?? recordInArchive(ledger, archive, id, cell);
@@ -257,7 +257,7 @@ export function planCriteriaMove(
   }
   if (moved) return { unchanged: true };
   if (hasMovedSuffix(row.criteria)) {
-    return { error: `#${id}'s cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${ledgerVocabulary(ledger.lines).sections.appendix} has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 3 };
+    return { error: `#${id}'s cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${sectionName(ledger, "appendix")} has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 3 };
   }
   if (hasLostSuffix(row.criteria)) {
     return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${lostSuffixOf(row.criteria)!.lostSuffix}); there is nothing to move. Write them first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 2 };

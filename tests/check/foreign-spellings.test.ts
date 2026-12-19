@@ -50,3 +50,21 @@ test("a fenced label and a qualified label are not format words", () => {
   const ledger = parseLedger(withBody(zhStarter, "```\n**Symptom**: example\n```\n\n**Acceptance criteria (v2)**: b").replace("| 1 | Open |", "| 1 | 未决 |"));
   expect(foreignSpellings(ledger).size).toBe(0);
 });
+
+test("labels inside an HTML comment or a raw HTML block are not respelled (code review I-1)", () => {
+  const ledger = parseLedger(withBody(zhStarter, "<!--\n**Root cause**: in comment\n-->\n\n<details>\n**Symptom**: in html\n</details>").replace("| 1 | Open |", "| 1 | 未决 |"));
+  expect(foreignSpellings(ledger).size).toBe(0);
+});
+
+test("a role spelled twice is not respelled into a second identical heading; W266 names both (code review I-2)", async () => {
+  const dir = tempDir("issuemd-foreign-");
+  const path = join(dir, "l.md");
+  writeFileSync(path, `${zhStarter}\n## Appendix\n\nnote\n`);
+  const ledger = parseLedger(readFileSync(path, "utf8"));
+  expect([...foreignSpellings(ledger).values()]).not.toContain("## 附录");
+  const check = JSON.parse((await run(["check", path, "--json"])).stdout) as { warnings: { code: string; message: string }[] };
+  expect(check.warnings.filter(({ code }) => code === "W266").map(({ message }) => message.split(" heading")[0]))
+    .toEqual(["Duplicate ## 附录", "Duplicate ## Appendix"]);
+  const dropped = await run(["section", path, "## Appendix", "--drop", "--dry-run"]);
+  expect(dropped.stderr).toContain("trim kept-body archives with 'issuemd prune'");
+});

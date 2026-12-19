@@ -6,7 +6,7 @@
  * records, `issuemd:` markers, reserved ids, link targets) refuses instead.
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
-import { bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary } from "./vocabulary.js";
+import { bothSpellings, isCanonicalCriteriaLabel, sectionRoleOf } from "./vocabulary.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
@@ -558,7 +558,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
   if (level === 2 && (isCoreSectionTitle(wanted) || isTableSection(wanted))) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === ledgerVocabulary(ledger.lines).sections.appendix ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
+    return { code: 2, error: `'## ${wanted}' is a ledger section${sectionRoleOf(wanted) === "appendix" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
   const { line: from, physicalEnd } = matches[0]!;

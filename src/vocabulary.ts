@@ -436,17 +436,9 @@ export function tableColumns(vocabulary: Vocabulary, kind: "open" | "closed"): r
   return kind === "open" ? ["#", status, priority, summary] : ["#", status, priority, summary, criteria];
 }
 
-const roleMaps = new WeakMap<Vocabulary, ReadonlyMap<string, SectionRole>>();
-
 /** Heading text → section role, for one vocabulary. */
-export function sectionRoles(vocabulary: Vocabulary): ReadonlyMap<string, SectionRole> {
-  let map = roleMaps.get(vocabulary);
-  if (!map) {
-    map = new Map(Object.entries(vocabulary.sections).map(([role, title]) => [title, role as SectionRole]));
-    roleMaps.set(vocabulary, map);
-  }
-  return map;
-}
+const sectionRoles = (vocabulary: Vocabulary): [string, SectionRole][] =>
+  Object.entries(vocabulary.sections).map(([role, title]) => [title, role as SectionRole]);
 
 /**
  * Round 11 §3 (#426, D5): a heading is its role in either spelling, in any

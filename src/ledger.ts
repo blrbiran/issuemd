@@ -673,7 +673,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
       if (visible.has(line) && /^<!-- issuemd:guide:(?:begin|end) -->$/.test(text)) markers.push(text);
     }
     if (markers.join("\n") !== "<!-- issuemd:guide:begin -->\n<!-- issuemd:guide:end -->") {
-      errors.push({ code: "E112", line: guide.line_start, message: `${vocabulary.sections.guide} must contain one ordered guide marker pair` });
+      errors.push({ code: "E112", line: guide.line_start, message: `${guide.title} must contain one ordered guide marker pair` });
     }
   }
 
@@ -1707,7 +1707,7 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
 export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number, located = true): string {
   const inventory = archiveInventory(ledger);
   const at = located ? ` at L${line}` : "";
-  const appendix = `## ${ledgerVocabulary(ledger.lines).sections.appendix}`;
+  const appendix = `## ${sectionName(ledger, "appendix")}`;
   if (!inventory.masks.fenced[line - 1]) {
     // The structural appendix, hidden by a comment or raw HTML (W262/W292 name the block).
     return `${appendix}${at} is hidden from rendering by an open comment or raw HTML block above it`;

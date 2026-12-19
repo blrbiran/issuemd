@@ -9,7 +9,7 @@ import { closedCriteriaItems, closedCriteriaSource } from "./criteria-source.js"
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
-import {
+import { sectionName,
   APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory,
   hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger,
 } from "./ledger.js";
@@ -298,13 +298,13 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // is a closing reason. One rule for the skeleton, the restore and promotion.
   const fixed = closedCellIsCriteria(ledger.statuses, found.row.status);
   const cell = fixed ? "criteria" : "reason";
-  const ambiguity = duplicateAppendixProblem(appendices, vocabulary);
+  const ambiguity = duplicateAppendixProblem(appendices);
   if (ambiguity) return refuse(`issuemd reopen: ${ambiguity}\n`, 2);
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
   if (archivedCandidates.length > 1) {
     const locations = archivedCandidates.map(({ section }) => `L${section.line_start}`).join(", ");
     return refuse(
-      `issuemd reopen: multiple archives for #${idText} in ${vocabulary.sections.appendix} (${locations}); merge or remove duplicates first\n`,
+      `issuemd reopen: multiple archives for #${idText} in ${sectionName(ledger, "appendix")} (${locations}); merge or remove duplicates first\n`,
       3,
     );
   }
@@ -321,7 +321,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const pointers = archivedPointers(ledger).filter((pointer) => pointer.kind === "body" && pointer.id === idText);
   if (archived && pointers.length > 0) {
     return refuse(
-      `issuemd reopen: #${idText} has both a kept-body archive in ${vocabulary.sections.appendix} (L${archived.line_start}) and an archive pointer ` +
+      `issuemd reopen: #${idText} has both a kept-body archive in ${sectionName(ledger, "appendix")} (L${archived.line_start}) and an archive pointer ` +
         `(L${pointers[0]!.line}); remove the one that is stale by hand, then retry\n`,
       3,
     );
