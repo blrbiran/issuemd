@@ -184,7 +184,10 @@ function normalize(value: unknown, dir: string, path: string, maskTokenInputs = 
   let out = (real === dir ? text : text.split(real).join("$DIR")).split(dir).join("$DIR").split(digest).join("<ID>")
     .replace(/v[12]:(?:\d{4}-\d{2}-\d{2}:)?[0-9a-f]{64}/g, "<PLAN>")
     // Task 10d: a compact v3 intent's checksum binds the ledger's identity too.
-    .replace(/(?:v3|e1):\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>");
+    .replace(/(?:v3|e1):\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:[0-9a-f]{64}/g, "<PLAN3>")
+    // Round 11 §1: CLI prose is English in a Chinese ledger too.
+    .replaceAll("not evidence; put the archived rounds back", "not evidence; 这是外移指针，用 `--from-archive`: put the archived rounds back")
+    .replaceAll("; body title: ", "；正文标题: ");
   // #326: `sync --expunged` now binds the archive it read (§3), so its inputs
   // segment is a witness digest the round-73 build never had, and the preview
   // JSON gains an `inputs` field. Mask that one segment and drop the additive

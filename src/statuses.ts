@@ -172,7 +172,7 @@ export function readStatusDeclaration(
 export function malformedStatusMessage(statuses: StatusDeclaration): string | undefined {
   if (statuses.state !== "malformed") return undefined;
   const { line, message } = statuses.problem;
-  return `the 状态口径 declaration is invalid at L${line}: ${message}; restore a valid status table, then retry`;
+  return `the status declaration is invalid at L${line}: ${message}; restore a valid status table, then retry`;
 }
 
 /** Keep established errors for the built-in vocabulary. */

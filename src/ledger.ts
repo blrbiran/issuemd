@@ -1557,6 +1557,14 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
   return out;
 }
 
+/**
+ * Round 11 §4 (#425): how a message names a ledger section — the heading of
+ * that role as written in this ledger, else the ledger's own spelling.
+ */
+export function sectionName(ledger: { readonly sections: readonly Section[]; readonly lines: readonly string[] }, role: SectionRole): string {
+  return ledger.sections.find((section) => section.level === 2 && section.role === role)?.title ?? ledgerVocabulary(ledger.lines).sections[role];
+}
+
 /** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2): a role's title in either spelling (round 11 §3). */
 export const isCoreSectionTitle = (title: string) => sectionRoleOf(title) !== undefined;
 
@@ -2054,7 +2062,7 @@ export function prunableArchive(
   const inventory = facts?.inventory ?? archiveInventory(ledger);
   const appendices = inventory.appendices;
   if (appendices.length > 1) {
-    return { refusal: { code: 2, reason: "multiple ## 附录 sections (W266)", lines: appendices.map((section) => section.line_start) } };
+    return { refusal: { code: 2, reason: `multiple ## ${sectionName(ledger, "appendix")} sections (W266)`, lines: appendices.map((section) => section.line_start) } };
   }
   if (appendices.length === 0) return { refusal: { code: 1, reason: `no kept-body archive for #${id}`, lines: [] } };
 

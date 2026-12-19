@@ -108,6 +108,15 @@ export function legacyOwnLineMessage(line: number, message: string): string {
   return legacyOwnLine(`L${line}: ${message}`).slice(`L${line}: `.length);
 }
 
+/** Round 11 §1: list/show print English prose in a Chinese ledger too (the ledger's own words stay). */
+export function legacyDisplayText(text: string): string {
+  return text
+    .replaceAll("(closed, no body kept)", "(已关闭，无保留正文)")
+    .replaceAll("(no body block)", "(无正文块)")
+    .replaceAll("close reviews incomplete; run check", "关闭复核记录不完整；请运行 check")
+    .replace(/body belongs to #(\S+) \(same row; this id has no body of its own\)/gu, "正文属于 #$1（同一行；本号没有自己的正文块）");
+}
+
 export function legacyDiagnosticText(text: string): string {
   return legacyDiagnosticBody(legacyOwnLine(text));
 }

@@ -30,7 +30,7 @@ import { idText, parseId, spanCovers } from "./issue-id.js";
 import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
 import {
   archivedPointers, archiveInventory, bodyBlocks, inPlacePointerLabels, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
-  strayEvidenceMarkers,
+  sectionName, strayEvidenceMarkers,
 } from "./ledger.js";
 import { criteriaBoundaryHints, criteriaItemsFromOccurrences, criteriaOccurrences } from "./ledger-edit.js";
 import { LEDGER } from "./cli-text.js";
@@ -92,7 +92,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const closed = rows(ledger, id, "closed").length > 0;
     const open = rows(ledger, id, "open").length > 0;
     const why = own.length > 1 ? `#${id} has ${own.length} ${kind} pointers; keep the one for the current frame`
-      : open ? `#${id} is open but 附录 still has its ${kind} pointer`
+      : open ? `#${id} is open but ${sectionName(ledger, "appendix")} still has its ${kind} pointer`
       : !closed ? `#${id} is not in the ledger`
       : kind === "body" && kept.has(id) ? `#${id} has both a kept-body archive and a body pointer`
       : undefined;
@@ -139,7 +139,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
       : stray.has(line) ? `the evidence marker for #${id} sits outside #${id}'s own open body`
       : misplaced.has(line) ? "the section marker does not follow the heading of the section it was moved from"
       : count > 1 ? `the ${kind} marker appears ${count} times; keep one`
-      : label === undefined ? "no **外移记录** line directly above the marker"
+      : label === undefined ? `no **${ledgerVocabulary(lines).pointer}** line directly above the marker`
       : blockedLabels.has(label) ? "another marker in the same pointer block could not be converted"
       : undefined;
     if (why) { leave({ ...entry, reason: why, ...(marker.inKeptBody ? { keptId: marker.keptId ?? id } : {}) }); continue; }
@@ -168,7 +168,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const first = block[0]!;
     const labelled = first.labelled && POINTER_LABEL_LINE.test(lines[first.line - 2] ?? "");
     const duplicate = block.find(({ key }) => (keyCount.get(key) ?? 0) > 1);
-    const why = !labelled ? "the close-note pointer block has no **外移记录** label line"
+    const why = !labelled ? `the close-note pointer block has no **${ledgerVocabulary(lines).pointer}** label line`
       : duplicate ? `the block holds duplicate close note key ${duplicate.key}`
       : undefined;
     for (const { id, key, sha16, line } of block) {

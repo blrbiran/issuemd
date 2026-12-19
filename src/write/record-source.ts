@@ -10,7 +10,7 @@ import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
 import { collapseRecord, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
 import { idText } from "../issue-id.js";
-import { parseLedger } from "../ledger.js";
+import { sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
 import type { WriteSnapshot } from "./snapshot.js";
 import type { WritePlan } from "./types.js";
@@ -39,7 +39,7 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
   if (mixed) {
     const blocker = mergeBlocker(loaded.lines, mixed, members.get(mixed)!, () => read);
-    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in 附录 that an older issuemd (or a hand edit) added; ` +
+    return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in ${sectionName(snap.source.ledger, "appendix")} that an older issuemd (or a hand edit) added; ` +
       `${mixedRecordAdvice(mixed, blocker, LEDGER)}; nothing written\n`, 3);
   }
   const lines = expandRecords(loaded.lines, members);
@@ -68,7 +68,7 @@ export function planOnLegacyForm(
   if ("code" in plan && expanded && plan.code !== 0 && /\bL\d+/u.test(plan.stderr)) {
     // The inner plan read the expanded view: say so where it cites lines.
     const ids = [...expanded.members.keys()].map((id) => `#${id}`).join(", ");
-    return { ...plan, stderr: `${plan.stderr}note: line numbers above count ${ids}'s closed record expanded into 附录 (as reopen would write it)\n` };
+    return { ...plan, stderr: `${plan.stderr}note: line numbers above count ${ids}'s closed record expanded into ${sectionName(expanded.snap.source.ledger, "appendix")} (as reopen would write it)\n` };
   }
   if ("done" in plan || "code" in plan) return plan;
   if (!("gate" in plan) || "none" in plan.gate) return expanded ? err(`${verb}: internal error: a closed record cannot be planned for this write\n`, 3) : plan;

@@ -38,7 +38,7 @@ test("a clean range row has a complete empty note list", async () => {
   expect(view.closeNotesComplete).toBe(true);
   const text = await run(["show", path, "7–20"]);
   expect(text.stderr).toBe("");
-  expect(text.stdout).not.toContain("关闭复核记录不完整");
+  expect(text.stdout).not.toContain("close reviews incomplete");
 });
 
 test("a range lists its notes by owner and sequence, matching each single-id view", async () => {

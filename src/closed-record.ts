@@ -25,7 +25,7 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove } from "./criteria-source.js";
 import { idText } from "./issue-id.js";
 import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
-import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, type LedgerRow } from "./ledger.js";
+import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, sectionName, type LedgerRow } from "./ledger.js";
 import { recordPointerText, withRecordPointer } from "./record-pointer.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 
@@ -152,7 +152,7 @@ export function collapseRecord(
   const own = archivedPointers(ledger).filter((pointer) => pointer.id === id);
   // Two pointers of a kind name one frame only when they are the same
   // pointer (Q4, #411): the copy goes with the original; others need a person.
-  const conflict = pointerConflict(id, own);
+  const conflict = pointerConflict(id, own, sectionName(ledger, "appendix"));
   if (conflict) return { skip: conflict };
   const notePointers = inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id);
   const distinct = [...new Map(own.map((pointer) => [pointer.kind, pointer])).values()];
@@ -294,7 +294,7 @@ export const mixedRecordAdvice = (id: string, blocker: string | undefined, ledge
     : `compact --closed-records cannot merge them until this is fixed by hand: ${blocker}`;
 
 /** Two pointers of one kind for `id` that name different frames, said with their lines and sha256. */
-function pointerConflict(id: string, pointers: readonly { kind: string; sha16: string; line: number }[], recorded: readonly RecordMember[] = []): string | undefined {
+function pointerConflict(id: string, pointers: readonly { kind: string; sha16: string; line: number }[], appendix: string, recorded: readonly RecordMember[] = []): string | undefined {
   for (const kind of new Set(pointers.map((pointer) => pointer.kind))) {
     const named = [
       ...recorded.filter((member) => member.kind === kind).map(({ sha16 }) => ({ sha16, where: "the record" })),
@@ -302,7 +302,7 @@ function pointerConflict(id: string, pointers: readonly { kind: string; sha16: s
     ];
     if (new Set(named.map(({ sha16 }) => sha16)).size > 1) {
       return `#${id} has ${named.length} ${kind} pointers naming different frames (${named.map(({ sha16, where }) => `${where} sha256 ${sha16}`).join(", ")}); ` +
-        `keep the one whose frame is right and delete the other pointer line in 附录`;
+        `keep the one whose frame is right and delete the other pointer line in ${appendix}`;
     }
   }
   return undefined;
@@ -358,7 +358,8 @@ export function mergeRecord(
   source: readonly string[], id: string, members: readonly RecordMember[], date: string, verb: string, archive?: () => ArchiveRead | undefined,
 ): (Collapsed & { renumbered: Renumbered[] }) | { skip: string } {
   // Said against the file's own lines, before the record is expanded among them.
-  const conflict = pointerConflict(id, archivedPointers(parse(source)).filter((pointer) => pointer.id === id), members);
+  const parsed = parse(source);
+  const conflict = pointerConflict(id, archivedPointers(parsed).filter((pointer) => pointer.id === id), sectionName(parsed, "appendix"), members);
   if (conflict) return { skip: conflict };
   const renumbered = renumberLaterNotes(source, id, members);
   if ("skip" in renumbered) return renumbered;

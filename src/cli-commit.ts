@@ -8,7 +8,7 @@ import { dirname } from "node:path";
 import { TextDecoder } from "node:util";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, Document } from "./io.js";
 import { PreparedArchive, payloadSha, FrameInput, PublishedArchive } from "./archive-file.js";
-import { inventoryCloseNotes } from "./close-notes.js";
+import { damagedHistoryHint, inventoryCloseNotes } from "./close-notes.js";
 import { ManifestError } from "./body-manifest.js";
 import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
 
@@ -142,16 +142,12 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
   // Name damage that already exists at its source line (stable across verbs,
   // dogfood #202); only a problem this write would introduce is located in
   // the candidate.
-  const existing = inventoryCloseNotes(parseLedger(source.join("\n"))).problems;
+  const sourceLedger = parseLedger(source.join("\n"));
+  const existing = inventoryCloseNotes(sourceLedger).problems;
   const problems = existing.length > 0 ? existing : inventoryCloseNotes(parseLedger(candidate.join("\n"))).problems;
   const detail = problems.slice(0, 8).map(({ line, id, message }) => `  L${line}${id ? ` #${id}` : ""} ${message}`).join("\n");
   const more = problems.length > 8 ? `\n  … ${problems.length - 8} more` : "";
-  const hint = existing.length > 0
-    ? "\nThe history above is already damaged (W273). A write may add a block before it, or append one at the end of 附录, " +
-      "but not change, move or delete bytes at or after it. Repair it by hand first: a hand-written `### 关闭复核记录 #N` " +
-      "heading without its `<!-- issuemd:close-note:v1 … -->` frame is the usual cause — rename it (for example `### 复核记录 #N`) " +
-      `or remove it, then re-run 'issuemd check ${LEDGER}'.\n`
-    : "\n";
+  const hint = existing.length > 0 ? `\n${damagedHistoryHint(sourceLedger)} re-run 'issuemd check ${LEDGER}'.\n` : "\n";
   return err(
     "issuemd: refusing to write; close note history would change or its boundaries are ambiguous" +
       (detail ? `:\n${detail}${more}` : "") + hint,

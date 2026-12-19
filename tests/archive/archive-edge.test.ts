@@ -119,6 +119,6 @@ test.skipIf(!archiveWrites)("stdin ledger: the warning asks for a real path, nev
   expect(code).toBe(0);
   expect(stderr).not.toContain("check '-'");
   expect(stderr).toContain("pass the ledger's path instead of '-'");
-  expect(stdout).not.toContain("备份在 归档文件");
-  expect(stdout).toContain("从 stdin 读取");
+  expect(stdout).not.toContain("backed up in archive file");
+  expect(stdout).toContain("a ledger read from stdin cannot locate");
 });

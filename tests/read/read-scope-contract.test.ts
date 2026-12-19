@@ -1,5 +1,5 @@
 // Round 72 (S72-1): read verbs compute only the diagnostics they print.
-import { legacyDiagnosticText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
+import { legacyDiagnosticText, legacyDisplayText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
 // Plain `list` and text `counts` take the "errors" scope; text `show` takes
 // `{ criteriaFor: {id} }`. Every --json form stays "full". Two gates:
 // (1) in-process, on generated ledgers dense in W268/W281/W290, the narrow
@@ -89,6 +89,7 @@ test.skipIf(!existsSync(base))("read verbs print the same bytes as the round-72 
           /\n### Issue [234]:/.test(expected.stdout)) expected.stdout = expected.stdout.replace(/^判据: .*\n/m, "");
       const actual = legacyFile(cli(built("bin/issuemd.js"), args, input));
       if (args.includes("--json")) actual.stdout = legacyReadJson(actual.stdout, args[0] !== "find");
+      else actual.stdout = legacyDisplayText(actual.stdout);
       actual.stderr = legacyDiagnosticText(actual.stderr);
       expect({ args, ...actual }).toEqual({ args, ...expected });
     }

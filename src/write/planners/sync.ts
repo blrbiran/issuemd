@@ -9,7 +9,7 @@
  *   archive file as lost, and collapse blank runs in 附录. Each previews with `--dry-run` and applies with
  *   `--if-unchanged` once there is something to write (checked after the open, in the old order).
  */
-import { bodyVocabulary, ledgerVocabulary, tableColumns } from "../../vocabulary.js";
+import { labelLine, bodyVocabulary, ledgerVocabulary, tableColumns } from "../../vocabulary.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
@@ -149,7 +149,7 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
   const progress = changes.filter((change) => prefer === "body" || matchProgressCue(change.oldSummary) != null);
   if (prefer === "body" && progress.length > 0 &&
       (preferGiven !== "body" || (!moveProgress && !dropProgress))) {
-    const listed = progress.map(({ id, oldSummary, title }) => `  #${id}  摘要: ${oldSummary}；正文标题: ${title}`).join("\n");
+    const listed = progress.map(({ id, oldSummary, title }) => `  #${id}  ${ledgerVocabulary(ledger.lines).columns.summary}: ${oldSummary}; body title: ${title}`).join("\n");
     return err(
       `issuemd sync --titles: ${progress.length} summary(ies) differ from body titles; choosing the body would replace table text, nothing written\n` +
         `${listed}\n` +
@@ -182,7 +182,8 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
 
   if (prefer === "body" && moveProgress) {
     // Insert from the bottom up so earlier line numbers remain valid.
-    const note = (summary: string) => `> **进展（来自旧表）**：${summary}`;
+    const words = ledgerVocabulary(ledger.lines);
+    const note = (summary: string) => `> ${labelLine(words, words.progressFromTable, summary)}`;
     for (const change of progress.sort((a, b) => (b.bodyLine ?? 0) - (a.bodyLine ?? 0))) {
       if (change.bodyLine == null) continue;
       // Anchor to the heading, not to "heading + 2": a body written with no

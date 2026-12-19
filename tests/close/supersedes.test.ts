@@ -122,14 +122,14 @@ test("old frames without supersedes parse and preserve as before", () => {
   expect(pair.notes.map((note) => [note.key, note.supersedes])).toEqual([["1.1", undefined], ["1.2", "1.1"]]);
 });
 
-test("fix wave: a reopened row shows 重开前 before the supersede marks", async () => {
+test("fix wave: a reopened row shows 'before reopen' before the supersede marks", async () => {
   const f = await withNote();
   expect((await run(["close", f.path, "1", "--note", "更正", "--supersedes", "1.1"])).code).toBe(0);
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
   const shown = await run(["show", f.path, "1"]);
   expect(shown.code).toBe(0);
-  expect(shown.stdout).toMatch(/关闭复核记录 1\.1（2026-12-08，L\d+，重开前，已被 1\.2 取代）/);
-  expect(shown.stdout).toMatch(/关闭复核记录 1\.2（2026-12-08，L\d+，重开前，取代 1\.1）/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.1 \(2026-12-08, L\d+, before reopen, superseded by 1\.2\)/);
+  expect(shown.stdout).toMatch(/关闭复核记录 1\.2 \(2026-12-08, L\d+, before reopen, supersedes 1\.1\)/);
 });
 
 test("fix wave: a --dry-run replay of an applied --supersedes is (no changes) without a plan", async () => {

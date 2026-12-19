@@ -34,7 +34,7 @@ const showJson = async (path: string, id: string) => JSON.parse((await run(["sho
 const checkJson = async (path: string, ...extra: string[]) => JSON.parse((await run(["check", path, "--json", ...extra])).stdout);
 const codes = (report: { warnings: { code: string }[] }) => report.warnings.map(({ code }) => code);
 /** `show` text with the line numbers taken out: they move when frames leave 附录. */
-const withoutLines = (text: string) => text.replace(/^L\d+-\d+$/m, "L…").replace(/，L\d+/g, "，L…");
+const withoutLines = (text: string) => text.replace(/^L\d+-\d+$/m, "L…").replace(/, L\d+/g, ", L…");
 
 /** #1 (closed) gets notes 1.1, 1.2 (supersedes 1.1) and 1.3; #5 gets 5.1 and 5.2. */
 const withNotes = async () => {
@@ -122,8 +122,8 @@ test.skipIf(!archiveWrites)("show reads the moved notes back: text and --json cl
   const textAfter = (await run(["show", f.path, "1"])).stdout;
   const jsonAfter = await showJson(f.path, "1");
   expect(withoutLines(textAfter)).toBe(withoutLines(textBefore));
-  expect(textAfter).toContain("关闭复核记录 1.1（");
-  expect(textAfter).toContain("已被 1.2 取代");
+  expect(textAfter).toContain("关闭复核记录 1.1 (");
+  expect(textAfter).toContain("superseded by 1.2");
   expect(jsonAfter.closeNotesComplete).toBe(true);
   expect(jsonAfter.closeNotes.map((note: { archived: boolean }) => note.archived)).toEqual([true, true, false]);
   const strip = (notes: Record<string, unknown>[]) => notes.map(({ line: _line, archived: _archived, ...rest }) => rest);
@@ -141,7 +141,7 @@ test.skipIf(!archiveWrites)("a reopened issue keeps beforeReopen on archived not
   const view = await showJson(f.path, "1");
   expect(view.closeNotes.map((note: { key: string; beforeReopen?: boolean; archived: boolean }) => [note.key, note.beforeReopen, note.archived]))
     .toEqual([["1.1", true, true], ["1.2", true, true], ["1.3", true, false]]);
-  expect((await run(["show", f.path, "1"])).stdout).toContain("重开前，已被 1.2 取代");
+  expect((await run(["show", f.path, "1"])).stdout).toContain("before reopen, superseded by 1.2");
 });
 
 test("keep-latest is required and N must be a nonnegative integer", async () => {
@@ -270,7 +270,7 @@ test.skipIf(!archiveWrites)("the archive file deleted: W278, and show says the n
   const view = await showJson(f.path, "1");
   expect(view.closeNotesComplete).toBe(false);
   expect(view.closeNotes.map((note: { key: string }) => note.key)).toEqual(["1.3"]);
-  expect((await run(["show", f.path, "1"])).stdout).toContain("关闭复核记录不完整");
+  expect((await run(["show", f.path, "1"])).stdout).toContain("close reviews incomplete");
   // A write that relies on the archive refuses rather than starting a new one.
   const again = await run(["compact", f.path, "--close-notes", "keep-latest=1", "--dry-run"]);
   expect(again.code).toBe(3);

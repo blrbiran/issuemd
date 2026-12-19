@@ -1,5 +1,6 @@
 // Reviewed repair of closed criteria item records. The source cell is never rewritten.
 import { err, type CliResult } from "../../cli-result.js";
+import { ledgerVocabulary } from "../../vocabulary.js";
 import { findRow } from "../../ledger-read.js";
 import { parseLedger, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, archivedPointers } from "../../ledger.js";
 import { endsInFence, insertBlock } from "../../ledger-edit.js";
@@ -170,7 +171,7 @@ function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acc
     lines = insertBlock(lines, at + 1, frames);
   } else {
     if (endsInFence(lines, true)) return err("issuemd sync --criteria-items: ledger ends inside an unclosed fence\n", 3);
-    lines = [...lines, "", "## 附录", "", ...frames, "", APPENDIX_AUTO];
+    lines = [...lines, "", `## ${ledgerVocabulary(lines).sections.appendix}`, "", ...frames, "", APPENDIX_AUTO];
   }
   return {
     change: { candidate: lines },

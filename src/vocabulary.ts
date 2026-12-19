@@ -32,6 +32,12 @@ type Words = {
   readonly starterStatuses: readonly (readonly [string, "open" | "closed"])[];
   /** The starter words a write picks by default. */
   readonly statusDefaults: { readonly open: string; readonly fixed: string; readonly merged: string; readonly unclassified: string };
+  /** W271's example of a prose prefix that names another ledger. */
+  readonly sourcePrefixExamples: string;
+  /** A placeholder label in an example (`'**名称**：…'`). */
+  readonly labelPlaceholder: string;
+  /** `sync --titles --move-progress`: the label of an old summary's progress note. */
+  readonly progressFromTable: string;
   /** `**判据（外移原文）**`: show's label for a closed cell's archived original text. */
   readonly movedCriteriaLabel: string;
   /** The label a non-fixed close uses for its conclusion. */
@@ -111,7 +117,27 @@ type Words = {
   readonly guideRows: readonly string[];
 };
 
-const ZH: Words = {
+/**
+ * What list/show print about an issue (never parsed). Round 11 §1: the prose
+ * is English in every ledger; only the words that name a ledger thing (the
+ * criteria column, the close review heading) follow the ledger.
+ */
+function display(criteria: string, closeNote: string): Words["display"] {
+  return {
+    criteria,
+    inheritedBody: (id) => `body belongs to #${id} (same row; this id has no body of its own)`,
+    closeNote: (key, date, line, { beforeReopen, supersedes, supersededBy }) =>
+      `${closeNote} ${key} (${date}, L${line}${beforeReopen ? ", before reopen" : ""}${supersedes ? `, supersedes ${supersedes}` : ""}${supersededBy ? `, superseded by ${supersededBy}` : ""})`,
+    closeNotesIncomplete: "close reviews incomplete; run check",
+    bodyFromStdin: "(closed; the body is backed up to the archive file, which a ledger read from stdin cannot locate; pass the ledger path)",
+    bodyUnreadable: (where) => `(closed; the body is backed up in ${where} but cannot be read; see stderr and W277/W278 in issuemd check)`,
+    bodyUnlocated: "(closed; the body is backed up to the archive file but cannot be located; see stderr and W278 in issuemd check)",
+    closedNoBody: "(closed, no body kept)",
+    noBody: "(no body block)",
+  };
+}
+
+const ZH_WORDS: Omit<Words, "display"> = {
   lang: "zh",
   colon: "：",
   symptom: "现象", rootCause: "根因", expected: "期望", criteria: "验收判据",
@@ -124,6 +150,9 @@ const ZH: Words = {
   ],
   statusDefaults: { open: "未决", fixed: "已修", merged: "并入", unclassified: "未分类" },
   movedCriteriaLabel: "判据（外移原文）",
+  labelPlaceholder: "名称",
+  sourcePrefixExamples: "'Orca 台账 #N' or 'Orca 的 #N'",
+  progressFromTable: "进展（来自旧表）",
   closingReason: "关闭理由",
   criteriaPromotion: (label) => `闭表判据列只从正文 **${label}** 标签提升`,
   reopenHistory: "重开前的验收条件",
@@ -161,18 +190,7 @@ const ZH: Words = {
     evidence: (key, label, blocks) => `### #${key} 外移的旧轮次：${label}（${blocks} 块；issuemd 外置，勿手改）`,
     sectionTitle: /^### 外移的小节「(.*)」（issuemd 外置，勿手改）$/,
   },
-  display: {
-    criteria: "判据",
-    inheritedBody: (id) => `正文属于 #${id}（同一行；本号没有自己的正文块）`,
-    closeNote: (key, date, line, { beforeReopen, supersedes, supersededBy }) =>
-      `关闭复核记录 ${key}（${date}，L${line}${beforeReopen ? "，重开前" : ""}${supersedes ? `，取代 ${supersedes}` : ""}${supersededBy ? `，已被 ${supersededBy} 取代` : ""}）`,
-    closeNotesIncomplete: "关闭复核记录不完整；请运行 check",
-    bodyFromStdin: "(已关闭，正文已备份到外置归档文件；台账从 stdin 读取，无法定位它，改传台账路径)",
-    bodyUnreadable: (where) => `(已关闭，正文备份在 ${where}，但无法读取；见 stderr 与 issuemd check 的 W277/W278)`,
-    bodyUnlocated: "(已关闭，正文已备份到外置归档文件，但无法定位它；见 stderr 与 issuemd check 的 W278)",
-    closedNoBody: "(已关闭，无保留正文)",
-    noBody: "(无正文块)",
-  },
+
   originalStatus: "原状态",
   emptyBody: "（空）",
   tableCriteria: "原表格判据",
@@ -198,7 +216,7 @@ const ZH: Words = {
 };
 
 /** The English starter (round 10 phase C): every format word in English. */
-const EN: Words = {
+const EN_WORDS: Omit<Words, "display"> = {
   lang: "en",
   colon: ":",
   symptom: "Symptom", rootCause: "Root cause", expected: "Expected behavior", criteria: "Acceptance criteria",
@@ -211,6 +229,9 @@ const EN: Words = {
   ],
   statusDefaults: { open: "Open", fixed: "Fixed", merged: "Merged", unclassified: "Unclassified" },
   movedCriteriaLabel: "Criteria (archived original)",
+  labelPlaceholder: "Name",
+  sourcePrefixExamples: "'Orca ledger #N'",
+  progressFromTable: "Progress (from the old table)",
   closingReason: "Closing reason",
   criteriaPromotion: (label) => `the closed table's criteria column is promoted only from the body's **${label}** label`,
   reopenHistory: "Criteria before reopen",
@@ -248,18 +269,7 @@ const EN: Words = {
     evidence: (key, label, blocks) => `### #${key} archived rounds: ${label} (${blocks} block(s); managed by issuemd; do not edit)`,
     sectionTitle: /^### archived section "(.*)" \(managed by issuemd; do not edit\)$/,
   },
-  display: {
-    criteria: "Criteria",
-    inheritedBody: (id) => `body belongs to #${id} (same row; this id has no body of its own)`,
-    closeNote: (key, date, line, { beforeReopen, supersedes, supersededBy }) =>
-      `Close review ${key} (${date}, L${line}${beforeReopen ? ", before reopen" : ""}${supersedes ? `, supersedes ${supersedes}` : ""}${supersededBy ? `, superseded by ${supersededBy}` : ""})`,
-    closeNotesIncomplete: "close reviews incomplete; run check",
-    bodyFromStdin: "(closed; the body is backed up to the archive file, which a ledger read from stdin cannot locate; pass the ledger path)",
-    bodyUnreadable: (where) => `(closed; the body is backed up in ${where} but cannot be read; see stderr and W277/W278 in issuemd check)`,
-    bodyUnlocated: "(closed; the body is backed up to the archive file but cannot be located; see stderr and W278 in issuemd check)",
-    closedNoBody: "(closed, no body kept)",
-    noBody: "(no body block)",
-  },
+
   originalStatus: "Original status",
   emptyBody: "(empty)",
   tableCriteria: "Table criteria",
@@ -283,6 +293,9 @@ const EN: Words = {
     "| Check | `issuemd check FILE` |",
   ],
 };
+
+const ZH: Words = { ...ZH_WORDS, display: display(ZH_WORDS.columns.criteria, ZH_WORDS.closeNote) };
+const EN: Words = { ...EN_WORDS, display: display(EN_WORDS.columns.criteria, EN_WORDS.closeNote) };
 
 export type Vocabulary = Words;
 
@@ -454,6 +467,8 @@ export const bodyVocabulary = vocabularyOf;
 
 export const isEnglishBodyLabel = (label: string) => englishLabels.has(label);
 export const isCanonicalCriteriaLabel = (label: string | undefined) => label === ZH.criteria || label === EN.criteria;
+/** The criteria label or the criteria column's name, in either spelling (`show --label`, #427). */
+export const isCriteriaLabelName = (label: string) => isCanonicalCriteriaLabel(label) || label === ZH.columns.criteria || label === EN.columns.criteria;
 
 /** For guidance; write planners still refuse ambiguous/mixed ownership. */
 export function criteriaLabelName(labels: readonly { label: string }[], fallback: string = ZH.criteria): string {

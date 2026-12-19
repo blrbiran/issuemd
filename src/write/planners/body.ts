@@ -16,7 +16,7 @@ import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { preservesProseRelabel } from "../../criteria-repair.js";
-import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
+import { sectionName, inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
   criteriaAliasRepair, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, historicalCriteriaLabel, insertBlock, insertLines, isProseCriteriaSupplement, isSentenceLikeLabel, labelName, padBlock, removeLines, relabelLine, trimBlank,
@@ -60,9 +60,9 @@ function bodyInsertLine(ledger: ReturnType<typeof parseLedger>, found: NonNullab
   return section ? bodyInsertAt(ledger, found.span, section.line_end) - 1 : ledger.lines.length;
 }
 
-function unclosedFenceBefore(warnings: readonly Diagnostic[], limit: number): string | undefined {
+function unclosedFenceBefore(warnings: readonly Diagnostic[], limit: number, appendix: string): string | undefined {
   const fence = warnings.find(({ code, line }) => code === "W270" && line <= limit);
-  return fence ? `L${fence.line} (${fence.id ? `in the body of #${fence.id}` : "in 附录"})` : undefined;
+  return fence ? `L${fence.line} (${fence.id ? `in the body of #${fence.id}` : `in ${appendix}`})` : undefined;
 }
 
 function visibleBlocks(body: string[]): { label: string; lines: string[] }[] {
@@ -268,7 +268,7 @@ function pointerBlockRefusal(ledger: ReturnType<typeof parseLedger>, idText: str
     (chosen === undefined ? (ledger.lines[marker.line - 2] ?? "").startsWith(`**${label}**`) : marker.line - 1 === chosen));
   if (!pointer) return undefined;
   return err(`issuemd body ${flag}: **${label}** at L${pointer.line - 1} is an archive pointer (#${idText} evidence ${pointer.sha16}), not evidence; ` +
-    `这是外移指针，用 \`--from-archive\`: put the archived rounds back with 'issuemd body ${LEDGER} ${idText} --from-archive', then edit them\n`, 2);
+    `put the archived rounds back with 'issuemd body ${LEDGER} ${idText} --from-archive', then edit them\n`, 2);
 }
 
 function labelListingDetail(labels: { label: string; line: number }[], blockLine: number, available: string[]): Map<string, string> {
@@ -292,7 +292,7 @@ function writableIssue(snap: WriteSnapshot, ledger: ReturnType<typeof parseLedge
     return err(`issuemd body: #${idText} is closed; a closed issue has no body. ` +
       `To record a review or retest, append a note without reopening: issuemd close ${LEDGER} ${idText} --note TEXT (or --note-file PATH|-). ` +
       `To edit the body itself: issuemd reopen ${LEDGER} ${idText}, edit, then close again; the default close backs the body up to ${snap.archiveNameHint()} ` +
-      `(reopen restores it; --keep-body only if you want it inline in 附录)\n`, 2);
+      `(reopen restores it; --keep-body only if you want it inline in ${sectionName(ledger, "appendix")})\n`, 2);
   }
   return found;
 }
@@ -321,7 +321,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
   // A hand-written unclosed fence at or before the write hides every heading
   // after it: the body "ends" at EOF, so text lands after `## 附录`, and a
   // hidden `### Issue N:` gets a second one (dogfood #228). Refuse like close.
-  const openFence = unclosedFenceBefore(warnings, block ? block.end : bodyInsertLine(ledger, found));
+  const openFence = unclosedFenceBefore(warnings, block ? block.end : bodyInsertLine(ledger, found), sectionName(ledger, "appendix"));
   if (openFence) {
     return err(`issuemd body: an unclosed code fence opens at ${openFence}; everything after it reads as code, so #${idText}'s body ` +
       "cannot be located safely; close the fence first; nothing written\n", 3);
@@ -546,7 +546,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
       const roundNote = roundStamp?.note ? `note: #${idText} round not stamped: ${roundStamp.note}; its order falls back to the label\n` : "";
       const stop = roundStamp?.protectedHead;
       const stopNote = !stop ? "" : `note: #${idText} ${snap.dryRun ? "candidate " : ""}L${stop.line} **${stop.label}** is a protected stop label; no round stamp added. ` +
-        "Put evidence that should be eligible for archiving under a separate **复核记录** heading.\n";
+        `Put evidence that should be eligible for archiving under a separate **${ledgerVocabulary(ledger.lines).review}** heading.\n`;
       // A preview says what the write would say (round 40 §8, #262).
       const continuation = criteriaCutNote((result.meta?.warnings ?? []).filter(({ code }) => code === "W281"), new Set([idText]));
       const relabelNote = relabeled ? `note: renamed **${relabeled.from}** to **${relabeled.to}** (already used in #${idText})\n` : "";
@@ -812,7 +812,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     const found = findRow(ledger, idText);
     if (!found) return compare([]) ?? missingIssue("body", idText);
     if (found.table === "closed") {
-      return compare([]) ?? err(`${verb}: #${idText} is closed; old rounds move out of open bodies only (a closed body is already in ${snap.archiveNameHint()} or 附录)\n`, 2);
+      return compare([]) ?? err(`${verb}: #${idText} is closed; old rounds move out of open bodies only (a closed body is already in ${snap.archiveNameHint()} or ${sectionName(snap.source.ledger, "appendix")})\n`, 2);
     }
     const planned = planEvidenceMove(ledger, idText, select);
     if ("error" in planned) return err(`${planned.error}\n`, planned.code);
@@ -934,7 +934,7 @@ export const planBodyFromManifest: Planner<FromManifestInput> = (snap, { manifes
     if (owned.length !== 1) return err(`issuemd body --from-manifest: #${item.id} has ${owned.length} body blocks; expected exactly one\n`, 2);
     // Same rule as one `body` write (dogfood #228): a block an unclosed fence
     // runs on from ends at EOF, and replacing it would swallow what follows.
-    const openFence = unclosedFenceBefore(checked, owned[0]!.end);
+    const openFence = unclosedFenceBefore(checked, owned[0]!.end, sectionName(ledger, "appendix"));
     if (openFence) {
       return err(`issuemd body --from-manifest: an unclosed code fence opens at ${openFence}; #${item.id}'s body cannot be located safely; ` +
         "close the fence first; nothing written\n", 3);

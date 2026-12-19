@@ -8,7 +8,7 @@ import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.j
 import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration, type SkippedCloseNote } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
-import { parseArchivedMarker, structuralView } from "./ledger.js";
+import { parseArchivedMarker, sectionName, structuralView } from "./ledger.js";
 import type { ArchiveView } from "./write/snapshot.js";
 import { LEDGER } from "./cli-text.js";
 
@@ -57,7 +57,7 @@ export function planCompactCandidate(input: {
     unserialisableCriteria: (moves: PlannedCriteriaMove[]) => string | undefined;
     criteriaMoveLines: (moves: PlannedCriteriaMove[], path: string) => string[];
     criteriaMoveItems: (moves: PlannedCriteriaMove[]) => Record<string, unknown>[];
-    closeNoteMoveLines: (moves: readonly CloseNoteMove[], archiveName: string, dry: boolean) => string[];
+    closeNoteMoveLines: (moves: readonly CloseNoteMove[], archiveName: string, dry: boolean, appendix: string) => string[];
   };
 }) {
   const { opened, intent, date, dry, sections, keepLatest, keep, noteKeep, archive, services } = input;
@@ -199,7 +199,7 @@ export function planCompactCandidate(input: {
           }
           steps.push({ kind: "close-note", before: lines, frames: notes.frames });
           for (const frame of notes.frames) frames.push(frame);
-          for (const line of services.closeNoteMoveLines(notes.moves, archiveName, dry)) report.push(line);
+          for (const line of services.closeNoteMoveLines(notes.moves, archiveName, dry, sectionName(opened.ledger, "appendix"))) report.push(line);
           for (const move of notes.moves) jsonItems.push({ kind: "close-note", ...move });
           lines = notes.candidate;
         }

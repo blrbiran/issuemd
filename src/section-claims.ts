@@ -1,7 +1,7 @@
 import { noteProjection } from "./ledger-facts.js";
 import { bothSpellings } from "./vocabulary.js";
 import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
-import {
+import { sectionName,
   APPENDIX_AUTO, archiveMarkerScope, isCoreSectionTitle, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
   isTableSection, parseArchivedMarker, physicalSectionLayout, sectionOwners, type parseLedger,
   retirementShape,
@@ -153,7 +153,7 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
     const uncertainty = uncertainAt(line);
     if (uncertainty) record.problem = { line, reason: uncertainty };
     else if (!appendix || positions.appendices.length !== 1) {
-      record.problem = { line, reason: "section retirement marker needs one visible ## 附录" };
+      record.problem = { line, reason: `section retirement marker needs one visible ## ${sectionName(ledger, "appendix")}` };
     } else if (!marker) {
       record.problem = { line, reason: "malformed or unsupported section retirement marker" };
     } else {

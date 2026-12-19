@@ -147,14 +147,14 @@ test.skipIf(!archiveWrites)("reopened issue marks earlier notes", async () => {
   const closed = await show(f.path, "2");
   expect(closed.closeNotes[0]).not.toHaveProperty("beforeReopen");
   const closedText = await run(["show", f.path, "2"]);
-  expect(closedText.stdout).not.toContain("重开前");
+  expect(closedText.stdout).not.toContain("before reopen");
 
   expect((await run(["reopen", f.path, "2"])).code).toBe(0);
   const reopened = await show(f.path, "2");
   expect(reopened.table).toBe("open");
   expect(reopened.closeNotes[0].beforeReopen).toBe(true);
   const text = await run(["show", f.path, "2"]);
-  expect(text.stdout).toMatch(/关闭复核记录 2\.1（\d{4}-\d{2}-\d{2}，L\d+，重开前）/);
+  expect(text.stdout).toMatch(/关闭复核记录 2\.1 \(\d{4}-\d{2}-\d{2}, L\d+, before reopen\)/);
 
   const listed = JSON.parse((await run(["list", f.path, "--json", "--with-body"])).stdout);
   const issue = listed.issues.find(({ id }: { id: string }) => id === "2");

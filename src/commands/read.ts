@@ -15,7 +15,7 @@
 // A test can prove this module did not load for `--version`/`--help` without
 // changing any normal output (the marker is opt-in and goes to stderr).
 if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
-import { ledgerVocabulary, sectionRoleOf } from "../vocabulary.js";
+import { isCriteriaLabelName, labelLine, ledgerVocabulary, sectionRoleOf } from "../vocabulary.js";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { relationView } from "../issue-relations.js";
@@ -53,6 +53,7 @@ import { parseId, spanCovers } from "../issue-id.js";
 import {
   archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
+  sectionName,
 } from "../ledger.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
@@ -214,7 +215,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     }
     const size = ledgerSize(ledger, loaded.src);
     const archived = (size.archivedBlocks > 0 ? ` · archived ${size.archivedLines} in ${size.archivedBlocks} block(s)` : "") +
-      (size.strayAppendixBytes > 0 ? ` · stray 附录 text ${size.strayAppendixBytes} bytes` : "");
+      (size.strayAppendixBytes > 0 ? ` · stray ${sectionName(ledger, "appendix")} text ${size.strayAppendixBytes} bytes` : "");
     const warningGroups = [
       ["format", report.warnings.filter(({ code }) => code === "W202").length],
       // W272 (archive volume) is an artifact count like W250, not "other" (dogfood #193).
@@ -634,7 +635,8 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const unreadable = new Map<string, string>();
   const mixedRecords = new Map<string, string | undefined>();
   const notesHidden = new Set<string>();
-  const result = showIssue(rest, v, unreadable, mixedRecords, notesHidden);
+  const named: { appendix?: string } = {};
+  const result = showIssue(rest, v, unreadable, mixedRecords, notesHidden, named);
   const id = rest[1];
   const why = id === undefined ? undefined : unreadable.get(id);
   const mixed = id !== undefined && why === undefined && mixedRecords.has(id);
@@ -644,7 +646,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const hidden = id !== undefined && notesHidden.has(id);
   const warning = why !== undefined
     ? `warning: #${id}'s closed record cannot be read (W278): ${why}; its body backup, criteria record and close notes are unavailable — restore the archive file (for example from git)\n`
-    : `warning: #${id} has a closed record and also close notes or pointers in 附录 that an older issuemd (or a hand edit) added (W278); ` +
+    : `warning: #${id} has a closed record and also close notes or pointers in ${named.appendix} that an older issuemd (or a hand edit) added (W278); ` +
       `${hidden ? "some of its close notes are not shown until they are merged" : "writes on it refuse until they are merged"} — ${mixedRecordAdvice(id!, mixedRecords.get(id!), LEDGER)}\n`;
   if (!v.json) return { ...result, stderr: warning + result.stderr };
   try {
@@ -656,7 +658,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
 }
 
-function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, mixed: Map<string, string | undefined>, notesHidden: Set<string>): CliResult {
+function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, mixed: Map<string, string | undefined>, notesHidden: Set<string>, named: { appendix?: string }): CliResult {
   const file = rest[0];
   const id = rest[1];
   if (file == null || id == null || rest.length !== 2) {
@@ -680,6 +682,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
   if ("code" in opened) return opened;
   const loaded = withRecordsExpanded(opened, file, unreadable, mixed);
   const ledger = loaded.parsed();
+  named.appendix = sectionName(ledger, "appendix");
   if (mixed.has(id) && inventoryCloseNotes(ledger).problems.some((problem) => problem.id === id)) notesHidden.add(id);
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
@@ -746,7 +749,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
     : [];
   const externalNote = (!external ? "" : "problem" in external ? archiveFileProblemNote(external, file) : archiveFileBodyNote(external, view.id)) +
     (strayPointers.length
-      ? `note: showing #${view.body!.id}'s kept body in 附录; #${view.body!.id} also has an archive pointer (L${strayPointers.map(({ line }) => line).join(", L")}), ` +
+      ? `note: showing #${view.body!.id}'s kept body in ${sectionName(ledger, "appendix")}; #${view.body!.id} also has an archive pointer (L${strayPointers.map(({ line }) => line).join(", L")}), ` +
         "which 'issuemd check' reports as W278 — remove the stale one by hand\n"
       : "");
   // Round 37 §6.3: a moved criteria cell whose frame cannot be read leaves
@@ -777,7 +780,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
   if (movedCriteria?.unavailable) {
     return withNote(err(`issuemd show: #${id}'s original criteria cannot be printed (see the warning above)\n`, 3));
   }
-  const criteriaTail = movedCriteria?.archived ? [`**判据（外移原文）**：${movedCriteria.cell}`] : [];
+  const criteriaTail = movedCriteria?.archived ? [labelLine(ledgerVocabulary(ledger.lines), ledgerVocabulary(ledger.lines).movedCriteriaLabel, movedCriteria.cell)] : [];
   const criteriaFrameNote = movedCriteria?.archived
     ? `note: #${view.id} criteria read from ${movedCriteria.archived.file} (frame L${movedCriteria.archived.frameLine}, sha256 ${movedCriteria.archived.sha256.slice(0, 16)})\n`
     : "";
@@ -840,7 +843,8 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
     // 验收判据` used to read only the archive and silently disagree with
     // `show` (dogfood #157); read the table by default, the archive on
     // explicit --archived, and say so for every other archived label.
-    const closedCriteriaLabel = view.table === "closed" && ["验收判据", "判据"].includes(wantedLabel);
+    // Round 11 §5 (#427): the criteria label in either spelling, or the column's name.
+    const closedCriteriaLabel = view.table === "closed" && isCriteriaLabelName(wantedLabel);
     const archivedNote = view.table === "closed" && !closedCriteriaLabel || (closedCriteriaLabel && v.archived)
       ? `note: reading the archived body of #${view.id} (closed); the table criteria is authoritative\n`
       : "";
@@ -860,7 +864,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, m
       }
       // One line equal to the cell, so `--label` minus the label line is
       // byte-identical to `.criteria` (spec §4 acceptance 2).
-      const paragraphLines = [`**验收判据**：`, cell];
+      const paragraphLines = [labelLine(ledgerVocabulary(ledger.lines), ledgerVocabulary(ledger.lines).criteria), cell];
       if (v.json) return withNote(ok(jsonPayload({ ...withJsonBody(view), paragraph: cell, paragraphLines, snapshot: loaded.textSnapshot(), ...diagnosticsField(report.errors, report.warnings) }, "pretty-fragment")));
       return withNote(ok(paragraphLines.join("\n")));
     }
@@ -1030,10 +1034,10 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
     return err(`${verb}: ${located.error}${more}\n`, located.code === 1 ? 2 : located.code);
   }
   const pointers = sectionPointers(ledger, located);
-  if (pointers.length === 0) return err(`${verb}: section "${located.title}" (L${located.from}) has no **外移记录** pointer block; read it without --archived\n`, 1);
+  if (pointers.length === 0) return err(`${verb}: section "${located.title}" (L${located.from}) has no **${ledgerVocabulary(ledger.lines).pointer}** pointer block; read it without --archived\n`, 1);
   try {
     const archive = withArchiveManifest(ledgerFilePath(file), (manifest, loadPayload) => {
-      const found = sectionPointerSwaps(pointers, manifest.frames, verb);
+      const found = sectionPointerSwaps(pointers, manifest.frames, verb, ledgerVocabulary(ledger.lines).pointer);
       if ("error" in found) return found;
       const parts = found.swaps.map((swap) => ({ swap, payload: loadPayload(swap.frame) }));
       if (parts.some(({ swap, payload }) => isRetirementControl(swap.frame, payload))) return { error: `${verb}: a section pointer names a retirement layout proof; use --retired-section`, code: 3 };

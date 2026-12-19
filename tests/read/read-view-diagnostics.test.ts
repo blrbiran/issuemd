@@ -33,7 +33,7 @@ function one(title = "甲", bodyText = "**现象**：x\n\n**验收判据**：甲
 
 describe("#63 read views say when check fails", () => {
 
-  test("E102: show says the body is missing instead of only printing (无正文块)", async () => {
+  test("E102: show says the body is missing instead of only printing (no body block)", async () => {
     const path = file(TEMPLATE.replace("| # | 状态 | P | 摘要 |\n|---|---|---|---|\n",
       "| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 4 | 未决 | P2 | 无正文 |\n"));
     expect((await run(["check", path])).code).toBe(3);
@@ -193,7 +193,7 @@ describe("#64/#70 split does not invent bodies, and parses once", () => {
     expect(text(path)).not.toContain("### Issue 31:");
     const shown = await run(["show", path, "31"]);
     expect(shown.code).toBe(0);
-    expect(shown.stdout).toContain("(无正文块)");
+    expect(shown.stdout).toContain("(no body block)");
   });
 
   test("an open range with no bodies still splits, exposing E102 per id", async () => {

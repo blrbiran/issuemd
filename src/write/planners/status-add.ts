@@ -9,7 +9,7 @@ export const planSyncStatusAdd: Planner<StatusEntry> = (snap, entry) => {
   const { name, kind } = entry;
   const verb = "issuemd sync --statuses";
   if (statuses.state === "malformed") return err(`${verb}: ${malformedStatusMessage(statuses)}\n`, 3);
-  if (statuses.state === "default") return err(`${verb}: an existing valid 状态口径 declaration is required\n`, 3);
+  if (statuses.state === "default") return err(`${verb}: an existing valid status declaration is required\n`, 3);
   const existing = statuses.classOf.get(name);
   if (existing && existing !== kind) return err(`${verb}: ${JSON.stringify(name)} is already declared ${existing}\n`, 2);
   const otherTable = kind === "open" ? "closed" : "open";

@@ -181,7 +181,7 @@ test("section restore and sibling hints distinguish ambiguity from absence", () 
     // An injected zero-length prefix exercises the ambiguity branch with real
     // distinct hashes, without looking for a collision or forging a marker.
     const pointer = { key: sectionKey, label: 10, marker: 11, sha16: "", k: 1 };
-    const swap = sectionPointerSwaps([pointer], manifest.frames, "issuemd read --archived");
+    const swap = sectionPointerSwaps([pointer], manifest.frames, "issuemd read --archived", "Archive pointer");
     const named = { name: "previous.archive.md", parsed: manifest };
     const recovery = archive.missingArchiveRecovery({}, [named], [{ kind: "section", id: sectionKey, sha16: "" }]);
     expect(recovery.hint).not.toContain("preview recovery:");

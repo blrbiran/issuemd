@@ -37,7 +37,7 @@ import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlE
 import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
-import {
+import { sectionName,
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, ledgerSpelling, LOST_RECORD, lostRecordLines, lostRecordOwner,
   archiveMasks, mappingFor, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
@@ -349,7 +349,7 @@ function attachmentRanges(ledger: Ledger, facts: ReturnType<typeof indexAttachme
   const at = (lines: number[]) => lines.map((line) => `L${line}`).join(", ");
   const body = bodyBlocksFor(ledger, id);
   if (body.length > 0) {
-    return { refusal: `still has a body under ## 正文 (${at(body.map(({ line }) => line))}); a closed issue's body belongs in 附录 or the archive file — repair it by hand first` };
+    return { refusal: `still has a body under ## ${sectionName(ledger, "body")} (${at(body.map(({ line }) => line))}); a closed issue's body belongs in ${sectionName(ledger, "appendix")} or the archive file — repair it by hand first` };
   }
   const foreign = facts.foreignEvidence.get(id);
   if (foreign !== undefined) return { refusal: `has an evidence pointer inside another issue's body (L${foreign}); move it by hand first` };
@@ -358,7 +358,7 @@ function attachmentRanges(ledger: Ledger, facts: ReturnType<typeof indexAttachme
     const kept = prunableArchive(ledger, id);
     if (kept.refusal) {
       const where = kept.refusal.lines.length ? ` (${at(kept.refusal.lines)})` : "";
-      return { refusal: `has a kept body in 附录 whose bounds cannot be proven: ${kept.refusal.reason}${where}` };
+      return { refusal: `has a kept body in ${sectionName(ledger, "appendix")} whose bounds cannot be proven: ${kept.refusal.reason}${where}` };
     }
     ranges.push({ start: kept.target.start, end: kept.target.end });
   }

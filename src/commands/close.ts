@@ -237,7 +237,7 @@ function closeNotesToArchive(context: RunContext, rest: string[], v: Values): Cl
 }
 
 function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
-  if (value == null) return err(`${missing} (N ≥ 0; 0 for closed rows only): the newest N close notes of each id stay in 附录; there is no default\n`, 2);
+  if (value == null) return err(`${missing} (N ≥ 0; 0 for closed rows only): the newest N close notes of each id stay in the appendix; there is no default\n`, 2);
   if (!/^\d{1,6}$/.test(value)) return err(`issuemd: --keep-latest expects a whole number, got '${value}'\n`, 2);
   return Number(value);
 }

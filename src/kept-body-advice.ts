@@ -26,6 +26,6 @@ export function keptBodyAdvice(file: string, id: string, context: { needsSplit?:
   return `preview moving the kept body: ${keptBodyMovePreview(id)}`;
 }
 
-export function keptBodyNotice(id: string, preview: boolean): string {
-  return `W250: ${preview ? "would keep" : "kept"} the body of #${id} in 附录\n`;
+export function keptBodyNotice(id: string, preview: boolean, appendix: string): string {
+  return `W250: ${preview ? "would keep" : "kept"} the body of #${id} in ${appendix}\n`;
 }

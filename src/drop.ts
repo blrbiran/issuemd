@@ -12,7 +12,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { sectionName, allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -342,7 +342,7 @@ export function managedProblem(
     if (archived) {
       const who = archived.kind === "section" ? archived.id : `#${archived.id}`;
       return mode === "block"
-        ? { code: 2, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); 这是外移指针，用 \`--from-archive\`` }
+        ? { code: 2, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); use \`--from-archive\`` }
         : { code: 3, error: `L${from + marker} is an archive pointer (${who} ${archived.kind} ${archived.sha16}); put the archived text back with --from-archive before dropping it` };
     }
     if (!archiveInventory(ledger).masks.fenced[from + marker - 1] && parseCloseNotePointer(lines[marker]!)) {
@@ -424,12 +424,12 @@ function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFram
 const H1_H3 = /^ {0,3}(#{1,3})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 const CLOSE_NOTE_TITLE = new RegExp(String.raw`^(?:${bothSpellings((v) => v.closeNote)})(?:[ \t]*#([1-9]\d*[a-z]?))?`, "u");
 /** The refusal for a 附录 H3 issuemd manages, naming the verb that moves it. */
-function managedFrameError(wanted: string, verb: string): string {
+function managedFrameError(wanted: string, verb: string, appendix: string): string {
   const note = CLOSE_NOTE_TITLE.exec(wanted);
   if (note) {
     const id = note[1] ?? "ID";
     if (verb === "read") return `'### ${wanted}' is a close note frame; read it with 'issuemd show ${LEDGER} ${id}'`;
-    return `'### ${wanted}' is a close note frame; to shrink 附录, move older close notes with ` +
+    return `'### ${wanted}' is a close note frame; to shrink ${appendix}, move older close notes with ` +
       `'issuemd close ${LEDGER} ${id} --notes-to-archive --keep-latest N' (this id) or 'issuemd compact ${LEDGER} --close-notes keep-latest=N' (every id); the newest N stay`;
   }
   return `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave criteria records and moved evidence in place`;
@@ -521,7 +521,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   if (matches.length === 0 && protectedHeading) {
     return protectedHeading.managed === "retired"
       ? { code: 2, error: `L${protectedHeading.line} is a managed section retirement marker` }
-      : { code: 2, error: managedFrameError(wanted, verb) };
+      : { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
   }
   // A bare title that names both a custom H2 and an 附录 H3 is ambiguous:
   // picking the H2 silently would drop or move the wrong text (dogfood #214
@@ -533,17 +533,17 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
       .map((heading) => `L${heading.line} (${"#".repeat(heading.level)} ${wanted})`).join(", ");
     return {
       code: 2,
-      error: `'${wanted}' names more than one heading: ${listed}; pass "## ${wanted}" for the section or "### ${wanted}" for the 附录 subsection` +
+      error: `'${wanted}' names more than one heading: ${listed}; pass "## ${wanted}" for the section or "### ${wanted}" for the ${sectionName(ledger, "appendix")} subsection` +
         " (add --occurrence N, 1-based in document order, if that level still has several)",
     };
   }
   if (matches.length === 0) {
     if (level === 2 && subsections.length > 0) {
-      return { code: 1, error: `no visible section '## ${wanted}'; 附录 has '### ${wanted}' (L${subsections.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to ${verb} it` };
+      return { code: 1, error: `no visible section '## ${wanted}'; ${sectionName(ledger, "appendix")} has '### ${wanted}' (L${subsections.map((heading) => heading.line).join(", L")}) — pass "### ${wanted}" to ${verb} it` };
     }
     return level === 2
       ? { code: 1, error: `no visible section '## ${wanted}'`, candidates: titles.h2.slice() }
-      : { code: 1, error: `no visible '### ${wanted}' inside ## 附录 (only H3 subsections of 附录 can be named this way)`, candidates: titles.h3.slice() };
+      : { code: 1, error: `no visible '### ${wanted}' inside ## ${sectionName(ledger, "appendix")} (only H3 subsections of ${sectionName(ledger, "appendix")} can be named this way)`, candidates: titles.h3.slice() };
   }
   // No verb renames a heading, so a duplicate is picked by --occurrence N,
   // the same 1-based selector labels use (round 37, dogfood #214).
@@ -560,7 +560,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   if (level === 2 && (isCoreSectionTitle(wanted) || isTableSection(wanted))) {
     return { code: 2, error: `'## ${wanted}' is a ledger section${wanted === ledgerVocabulary(ledger.lines).sections.appendix ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
-  if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb) };
+  if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
   const { line: from, physicalEnd } = matches[0]!;
   let to = physicalEnd;
   // Keep the ordinary section locator's historical footer rule independent of

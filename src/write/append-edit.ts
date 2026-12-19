@@ -1,5 +1,5 @@
 import { err } from "../cli-result.js";
-import { criteriaLabelName, labelLine, LEXICON, qualified, REVIEW_FAMILY_LABEL, type Vocabulary, ZH_VOCABULARY } from "../vocabulary.js";
+import { criteriaLabelName, labelLine, ledgerVocabulary, LEXICON, qualified, REVIEW_FAMILY_LABEL, type Vocabulary, ZH_VOCABULARY } from "../vocabulary.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
@@ -144,9 +144,11 @@ export function planTailAppend(
       : "";
     // Already opening with a plain label, "any label" is no way out
     // (round 41 B1 §2): only a review label or --before helps.
+    const words = ledgerVocabulary(lines);
+    const review = labelLine(words, qualified(words, words.review, "YYYY-MM-DD"), "…");
     const way = opensWithLabel && !sentence
-      ? "start the text with a review label ('**复核记录（YYYY-MM-DD）**：…') "
-      : "start the text with a label line ('**复核记录（YYYY-MM-DD）**：…' or any '**名称**：…'), ";
+      ? `start the text with a review label ('${review}') `
+      : `start the text with a label line ('${review}' or any '${labelLine(words, words.labelPlaceholder, "…")}'), `;
     return err(`issuemd body: append would change or obscure criteria for #${idText}${where}: ${sentence}` +
       way + `or insert it before the criteria with --before ${shellWord(criteriaLabelName([...bodyLabels(currentBody, 1, currentBody.length)]))}\n`, 2);
   }

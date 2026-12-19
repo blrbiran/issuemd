@@ -100,7 +100,7 @@ test.each([
     ["sync", ["--guide"]],
     ["adopt", []],
   ] as const) {
-    expect((await refusal(verb, path, 3, ...options)).stderr).toContain("状态口径");
+    expect((await refusal(verb, path, 3, ...options)).stderr).toContain("the status declaration is invalid");
   }
   const unchanged = readFileSync(path);
   await command("reopen", path, "2");

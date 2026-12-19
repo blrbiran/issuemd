@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { anySpelling, escapeRegExp, qualified, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
-import { archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
+import { sectionName, archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, readFencedPayload } from "./frame-grammar.js";
 import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
@@ -369,7 +369,7 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
         continue;
       }
       if (!inAppendix(lineNo)) {
-        problems.push({ line: lineNo, id, message: "criteria items record is outside 附录" });
+        problems.push({ line: lineNo, id, message: `criteria items record is outside ${sectionName(ledger, "appendix")}` });
         continue;
       }
       if (seen.has(id)) {

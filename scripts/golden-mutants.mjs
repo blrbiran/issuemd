@@ -330,7 +330,7 @@ export const RETIRED_REACH = [
   // round40-refusal-copy "append dry-run prints the W281 note like the real write"
   { name: "reach: W281 read note code", edits: [{ find: "under another label (W281); that item is not criteria", replace: "under another label (W 281); that item is not criteria" }] },
   // round40-supersedes "--supersedes writes a new frame with the attribute; the old frame stays"
-  { name: "reach: show's superseded-by mark", edits: [{ find: "`，已被 ${supersededBy} 取代`", replace: "`，被 ${supersededBy} 取代`" }] },
+  { name: "reach: show's superseded-by mark", edits: [{ find: "`, superseded by ${supersededBy}`", replace: "`, overridden by ${supersededBy}`" }] },
   // round40-supersedes "--supersedes always writes, even with the same text as the latest note"
   { name: "reach: --supersedes with the latest note's text is a duplicate", edits: [{ find: "(supersedes == null || latest.supersedes === supersedes)) {", replace: "(supersedes == null || latest.supersedes == null || latest.supersedes === supersedes)) {" }] },
   // round40-supersedes "a hand-edited dangling, cross-id, later or twice-superseded marker is W273"

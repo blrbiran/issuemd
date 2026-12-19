@@ -14,8 +14,13 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-/** Help text documents both spellings of the format (`## 状态口径`, `（全文已外移）`). */
-const STRINGS: Record<string, number> = {"cli-help.ts":23,"adopt.ts":115,"archive-lost.ts":3,"cli-commit.ts":3,"close-notes.ts":1,"closed-record.ts":1,"commands/close.ts":1,"commands/read.ts":8,"compaction.ts":7,"criteria-items-record.ts":1,"drop.ts":5,"expunge.ts":2,"kept-body-advice.ts":1,"ledger-check.ts":24,"ledger-search.ts":4,"ledger.ts":1,"move-evidence.ts":4,"section-claims.ts":1,"statuses.ts":3,"write/append-edit.ts":2,"write/planners/adopt.ts":10,"write/planners/body.ts":5,"write/planners/close.ts":3,"write/planners/status-add.ts":1,"write/planners/sync-criteria-items.ts":1,"write/planners/sync.ts":2,"write/record-source.ts":2,"write/review-note.ts":2};
+/**
+ * String literals with a Han character, by file (exact counts): the help text
+ * documents both spellings of the format (`## 状态口径`, `（全文已外移）`);
+ * compaction.ts parses Chinese round numerals (`第十二轮`) and ledger-search.ts
+ * Chinese prose cues for references to other ledgers.
+ */
+const STRINGS: Record<string, number> = {"cli-help.ts":23,"compaction.ts":4,"ledger-search.ts":4,"adopt.ts":115,"write/planners/adopt.ts":10};
 /** Parsers of Chinese prose, by file (exact counts). */
 const REGEXES: Record<string, number> = {"adopt.ts":5,"compaction.ts":12,"ledger-edit.ts":14,"ledger-search.ts":5,"ledger.ts":1,"progress-matcher.ts":1,"write/review-note.ts":1};
 
@@ -50,7 +55,8 @@ function counts(): { strings: Record<string, number>; regexes: Record<string, nu
 
 test("no Chinese word outside the vocabulary; Chinese prose parsers are counted exactly", () => {
   const { strings, regexes } = counts();
-  const over = Object.entries(strings).filter(([name, count]) => count > (STRINGS[name] ?? 0)).map(([name, count]) => `${name}: ${count} string(s) > ${STRINGS[name] ?? 0}`);
+  const over = [...new Set([...Object.keys(strings), ...Object.keys(STRINGS)])]
+    .filter((name) => (strings[name] ?? 0) !== (STRINGS[name] ?? 0)).map((name) => `${name}: ${strings[name] ?? 0} string(s) != ${STRINGS[name] ?? 0}`);
   const drift = [...new Set([...Object.keys(regexes), ...Object.keys(REGEXES)])]
     .filter((name) => (regexes[name] ?? 0) !== (REGEXES[name] ?? 0)).map((name) => `${name}: ${regexes[name] ?? 0} regex(es) != ${REGEXES[name] ?? 0}`);
   expect([...over, ...drift]).toEqual([]);

@@ -1,7 +1,7 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
-import { anySpelling, escapeRegExp, qualified, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
-import { archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
+import { sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -343,7 +343,7 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
     for (const pointer of pointers) {
       if (duplicateKeys.has(pointer.key)) continue;
       // Like an evidence marker, a pointer without its label line is not read (W278).
-      const read = pointer.labelled ? readMovedNote(noteSource(archiveFile), pointer) : { reason: "the pointer block has no **外移记录** label line" };
+      const read = pointer.labelled ? readMovedNote(noteSource(archiveFile), pointer) : { reason: `the pointer block has no **${ledgerVocabulary(ledger.lines).pointer}** label line` };
       if ("reason" in read) unreadable.push({ id: pointer.id, key: pointer.key, line: pointer.line, reason: read.reason });
       else archived.push(read.note);
     }
@@ -425,4 +425,13 @@ export function noteHistory(loaded: Loaded, ledger: ReturnType<typeof parseLedge
   const stubs: CloseNote[] = full.unreadable.filter((note) => note.id === idText)
     .map(({ id, key, line }) => ({ id, key, date: "", line, start: line, end: line, lines: [], archived: true }));
   return [...full.archived.filter((note) => note.id === idText), ...stubs, ...own];
+}
+
+/** W273's repair hint, in the ledger's words (round 11 §4): what a write may still do, and the usual cause. */
+export function damagedHistoryHint(ledger: ReturnType<typeof parseLedger>): string {
+  const words = ledgerVocabulary(ledger.lines);
+  return `The history above is already damaged (W273). A write may add a block before it, or append one at the end of ${sectionName(ledger, "appendix")}, ` +
+    `but not change, move or delete bytes at or after it. Repair it by hand first: a hand-written \`### ${words.closeNote} #N\` ` +
+    `heading without its \`<!-- issuemd:close-note:v1 … -->\` frame is the usual cause — rename it (for example \`### ${words.review} #N\`) ` +
+    "or remove it, then";
 }

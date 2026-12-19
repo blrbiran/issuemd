@@ -31,7 +31,7 @@ import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
-import { parseLedger, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
+import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
 import { LEDGER, shortenNote } from "../../cli-text.js";
 import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
 import {
@@ -118,7 +118,7 @@ export const planClose: Planner<CloseInput> = (snap, input) => {
     return { done: err(
       `issuemd close: --criteria-file has ${criteriaFileLines} lines and a table cell holds one. ` +
         (hasBodyCriteria
-          ? "Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. "
+          ? `Use --criteria-from-body (the body's **${ledgerVocabulary(ledger.lines).criteria}** has the items), or join them with '；' into one --criteria line. `
           : "Join them with '；' into one --criteria line, or close with --keep-body to keep the body. ") +
         "A multi-line criteria file works with 'issuemd criteria' and 'issuemd narrow', which edit the body.\n",
       2,
@@ -223,7 +223,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
         return {
           ...keptBodyReceipt(result),
           code: 0, stdout: result.stdout,
-          stderr: result.stderr + keptBodyNotice(idText, snap.dryRun) + escapedNote + hint,
+          stderr: result.stderr + keptBodyNotice(idText, snap.dryRun, sectionName(snap.source.ledger, "appendix")) + escapedNote + hint,
         };
       }
       return result.code === 0 && escapedNote ? { ...result, stderr: result.stderr + escapedNote } : result;
@@ -605,7 +605,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
   };
   const keptNotes = (): string => kept.map(({ idText }) =>
-    keptBodyNotice(idText, snap.dryRun)).join("") +
+    keptBodyNotice(idText, snap.dryRun, sectionName(snap.source.ledger, "appendix"))).join("") +
     overLimit.map(({ id, message }) => `W201: #${id} ${message}\n`).join("");
   const withIds = (result: CliResult): CliResult => ({ ...result, meta: { ...(result.meta ?? meta), ids } });
   // #308: any step that deletes a body or rewrites a criteria cell makes the
@@ -630,7 +630,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     meta: { ...meta, prose: backedUp.map(({ idText, plan }) => ({ id: idText, ...plan.backup!.prose })) },
     stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
-      "Choose: --keep-body (archive the bodies in 附录; reopen restores them) or --drop-body (delete them; git history keeps them)\n",
+      `Choose: --keep-body (archive the bodies in ${sectionName(snap.source.ledger, "appendix")}; reopen restores them) or --drop-body (delete them; git history keeps them)\n`,
   };
   const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
     file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
@@ -785,8 +785,8 @@ function criteriaMovesPlan(
   };
 }
 
-export function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName: string, dry: boolean): string[] {
-  return moves.map(({ id, keys, kept }) => `#${id} close note${keys.length === 1 ? "" : "s"} ${keys.join(", ")} ${dry ? "would move" : "moved"} to ${archiveName} (kept in 附录: ${kept.join(", ")})`);
+export function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName: string, dry: boolean, appendix: string): string[] {
+  return moves.map(({ id, keys, kept }) => `#${id} close note${keys.length === 1 ? "" : "s"} ${keys.join(", ")} ${dry ? "would move" : "moved"} to ${archiveName} (kept in ${appendix}: ${kept.join(", ")})`);
 }
 
 type NotesToArchiveInput = { idText: string; keepLatest: number; json: boolean };
@@ -812,7 +812,7 @@ export const planCloseNotesToArchive: Planner<NotesToArchiveInput> = (snap, { id
   const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
   const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
   if (freed) return err(`${verb}: this move would free ids the notes reserve (${freed}); nothing written\n`, 3);
-  const report = closeNoteMoveLines(moves, archiveName, dry).join("\n") + "\n";
+  const report = closeNoteMoveLines(moves, archiveName, dry, sectionName(ledger, "appendix")).join("\n") + "\n";
   const ids = receiptIds(moves.map(({ id }) => `#${id}`), json);
   return {
     change: { candidate },

@@ -1,4 +1,4 @@
-import { archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
+import { sectionName, archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
 import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
@@ -65,12 +65,12 @@ function reservationIds(ledger: Ledger): string[] {
 
 function visibleAppendixProblem(ledger: Ledger): string | undefined {
   const inventory = archiveInventory(ledger);
-  if (inventory.appendices.length > 1) return "multiple visible ## 附录 sections; review the appendix before retrying";
+  if (inventory.appendices.length > 1) return `multiple visible ## ${sectionName(ledger, "appendix")} sections; review the appendix before retrying`;
   // A closed fence quoting `## 附录` in a body, payload or note frame is text
   // (round 41 E1); only a block that never closes can hide the real heading.
   const masked = hiddenAppendixHeadings(ledger)[0];
   if (masked != null) return `${hiddenAppendixReason(ledger, masked)}; move it out or remove it, then retry`;
-  if (inventory.appendices.length === 0 && endsInFence(ledger.lines)) return "the ledger ends inside a code fence; cannot safely create ## 附录";
+  if (inventory.appendices.length === 0 && endsInFence(ledger.lines)) return `the ledger ends inside a code fence; cannot safely create ## ${sectionName(ledger, "appendix")}`;
   return undefined;
 }
 
@@ -175,14 +175,14 @@ export function validateMoveEvidence(before: Ledger, after: Ledger, move: Move):
   const appendix = inventory.appendices.length === 1 ? inventory.appendices[0] : undefined;
   const anchorLine = `<a id="${move.anchor}"></a>`;
   const anchorIndexes = after.lines.flatMap((line, index) => line === anchorLine ? [index] : []);
-  if (!appendix || anchorIndexes.length !== 1) return "the evidence destination anchor is not unique inside a single ## 附录";
+  if (!appendix || anchorIndexes.length !== 1) return `the evidence destination anchor is not unique inside a single ## ${sectionName(after, "appendix")}`;
   const anchorIndex = anchorIndexes[0]!;
   const destination = after.sections.find((section) => section.level === 3 && section.line_start === anchorIndex + 3 &&
     section.title === move.heading.slice(4));
   if (!destination || destination.line_start <= appendix.line_start || destination.line_start > appendix.line_end ||
       inventory.masks.fenced[destination.line_start - 1] || inventory.masks.comments[destination.line_start - 1] ||
       inventory.masks.rawHtml[destination.line_start - 1]) {
-    return "the evidence destination is not one visible child of a single ## 附录";
+    return `the evidence destination is not one visible child of a single ## ${sectionName(after, "appendix")}`;
   }
   const headingLine = destination.line_start;
   const start = headingLine - 1;

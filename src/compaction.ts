@@ -1042,12 +1042,12 @@ type FoundPointer = { label: number; marker: number; sha16: string; k?: number }
  * line, is code 3. Shared by evidence and section restore and read views.
  */
 function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: readonly T[], kind: "evidence" | "section", key: string, verb: string,
-  index?: FrameIdentities<{ meta: T }>): { swaps: PointerSwap<T>[] } | PlanError {
+  label: string, index?: FrameIdentities<{ meta: T }>): { swaps: PointerSwap<T>[] } | PlanError {
   const swaps: PointerSwap<T>[] = [];
   const who = kind === "evidence" ? `evidence ${key}` : `section ${key}`;
   for (const pointer of pointers) {
     if (pointer.k === undefined) {
-      return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **外移记录** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
+      return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **${label}** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
     }
     const matches = index && pointer.sha16.length === 16 ? index.prefix(kind, key, pointer.sha16)
       : Array.from(new Map(frames.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16))
@@ -1071,7 +1071,7 @@ export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame
   index?: FrameIdentities<{ meta: Frame }>): { swaps: EvidenceSwap[] } | PlanError {
   const body = openBody(ledger, id, verb);
   if ("error" in body) return body;
-  return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb, index);
+  return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb, ledgerVocabulary(ledger.lines).pointer, index);
 }
 
 /** Marker-order restore, including the empty separator of each continuation. */
@@ -1242,7 +1242,7 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
   });
   if (managed) return managed;
   for (const pointer of pointers) {
-    if (pointer.k === undefined) return { error: `${verb}: section marker at L${pointer.marker + 1} has no **外移记录** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
+    if (pointer.k === undefined) return { error: `${verb}: section marker at L${pointer.marker + 1} has no **${ledgerVocabulary(ledger.lines).pointer}** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
   }
   // Prose elsewhere that names the section (`## TITLE`, "TITLE", 「TITLE」); another heading that merely contains the words is not a reference.
   const names = [`${"#".repeat(section.level)} ${section.title}`, `"${section.title}"`, `「${section.title}」`];
@@ -1327,12 +1327,12 @@ export function sectionSwaps(ledger: Ledger, title: string, occurrence: number |
   { section: SectionRange; swaps: PointerSwap[] } | SectionError {
   const section = locateSection(ledger, title, occurrence, verb.includes("read") ? "read" : "restore");
   if ("error" in section) return section;
-  const found = sectionPointerSwaps(sectionPointers(ledger, section), frames, verb);
+  const found = sectionPointerSwaps(sectionPointers(ledger, section), frames, verb, ledgerVocabulary(ledger.lines).pointer);
   return "error" in found ? found : { section, swaps: found.swaps };
 }
 
 /** Same pointer checks for the materialized restore and metadata-only read paths. */
-export function sectionPointerSwaps<T extends FrameIdentity>(pointers: readonly SectionPointer[], frames: readonly T[], verb: string):
+export function sectionPointerSwaps<T extends FrameIdentity>(pointers: readonly SectionPointer[], frames: readonly T[], verb: string, label: string):
   { swaps: PointerSwap<T>[] } | SectionError {
   const swaps: PointerSwap<T>[] = [];
   const identities = compatibilityFrameIdentities(frames);
@@ -1340,7 +1340,7 @@ export function sectionPointerSwaps<T extends FrameIdentity>(pointers: readonly 
     const matches = pointer.sha16.length === 16
       ? identities.prefix("section", pointer.key, pointer.sha16).map(({ meta }) => meta)
       : frames;
-    const found = matchSwaps([pointer], matches, "section", pointer.key, verb);
+    const found = matchSwaps([pointer], matches, "section", pointer.key, verb, label);
     if ("error" in found) return found;
     swaps.push(...found.swaps);
   }
@@ -1472,7 +1472,7 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
   }
   const unlabelled = inventory.pointers.find((pointer) => inScope(pointer.id) && !pointer.labelled);
   if (unlabelled) {
-    return { error: `${verb}: close-note marker ${unlabelled.key} at L${unlabelled.line} has no **外移记录** line above its block; put it back by hand (see 'issuemd check' W278)`, code: 3 };
+    return { error: `${verb}: close-note marker ${unlabelled.key} at L${unlabelled.line} has no **${ledgerVocabulary(ledger.lines).pointer}** line above its block; put it back by hand (see 'issuemd check' W278)`, code: 3 };
   }
   const lines = ledger.lines;
   const scope = [...notes.keys()].filter(inScope);

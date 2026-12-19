@@ -1,7 +1,7 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, ledgerVocabulary, mixedCriteriaLines, sectionRoles, statusLabelPattern, tableColumns, ZH_VOCABULARY } from "./vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, sectionRoles, statusLabelPattern, tableColumns, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
 import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -15,7 +15,7 @@ import { relationDiagnostics } from "./issue-relations.js";
 import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
-import { archivePruneFacts } from "./ledger.js";
+import { archivePruneFacts, sectionName } from "./ledger.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, ledgerTableSection, lineInSection, type GapScope } from "./ledger.js";
@@ -138,12 +138,12 @@ function checkHeadings(ledger: Ledger) {
     const issue = level === 3 ? ISSUE_HEADING.exec(title) : null;
     if (!inBody) {
       if (level === 3 && /^Issue(?:\s|$)/.test(title)) {
-        errors.push({ code: "E123", line, message: "Issue headings belong in 正文" });
+        errors.push({ code: "E123", line, message: `Issue headings belong in ${sectionName(ledger, "body")}` });
       }
       continue;
     }
     if (!issue) {
-      errors.push({ code: "E110", line, message: "Only Issue headings are allowed in 正文; use bold labels for sections" });
+      errors.push({ code: "E110", line, message: `Only Issue headings are allowed in ${sectionName(ledger, "body")}; use bold labels for sections` });
       continue;
     }
     const id = parseId(issue[1]);
@@ -168,15 +168,16 @@ function checkHeadings(ledger: Ledger) {
     const paragraph = (unindented || indented) &&
       !/^ {0,3}(?:[>|<]|[-*+]\s|\d+[.)]\s|(?:-+|=+|\*{3,}|_{3,})\s*$)/.test(text);
     if (paragraph && /^ {0,3}(?:-+|=+)[ \t]*$/.test(ledger.lines[line - 1])) {
-      errors.push({ code: "E110", line: line - 1, message: "Setext headings are not allowed in 正文" });
+      errors.push({ code: "E110", line: line - 1, message: `Setext headings are not allowed in ${sectionName(ledger, "body")}` });
     }
   }
   return { body, bodies };
 }
 
-function checkStatusBlock({ statuses, errors }: Ledger) {
+function checkStatusBlock(ledger: Ledger) {
+  const { statuses, errors } = ledger;
   if (statuses.state !== "declared" && statuses.diagnosticLine !== undefined) {
-    errors.push({ code: "E112", line: statuses.diagnosticLine, message: "状态口径 block must match the canonical status table" });
+    errors.push({ code: "E112", line: statuses.diagnosticLine, message: `${sectionName(ledger, "statuses")} block must match the canonical status table` });
   }
 }
 
@@ -338,7 +339,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
         // also recommend a **复核记录** label (round 41 A12).
         const advice = hint.numbered || continuation
           ? "The numbered items after it are still criteria; move this prose after the list or merge it into an item,"
-          : "Mark review notes with **复核记录**：";
+          : `Mark review notes with ${labelLine(words, words.review)}`;
         warnings.push({
           code: "W268", line: hint.line, id,
           message: `${hint.detail}. ${advice} or choose a closed status and pass reviewed criteria with --criteria, or use --keep-body`,
@@ -396,9 +397,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
   }
   for (let line = body.line_start + 1; line <= body.line_end; line++) {
     if (visible.has(line) && statusLabelPattern(words).test(lines[line - 1]) && !inRawHtml(line)) {
-      errors.push({ code: "E107", line, message: words.lang === "zh"
-        ? "Status belongs in the table; remove **状态** from the body or keep the evidence under **复核记录**"
-        : `Status belongs in the table; remove **${words.columns.status}** from the body or keep the evidence under **${words.review}**` });
+      errors.push({ code: "E107", line, message: `Status belongs in the table; remove **${words.columns.status}** from the body or keep the evidence under **${words.review}**` });
     }
   }
   const inOrder = [...bodies].sort((a, b) => compareIds(a.id, b.id));
@@ -539,7 +538,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   if (appendices.length > 1) {
     for (const appendix of appendices) warnings.push({
       code: "W266", line: appendix.line_start,
-      message: `Duplicate ## 附录 heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
+      message: `Duplicate ## ${sectionName(ledger, "appendix")} heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
     });
   }
   // The same judgement the archive writers refuse on (round 41 E1), so a
@@ -587,7 +586,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
     seen.set(id, copies);
     const others = copies - 1 + (single("open", id) ? 1 : 0);
     if (others > 0 && (!archive || copies > 1)) {
-      warnings.push({ code: "W253", line, id, message: "Another copy of this issue's body already exists (body, archive or escaped copy in 附录)" });
+      warnings.push({ code: "W253", line, id, message: `Another copy of this issue's body already exists (body, archive or escaped copy in ${sectionName(ledger, "appendix")})` });
     }
   };
   for (const appendix of appendices) {
@@ -624,8 +623,9 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
       const { command, ownerLine, multi } = assess(id);
       const closedRow = single("closed", id);
       const at = closedRow ? ` (closed row L${closedRow.line})` : "";
-      const fact = multi ? `Issue body kept in 附录; the closed row L${ownerLine} holds several ids`
-        : `Issue body kept in 附录${command.startsWith("cannot prune:") ? "" : " by close --keep-body"}${at}`;
+      const appendixName = sectionName(ledger, "appendix");
+      const fact = multi ? `Issue body kept in ${appendixName}; the closed row L${ownerLine} holds several ids`
+        : `Issue body kept in ${appendixName}${command.startsWith("cannot prune:") ? "" : " by close --keep-body"}${at}`;
       const warning = { code: "W250", line, id, message: `${fact}${multi ? " — " : "; "}${command}`, [KEPT_BODY_FACT]: fact };
       warnings.push(warning);
       const located = locate(archive.section);
@@ -958,6 +958,7 @@ function* reachableBodies<F extends FrameHeader>(ledger: Ledger, frames: readonl
  */
 function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
   const { warnings } = ledger;
+  const words = ledgerVocabulary(ledger.lines);
   checkMovedCriteriaCells(ledger);
   checkRecordRows(ledger);
   if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived "))) return;
@@ -995,8 +996,8 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
     const exit = kind === "section" ? "read --archived and section --from-archive" : "show --archived and body --from-archive";
     warnings.push({
       code: "W278", line, ...(kind === "section" ? {} : { id }),
-      message: `${kind} marker ${who} sha256 ${sha16} has no **外移记录** line directly above it; ${exit} cannot use it until it does. ` +
-        "Put the label line back by hand right above the marker (`**外移记录**：…`, or `**外移记录 k**：…` when there are several)",
+      message: `${kind} marker ${who} sha256 ${sha16} has no **${words.pointer}** line directly above it; ${exit} cannot use it until it does. ` +
+        `Put the label line back by hand right above the marker (\`${labelLine(words, words.pointer, "…")}\`, or \`${labelLine(words, `${words.pointer} k`, "…")}\` when there are several)`,
     });
   }
   // A section marker belongs right under the heading it was moved from
@@ -1007,7 +1008,7 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
     warnings.push({
       code: "W278", line,
       message: `section marker ${id} sha256 ${sha16} sits ${owner ? `under '${"#".repeat(owner.level)} ${owner.title}', a ledger section` : "outside any section"}; ` +
-        "a section marker must follow the heading of the section it was moved from. Move the **外移记录** line and the marker back under that heading by hand",
+        `a section marker must follow the heading of the section it was moved from. Move the **${words.pointer}** line and the marker back under that heading by hand`,
     });
   }
   // `body --from-archive` and `show --archived` read only the open body's own
@@ -1017,7 +1018,7 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
     warnings.push({
       code: "W278", id, line,
       message: `evidence marker for #${id} (sha256 ${sha16}) sits ${where}; only a marker inside #${id}'s own open body can be read back or restored ` +
-        "(show --archived, body --from-archive). Move the **外移记录** line and the marker back into that body by hand",
+        `(show --archived, body --from-archive). Move the **${words.pointer}** line and the marker back into that body by hand`,
     });
   }
   for (const pointer of archivedPointers(ledger)) {
@@ -1026,7 +1027,7 @@ function checkArchiveMarkers(ledger: Ledger, openIds: IdSet) {
     if (id === undefined || !openIds.has(id)) continue;
     warnings.push({
       code: "W278", id: pointer.id, line: pointer.line,
-      message: `#${pointer.id} is open but 附录 has a criteria archive pointer for it (frame sha256 ${pointer.sha16}); criteria move out only from a closed row — restore the cell by hand or remove the pointer`,
+      message: `#${pointer.id} is open but ${sectionName(ledger, "appendix")} has a criteria archive pointer for it (frame sha256 ${pointer.sha16}); criteria move out only from a closed row — restore the cell by hand or remove the pointer`,
     });
   }
 }
@@ -1197,7 +1198,7 @@ function checkRecordFrames(
     // The merge reads the record, so it is advised only once the record reads
     // whole, and only as the merge itself (run dry) would do it (#411, #414).
     if (mixed.has(id) && whole) {
-      w278(`#${id} has a closed record and also close notes or pointers in 附录; an older issuemd, which cannot see records, or a hand edit added them, ` +
+      w278(`#${id} has a closed record and also close notes or pointers in ${sectionName(ledger, "appendix")}; an older issuemd, which cannot see records, or a hand edit added them, ` +
         `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members), LEDGER)}`);
     }
   }
@@ -1280,13 +1281,13 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     if (kind === "body" && open) {
       // The frame may hold text the open body no longer has (an older client
       // reopened it without restoring): never advise deleting it blind.
-      w278(`#${id} is open but 附录 still has its archive pointer: the backed-up body is frame sha256 ${own[0]!.sha16} in ${name}; ` +
+      w278(`#${id} is open but ${sectionName(ledger, "appendix")} still has its archive pointer: the backed-up body is frame sha256 ${own[0]!.sha16} in ${name}; ` +
         `compare it with the open body ('issuemd find ${LEDGER} <text>') before restoring it by hand or removing the pointer`);
       continue;
     }
     // A criteria pointer on an open id is a ledger-only finding (checkArchiveMarkers).
     if (kind === "criteria" && open) continue;
-    if (!closed && !open) { w278(`#${id} is not in the ledger but 附录 has an ${what} for it`); continue; }
+    if (!closed && !open) { w278(`#${id} is not in the ledger but ${sectionName(ledger, "appendix")} has an ${what} for it`); continue; }
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
     if (archive.missing) { w278(`#${id}'s ${backup} is in ${missing}`, missingFlag); continue; }
@@ -1319,7 +1320,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       const heading = legacySections.get(line)?.owner;
       if (title !== undefined && heading && heading.title !== title) {
         w278(`${who} marker sits under '${"#".repeat(heading.level)} ${heading.title}' but its frame was moved from section 「${title}」; ` +
-          `move the **外移记录** line and the marker back under the heading of 「${title}」 by hand`);
+          `move the **${ledgerVocabulary(ledger.lines).pointer}** line and the marker back under the heading of 「${title}」 by hand`);
       }
     }
   }
@@ -1375,7 +1376,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
  * an id with damaged frames (W273) is left to W273. W278: a moved note's
  * pointer block without its `**外移记录**` label line.
  */
-function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warnings: Diagnostic[]) {
+function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warnings: Diagnostic[], words: Vocabulary) {
   const damaged = new Set(notes.problems.map(({ id }) => id));
   const keys = new Map<string, { sequences: Set<number>; line: number }>();
   // A lost note (round 41 E3) still took its key: no gap.
@@ -1400,8 +1401,8 @@ function checkCloseNoteKeys(notes: ReturnType<typeof inventoryCloseNotes>, warni
     if (pointer.labelled) continue;
     warnings.push({
       code: "W278", id: pointer.id, line: pointer.line,
-      message: `close-note marker ${pointer.key} sha256 ${pointer.sha16} has no **外移记录** line above its block; show cannot read the moved note until it does. ` +
-        `Put the label line back by hand right above the first marker (\`**外移记录**：N 条关闭复核记录已外移到归档文件（…）\`)`,
+      message: `close-note marker ${pointer.key} sha256 ${pointer.sha16} has no **${words.pointer}** line above its block; show cannot read the moved note until it does. ` +
+        `Put the label line back by hand right above the first marker (\`${labelLine(words, words.pointer, "…")}\`)`,
     });
   }
 }
@@ -1491,7 +1492,7 @@ function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
   for (const run of appendixBlankRuns(parsed)) {
     warnings.push({
       code: "W286", line: run.start, lines: run.lines,
-      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## 附录; collapse it with: issuemd sync ${LEDGER} --blank-lines --dry-run`,
+      message: `blank run L${run.start}–L${run.end} (${run.lines} lines) in ## ${sectionName(parsed, "appendix")}; collapse it with: issuemd sync ${LEDGER} --blank-lines --dry-run`,
     });
   }
 }
@@ -1658,13 +1659,13 @@ for (const { id, line, start } of proseReferences) {
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
       message: `#${id} was registered and its row was removed; if that was on purpose, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; ` +
-        `if it belongs to another ledger, add a source prefix ('Orca 台账 #N' or 'Orca 的 #N')`,
+        `if it belongs to another ledger, add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples})`,
     });
   } else {
     warnings.push({ code: "W271", id, line, column,
       // `new` never allocates a suffixed id, so only a bare one is reserved against reuse.
       message: `Prose references #${id}, which is not tracked in this ledger. ${/^\d+$/.test(id) ? "This ID is reserved against reuse here. " : ""}` +
-        `Add a source prefix ('Orca 台账 #N' or 'Orca 的 #N') if it belongs to another ledger; otherwise preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
+        `Add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples}) if it belongs to another ledger; otherwise preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
     });
   }
 }
@@ -1699,7 +1700,7 @@ function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefine
   const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
   const closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
   for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
-  checkCloseNoteKeys(closeNotes, warnings);
+  checkCloseNoteKeys(closeNotes, warnings, ledgerVocabulary(parsed.lines));
   return closeNotes;
 }
 /** Full-scope archive facts: archive markers and evidence entries. */
