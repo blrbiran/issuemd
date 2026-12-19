@@ -48,7 +48,7 @@
 - **开账（#417）。** `startBlocker` 一处判定；不能开账时提示改为点名原因、无 `nextCommand`；`new --from-manifest --create` 可用。
 - **验证。** typecheck；全量 **3,731 过 / 5 跳过 / 0 失败**；win32 模拟 **3,014 / 712 / 0**；黄金 **9,346/9,346**（11 例 × 2 平台有意改写，审计逐例分类写进提交说明，cases/inputs 逐字节不变）；增长门禁对 `.dist-first2-base` 4 项 PASS（close-dry 17,600 项约 3.1 s）；2 万行旧表 `adopt --dry-run` 新旧耗时相同（约 7.9 s）；`real-ledger-probe` 三份真实台账 51/51 逐字相同，三份 `adopt --dry-run` 新旧逐字相同。两次独立审阅：规格（1 阻断 4 重要 4 次要，全部并入）、代码（0 阻断 2 重要 7 次要，修 6 条，M3/M5 写为接受的限制，M7 补测试）。CI 见本节末。
 - **踩到的坑。** ① 全量测试期间并行跑真实台账比对，`write-planner-purity` 因 CPU 争用超时（单跑 3.2 s）：全量测试期间别并行跑重活。② `write/planners/adopt.ts` 行数天花板 182：改类提示放回 `src/adopt.ts`（猜分类的地方），不抬天花板。③ zsh 不按空格拆分变量，多个路径用数组 `"${L[@]}"`。④ 基线构建：`git worktree add` 到 scratchpad、软链 `node_modules`、`build.mjs --out .dist-x`（只接受 `.dist-…` 相对名），再拷回仓库。
-- **推送后 CI。** 见下（收尾时补）。
+- **推送后 CI。** run 50479453509 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。
 
 ### 交给测试者的意见（第八轮）
 
