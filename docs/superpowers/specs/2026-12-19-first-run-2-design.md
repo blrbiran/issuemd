@@ -58,7 +58,7 @@ case; takes the starter spelling — unchanged).
 One rule then decides both the note and the decision, per row:
 
 - A row's cell is written as `原状态：<cell>` **iff the cell does not read
-  neutrally as the issue's final status** (§3). So a neutral winner writes
+  neutrally as the issue's final status** (§2–3). So a neutral winner writes
   nothing; a lossy winner, a fallback, and a losing copy with a different word
   write the note.
 - The `unknown-status` decision "状态格「X」去掉格式后按「W」处理，需人工确认" is
@@ -68,59 +68,77 @@ One rule then decides both the note and the decision, per row:
 `coinable` compares priorities case-insensitively (`p0`–`p3` are never
 words).
 
-### 2. A coined word's class: the word's own evidence (fixes #415's class half)
+### 2. The deciding row (fixes #415; review B1)
 
-In order: `--status-class NAME=…` → starter word class → **common-word list**
-(new, below) → the tables its rows sit in: **closed iff every row whose cell
-reads as this word sits in a 已关闭-type section**, else open.
+Every issue's state comes from one row, its **deciding row**, chosen without
+any class information:
 
-The rows considered are all rows whose cell reads as the word (any fidelity),
-whether or not they end up deciding. The class is fixed before any issue's
-state is decided, so there is no circularity.
+- an issue with a copy in a 已关闭-type section: the first closed copy that
+  declares a status; if none declares one, the first other copy that does
+  (the cafe shape: the index carries the status, 已关闭 the criteria);
+- any other issue: the first index copy that declares a status (as today).
 
-**Common-word list** (`src/statuses.ts`, next to the starter vocabularies,
-matched case-insensitively after the neutral reading; classifies only — the
-ledger keeps its own spelling):
+Only deciding rows coin words. A coined word is added to 状态口径 iff it is
+the final status of some issue (§3). Rows that do not decide never add a word:
+their cell is a note (§1). #415's `开发中` decides nothing (the closed copy
+declares `已修`), so it is not added and `已修` stays.
 
-- closed: 已完成 完成 已解决 解决 已关闭 关闭 已处理 已取消 取消 作废 不修 重复 /
+### 3. Class and final status
+
+**Class of a coined word**, in order: `--status-class NAME=…` → starter word
+class → **common-word list** (below) → **closed iff every issue it decides has
+a copy in 已关闭**, else open. Candidates are folded by case to their first
+spelling (`Doing`/`doing` is one word, review M2).
+
+**Final status and table** of an issue, from its deciding row's word W:
+
+1. No closed copy: W, in the table of W's class (a closed-class W moves the
+   issue to 已关闭, as today).
+2. Closed copy, W closed-class: W, closed.
+3. Closed copy, W open-class:
+   - (3a) the closed copy itself declares W and W's class is *known* (vocabulary,
+     starter, common list or `--status-class`): the ledger says in so many
+     words that the issue is open, so it opens with W (moved to the index,
+     as today), with a decision (a wrong open stays visible; review I2);
+   - (3b) otherwise (W comes from the index, or its class was only inferred from
+     tables): the issue stays closed with the profile's 未分类 word; the
+     first-run rule "a word coined as open never reopens a closed issue".
+4. No status anywhere: unchanged ("这一行没有声明状态").
+
+Whenever the final status is not the neutral reading of the deciding cell
+(cases 3b, fallback, a closed-class word in an open table and so on), an
+`unknown-status` decision says so (review I1): 「在已关闭表里，「未决」是开放状态；按
+未分类 处理」. The `duplicate-row` text "状态与优先级取索引" becomes "状态取
+已关闭表那一行" or "状态取索引" by where the deciding row is; priority still
+comes from the index.
+
+Behaviour change, intended: index `未决` + closed `已修` used to reopen the
+issue (index authoritative); it now stays closed with `原状态：未决`, and the
+conflict is still reported (`duplicate-row … 两处状态矛盾，需人工确认`). Hand-kept
+ledgers drift by copying a row to 已关闭 and forgetting the index row far more
+than the other way round. Golden scan: 2 adopt cases have this conflict
+(`ce13ceed933e1a7d`, `cea5419c076bdeb4`), 1 more is near (`9e2b22f7bcdc2887`).
+
+**Common-word list** (`src/statuses.ts`, next to the starter vocabularies;
+the whole word after the neutral reading, case-insensitive, never a substring
+— `未完成`/`未解决`/`待解决` do not match `完成`/`解决` (review M4); it
+classifies only, the ledger keeps its own spelling):
+
+- closed: 已完成 完成 已解决 已关闭 关闭 已取消 取消 作废 不修 重复 /
   done closed resolved completed complete cancelled canceled duplicate
   wontfix invalid rejected
-- open: 进行中 处理中 开发中 待处理 待办 待定 新建 打开 待验证 /
+- open: 进行中 处理中 开发中 待处理 待办 新建 待验证 /
   todo doing pending blocked new "in progress" wip
 
-A word classed by the list is still a guess: its `added-status` decision gives
-the reason "常见的关闭词/开放词" and the override hint (§4). Starter words keep
-no hint.
+A word classed by the list is still a guess: its `added-status` decision says
+"常见的关闭词/开放词" and carries the override hint (§4). Starter words carry
+none. The list stays short; every entry is a permanent guess.
 
-`--status-class` names are checked against the **candidate words** (every
-coinable word read in the file), not only the words finally added: a typo is
-still a usage error, but naming a word that ends up deciding nothing (e.g.
-`开发中=closed` in #415) is accepted and changes nothing.
-
-### 3. An issue's state: the table it sits in (fixes #415's merge half)
-
-For each issue id (all its rows, in file order):
-
-- **Has a copy in a 已关闭-type section → closed.** Its status is the first
-  closed-class word among the closed copies, then among the other copies.
-  None → the profile's 未分类 word; every declared cell is a note.
-- **Otherwise →** the first index copy with a status, as today; a
-  closed-class word there makes it closed (moved to 已关闭), as today.
-- No status anywhere → unchanged ("这一行没有声明状态").
-
-A coined word is added to 状态口径 **iff it is some issue's final status**.
-The old special case "an open-coined word never reopens a closed issue" and
-the "winner" pre-pass are gone: both follow from the rules above.
-
-Behaviour change, intended: an index copy with a *known* open word and a
-closed copy (`未决` / `已修`) used to reopen the issue (index authoritative);
-it now stays closed with `原状态：未决`. Hand-kept ledgers drift by copying a
-row to 已关闭 and forgetting the index row far more than the other way round,
-and the conflict is still reported as `duplicate-row … 两处状态矛盾，需人工确认`.
-The duplicate-row text "状态与优先级取索引" becomes "状态取已关闭表（在已关闭表里有一份）"
-or "状态取索引" as applicable; priority still comes from the index. Golden scan:
-2 adopt cases have such a conflict (`ce13ceed933e1a7d`, `cea5419c076bdeb4`),
-1 more is near (`9e2b22f7bcdc2887`).
+`--status-class` names are checked against the candidate words (every
+coinable deciding or non-deciding word read in the file): a typo is still a
+usage error. A name that ends up deciding nothing is accepted and named in
+the report ("「开发中」没有决定任何 issue 的状态，--status-class 未生效",
+review M3).
 
 ### 4. Correcting a guessed class after an apply (fixes #416)
 
@@ -128,9 +146,11 @@ or "状态取索引" as applicable; priority still comes from the index. Golden 
   (common-word list or table evidence) carries the word, the guessed class and
   the ids that use it, structured; the report renders the hint by mode:
   - preview: "若它表示关闭，预览时加 --status-class 已完成=closed" (as today);
-  - apply: "若它表示关闭：把「## 状态口径」里「已完成」的分类改成 closed，再对
-    #1、#3 运行 issuemd close FILE ID --status 已完成" (for closed→open:
-    "…改成 open，再对 … 运行 issuemd reopen FILE ID --status 已完成").
+  - apply: "若它表示关闭：把「## 状态口径」里「已完成」的分类改成 closed，再预览
+    issuemd close FILE 1 3 --status 已完成 --no-criteria --dry-run" (one batch
+    command; legacy rows rarely have 验收判据, review I3). For closed→open:
+    "…改成 open，再对 #1 运行 issuemd reopen FILE 1 --status 已完成" (reopen
+    takes one id).
   Decisions reach only the rendered report (stdout and `--report`), which
   already knows the mode (`renderAdoptReport(…, dryRun)`).
 - **`close` repairs its own misplaced row.** After the class edit, the index
@@ -143,21 +163,31 @@ or "状态取索引" as applicable; priority still comes from the index. Golden 
 ### 5. Finding issue tables under other headings (fixes N1)
 
 `isTableSection` stays the rule wherever it is used (check E124/W225, section
-claims, drop). adopt alone gains one fallback, decided once per conversion:
+claims, drop). adopt alone gains a **first-conversion** rule, decided once on
+the source before any rewrite (review I4a — `legacyGroups`, count stripping
+and `pipeBlocks` all read it):
 
-- If **no** block under an `isTableSection` heading maps to an issue table,
-  adopt reads the blocks that (a) have a header naming an id column **and** a
-  状态 column, (b) are not under `## 正文`/`## 附录`/`## 状态口径`/`## 怎么用`,
-  and (c) are not inside an `### Issue N:` body. Their H2 (or none, when the
-  table sits under the H1 or at the top) is treated as a table section for the
-  rest of the conversion — the one predicate adopt's later steps use instead
-  of calling `isTableSection` directly.
-- A canonical ledger always has an index table, so the fallback never fires
-  there; check and adopt still agree on every canonical file.
-- When nothing is found, the error names what it saw: "no issue table found;
-  tables with an id column under 「## 复核记录」(L12) are not read as issue
-  tables — move the issue table under a heading such as `## 索引`, or give it
-  a 状态 column" — and keeps the `new … --create` pointer for notes-only files.
+- A file with no canonical `## 索引` or `## 已关闭` section is a first
+  conversion. In it, besides the `isTableSection` headings, every block whose
+  header names an id column **and** a 状态 column is an issue table, unless it
+  sits under `## 正文`/`## 附录`/`## 状态口径`/`## 怎么用` or inside an
+  `### Issue N:` body. Its H2 (or none, when the table sits under the H1 or
+  at the top) is a table heading for the rest of the conversion; the one
+  predicate `tableHeading(title)` replaces adopt's direct `isTableSection`
+  calls (matched after count stripping, so `## Bugs（3）` is the same heading).
+  This takes such tables even when another keyword heading also has a table
+  (`## Open questions` + `## 问题列表`, review I4b).
+- A file that already has a canonical index or closed table keeps the keyword
+  rule: check and adopt agree on it exactly as before.
+- Each heading taken by the header rule is named under 机械改动 ("按表头识别为
+  issue 表：「## 问题列表」", review I4d).
+- When nothing is found, the error names what it saw: tables with an id
+  column and the heading each sits under, and how to make one readable (move
+  it under a heading such as `## 索引`, or give it a 状态 column); the
+  `new … --create` pointer for notes-only files stays.
+- English column names (`Status`, `Title`) are out of scope (review I4c):
+  `mappingFor` is shared with check, and English legacy tables are a separate
+  story.
 
 The 状态 column requirement keeps citing tables (`| # | 摘要 |` under
 `## 复核记录`, #54) out.
@@ -197,3 +227,23 @@ are the ones single `new` uses.
   no-rows message).
 - `real-ledger-probe`, four real ledgers `adopt --dry-run` unchanged
   (canonical); growth gate; win32 simulation; full suite.
+
+## Review (2026-12-19, independent subagent)
+
+1 blocking, 4 important, 4 minor; all folded in.
+
+- B1 §2's per-row word evidence broke cafe-shaped ledgers (index carries a
+  custom closing word, 已关闭 has no 状态 column): replaced by the deciding-row
+  model (§2) and class by the issues a word decides (§3).
+- I1 a table overriding the word is reported (`unknown-status`).
+- I2 a closed copy that itself declares a known open word reopens, with a
+  decision (a wrong open stays visible); the earlier draft closed it.
+- I3 the apply hint uses one batch `close … --no-criteria --dry-run`; reopen's
+  turning criteria into `**关闭理由**` is pre-existing and pinned by the
+  round-trip test.
+- I4 fallback decided on the source; taken in every first conversion, not only
+  when no keyword table exists; named in the report; English headers out of
+  scope.
+- M1 emphasis-only decisions go away (#418 criterion 2 named them unchanged:
+  told to the tester). M2 case-folded candidates. M3 unused `--status-class`
+  named. M4 whole-word matching, `已处理`/`解决`/`打开`/`待定` dropped.
