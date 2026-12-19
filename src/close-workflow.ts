@@ -701,7 +701,9 @@ export function planOpenClose(input: {
         : err(`issuemd close: #${idText}'s explicit criteria record did not land; nothing written\n`, 3) } : {}),
     candidateParse: final,
     observeCheck(report) { overLimit = report.warnings.find(({ code, id }) => code === "W201" && id === idText); },
-    allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id === idText,
+    // Closing also repairs the issue's own misplaced row (E112 with an id: a
+    // closed status in the index, first-run spec 2 §4).
+    allowLost: (diagnostic) => (diagnostic.code === "E102" || diagnostic.code === "E112") && diagnostic.id === idText,
     preserveTrailingBlanks,
     receipt: `#${idText} closed as ${status}`,
     previewReceipt: `#${idText} close as ${status}`,

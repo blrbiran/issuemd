@@ -580,9 +580,10 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     appendedItems: items,
     ...(frames.length || notes.length || items.length ? { datedClose: { date: closeDate } } : {}),
     observeCheck(report) { overLimit = report.warnings.filter(({ code, id }) => code === "W201" && id != null && kept.some((step) => step.idText === id)); },
-    // §12 R4: the E102 of every id in the batch may go; kept archives are
-    // checked again on the final candidate.
-    allowLost: (diagnostic) => diagnostic.code === "E102" && diagnostic.id != null && planned.has(diagnostic.id),
+    // §12 R4: the E102 of every id in the batch may go, and so may each id's
+    // own misplaced row (E112 with an id, first-run spec 2 §4); kept archives
+    // are checked again on the final candidate.
+    allowLost: (diagnostic) => (diagnostic.code === "E102" || diagnostic.code === "E112") && diagnostic.id != null && planned.has(diagnostic.id),
     validateCandidate(candidate) {
       for (const { idText, plan } of kept) {
         const invalid = plan.keptPayload && validateSerializedArchive(candidate, idText, plan.keptPayload);
