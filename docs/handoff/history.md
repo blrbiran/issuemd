@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第八批，2026-12-19 第九轮，逐字移自 handoff.md）
+
+### 第一次使用：状态词、E120、new 开账（2026-12-19 第七轮，上一轮）
+
+- **接手入口。** 分支 `fix/first-run` 已快进合入 `main` 并按本轮授权推送（分支已删）：`docs(spec)` ×2（规格与规格审阅）、`docs(plan)`、`fix(check)`（E120）、`fix(adopt)`（状态词）、`feat(new)`（开账）、`docs:`、`refactor(new)`（抽 `start-ledger.ts`、守卫跟进）、`fix(first-run)`（代码审阅后续）、`test(golden)`（102 例重录）。规格 `docs/superpowers/specs/2026-12-19-first-run-design.md`（含两次审阅的处理），计划同名在 `plans/`。审计基线构建 `.dist-first-base`（上一版 main），候选 `.dist-first-cand`。现查 `git log --oneline -14`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
+- **分诊（用户视角重看）。** 台账 26 条非「已修」：13 条「并入」的父条目全部已修，2 条「撤回」，其余 11 条维持（#285 主体已交付待复测；#319 工具已有；#370/#213/#331 不是缺陷；#328 等迁移预演；#27/#371/#349/#377/#273 不值得细抠）。真正的体验问题来自实测「第一次使用」：手写台账 adopt 后自己带 3 条警告、已完成的 issue 被重开；E120 没有下一步；新建台账要跑一行 `node -e`。
+- **adopt 状态词（用户批准 D1/D2）。** 只从表头具名的「状态」列造词；已有词按包装/大小写/「词：理由」认；像词的格（合法名、≤12 字、含字母、无 `：:，,；;。/`、非优先级）加入 `状态口径`；分类依次 `--status-class NAME=open|closed` → 起始词表（任意大小写，取起始拼写）→ 用到它的 issue 都在已关闭表里则 closed → open；只有决定 issue 状态的那份表行造词；按 open 造的词不重开已关闭的 issue（保持原关闭词或 `未分类` + `原状态`）。剩余文本分开：判据进 `**原表格判据**`，附加列与 `原状态：…` 进 `**原表格列**`（不是判据标签）。每词一条 `added-status`，锚在词表行。
+- **E120 与开账（用户批准 D3）。** E120 消息在 `parseLedger` 一处给下一步（空文件 → `new`，其余 → `adopt --dry-run`）；读命令对空文件仍报 E120（截断的台账照样显眼）。`new`（含 manifest）对只有空白的文件按模板规划，diff 对真实空文件、回执提示改 `<项目名>`；伴档存在（截断/移动）或路径是归档/锁的保留名时拒绝。缺失文件默认仍 exit 2，提示原命令加 `--create`；`--create` 预演与应用都走虚拟空源（缺失条目身份经真实父目录解析，令牌可用），提交时在锁内 `wx` 占名再原子替换，失败删占位；不建目录。`withTemplateHint`（node -e 复制命令）删除。
+- **验证。** typecheck；全量 **3,711 过 / 5 跳过 / 0 失败**；win32 模拟 **2,994 / 712 / 0**；黄金 **9,346/9,346**（102 例 × 2 平台有意改写：E120 90 例、状态词 5、原表格列 3、no-rows 提示 2、`--help` 2，审计逐例分类写进提交说明，cases/inputs 逐字节不变）；增长门禁对 `.dist-first-base` 4 项 PASS（close-dry 17,600 项约 3.0 s）；`real-ledger-probe` 三份真实台账 45/45 逐字相同，四份真实台账 `adopt --dry-run` 新旧逐字相同。两次独立审阅：规格（1 阻断 5 重要 8 次要，全部并入）、代码（0 阻断 3 重要 7 次要，修 9 条，M7「提交窗口内伴档出现不复查」写为接受的限制）。CI 见本节末。
+- **踩到的坑。** ① Python 在超长的含中文行上分词报 Non-UTF-8，用 `exec(compile(open(f, encoding='utf-8').read(), …))` 跑补丁脚本。② `npm test` 的写入族模块有行数天花板（`tests/tools/layering.test.ts`）：新功能先找归属模块，不要直接抬天花板。③ 冻结 round-75 基线对照（`tests/check/check-order-contract.test.ts`）比较构建产物：改诊断文案要在 `tests/oracles/reviewed-contract-normalize.ts` 登记归一化（文本与 `--json` 两条路径）。④ `rm -rf` 被权限拒绝，审计 `--out` 用新目录名即可。
+- **推送后 CI。** 第一次 run 50451386573 的原生 Windows job 失败：`tests/cli/e120-next-step.test.ts` 写死了未加引号的路径，而 `LEDGER` 占位在 Windows 上给反斜杠路径加引号；测试改用 `ledgerArgument(path)` 后，run 50452112276 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。教训：断言里的路径一律用渲染器 `ledgerArgument` 拼。
+
+#### 交给测试者的意见（第七轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#285 请复测后改已修；其余维持原状态及理由；本轮新修的第一次使用问题不在台账内。
+
 ## 交接正文旧稿（第七批，2026-12-19 第八轮，逐字移自 handoff.md）
 
 ### #320 后缀子部分引用（2026-12-19 第六轮，上一轮）

@@ -192,3 +192,17 @@ changes are audited one by one and re-recorded (`golden.mjs audit` →
 for the E112 suffix if a contract test compares it. Growth gate, the three
 real ledgers (`real-ledger-probe`, `adopt --dry-run`), full suite and win32
 simulation at the end.
+
+## Code review (independent, after implementation)
+
+0 blocking. Fixed: I1 — `titleless-table` fired on a citing `| # | 状态 |`
+table next to a real index (its advice could not work there); a summary-less
+table is now named only under a heading where a table with a title column is
+read (keyword headings; in a first conversion any heading but
+正文/附录/状态口径/怎么用), and the no-rows error gives both reasons instead
+of one hiding the other. M1 comment placement (`hintWord` also quotes a
+leading `=`), M2 one table-location helper, M3 `startsLedger.absent` reset on
+each load, M4 stale comments, M6 the merge move says what N is and the W210
+refusal names the ledger's own merge status. Accepted: M5 (the new messages
+quote the path like the existing `cannot open '…'` ones, #405), M7 (one body
+scan per misplaced row).

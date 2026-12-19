@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-19（第八轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
+最近更新：2026-12-19（第九轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -16,13 +16,13 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-19 第八轮：测试者针对第七轮报的 #415–#418 全部修完，另修了自己实测发现的 N1（表格放在不认识的标题下 adopt 认不出）。adopt 的状态词换成「决定行」模型（每个 issue 由一行决定状态；新词分类看它决定的 issue；常见词表；大小写与强调符是中性写法），改类提示按模式给且落盘后能走通（`close` 可消掉自己这条 issue 的 E112），首次转换按表头认 issue 表，`new` 只在真能开账时提示 `--create`、`--from-manifest` 也支持 `--create`。main 已推送；全局 `issuemd` 已按当前 main 重建。
+`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-19 第九轮：测试者针对第八轮报的 #419–#422 全部修完，并按「如果一开始就有这个需求会怎么设计」改了两处模型：①「状态所在表与分类不符」的 E112 自己带移动命令（`Diagnostic.next`，不属于诊断身份），adopt 写入后的改类提示只指向 `check`，`split` 继承本行的 E112；② `new` 对缺失台账一律在虚拟空源上完整规划，`--create` 只是落盘许可（预演显示新台账、`next` 带 `--create`；输入错误照实报，不再给必败的 `--create`）。另：`--status-class` 不分大小写判冲突；没有摘要列的 issue 表会被点名。main 已推送；全局 `issuemd` 已按当前 main 重建。
 
 ## 等人的事（当前）
 
-1. 测试者复测并自己更新台账状态（我们只读，不代改）：#415、#416、#417、#418（本轮已修）；#285（第七轮已交付）。测试者台账里有未提交的改动（#320 改已修、新增 #415–#418）。#418 判据 2 要求 `**进行中**` 等「逐字不变」，本轮按批准的方案让只差强调符/大小写的格不再报「需人工确认」，需要测试者按新口径复测。
+1. 测试者复测并自己更新台账状态（我们只读，不代改）：#419、#420、#421、#422（本轮已修）。测试者台账里有未提交的改动（#415–#418、#320 已改已修，新增 #419–#422）。#422 改了第七轮 D3 的口径：缺失文件的 `new … --dry-run` 现在 exit 0 并显示预览（应用仍要 `--create`），需按新口径复测。#285 在台账里仍是「延后」，由测试者决定。
 2. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机三份真实台账都没有伴档，预演只能测试者跑；通过后才谈发版。
-3. 发 npm 版：owner 说「还要等等」。发版说明草稿在 `CHANGELOG.md`（0.2.0 — unreleased draft，本轮已补状态词/表格识别/`--create`）；发版前复核、补上之后的改动，发版后把 README「Install the published CLI」一节改成 0.2.0。
+3. 发 npm 版：owner 说「还要等等」。发版说明草稿在 `CHANGELOG.md`（0.2.0 — unreleased draft，本轮已补 E112 的 next、`--create` 新口径、`--status-class` 大小写、无摘要列的表）；发版前复核、补上之后的改动，发版后把 README「Install the published CLI」一节改成 0.2.0。
 4. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
 
 ## 权威资料在哪
@@ -32,13 +32,29 @@
 - 历史决定、架构要点、踩过的坑：`docs/handoff/history.md`（逐字保留，按节标题检索）。
 - 运行环境：Node 22 起（`engines`），CI 主跑 Node 24，`node-min` job 在 Node 22 上回放黄金。
 - 诊断分类：`src/diagnostic-classes.ts`（`--strict`、写入门禁、写入文本输出都从这里推出；加新码先定类别）。
-- 开账：`src/start-ledger.ts`（`startBlocker` 是「这里能不能开账」的唯一判定：目录形路径、父目录、保留名、已有伴档；`freshLedger`/`absentLedger` 拒绝与 `startedLedger` 的 `--create` 提示共用；空文件/缺失文件按 `TEMPLATE.md` 规划），缺失台账的伴档按名定位（`archive-file.ts` 的 `archiveLocation` 对 ENOENT 返回同名伴档、`cli-shared.ts` 的 `archiveReadSet` 经真实父目录解析），`src/package-root.ts`（包根与模板读取，`--version` 共用），`src/io.ts` 的 `writeAtomically`（`ABSENT_STAT` 时 `wx` 占名再原子替换）；adopt 的状态词规则只在 `src/adopt.ts` 的 `readCell`（读格：词 + 是否丢信息）与 `resolveStatuses`（决定行 → 新词分类 → 最终状态/表 → 「原状态」备注与决定），改类提示 `reclassHint`（按模式渲染，`write/planners/adopt.ts` 只调用）；起始词表 `starterWord`、常见词表 `commonWordClass` 在 `src/statuses.ts`；首次转换按表头认 issue 表的唯一判定是 `issueTableHeadings`（在源文件上算一次，后续步骤都用它的 `reads`）。
+- 开账：`src/start-ledger.ts`（`startBlocker` 是「这里能不能开账」的唯一判定：目录形路径、父目录、保留名、已有伴档，在任何规划之前；缺失文件不论带不带 `--create` 都由 `absentLedger` 在虚拟空源上规划并置 `context.startsLedger.absent`（每次 load 重置）；不带 `--create` 的应用由 `cli-commit.ts` 的 `readOnlyRefusal`（三条提交路径共用的写前检查）调 `uncreatedRefusal` 拒绝；`--create` 在 `cli-preview.ts` 的 `APPLY_GATE_SWITCHES` 与 `preview-operation.ts` 的 `PRESENTATION` 里，`nextCommandFor` 按 `absent` 补回；`startedLedger` 只给成功时的 note 与 `creates: true`；空文件/缺失文件按 `TEMPLATE.md` 规划），缺失台账的伴档按名定位（`archive-file.ts` 的 `archiveLocation` 对 ENOENT 返回同名伴档、`cli-shared.ts` 的 `archiveReadSet` 经真实父目录解析），`src/package-root.ts`（包根与模板读取，`--version` 共用），`src/io.ts` 的 `writeAtomically`（`ABSENT_STAT` 时 `wx` 占名再原子替换）；adopt 的状态词规则只在 `src/adopt.ts` 的 `readCell`（读格：词 + 是否丢信息）与 `resolveStatuses`（决定行 → 新词分类 → 最终状态/表 → 「原状态」备注与决定），改类提示 `reclassHint`（按模式渲染，`write/planners/adopt.ts` 只调用）；起始词表 `starterWord`、常见词表 `commonWordClass` 在 `src/statuses.ts`；首次转换按表头认 issue 表的唯一判定是 `issueTableHeadings`（在源文件上算一次，后续步骤都用它的 `reads`）。
+- 错表行的移动命令：`src/ledger-check.ts` 的 `misplacedRowMove`（E112 的 `next`：多号/区间先 split、合并状态带 `#N`、单号 close 时按 `bodyCriteria`——与 W261 同一判定——决定是否 `--no-criteria`、reopen）；`next` 由 `cli-format.ts` 的 `diagnosticText` 统一渲染，`--json` 读字段有 `next`，`diagnostic-key.ts` 不看它；`split` 的 `tolerate` 放过本行 id 的 E102/E112。adopt 改类提示 `reclassHint` 写入后只指向 `check`。无摘要列的 issue 表：`pipeBlocks` 的 `summaryless`（只在「有摘要列就会被读」的标题下收集），成功时出 `titleless-table` 决定，无行时与「没被读的表」两个原因一并报。
 - 散文引用：`src/ledger-search.ts` 的 `missingProseReferences`（「未登记引用」唯一判定，W271 与 `sync --expunged` 共用；含 expunged 跳过与 #320 子部分规则）、`suffixedFamilies`（「这一族有后缀编号」，`registeredRemovedIds` 也读它）；保留号是另一件事，走 `reservedProseReferences`（`new`/`drop`）。
 - 正文可见性：`src/scan.ts` 的 `walkBody`/`bodyView`/`bodyFences`/`bodyVisibility`（正文语义用 `bodyFences`，结构与整本台账用 `fencedLines`/`scanFences`）；诊断消息不写自身行号（守卫测试 `tests/check/diagnostic-message-location.test.ts`）。
 - 标题：`src/scan.ts` 的 `scanHeadings`（唯一标题来源，围栏 = `plainBodyFences`，按数组缓存）；渲染遮挡：`src/ledger.ts` 的 `archiveMasks`（含 `rawOpeners`、7 型不打断段落）、`renderHiddenStructure`/`namedHeadings`、`preambleEnd`；受管权威（退休槽、kept-body 帧）额外要求标题在渲染中可见。规格 `docs/superpowers/specs/2026-12-19-heading-model-design.md`（含两次审阅与黄金审计的修订）。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## 第一次使用第二轮：决定行、表头认表、开账判定（2026-12-19 第八轮，最新）
+## 第一次使用第三轮：错表行带移动命令、缺失台账即空源（2026-12-19 第九轮，最新）
+
+- **接手入口。** 分支 `fix/first-run-3` 已快进合入 `main` 并按本轮授权推送（分支已删）：`docs(spec)` ×2（规格与规格审阅）、`docs(plan)`、`fix(adopt)`（#420）、`fix(adopt)`（#421）、`fix(check)`（#419）、`fix(new)`（#422）、`fix(adopt)`（#421 审阅 I1）、`docs:`、`docs(help)`、`test(golden)`（7 例重录）、`fix(first-run)`（代码审阅后续）、`refactor(commit)`（行数天花板）、`docs(handoff)`。规格 `docs/superpowers/specs/2026-12-19-first-run-3-design.md`（含规格审阅与代码审阅两节），计划 `plans/2026-12-19-first-run-3.md`。审计基线构建 `.dist-first3-base`（上一版 main `760dcc9`）。现查 `git log --oneline -16`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
+- **分诊。** 测试者新报 #419（P2）、#420/#421/#422（P3）全部属实。其余非「已修」条目与第七、八轮分诊相同，不再细抠。
+- **#419（用户批准「按你的建议」）。** 根本问题不在 adopt：任何手改词表/状态格造成的 E112 都没有下一步，adopt 的改类提示是第二份不全的「怎么移」。改为 E112 自己带 `next`：多号行/区间先 `split`（超过 split 上限说明手拆），单号应关闭时 `close … --dry-run`（正文无判据才带 `--no-criteria`，合并状态带 `--criteria '并入 #N'`），应开放时 `reopen … --dry-run`。规格审阅 B1：写入门禁按 `code|id|message` 比较诊断，若把随判据变化的命令写进 message，给这条 issue 补判据会被当成「新增错误」拒绝，所以放在独立字段。`split` 拆行不改状态，本行 E112 落到每一片不算新增。区间拆开后各片摘要相同，`reopen` 会拒绝重复标题并提示 `rename`（保留这道防线）。否掉的方案：新加改类动词（要复刻 close 的判据/正文与 split 的拆行，且不覆盖手改）。
+- **#422（用户批准，改了第七轮 D3）。** 缺失台账就是空源：`new` 一律在虚拟空源上完整规划，规划失败就报输入错误本身；预演 exit 0，stderr 首行 note 说明路径是新的、`--json` 带 `creates: true`，`next` 在门禁前带 `--create`；不带 `--create` 的应用在加锁前拒绝（`cannot open 'X': not found; … rerun with --create`，与 #405 同口径），下一步是原命令加 `--create`。`--create` 不进操作摘要，带不带它预演令牌相同。`ledgerMissing` 与「失败后追加提示」的分支删除。
+- **#420/#421。** `--status-class` 解析只管语法，大小写折叠与冲突在 `resolveStatuses` 一处；未知名字的报错分开列「会加入的词」与「其他读到的新词」（第八轮 M3 的「未生效」照旧）。`| # | 状态 |` 这类没有摘要列的表不迁移（issue 必须有标题），无行时点名它要加 `摘要` 列，转换成功时以 `titleless-table` 决定点名；代码审阅 I1 后只在「有摘要列就会被读」的标题下点名（引用表不误报）。
+- **验证。** typecheck；全量 **3,741 过 / 5 跳过 / 0 失败**；win32 模拟 **3,024 / 712 / 0**；黄金 **9,346/9,346**（7 例 × 2 平台有意改写：adopt 回执改类提示 4、`check --json` 的 E112 带 `next` 1、`--help` 2，审计逐例分类写进提交说明，cases/inputs 逐字节不变）；增长门禁对 `.dist-first3-base` 4 项 PASS（close-dry 17,600 项约 3.0 s）；`real-ledger-probe` 三份真实台账 51/51 逐字相同，三份 `adopt --dry-run` 新旧逐字相同。两次独立审阅：规格（1 阻断 5 重要 7 次要，全部并入；M6 按测试者判据 3 保留「未生效」口径）、代码（0 阻断 1 重要 7 次要，修 I1/M1–M4/M6，M5/M7 写为接受）。CI 见本节末。
+- **踩到的坑。** ① 黄金变异夹具 `scripts/golden-mutants.mjs` 按源码原文找位置：改 `nextCommandFor` 的 `const gate = …` 那行会让 `golden-tools` 测试失败，新逻辑另起一行。② `cli-commit.ts` 行数天花板 838：一行之差也会挂，收紧写法而不抬天花板。③ 测试读 `src`，全量/模拟跑着时不要改源码。
+- **推送后 CI。** 待填（见下一笔提交）。
+
+### 交给测试者的意见（第九轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#419–#422 已修待复测，#422 按新口径（缺失文件的预演 exit 0）；其余维持。
+
+## 第一次使用第二轮：决定行、表头认表、开账判定（2026-12-19 第八轮，上一轮）
 
 - **接手入口。** 分支 `fix/first-run-2` 已快进合入 `main` 并按本轮授权推送（分支已删）：`docs(spec)` ×2（规格与规格审阅）、`docs(plan)`、`fix(new)`（#417）、`docs(spec)`（用法行）、`fix(adopt)`（决定行，#415/#418/#416）、`fix(close)`（#416 的 E112）、`fix(adopt)`（N1）、`test(golden)`（11 例重录）、`fix(adopt)`（代码审阅后续）、`docs(handoff)`。规格 `docs/superpowers/specs/2026-12-19-first-run-2-design.md`（含规格审阅与代码审阅两节），计划同名在 `plans/`。审计基线构建 `.dist-first2-base`（上一版 main）。现查 `git log --oneline -14`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 - **分诊。** 测试者新报 #415（P2）、#416/#417/#418（P3）都针对第七轮的改动，全部属实；另实测发现 N1：表格在 `## 问题列表`/`## Bugs`/H1 下时 adopt 报「没有带 # 列的表」（这句本身就是错的）。其余 23 条非「已修」条目与第七轮分诊相同。
@@ -53,20 +69,6 @@
 ### 交给测试者的意见（第八轮）
 
 见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#415–#418 已修待复测，#418 判据 2 按新口径；N1 不在台账内；其余维持。
-
-## 第一次使用：状态词、E120、new 开账（2026-12-19 第七轮，上一轮）
-
-- **接手入口。** 分支 `fix/first-run` 已快进合入 `main` 并按本轮授权推送（分支已删）：`docs(spec)` ×2（规格与规格审阅）、`docs(plan)`、`fix(check)`（E120）、`fix(adopt)`（状态词）、`feat(new)`（开账）、`docs:`、`refactor(new)`（抽 `start-ledger.ts`、守卫跟进）、`fix(first-run)`（代码审阅后续）、`test(golden)`（102 例重录）。规格 `docs/superpowers/specs/2026-12-19-first-run-design.md`（含两次审阅的处理），计划同名在 `plans/`。审计基线构建 `.dist-first-base`（上一版 main），候选 `.dist-first-cand`。现查 `git log --oneline -14`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
-- **分诊（用户视角重看）。** 台账 26 条非「已修」：13 条「并入」的父条目全部已修，2 条「撤回」，其余 11 条维持（#285 主体已交付待复测；#319 工具已有；#370/#213/#331 不是缺陷；#328 等迁移预演；#27/#371/#349/#377/#273 不值得细抠）。真正的体验问题来自实测「第一次使用」：手写台账 adopt 后自己带 3 条警告、已完成的 issue 被重开；E120 没有下一步；新建台账要跑一行 `node -e`。
-- **adopt 状态词（用户批准 D1/D2）。** 只从表头具名的「状态」列造词；已有词按包装/大小写/「词：理由」认；像词的格（合法名、≤12 字、含字母、无 `：:，,；;。/`、非优先级）加入 `状态口径`；分类依次 `--status-class NAME=open|closed` → 起始词表（任意大小写，取起始拼写）→ 用到它的 issue 都在已关闭表里则 closed → open；只有决定 issue 状态的那份表行造词；按 open 造的词不重开已关闭的 issue（保持原关闭词或 `未分类` + `原状态`）。剩余文本分开：判据进 `**原表格判据**`，附加列与 `原状态：…` 进 `**原表格列**`（不是判据标签）。每词一条 `added-status`，锚在词表行。
-- **E120 与开账（用户批准 D3）。** E120 消息在 `parseLedger` 一处给下一步（空文件 → `new`，其余 → `adopt --dry-run`）；读命令对空文件仍报 E120（截断的台账照样显眼）。`new`（含 manifest）对只有空白的文件按模板规划，diff 对真实空文件、回执提示改 `<项目名>`；伴档存在（截断/移动）或路径是归档/锁的保留名时拒绝。缺失文件默认仍 exit 2，提示原命令加 `--create`；`--create` 预演与应用都走虚拟空源（缺失条目身份经真实父目录解析，令牌可用），提交时在锁内 `wx` 占名再原子替换，失败删占位；不建目录。`withTemplateHint`（node -e 复制命令）删除。
-- **验证。** typecheck；全量 **3,711 过 / 5 跳过 / 0 失败**；win32 模拟 **2,994 / 712 / 0**；黄金 **9,346/9,346**（102 例 × 2 平台有意改写：E120 90 例、状态词 5、原表格列 3、no-rows 提示 2、`--help` 2，审计逐例分类写进提交说明，cases/inputs 逐字节不变）；增长门禁对 `.dist-first-base` 4 项 PASS（close-dry 17,600 项约 3.0 s）；`real-ledger-probe` 三份真实台账 45/45 逐字相同，四份真实台账 `adopt --dry-run` 新旧逐字相同。两次独立审阅：规格（1 阻断 5 重要 8 次要，全部并入）、代码（0 阻断 3 重要 7 次要，修 9 条，M7「提交窗口内伴档出现不复查」写为接受的限制）。CI 见本节末。
-- **踩到的坑。** ① Python 在超长的含中文行上分词报 Non-UTF-8，用 `exec(compile(open(f, encoding='utf-8').read(), …))` 跑补丁脚本。② `npm test` 的写入族模块有行数天花板（`tests/tools/layering.test.ts`）：新功能先找归属模块，不要直接抬天花板。③ 冻结 round-75 基线对照（`tests/check/check-order-contract.test.ts`）比较构建产物：改诊断文案要在 `tests/oracles/reviewed-contract-normalize.ts` 登记归一化（文本与 `--json` 两条路径）。④ `rm -rf` 被权限拒绝，审计 `--out` 用新目录名即可。
-- **推送后 CI。** 第一次 run 50451386573 的原生 Windows job 失败：`tests/cli/e120-next-step.test.ts` 写死了未加引号的路径，而 `LEDGER` 占位在 Windows 上给反斜杠路径加引号；测试改用 `ledgerArgument(path)` 后，run 50452112276 全部 job 通过（test、原生 Windows、node-min；nightly/release 按设计跳过）。教训：断言里的路径一律用渲染器 `ledgerArgument` 拼。
-
-### 交给测试者的意见（第七轮）
-
-见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#285 请复测后改已修；其余维持原状态及理由；本轮新修的第一次使用问题不在台账内。
 
 ## 工作流约定（用户明确要求）
 
