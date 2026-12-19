@@ -1,11 +1,10 @@
 import { err } from "../cli-result.js";
-import { labelLine, qualified, ZH_VOCABULARY, type Vocabulary } from "../vocabulary.js";
+import { criteriaLabelName, labelLine, qualified, type Vocabulary, ZH_VOCABULARY } from "../vocabulary.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 import { LEDGER, shellWord } from "../cli-text.js";
-import { criteriaLabelName } from "../vocabulary.js";
 
 const REVIEW_FAMILY_LABEL = /^((?:复核|复测|复跑)记录（\d{4}-\d{2}-\d{2}）)(?: \d+)?$/u;
 

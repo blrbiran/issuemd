@@ -1,6 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { isCriteriaAtCloseLabel, ledgerVocabulary, spellingsOf, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
-import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isEnglishBodyLabel, mixedCriteriaLines } from "./vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary, ZH_VOCABULARY } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *

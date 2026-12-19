@@ -128,7 +128,7 @@ const OPTION_HELP: Record<string, string> = {
     "--status <S>              list: filter by status (closed statuses alone read the closed table; mixed open+closed needs --all); new/reopen/narrow: any open status; close: a closed status\n" +
     `                            legacy open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
     `                            legacy closed: ${statusesOf("closed").join(" / ")} (default 已修)\n` +
-    "                            The packaged English template defaults to Open and Fixed. Use status names from the ledger’s ## 状态口径.",
+    "                            The English starter defaults to Open and Fixed. Use status names from the ledger’s ## Statuses (## 状态口径).",
   priority:
     "--priority <P>            list: filter; new/priority: P0–P3 or \"\" (default P2). issuemd stores the value\n" +
     "                            and defines no tiers; a P1 that no longer matches the issue is yours to change",
@@ -197,7 +197,7 @@ const OPTION_HELP: Record<string, string> = {
   "allow-empty-body": "--allow-empty-body         new: accept an intentionally empty --body-file; omit --body-file for a skeleton",
   create: "--create                  new: permit creating FILE when it does not exist (never a directory); an empty FILE needs no flag.\n" +
     "                            A preview of a missing FILE shows the new ledger, and its next command carries --create.\n" +
-    "                            Either way the new ledger is laid out from the packaged TEMPLATE.md",
+    "                            Either way the new ledger is the English starter (TEMPLATE.md), or the Chinese one for a Chinese title, --criteria or --status",
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
     "                            Pass '-' to read from stdin. Empty or whitespace-only input is rejected; W201 is advisory; the write still applies",
   "from-manifest":

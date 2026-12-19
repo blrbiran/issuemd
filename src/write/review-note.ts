@@ -1,5 +1,4 @@
-import { isCanonicalCriteriaLabel } from "../vocabulary.js";
-import { labelLine, ledgerVocabulary, qualified } from "../vocabulary.js";
+import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, qualified } from "../vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";

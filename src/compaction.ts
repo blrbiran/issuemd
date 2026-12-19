@@ -1,6 +1,5 @@
 import { compatibilityFrameIdentities, frameIdentityKey, type FrameIdentities } from "./archive-file.js";
-import { bothSpellings, labelLine, ledgerVocabulary, pointerLabel, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
-import { isEnglishBodyLabel } from "./vocabulary.js";
+import { bothSpellings, isEnglishBodyLabel, labelLine, ledgerVocabulary, pointerLabel, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";

@@ -87,8 +87,9 @@ notes** before you upgrade scripts or agents.
   `--statuses --add`, `--appendix-strays`, `--repair-export`; `unlock` for a
   stale write lock.
 - Every write accepts `--json` and returns a one-line receipt envelope.
-- Starting a ledger: `new FILE --title T --create` lays out the packaged
-  `TEMPLATE.md` and files the first issue; an existing empty file needs no
+- Starting a ledger: `new FILE --title T --create` lays out the starter
+  ledger and files the first issue — English (`TEMPLATE.md`), or Chinese when
+  the title, `--criteria` or `--status` is Chinese; an existing empty file needs no
   flag; `new FILE --from-manifest M --create` starts one with a batch. On a
   missing file, a preview shows the ledger it would start (noting first that
   the path is new; `creates: true` in `--json`) and its next command carries
@@ -98,6 +99,9 @@ notes** before you upgrade scripts or agents.
   lock name, an existing archive). 0.1.0 printed a template copy command.
 - `adopt --status-class NAME=open|closed` sets the class of a status word the
   conversion adds (see Ledger compatibility).
+- `new --criteria TEXT | --criteria-file PATH|-`, and `criteria` in a
+  `new --from-manifest` item (a string or an array of strings), write the
+  acceptance criteria at creation.
 
 ### Diagnostics
 
@@ -116,6 +120,45 @@ notes** before you upgrade scripts or agents.
   command is a separate `next` field (`--json`), not part of the message.
 - `check` summarises warnings by bucket (`format`, `artifacts`, `strict`,
   `other`) and prints ledger size and body budget.
+
+### English ledgers
+
+- The starter is English throughout: `## How to use`, `## Statuses`,
+  `## Index`, `## Closed`, `## Details`, `## Appendix`, the `Status | P |
+  Summary | Criteria` headers, English status words and body labels, and
+  English text for everything issuemd writes (archive pointers, close
+  reviews, criteria records, `(full text in archive)`, `Criteria at close`).
+  `list` and `show` print in the ledger's language.
+- One declaration decides a ledger's language: the
+  `<!-- issuemd:statuses:begin english -->` marker. Writes spell generated
+  text in that language; reads accept both spellings, so older and mixed
+  ledgers keep working.
+- A ledger started from the 2026-12-14 template (English statuses, Chinese
+  headings) reads as before. `check` notes it with the advisory W293;
+  `issuemd adopt FILE --dry-run` previews English headings and table headers
+  and changes nothing else.
+- `adopt` on a ledger without a declaration writes English unless the input
+  reads as Chinese (Chinese in an H1/H2, a table header or a status cell).
+  Its report is still in Chinese.
+
+### Smaller companions
+
+- A close with one plain criterion writes no criteria items record: the
+  closed table's cell is the whole record. Several items, `；`-joined items or
+  a cell that cannot read back the same item still get one.
+- An empty generated body skeleton is not backed up on close.
+- `<ledger>.archive.md.idx` is written only for archives of 1 MiB or more; a
+  smaller write removes a stale index.
+- `reopen` fills a body without criteria (or with one empty criteria block)
+  from the closed table, with no history line; `Criteria at close` is added
+  only when the body keeps different criteria.
+- A close without criteria is refused with two commands: record a
+  conclusion with `--criteria 'TEXT'`, or close without one with
+  `--no-criteria`. W261 suggests `issuemd criteria FILE ID --criteria 'TEXT'
+  --dry-run`.
+- Review tokens of `close` with an open ID and `--note` changed with the
+  smaller plan; previews made by an older build are refused as stale (exit
+  4) and must be re-run.
 
 ### Ledger compatibility
 

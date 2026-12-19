@@ -36,7 +36,7 @@ Use the ledger’s status names. In examples replace `FILE` with the current pat
 | All bodies, one snapshot | `issuemd list FILE --json --with-body` | `references/reading.md` |
 | Search | `issuemd find FILE '词' --json` | `references/reading.md` |
 | Counts by status and priority | `issuemd counts FILE --json` → `counts.byStatus`, `counts.byPriority` | `references/reading.md#counts-by-priority` |
-| New issue | `issuemd new FILE --title "…" --body-file body.md` | `references/new-and-close.md` |
+| New issue | `issuemd new FILE --title "…" --criteria "…"` · `--body-file body.md` | `references/new-and-close.md` |
 | Body / criteria | `issuemd body FILE 16 --append --body-file r.md` · `issuemd criteria FILE 57 --criteria-file l.md` | `references/writing.md` |
 | Review only | `issuemd narrow FILE 57 --note-file review.md --dry-run` | `references/writing.md` |
 | Close | `issuemd close FILE 57 --dry-run`, then run the printed `next:` line | `references/new-and-close.md` |

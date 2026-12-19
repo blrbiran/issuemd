@@ -1,11 +1,10 @@
 import { allocationCitations } from "../../allocation-citations.js";
 import { manifestCriteriaLines } from "../../criteria-lines.js";
-import { ZH_VOCABULARY } from "../../vocabulary.js";
+import { bodyVocabulary, ZH_VOCABULARY } from "../../vocabulary.js";
 import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
 import { resolveBodyEvidence } from "../../archived-body-claims.js";
 import { createHash } from "node:crypto";
 import { manifestPlanToken } from "../../body-manifest.js";
-import { bodyVocabulary } from "../../vocabulary.js";
 import { captureArchiveWitness, readSetDigest } from "../../cli-preview.js";
 import { err } from "../../cli-result.js";
 import { inventoryCloseNotes } from "../../close-notes.js";

@@ -1,4 +1,4 @@
-import { bodyVocabulary } from "../../vocabulary.js";
+import { bodyVocabulary, ledgerVocabulary } from "../../vocabulary.js";
 /**
  * The single-issue planners (round 73 Tasks 7, 8, 10a):
  * - `status` / `priority`: set one cell of one or more rows; a batch refuses as a whole when any id is refused, and skips ids already at the value.
@@ -10,7 +10,6 @@ import { bodyVocabulary } from "../../vocabulary.js";
  * - `reopen`: move a closed row back to the open table and rebuild its body (from a backup frame, a kept body in 附录,
  *   or a skeleton). An id already open is a no-op, or a plain status update when `--status` names another open status.
  */
-import { ledgerVocabulary } from "../../vocabulary.js";
 import { statusCategory, expungedRefusal, isExpunged } from "../../cli-shared.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import { type LineEdit, renameEdits } from "../../edit-plan.js";

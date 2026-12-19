@@ -210,6 +210,24 @@ orca 用「一个状态一个 H3 小节」表达分组，代价是**换状态要
 
 **把「分组」和「计数」从文档结构搬进查询。** 这是本设计最大的简化。代价是单表变长（开放项通常 10–50 行，可接受）；已关闭表很长，但它只是判据仓库，用 `list --closed` 或 `grep` 查。
 
+### 3.5 台账词表与语言（第十轮，设计见 `docs/superpowers/specs/2026-12-19-ledger-vocabulary-design.md`）
+
+- **一个词表，两种拼写。** 所有格式词——H2 小节名、两张表的列名、状态表表头、正文四个标签、以及 issuemd 生成的文字（`**外移记录**`/`**Archive pointer**`、`### 关闭复核记录 #ID（D）`/`### Close review #ID (D)`、`### 关闭判据记录`/`### Closing criteria record`、`（全文已外移）`/` (full text in archive)`、`关闭时判据`/`Criteria at close`、`重开前的验收条件`/`Criteria before reopen`、保留正文标题后缀、归档帧标题等）——只在 `src/vocabulary.ts` 拼写一次（ZH 与 EN 两个实例）。代码按小节**角色**（index/closed/body/appendix/guide/statuses）比较，不比较中文字面；`tests/tools/vocabulary-literals.test.ts` 冻结其余源文件的 CJK 字面量个数，只降不升。
+- **语言声明只有一处。** 台账在 fence 外有 `<!-- issuemd:statuses:begin english -->` 就是英文台账，否则是中文台账。写入按台账自己的语言拼生成文字；读取两种拼写都认（旧台账、混合台账照常读写）。英文拼写：`## How to use` / `## Statuses` / `## Index` / `## Closed` / `## Details` / `## Appendix`，表头 `| # | Status | P | Summary |`（已关闭表再加 `Criteria`），状态表头 `| Status | Class |`。`；` 是两种语言共用的条目分隔符。
+- **英文声明、中文结构（2026-12-14 至第十轮的起始台账）。** 某个角色的英文小节不存在时，回退认它的中文小节；表头两种拼写都认。新 advisory **W293** 指出这种台账并给出 `issuemd adopt FILE --dry-run`：对已合规台账，`adopt` 只把结构（H2、两张表头、状态表头）改成英文拼写，正文与生成文字不动。
+- **起始台账跟着输入语言走。** `new` 在空文件或 `--create` 时由词表生成起始台账（`starterLines`）：标题、`--criteria` 或 `--status` 含中日韩字符就用中文起始台账（中文状态词），否则用英文起始台账（英文状态词）。包里的 `TEMPLATE.md` 就是英文起始台账，测试保证它与生成结果逐字节相同；代码不再读取它。
+- **`adopt` 的输出语言**：输入已声明就用声明的语言；未声明时默认英文，除非输入读起来是中文——H1/H2 标题、管道表表头格或状态格里有中日韩字符（H3 的 issue 标题不算）。英文输出用英文起始状态词，并把 `原状态：`、`**原表格判据**`、`**原表格列**`、`**原正文标题**` 写成 `Original status:`、`**Table criteria**`、`**Table columns**`、`**Original body title**`。本轮 `adopt` 的报告文字仍是中文（待办，见 handoff）。
+- **`list` / `show` 的显示文字**（`判据:`、关闭复核记录行、`(无正文块)` 等）随台账语言。
+
+**第十轮的伴随文件最小化**（取代 §7.2、§7.2a、§7.5 中与之冲突的段落）：
+
+- 关闭时只有一条、未用 `；` 拼接、且判据格能逐字读回同一条目的判据，**不写**判据条目记录，判据格就是完整记录；多条、拼接或读不回时照旧写记录。
+- 正文等于生成的空骨架（任一语言）时不备份；有散文时照旧备份进归档文件。
+- `<stem>.archive.md.idx` 只在归档文件 ≥ 1 MiB 时写（测试接缝 `ISSUEMD_ARCHIVE_INDEX_MIN_BYTES`）；更小的写入删掉同一归档的过期索引。
+- `reopen`：正文没有判据块、或只有一个空判据块时，把表里的判据直接填进去，不写历史行；已修关闭且正文判据不同时才写 `**关闭时判据**`；非已修关闭照旧写 `**关闭时判据**`（第四十一轮 #237 / W285 依赖它）。
+- `new --criteria TEXT | --criteria-file PATH|-` 与 manifest 条目的 `criteria`（字符串或字符串数组）在创建时写判据；W261 提示改为 `issuemd criteria FILE ID --criteria 'TEXT' --dry-run`（多条用 `--criteria-file` 写 Markdown 列表）。
+- 没有判据的 `close` 拒绝信息缩短为两条可执行路径：`--criteria 'TEXT'` 记结论，或 `--no-criteria` 不记。
+
 ---
 
 ## 4. 语义模型与解析规则
@@ -374,6 +392,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W280 | **只在写入时出现，`check` 永不报告**（同 W276：`check` 只看一份文件，看不到历史）。第三十八轮（#215）：`body --body-file` 整篇替换与 `body --from-manifest` 用同一个比较函数配对写前/写后的块（按标签 + 第几次出现；同标签先配文字相同的副本，再按顺序；重复标签剩下的一份可配给文字相同的新标签，或只加了编号（`复核记录` → `复核记录 2`）且内容对得上（内容相同，或原块第一行非空内容作为一行保留）的新标签，记为改名而不是删除；内容无关的 `复核记录 N` 算删除：报 W280 removed，manifest 照常要求 `allowRemove`），对每个**删除**、**清空**（标签留着、内容没了）或**缩水**（标签留着、非空行减少）的可见块，以及第一个标签前的散文 `(preamble)`，在 `--json` 的 `warnings` 放一条 `{code:"W280", id, line, message, label, occurrence?, change:"removed"\|"emptied"\|"shrunk", lines:{before, after}, bytes:{before, after}}`（`lines` 数非空行，**含标签行本身**：`**根因**：甲` 加四条列表项是 5，只剩标签行是 1，清空的块 `after` 为 1、删除的块为 0；`bytes` 去掉首尾空行；`occurrence` 只在写前该标签出现多次时给出；`line` 是该 issue 标题行）。不设门禁、缩水不需要 `allowRemove`（manifest 原有的删除/清空闸门不变）。只改写、非空行数不减不报。文本模式缩水另打一行 `warning: W280 #ID blocks shrank (non-empty lines): **根因** 5 → 1`（至多列 3 个）；删除/清空沿用 `removed non-empty block(s)`、`loses text in` 两行。 |
 | W290 | **非 advisory，会使 `--strict` 失败**（第四十四轮 #124/#155/#241）：判据列表之后，普通说明或短注意类标签后的可见候选列表并未进入 `criteriaItems`。候选不是归属断言。`check`、`show`、`list --with-body` 的 JSON 诊断带 `candidates: [{line, firstItemLine, reason}]`（台账绝对行号）。从正文取判据的单条和批量关闭退出 2，不写入；`--keep-body` 也不放行。审阅后修正文，或明确选择 选择关闭状态后传 `--criteria TEXT` / `--no-criteria`。明确独立标签、带章复核块及文字示例不算候选。 |
 | W292 | **非 advisory，会使 `--strict` 失败**（2026-12-19，标题模型，#401）：**只有代码围栏能遮住标题**——在 fence 之外的 ATX 标题对 issuemd 一律是结构（主解析、归档清单、`sectionOwners`、`read`、`adopt`、大小统计共用 `scan` 这一个来源），raw HTML 与注释都不遮标题。raw HTML 块在渲染里遮住结构标题（H1/H2、正文下的 `### Issue N:`、附录下的 H3）时，在块的起始行报一条，点名被遮的标题（至多 3 个，再 `and N more`）：`raw HTML block <pre> hides L70 "### Issue 3: …" from rendering, but it is still structure to issuemd. Quote examples in a code fence, or close the block before it`（`<div>` 等到空行结束的块提示 `put a blank line before it`）。注释的同类情形由 W262 报告并同样点名。写入新增 W292 时拒绝；`adopt` 遇到源文件里遮住结构标题的 raw HTML 或注释时拒绝转换；归档写入在结构 `## 附录` 被遮住时拒绝；`section --to-archive`/`drop` 的区间末尾仍在未闭合块里时拒绝（不把块切成两半）。段落里单独一行的标签（`text` 后接 `<img src=x>`，CommonMark 7 型）不能打断段落，不开 raw HTML 块。 |
+| W293 | advisory（第十轮）：台账声明英文状态词，但结构（H2、两张表头、状态表头）是中文拼写（2026-12-14 起的起始台账）。照常读写；给出 `issuemd adopt FILE --dry-run`，它只改结构拼写。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -482,7 +501,7 @@ issuemd new FILE --title "Web 侧栏宽度不可调" --status 未决 --priority 
 issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 ```
 
-**开账（第一次使用规格 §3）**：`new`（含 `--from-manifest`）遇到只有空白的文件时，按包内 `TEMPLATE.md` 铺台账再记 issue：预演的 diff 对真实（空）文件，回执加 `note: laid out a new ledger from TEMPLATE.md; rename its '<项目名>' title`；模板只有这一份，代码里不复制。同目录已有本台账的 `<stem>.archive.md`（大小写/Unicode 拼写不同也算）时拒绝（exit 3，「多半被截断、移动或删除，从 git 恢复」）。其他动词对空文件照旧报 E120。文件不存在时（第一次使用第三轮规格 §2）：`new` 无论带不带 `--create` 都在虚拟空源上完整规划这条命令；`--create` 只是允许落盘的许可（不进操作摘要，带不带它预演令牌相同）。规划失败（未知状态、读不到正文文件、manifest 不合法…）就报这个错误本身，不提 `--create`；预演成功时显示建出来的台账（exit 0），stderr 第一行 `note: 'FILE' does not exist; applying creates it (the next command carries --create)`、`--json` 带 `creates: true`，`next:` / `nextCommand` 在门禁参数前带 `--create`；不带 `--create` 的应用在写前检查（与只读文件同一处 `readOnlyRefusal`，加锁之前）拒绝，exit 2，`cannot open 'FILE': not found; to start a new ledger here, rerun with --create`，`next:` / `nextCommand` 是原命令加 `--create`。所以 `--create` 的提示只出现在整条命令已在这个路径上规划成功之后。开不了账的路径（目录形路径 `dir/`、父目录不存在或不是目录、归档/锁的保留名、同目录已有本台账的归档）先由 `startBlocker` 一处判定，报 `cannot start a ledger at 'FILE': …`，不给下一步命令；悬空符号链接照旧报打不开。`--create`（单条 `new` 与 `--from-manifest` 都可用）：预演与应用都在虚拟空源上按模板规划（快照为空内容，缺失条目的台账身份经其真实父目录解析，与建出的文件一致，所以预演令牌可用）；文件只在提交时于台账锁内创建：先 `wx` 独占占名（权限取 umask），再原子替换这个空文件，替换不成就删掉自己的占位；崩溃留下的空文件本身就是合法起点。`--create` 不建目录；文件已存在时是空操作。
+**开账（第一次使用规格 §3）**：`new`（含 `--from-manifest`）遇到只有空白的文件时，按起始台账铺台账再记 issue（第十轮：由词表生成，输入含中文用中文起始台账，否则用英文起始台账即包内 `TEMPLATE.md`，见 §3.5）：预演的 diff 对真实（空）文件，回执加 `note: laid out a new ledger (TEMPLATE.md); rename its '<Project>' title (a Chinese title or criteria starts a Chinese ledger)` 或中文起始台账的同类说明。同目录已有本台账的 `<stem>.archive.md`（大小写/Unicode 拼写不同也算）时拒绝（exit 3，「多半被截断、移动或删除，从 git 恢复」）。其他动词对空文件照旧报 E120。文件不存在时（第一次使用第三轮规格 §2）：`new` 无论带不带 `--create` 都在虚拟空源上完整规划这条命令；`--create` 只是允许落盘的许可（不进操作摘要，带不带它预演令牌相同）。规划失败（未知状态、读不到正文文件、manifest 不合法…）就报这个错误本身，不提 `--create`；预演成功时显示建出来的台账（exit 0），stderr 第一行 `note: 'FILE' does not exist; applying creates it (the next command carries --create)`、`--json` 带 `creates: true`，`next:` / `nextCommand` 在门禁参数前带 `--create`；不带 `--create` 的应用在写前检查（与只读文件同一处 `readOnlyRefusal`，加锁之前）拒绝，exit 2，`cannot open 'FILE': not found; to start a new ledger here, rerun with --create`，`next:` / `nextCommand` 是原命令加 `--create`。所以 `--create` 的提示只出现在整条命令已在这个路径上规划成功之后。开不了账的路径（目录形路径 `dir/`、父目录不存在或不是目录、归档/锁的保留名、同目录已有本台账的归档）先由 `startBlocker` 一处判定，报 `cannot start a ledger at 'FILE': …`，不给下一步命令；悬空符号链接照旧报打不开。`--create`（单条 `new` 与 `--from-manifest` 都可用）：预演与应用都在虚拟空源上按模板规划（快照为空内容，缺失条目的台账身份经其真实父目录解析，与建出的文件一致，所以预演令牌可用）；文件只在提交时于台账锁内创建：先 `wx` 独占占名（权限取 umask），再原子替换这个空文件，替换不成就删掉自己的占位；崩溃留下的空文件本身就是合法起点。`--create` 不建目录；文件已存在时是空操作。
 
 事务：取号（默认 `max+1`，区间端点、allocation high-water 标记与 expunged 号参与）→ 插入索引行（升序）→ 插入正文骨架 → 推进 `<!-- issuemd:high-water: N -->` → 内存重跑 check → 落盘。
 

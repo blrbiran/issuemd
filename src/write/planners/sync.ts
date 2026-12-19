@@ -9,8 +9,7 @@
  *   archive file as lost, and collapse blank runs in 附录. Each previews with `--dry-run` and applies with
  *   `--if-unchanged` once there is something to write (checked after the open, in the old order).
  */
-import { tableColumns } from "../../vocabulary.js";
-import { ledgerVocabulary } from "../../vocabulary.js";
+import { bodyVocabulary, ledgerVocabulary, tableColumns } from "../../vocabulary.js";
 import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
@@ -28,7 +27,6 @@ import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
 import { LEDGER } from "../../cli-text.js";
-import { bodyVocabulary } from "../../vocabulary.js";
 import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";

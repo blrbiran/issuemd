@@ -10,13 +10,12 @@
  *   manifest (`ApplyPolicy.open`), computes and compares the plan token (`manifestPlanTokenOf`), and previews
  *   without the gate, as before.
  */
-import { ledgerVocabulary } from "../../vocabulary.js";
+import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, ledgerVocabulary } from "../../vocabulary.js";
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
 import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { preservesProseRelabel } from "../../criteria-repair.js";
-import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel } from "../../vocabulary.js";
 import { inPlaceMarkers, type Diagnostic, parseLedger, bodyBlocks, archivePayloadSnapshot, archiveFramingSnapshot } from "../../ledger.js";
 import {
   bodyInsertAt, bodyLabels, bodyVisibility, fencedLines, isCriteriaLabel, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaOccurrences,
