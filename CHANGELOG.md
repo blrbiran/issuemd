@@ -89,11 +89,13 @@ notes** before you upgrade scripts or agents.
 - Every write accepts `--json` and returns a one-line receipt envelope.
 - Starting a ledger: `new FILE --title T --create` lays out the packaged
   `TEMPLATE.md` and files the first issue; an existing empty file needs no
-  flag; `new FILE --from-manifest M --create` starts one with a batch. A
-  missing file without `--create` is refused; the refusal prints the same
-  command with `--create` where that can work, and otherwise names what
-  blocks it (a missing directory, an archive or lock name, an existing
-  archive). 0.1.0 printed a template copy command.
+  flag; `new FILE --from-manifest M --create` starts one with a batch. On a
+  missing file, a preview shows the ledger it would start (noting first that
+  the path is new; `creates: true` in `--json`) and its next command carries
+  `--create`; an apply without `--create` is refused with the same command
+  plus `--create`. An input error is reported as itself, and a path where no
+  ledger can start names what blocks it (a missing directory, an archive or
+  lock name, an existing archive). 0.1.0 printed a template copy command.
 - `adopt --status-class NAME=open|closed` sets the class of a status word the
   conversion adds (see Ledger compatibility).
 
@@ -108,6 +110,10 @@ notes** before you upgrade scripts or agents.
   has no suffixed rows (dogfood #320).
 - E120 names the next step: `new` for an empty file, `adopt --dry-run` for a
   Markdown ledger in another layout.
+- E112 for a row in the wrong table (its status's class) names the command
+  that moves it: `split` first for a row of several ids, then `close` (with
+  `--no-criteria` only when the body records no criteria) or `reopen`. The
+  command is a separate `next` field (`--json`), not part of the message.
 - `check` summarises warnings by bucket (`format`, `artifacts`, `strict`,
   `other`) and prints ledger size and body budget.
 
@@ -129,13 +135,15 @@ copy in a closed table outranks the index, so an issue already in 已关闭 is
 not reopened by a stale index row (only a known open word written in its
 closed copy reopens it, with a decision). Letter case and emphasis are
 neutral; any other rewrite keeps the cell as `原状态：…`. A guessed class
-comes with its correction: `--status-class` before the write; after it, the
-状态口径 row plus `close … --no-criteria` (close now repairs its own
-issue's misplaced row) or `reopen`. 0.1.0 rewrote such words to `未决` /
+comes with its correction: `--status-class` before the write (names match in
+any letter case); after it, the 状态口径 row, then `check`, whose E112 names
+each row's move (close repairs its own issue's misplaced row; split keeps
+the row's E112 on its pieces). 0.1.0 rewrote such words to `未决` /
 `未分类`, which reopened finished issues. Leftover table columns now go
 under `**原表格列**`; only criteria go under `**原表格判据**`.
 
 A first conversion reads a table with an id column and a `状态` column under
 any heading (`## 问题列表`, `## Bugs`, under the H1, or none), not only
 under `## 待处理`-style headings; files that already have a canonical index
-keep the heading rule.
+keep the heading rule. A table with an id and a `状态` column but no summary
+column is named (it needs a `摘要` column) instead of passing silently.
