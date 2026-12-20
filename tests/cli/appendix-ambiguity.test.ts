@@ -8,7 +8,7 @@
  */
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { payloadSha } from "../../src/archive-file.js";
 import { archiveWrites, canonical, tempDir } from "../kit.js";
@@ -217,3 +217,150 @@ for (const [kind, { edit, says }] of Object.entries(AMBIGUOUS)) {
     await refused(path, ["section", path, "### Notes", "--to-archive", "--dry-run"], says);
   });
 }
+
+// ---- Round 15 (docs/superpowers/specs/2026-12-21-appendix-content-refusals-design.md) ----
+
+const DAMAGED_FRAME = "### Close review #2 (2026-12-20)\n\nhand-written\n";
+/** `base()` plus an appendix H3, optionally a damaged close note of #2, then made ambiguous. */
+async function contentFixture(kind: string | undefined, damaged: boolean): Promise<string> {
+  const path = await base();
+  let text = `${readFileSync(path, "utf8").trimEnd()}\n\n### Notes\n\nsome appendix notes\n`;
+  if (damaged) text = `${text.trimEnd()}\n\n${DAMAGED_FRAME}`;
+  writeFileSync(path, kind ? AMBIGUOUS[kind]!.edit(text) : text);
+  return path;
+}
+
+/**
+ * Writes that change the appendix; the second element says whether they write
+ * the companion. (`section --retire` needs a companion already there: N4
+ * covers it. `close 1 --keep-body` takes #1's body, and with it a hiding
+ * block opened at that body's end, so it only counts for a duplicate.)
+ */
+const APPENDIX_WRITERS: [(path: string) => string[], boolean][] = [
+  [(path) => ["close", path, "2", "--notes-to-archive", "--keep-latest", "0"], true],
+  [(path) => ["compact", path, "--close-notes", "keep-latest=1"], true],
+  [(path) => ["compact", path, "--closed-records"], true],
+  [(path) => ["close", path, "2", "--note", "Third"], false],
+  [(path) => ["reopen", path, "2"], false],
+  [(path) => ["prune", path, "2", "--to-archive"], true],
+  [(path) => ["expunge", path, "2", "--to", join(dirname(path), "out.md")], false],
+  [(path) => ["section", path, "### Notes", "--to-archive"], true],
+  [(path) => ["body", path, "1", "--move-evidence", "Evidence"], true],
+];
+
+for (const [kind, { says }] of Object.entries(AMBIGUOUS)) {
+  for (const damaged of [false, true]) {
+    test(`D: every appendix writer refuses a ${kind} appendix${damaged ? " that also holds a damaged close note" : ""} with the gate's sentence`, async () => {
+      const path = await contentFixture(kind, damaged);
+      for (const [args, companion] of APPENDIX_WRITERS) {
+        if (companion && !archiveWrites) continue;
+        await refused(path, [...args(path), "--dry-run"], says);
+      }
+      if (kind === "duplicate") await refused(path, ["close", path, "1", "--keep-body", "--dry-run"], says);
+    });
+  }
+}
+
+test("D: with one visible appendix a damaged close note is still W273 in every close-note writer", async () => {
+  const path = await contentFixture(undefined, true);
+  const writers = [["close", path, "2", "--note", "Third"], ...(archiveWrites ? [
+    ["close", path, "2", "--notes-to-archive", "--keep-latest", "0"],
+    ["compact", path, "--close-notes", "keep-latest=1"],
+  ] : []), ["expunge", path, "2", "--to", join(dirname(path), "out.md")]];
+  for (const args of writers) {
+    const result = await run([...args, "--dry-run"]);
+    expect(result.code, args.join(" ")).toBe(3);
+    expect(result.stderr).toMatch(/W273 at L\d+ \(#2\): close note history is damaged/u);
+  }
+});
+
+test.skipIf(!archiveWrites)("N7: expunge is not held up by another issue's damaged close note", async () => {
+  const path = await contentFixture(undefined, true);
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  const result = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"]);
+  expect(result.code, result.stderr).toBe(0);
+});
+
+/** #1 closed by default (its body in the companion) after its evidence moved to the appendix. */
+async function movedEvidence(): Promise<string> {
+  const path = await base();
+  expect((await run(["body", path, "1", "--move-evidence", "Evidence"])).code).toBe(0);
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  return path;
+}
+
+for (const [kind, { edit, says }] of Object.entries(AMBIGUOUS)) {
+  test.skipIf(!archiveWrites)(`#442: expunge with moved evidence under a ${kind} appendix gives the gate's sentence`, async () => {
+    const path = await movedEvidence();
+    writeFileSync(path, edit(readFileSync(path, "utf8")));
+    await refused(path, ["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"], says);
+  });
+
+  test(`#442: sync --appendix-strays under a ${kind} appendix gives the gate's sentence`, async () => {
+    const path = await base();
+    writeFileSync(path, edit(readFileSync(path, "utf8").replace("<!-- issuemd:close-note:end -->\n", "<!-- issuemd:close-note:end -->\nstray line\n")));
+    await refused(path, ["sync", path, "--appendix-strays", "--dry-run"], says);
+  });
+}
+
+test.skipIf(!archiveWrites)("#442: after the merge, expunge moves the evidence and --appendix-strays wraps", async () => {
+  const path = await movedEvidence();
+  writeFileSync(path, AMBIGUOUS.duplicate!.edit(readFileSync(path, "utf8").replace("<!-- issuemd:close-note:end -->\n", "<!-- issuemd:close-note:end -->\nstray line\n")));
+  expect((await run(["adopt", path])).code).toBe(0);
+  const strays = await run(["sync", path, "--appendix-strays", "--dry-run", "--json"]);
+  expect(strays.code, strays.stderr).toBe(0);
+  expect(JSON.parse(strays.stdout).appendixStrays.wrapped).toHaveLength(1);
+  const expunged = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"]);
+  expect(expunged.code, expunged.stderr).toBe(0);
+});
+
+for (const kind of ["pre", "comment"]) {
+  test.skipIf(!archiveWrites)(`N6: show reads a recorded body while a ${kind} block hides the appendix heading`, async () => {
+    const path = await base();
+    expect((await run(["close", path, "1"])).code).toBe(0);
+    writeFileSync(path, AMBIGUOUS[kind]!.edit(readFileSync(path, "utf8")));
+    const shown = await run(["show", path, "1"]);
+    expect(shown.code, shown.stderr).toBe(0);
+    expect(shown.stdout).toContain("**Symptom**: it breaks");
+    expect(shown.stdout).not.toContain("no body kept");
+  });
+}
+
+// A comment ends at the first managed marker's `-->`; an unclosed <pre> runs to the end of the file.
+test.skipIf(!archiveWrites)("N6: an unclosed <pre> that hides the rest of the appendix makes the record unreadable, never an empty history", async () => {
+  const path = await base();
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  writeFileSync(path, readFileSync(path, "utf8").replace(HEADING, "\n<pre>\n## Appendix\n"));
+  const shown = await run(["show", path, "1", "--json"]);
+  expect(shown.code, shown.stderr).toBe(0);
+  expect(JSON.parse(shown.stdout).recordUnavailable).toMatch(/## Appendix at L\d+ is hidden from rendering/u);
+  expect(shown.stderr).toMatch(/hidden from rendering/u);
+});
+
+const BODY_HASH = "0f1e2d3c4b5a6978";
+const NOTE_HASH = "1a2b3c4d5e6f7a8b";
+for (const kind of [undefined, "duplicate"]) {
+  test(`§2.3: sync --fix-hashes repairs the bodies and leaves damaged history alone${kind ? ` (${kind} appendix)` : ""}`, async () => {
+    const path = await contentFixture(kind, true);
+    const source = readFileSync(path, "utf8").replace("**Symptom**: it breaks", `**Symptom**: it breaks at ${BODY_HASH}`)
+      .replace("hand-written", `hand-written ${NOTE_HASH}`);
+    writeFileSync(path, source);
+    const result = await run(["sync", path, "--fix-hashes", "--dry-run"]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`\`${BODY_HASH}\``);
+    expect(result.stdout).not.toContain(`\`${NOTE_HASH}\``);
+    expect(result.stdout + result.stderr).toMatch(kind ? /ambiguous appendix \(see W266\/W262/u : /close note history is damaged \(W273 at L\d+\)/u);
+    expect((await run(["sync", path, "--fix-hashes"])).code).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe(source.replace(BODY_HASH, `\`${BODY_HASH}\``));
+  });
+}
+
+test("§2.3: a damaged close note outside every appendix still refuses sync --fix-hashes", async () => {
+  const path = await base();
+  const source = readFileSync(path, "utf8").replace("- log line two", "- log line two\n<!-- issuemd:close-note:v1 key=1.1 lines=9 -->")
+    .replace("**Symptom**: it breaks", `**Symptom**: it breaks at ${BODY_HASH}`);
+  writeFileSync(path, source);
+  const result = await run(["sync", path, "--fix-hashes", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toMatch(/W273 at L\d+ \(#1\): close note history is damaged/u);
+});

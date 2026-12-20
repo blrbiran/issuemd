@@ -21,6 +21,8 @@ const refuse = ({ id, heading }: Evidence, reason: string) => `#${id} has moved 
 
 /** Only the literal envelope written by move-evidence is eligible to move. */
 export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): Evidence[] | string {
+  // Evidence belongs to the appendix it sits in; whether there is one is the
+  // write gate's question (round 14 §2.1), never this check's.
   const { appendices, masks } = archiveInventory(ledger);
   const lines = ledger.lines;
   const out: Evidence[] = [];
@@ -37,7 +39,7 @@ export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): E
     const match = definition.exec(lines[at - 2] ?? "");
     const open = lines[at + 2] ?? "";
     const item: Evidence = { id, anchor: match?.[1] ?? "", heading, range: { start: heading - 2, end: heading } };
-    if (appendices.length !== 1 || heading - 2 <= appendix.line_start || match?.[2] !== id ||
+    if (heading - 2 <= appendix.line_start || match?.[2] !== id ||
         masks.fenced[at - 2] || masks.comments[at - 2] || lines[at - 1] !== "" ||
         lines[at] !== `### Evidence from Issue #${id}` || lines[at + 1] !== "" || !/^~{3,}$/.test(open)) {
       return refuse(item, "the generated anchor, heading or fence does not match its owner");

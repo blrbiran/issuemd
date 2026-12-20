@@ -26,7 +26,7 @@ import { planCriteriaMove } from "./criteria-source.js";
 import { idText } from "./issue-id.js";
 import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
 import type { Section } from "./sections.js";
-import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, sectionName, type LedgerRow } from "./ledger.js";
+import { APPENDIX_AUTO, AppendixRefusal, archiveInventory, archiveMasks, archivedPointers, lostRecordLines, parseLedger, sectionName, writableAppendix, type LedgerRow } from "./ledger.js";
 import { recordPointerText, withRecordPointer } from "./record-pointer.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 
@@ -250,9 +250,36 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
     while (last > 0 && lines[last - 1] === "") last--;
     return insertLines(lines, last + 1, ["", sectionHeading(ledgerVocabulary(lines), "appendix"), APPENDIX_AUTO, ...added]);
   }
-  const anchor = appendixTopAnchor(ledger, appendix.line_start);
+  const anchor = recordLanding(lines, ledger, appendix);
   const next = lines[anchor];
   return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : [...added]);
+}
+
+/**
+ * The 1-indexed line the pointers follow (round 15 §2.4): the appendix's
+ * top, moved past a comment or raw HTML block still open there, so what is
+ * inserted renders (a block that hides the heading would hide the expanded
+ * record too: `show` read it as "no body kept"). Inside a clear appendix the
+ * top is never in such a block, so a write lands where it always did. If the
+ * block runs to the appendix's end, the gate's sentence is the refusal: a
+ * reader reports the record unreadable, a writer exits 3.
+ */
+function recordLanding(lines: readonly string[], ledger: ReturnType<typeof parseLedger>, appendix: Section): number {
+  const top = appendixTopAnchor(ledger, appendix.line_start);
+  const { masks } = archiveInventory(ledger);
+  const hides = (index: number) => !!(masks.comments[index] || masks.rawHtml[index]);
+  if (!hides(top - 1)) return top;
+  let anchor = top;
+  while (anchor < appendix.line_end && hides(anchor - 1) && hides(anchor)) anchor++;
+  // Still open after the anchor? Past the last line only a line after it can tell.
+  const open = anchor < lines.length ? hides(anchor) : (() => {
+    const probe = archiveMasks([...lines, "x"]);
+    return !!(probe.comments[anchor] || probe.rawHtml[anchor]);
+  })();
+  if (!open) return anchor;
+  const gate = writableAppendix(ledger);
+  if ("problem" in gate) throw new AppendixRefusal(gate.problem);
+  return top;
 }
 
 // ---- an older writer's attachments next to a record -------------------------

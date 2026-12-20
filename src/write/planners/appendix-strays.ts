@@ -1,19 +1,19 @@
 import { err } from "../../cli-result.js";
 import { ledgerVocabulary } from "../../vocabulary.js";
 import { locateSection, sectionSeamVisible } from "../../drop.js";
-import { archiveInventory, type parseLedger } from "../../ledger.js";
+import type { parseLedger } from "../../ledger.js";
 import { hasNonStampMarker } from "../../round-stamps.js";
 import { strayAppendixRuns } from "../../stray-appendix.js";
 import type { Planner } from "../types.js";
 
 const verb = "issuemd sync --appendix-strays";
 type Run = ReturnType<typeof strayAppendixRuns>[number];
-type Skip = "nested-heading" | "managed-content" | "ambiguous-appendix" | "unclosed-container";
+type Skip = "nested-heading" | "managed-content" | "unclosed-container";
 const span = ({ start, end, totalBytes }: Run) => ({ start, end, bytes: totalBytes });
 const interval = ({ start, end }: Run) => `L${start}–L${end}`;
 
-function skipReason(lines: readonly string[], run: Run, singleAppendix: boolean): Skip | undefined {
-  if (!singleAppendix) return "ambiguous-appendix";
+// An ambiguous appendix is not a skip: the commit guard refuses the write (round 14 §2.2).
+function skipReason(lines: readonly string[], run: Run): Skip | undefined {
   if (run.gap.next === "nested-heading") return "nested-heading";
   if (run.gap.next === "managed") return "managed-content";
   for (let line = run.gap.from; line < run.gap.to; line++) {
@@ -32,14 +32,13 @@ export const planSyncAppendixStrays: Planner<Record<never, never>> = (snap) => {
   const { loaded, ledger } = snap.source;
   const lines = loaded.lines;
   const used = new Set(ledger.sections.map(({ title }) => title));
-  const singleAppendix = archiveInventory(ledger).appendices.length === 1;
   const additions: { at: number; lines: string[]; title: string; heading: number; end: number; shift: number; run: Run }[] = [];
   const skipped: { run: Run; reason: Skip }[] = [];
   let n = 0;
   let shift = 0;
   const unsorted = ledgerVocabulary(lines).unsortedAppendix;
   for (const run of strayAppendixRuns(ledger)) {
-    const reason = skipReason(lines, run, singleAppendix);
+    const reason = skipReason(lines, run);
     if (reason) { skipped.push({ run, reason }); continue; }
     let title: string;
     do title = `${unsorted} ${++n}`; while (used.has(title));

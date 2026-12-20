@@ -51,7 +51,7 @@ import { expungedDestination } from "../expunge-to.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
 import { parseId, spanCovers } from "../issue-id.js";
 import {
-  archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
+  AppendixRefusal, archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
   sectionName,
 } from "../ledger.js";
@@ -605,7 +605,11 @@ function cmdCounts(rest: string[], v: Values): CliResult {
  * expanded into 附录 pointers in memory, so every reader below stays as it is.
  * The bytes (and the snapshot) remain the file's.
  */
-function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, string>, mixed?: Map<string, string | undefined>): LedgerDocument {
+/** Why a closed record cannot be read, and what to do about it when the reason does not say. */
+type Unreadable = { reason: string; next?: string };
+const RESTORE_ARCHIVE = "restore the archive file (for example from git)";
+
+function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, Unreadable>, mixed?: Map<string, string | undefined>): LedgerDocument {
   if (file === "-" || !hasRecords(document.parsed())) return document;
   const ledger = document.parsed();
   const read = archiveForCheck(file, false);
@@ -619,10 +623,19 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
   // A record that cannot be read is never shown as an empty history.
   for (const row of ledger.rows.closed) {
     if (!row.record || members.has(row.record.id)) continue;
-    unreadable?.set(row.record.id, read?.problem ?? (read?.parsed ? `its record frame ${row.record.sha16} is missing or damaged` : `'${archiveNameOf(file)}' is missing`));
+    const reason = read?.problem ?? (read?.parsed ? `its record frame ${row.record.sha16} is missing or damaged` : `'${archiveNameOf(file)}' is missing`);
+    unreadable?.set(row.record.id, { reason, next: RESTORE_ARCHIVE });
   }
   if (members.size === 0) return document;
-  const lines = expandRecords(ledger.lines, members);
+  let lines: string[];
+  try {
+    lines = expandRecords(ledger.lines, members);
+  } catch (error) {
+    // Rendering hides the appendix where the records would go (round 15 §2.4).
+    if (!(error instanceof AppendixRefusal)) throw error;
+    for (const id of members.keys()) unreadable?.set(id, { reason: error.message });
+    return document;
+  }
   return ledgerDocument(document.raw, lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
 }
 
@@ -632,7 +645,7 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
  * an empty history (stderr warning; JSON `recordUnavailable`, notes incomplete).
  */
 function cmdShow(rest: string[], v: Values): CliResult {
-  const unreadable = new Map<string, string>();
+  const unreadable = new Map<string, Unreadable>();
   const mixedRecords = new Map<string, string | undefined>();
   const notesHidden = new Set<string>();
   const named: { appendix?: string } = {};
@@ -645,20 +658,20 @@ function cmdShow(rest: string[], v: Values): CliResult {
   // are all shown and only writes wait for the merge.
   const hidden = id !== undefined && notesHidden.has(id);
   const warning = why !== undefined
-    ? `warning: #${id}'s closed record cannot be read (W278): ${why}; its body backup, criteria record and close notes are unavailable — restore the archive file (for example from git)\n`
+    ? `warning: #${id}'s closed record cannot be read (W278): ${why.reason}; its body backup, criteria record and close notes are unavailable${why.next ? ` — ${why.next}` : ""}\n`
     : `warning: #${id} has a closed record and also close notes or pointers in ${named.appendix} that an older issuemd (or a hand edit) added (W278); ` +
       `${hidden ? "some of its close notes are not shown until they are merged" : "writes on it refuse until they are merged"} — ${mixedRecordAdvice(id!, mixedRecords.get(id!), LEDGER)}\n`;
   if (!v.json) return { ...result, stderr: warning + result.stderr };
   try {
     const payload = JSON.parse(result.stdout) as Record<string, unknown>;
     const complete = why === undefined && !hidden ? {} : { closeNotesComplete: false };
-    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, ...complete, ...(why !== undefined ? { recordUnavailable: why } : { recordNeedsMerge: true }) }, "pretty") };
+    return { ...result, stderr: warning + result.stderr, stdout: jsonPayload({ ...payload, ...complete, ...(why !== undefined ? { recordUnavailable: why.reason } : { recordNeedsMerge: true }) }, "pretty") };
   } catch {
     return { ...result, stderr: warning + result.stderr };
   }
 }
 
-function showIssue(rest: string[], v: Values, unreadable: Map<string, string>, mixed: Map<string, string | undefined>, notesHidden: Set<string>, named: { appendix?: string }): CliResult {
+function showIssue(rest: string[], v: Values, unreadable: Map<string, Unreadable>, mixed: Map<string, string | undefined>, notesHidden: Set<string>, named: { appendix?: string }): CliResult {
   const file = rest[0];
   const id = rest[1];
   if (file == null || id == null || rest.length !== 2) {
