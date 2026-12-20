@@ -142,3 +142,25 @@ test.skipIf(!archiveWrites)("a write that needs the appendix refuses two of them
   expect(close.stderr).toContain("W266");
   expect(close.stderr).toContain("preview the merge with issuemd adopt");
 });
+
+test("a heading a comment hides is not merged: the visible appendix stays (code review I-1)", async () => {
+  const path = await ledger((text) => text.replace("## Closed\n", "<!--\n## Appendix\n\nold draft\n-->\n\n## Closed\n"));
+  const result = await run(["adopt", path, "--dry-run", "--json"]);
+  expect(result.code, result.stderr).toBe(0);
+  expect(JSON.parse(result.stdout).report).not.toContain("merged duplicate sections");
+  const after = await run(["adopt", path]);
+  expect(after.code, after.stderr).toBe(0);
+  // The hidden one stays in its comment; the visible one is still the last section.
+  const text = readFileSync(path, "utf8");
+  expect(text).toContain("<!--\n## Appendix\n\nold draft\n-->");
+  expect(text.lastIndexOf("\n## Appendix\n")).toBeGreaterThan(text.indexOf("\n## Details\n"));
+});
+
+test("moved text never touches the next heading: no new W292 from the seam (code review I-2)", async () => {
+  const path = await ledger((text) => text.replace("**Acceptance criteria**: Ok\n\n## Appendix", "**Acceptance criteria**: Ok\n## Appendix") + "\n## Details\n\n<div>\nextra\n</div>\n");
+  const before = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W292").length;
+  expect((await run(["adopt", path])).code).toBe(0);
+  const after = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W292").length;
+  expect(after).toBeLessThanOrEqual(before);
+  expect(readFileSync(path, "utf8")).toContain("</div>\n\n## Appendix");
+});

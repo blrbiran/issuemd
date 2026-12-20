@@ -28,7 +28,7 @@ import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBody
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
 import { hintWord, ledgerArgument, LEDGER } from "./cli-text.js";
-import { mergeDuplicateSections } from "./merge-sections.js";
+import { hiddenHeadingCount, mergeConserves, mergeDuplicateSections } from "./merge-sections.js";
 import { strictFailures } from "./diagnostic-classes.js";
 import {
   DEFAULT_STATUSES, STATUS_END, commonWordClass, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses, withStarter,
@@ -86,12 +86,7 @@ type AdoptResult = {
   archivePayloads?: { id: string; lines: string[] }[];
   /** Human-readable mechanical changes, for the report header. */
   changes: string[];
-  /**
-   * The ledger the conversion read: the input with duplicate sections merged
-   * (round 12 §3), else the input itself. The planner proves its invariants
-   * against it (spec §6 B1).
-   */
-  source: ReturnType<typeof parseLedger>;
+
 };
 
 
@@ -807,13 +802,24 @@ function respellChange(ledger: ReturnType<typeof parseLedger>): string {
  * moved section would carry an open fence; the merged text must keep the
  * H2 order it promises (spec §6 B2).
  */
-function mergedInput(input: ReturnType<typeof parseLedger>) {
+export type MergedInput = { ledger: ReturnType<typeof parseLedger>; userLine: (line: number) => number; changes: string[] };
+
+export function mergedInput(input: ReturnType<typeof parseLedger>): MergedInput {
   const merge = mergeDuplicateSections(input);
-  if (!merge) return { ledger: input, userLine: (line: number) => line, changes: [] as string[] };
-  if ("refusal" in merge) throw Object.assign(new Error(`refusing to convert: ${merge.refusal}`), { code: "lost-content" });
+  if (!merge) return { ledger: input, userLine: (line: number) => line, changes: [] };
+  const refuse = (why: string) => Object.assign(new Error(`refusing to convert: ${why}`), { code: "lost-content" });
+  if ("refusal" in merge) throw refuse(merge.refusal);
   const ledger = parseLedger(merge.lines.join("\n") + (input.finalNewline ? "\n" : ""));
   const h2 = ledger.sections.filter(({ level }) => level === 2).map(({ title }) => title);
-  if (h2.join("\n") !== merge.kept.join("\n")) throw new Error("adopt: merging duplicate sections changed the heading structure");
+  // The merge only moves text (spec §6 B2, code review I-2): the same H2s
+  // in order, the same non-blank lines but what it drops, and no heading a
+  // comment or raw HTML block newly hides.
+  if (h2.join("\n") !== merge.kept.join("\n") || !mergeConserves(input.lines, merge)) {
+    throw refuse("merging the duplicate sections would change the ledger's structure; merge them by hand");
+  }
+  if (hiddenHeadingCount(ledger) > hiddenHeadingCount(input)) {
+    throw refuse("a moved section ends inside an HTML comment or raw HTML block that would hide the next heading; close it, then retry");
+  }
   const named = merge.merged.map(({ title, line, intoTitle, intoLine }) => `## ${title} (L${line}) into ## ${intoTitle} (L${intoLine})`);
   return { ledger, userLine: (line: number) => merge.origin[line - 1] ?? line, changes: [`merged duplicate sections: ${named.join(", ")}`] };
 }
@@ -822,9 +828,10 @@ function mergedInput(input: ReturnType<typeof parseLedger>) {
 const remainingLine = (count: number) =>
   `${count} warning(s) remain that fail --strict and adopt does not fix; see issuemd check ${LEDGER}`;
 
-export function adopt(src: string, input = parseLedger(src), options: { statusClasses?: StatusClasses } = {}): AdoptResult {
+export function adopt(src: string, input = parseLedger(src), options: { statusClasses?: StatusClasses; merged?: MergedInput } = {}): AdoptResult {
   const decisions: Decision[] = [];
-  const { ledger: sourceLedger, userLine, changes: mergeChanges } = mergedInput(input);
+  // The planner merges first to guard on the merged ledger; a direct call merges here.
+  const { ledger: sourceLedger, userLine, changes: mergeChanges } = options.merged ?? mergedInput(input);
   const changes: string[] = [...mergeChanges];
   const { lines: original, statuses: declared } = sourceLedger;
   if (declared.state === "malformed") {
@@ -862,7 +869,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
         : remaining > 0 ? "the structure is canonical (check: 0 errors); nothing to convert" : "already a canonical ledger (check: 0 errors); nothing to convert");
     }
     if (remaining > 0) changes.push(remainingLine(remaining));
-    return { lines, decisions: [], changes, source: sourceLedger };
+    return { lines, decisions: [], changes };
   }
 
   const malformedSourceArchives = archiveEnvelopeDiagnostics(sourceLedger);
@@ -1874,6 +1881,6 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const converted = parseLedger(out.join("\n"));
   const outRespelled = respelled(converted);
   if (outRespelled) changes.push(respellChange(converted));
-  return { lines: outRespelled ?? out, decisions: located, changes, archivePayloads, source: sourceLedger };
+  return { lines: outRespelled ?? out, decisions: located, changes, archivePayloads };
 }
 

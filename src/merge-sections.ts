@@ -2,13 +2,16 @@
  * Round 12 §3 (#426): one role, one section. Every H2 of a role after the
  * first — in either spelling — is merged into the first: its text moves, in
  * document order, to the end of the first section of that role, and its
- * heading goes. adopt runs this before anything else, and its planner proves
- * its invariants on the result (spec §6 B1).
+ * heading goes. adopt's planner merges before anything else and proves its
+ * invariants on the result (spec §6 B1).
  *
  * The status section is not merged: two status tables are an ambiguous
- * vocabulary, not a layout slip (adopt refuses them, as before).
+ * vocabulary, not a layout slip (adopt refuses them, as before). A heading
+ * that a comment or raw HTML block hides from rendering is not merged
+ * either (W262/W292 are about it; code review I-1): only the sections a
+ * reader sees are moved or receive text.
  */
-import { APPENDIX_AUTO, type parseLedger } from "./ledger.js";
+import { APPENDIX_AUTO, archiveMasks, renderHiddenStructure, type parseLedger } from "./ledger.js";
 import { endsInFence, scanFences } from "./scan.js";
 import type { Section } from "./sections.js";
 import type { SectionRole } from "./vocabulary.js";
@@ -23,11 +26,19 @@ export type SectionMerge = {
   merged: MergedSection[];
   /** The H2 titles the merged text must have, in order (the caller re-parses and proves it, spec §6 B2). */
   kept: string[];
+  /** The source lines the merge drops: moved headings and moved APPENDIX_AUTO lines (for the conservation proof). */
+  dropped: number[];
 };
 
 const MERGED_ROLES: readonly SectionRole[] = ["guide", "index", "closed", "body", "appendix"];
 
 const isBlank = (text: string) => text.trim() === "";
+
+/** The number of structural headings rendering hides (W262/W292's subject). */
+export const hiddenHeadingCount = (ledger: Ledger): number => {
+  const hidden = renderHiddenStructure(ledger.lines, ledger.sections, archiveMasks(ledger.lines));
+  return [...hidden.raw.values(), ...hidden.comment.values()].reduce((sum, heads) => sum + heads.length, 0);
+};
 
 /**
  * The merge, `undefined` when no role is there twice, or a refusal when a
@@ -35,64 +46,88 @@ const isBlank = (text: string) => text.trim() === "";
  * moving it would let the fence swallow whatever follows (spec §6 B2).
  */
 export function mergeDuplicateSections(ledger: Ledger): SectionMerge | { refusal: string } | undefined {
-  const h2s = ledger.sections.filter((section) => section.level === 2);
-  const groups = MERGED_ROLES.map((role) => h2s.filter((section) => section.role === role)).filter((group) => group.length > 1);
-  if (groups.length === 0) return undefined;
   const { lines } = ledger;
-  const fenced = scanFences(lines).fenced;
-  const endsOpen = (section: Section) => endsInFence(lines.slice(0, section.line_end));
+  const masks = archiveMasks(lines);
+  const rendered = (section: Section) => !masks.comments[section.line_start - 1] && !masks.rawHtml[section.line_start - 1];
+  const h2s = ledger.sections.filter((section) => section.level === 2);
+  const groups = MERGED_ROLES.map((role) => h2s.filter((section) => section.role === role && rendered(section))).filter((group) => group.length > 1);
+  if (groups.length === 0) return undefined;
   for (const group of groups) {
-    const open = group.find(endsOpen);
+    const open = group.find((section) => endsInFence(lines.slice(0, section.line_end)));
     if (open) return { refusal: `## ${open.title} (L${open.line_start}) ends inside an unclosed code fence; close it before adopt merges the duplicate ${group[0]!.role} sections` };
   }
 
-  const moved = new Set<Section>(groups.flatMap((group) => group.slice(1)));
-  const appended = new Map<Section, number[]>();
+  const fenced = scanFences(lines).fenced;
+  // Per source line: 1 = inside a moved section (skipped where it stands).
+  const skipped = new Uint8Array(lines.length + 1);
+  const dropped: number[] = [];
+  const appended = new Map<number, number[]>();
   const merged: MergedSection[] = [];
   for (const group of groups) {
     const [first, ...rest] = group as [Section, ...Section[]];
     const content: number[] = [];
     for (const section of rest) {
+      for (let line = section.line_start; line <= section.line_end; line++) skipped[line] = 1;
+      dropped.push(section.line_start);
       let start = section.line_start + 1;
       let end = section.line_end;
       while (start <= end && isBlank(lines[start - 1]!)) start++;
       while (end >= start && isBlank(lines[end - 1]!)) end--;
-      // An issuemd-made appendix may be removed once empty (APPENDIX_AUTO);
-      // whether the merged one is that kind is the first appendix's to say (§6 I8).
-      const keep = (line: number) => !(first.role === "appendix" && lines[line - 1] === APPENDIX_AUTO && !fenced[line - 1] && ledger.visible.has(line));
-      const own: number[] = [];
-      for (let line = start; line <= end; line++) if (keep(line)) own.push(line);
-      if (own.length > 0) content.push(...(content.length > 0 ? [0] : []), ...own);
+      let separated = content.length === 0;
+      for (let line = start; line <= end; line++) {
+        // An issuemd-made appendix may be removed once empty (APPENDIX_AUTO);
+        // whether the merged one is that kind is the first appendix's to say (§6 I8).
+        if (first.role === "appendix" && lines[line - 1] === APPENDIX_AUTO && !fenced[line - 1] && ledger.visible.has(line)) {
+          dropped.push(line);
+          continue;
+        }
+        // 0 separates two moved sections: a blank line.
+        if (!separated) { content.push(0); separated = true; }
+        content.push(line);
+      }
       merged.push({ role: first.role!, title: section.title, line: section.line_start, intoTitle: first.title, intoLine: first.line_start });
     }
-    appended.set(first, content);
-  }
-
-  // Walk the source once: skip moved sections, and after the last text line
-  // of each first section put the moved text, one blank line before it.
-  const lastText = new Map<number, readonly number[]>();
-  for (const [first, content] of appended) {
     if (content.length === 0) continue;
     let last = first.line_end;
     while (last > first.line_start && isBlank(lines[last - 1]!)) last--;
-    lastText.set(last, content);
+    appended.set(last, content);
   }
-  const ranges = [...moved].map((section) => [section.line_start, section.line_end] as const);
-  const skip = (line: number) => ranges.some(([start, end]) => line >= start && line <= end);
+
+  // Walk the source once: skip moved sections, and after the last text line
+  // of each first section put the moved text with a blank line on each side
+  // (a moved `<div>` or `<!--` line must not touch the next heading, review I-2).
   const out: string[] = [];
   const origin: number[] = [];
-  const push = (text: string, source: number) => { out.push(text); origin.push(source); };
+  let blankBefore = false;
+  const push = (text: string, source: number) => {
+    if (blankBefore && !isBlank(text)) { out.push(""); origin.push(source); }
+    blankBefore = false;
+    out.push(text);
+    origin.push(source);
+  };
   for (let line = 1; line <= lines.length; line++) {
-    if (skip(line)) continue;
+    if (skipped[line]) continue;
     push(lines[line - 1]!, line);
-    const content = lastText.get(line);
+    const content = appended.get(line);
     if (!content) continue;
     push("", line);
-    // 0 separates two moved sections: a blank line, numbered as the line before it.
-    for (const source of content) push(source === 0 ? "" : lines[source - 1]!, source === 0 ? origin.at(-1)! : source);
+    for (const source of content) push(source === 0 ? "" : lines[source - 1]!, source === 0 ? line : source);
+    blankBefore = true;
   }
   // A moved section at the end leaves the blank lines that separated it.
-  if (skip(lines.length)) while (out.length > 0 && isBlank(out.at(-1)!)) { out.pop(); origin.pop(); }
-  const kept = h2s.filter((section) => !moved.has(section)).map(({ title }) => title);
-  return { lines: out, origin, merged, kept };
+  if (skipped[lines.length]) while (out.length > 0 && isBlank(out.at(-1)!)) { out.pop(); origin.pop(); }
+  const kept = h2s.filter((section) => !skipped[section.line_start]).map(({ title }) => title);
+  return { lines: out, origin, merged, kept, dropped };
+}
+
+/**
+ * The merge moves text and drops only what it says it drops: the non-blank
+ * lines of the output, as a multiset, are the input's minus `dropped`
+ * (O(n log n); review minor).
+ */
+export function mergeConserves(input: readonly string[], merge: SectionMerge): boolean {
+  const drop = new Set(merge.dropped);
+  const before = input.filter((text, at) => !drop.has(at + 1) && !isBlank(text)).sort();
+  const after = merge.lines.filter((text) => !isBlank(text)).sort();
+  return before.length === after.length && before.every((text, at) => text === after[at]);
 }

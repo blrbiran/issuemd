@@ -139,3 +139,11 @@ E112 挡住所有写入（行读不准）；重复附录只让「写到哪个附
 - **M3。** §2 门禁按「任何名为 `sectionTitles` 的标识符或字符串键」计数（覆盖解构与 `words["sectionTitles"]`）。漏列的写标题点（`sync-criteria-items.ts`、`move-evidence.ts`、`close-workflow.ts` 两处、`close.ts`、`closed-record.ts`、`ledger-edit.ts`）一并改用 `sectionHeading`；`close-workflow.ts` 用 `sectionName` 写新标题处改为：有实际附录标题时沿用它（这是「接在已有附录后」）、新建时用 `sectionHeading`。`adopt.ts` 整个文件在白名单内是有意的：它按词表生成整套结构，消息里的小节名用的是转换后的拼写。
 - **M4。** 含重复小节（E112）的台账，合并后可能直接是规范台账而走早退，只删一个标题，比今天的完整转换改动小；黄金里这类用例的输出会变，审计时单列。
 - **M5。** §1.1 的「8 处」指编译器报出的 8 个调用（`compaction.ts` 两次），表按位置列 7 行。
+
+## 7. 代码审阅后的修订（0 阻断、3 重要、7 次要）
+
+- **I-1（被注释/raw HTML 遮住的标题当了宿主，唯一可见的附录被删）。** 只合并渲染可见的 H2；被遮住的标题不参与（W262/W292 照旧报它）。补测试。
+- **I-2（拼接处造出新的 W292）。** 搬来的内容后面若紧贴非空行，先补一个空行；`mergedInput` 另加守卫：合并后被遮住的结构标题数不得多于合并前，否则拒绝。补测试。
+- **I-3（planner 对无重复台账也改了守卫顺序、白跑转换）。** `mergedInput` 导出，planner 先合并、再做原来的「结构错误 + close note」守卫与 `--report` 检查，然后把合并结果交给 `adopt()`（`options.merged`）；`AdoptResult.source` 去掉。无重复的台账与改动前同序、同消息。
+- **次要，已做：** `push(...own)` 改为逐个 push（十几万行不再栈溢出）；被移动行用 `Uint8Array` 标记（O(n)）；加守恒证明 `mergeConserves`（输出非空行多重集 = 输入减去声明删掉的行，O(n log n)），与 H2 序列检查一起，失败时拒绝并请手工合并。
+- **次要，接受的限制：** ①宿主按文档顺序取第一个；附录在正文之前时，合并后的附录仍在那里（`check --strict` 无告警，属布局，不是错）。②`ledger.ts` 的 strayRows 消息（W225/E124 里的 `Index/Closed`）与 `adopt.ts` 的「move the issue rows under ## …」仍用词表拼写：前者在解析过程中、小节角色尚未定，后者说的是转换后的目标结构；只在标题拼写与声明语言不一致（已有 W293）时与实际标题不同。③门禁只按标识符计数，挡不住 `sectionHeading(…)` 被误用于称呼已有小节，也挡不住 `vocabularyOf(undefined)` 这类隐式取中文；现有用法已逐处核对。

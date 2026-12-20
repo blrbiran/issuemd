@@ -14,7 +14,7 @@ import { validateSerializedArchive, parseLedger, sectionName, type Diagnostic } 
 import { checkParsedLedger } from "../../ledger-check.js";
 import { inventoryExpungeTo } from "../../expunge-to.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
-import { adopt, reclassHint, type Decision, type StatusClasses } from "../../adopt.js";
+import { adopt, mergedInput, reclassHint, type Decision, type StatusClasses } from "../../adopt.js";
 import type { Planner } from "../types.js";
 import { renderLedgerArgument } from "../../cli-text.js";
 
@@ -23,32 +23,31 @@ type AdoptInput = { report?: string; statusClasses?: StatusClasses };
 export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statusClasses }) => {
   const { file } = snap;
   const { loaded, ledger: input } = snap.source;
-  if (reportPath != null) {
-    const refused = snap.peek(reportPath, { reportTarget: true });
-    if (refused) return err(`issuemd adopt: refusing --report '${reportPath}': ${refused}\n`, 2);
-  }
-
-  let result;
-  try {
-    result = adopt(loaded.doc.text, input, statusClasses ? { statusClasses } : {});
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if (code === "usage") return err(`issuemd adopt: ${(error as Error).message}\n`, 2);
-    if (code === "no-rows" || code === "lost-content") {
-      return err(`issuemd adopt: ${(error as Error).message}\n`, 3);
+  /** Run one stage of the conversion; its typed throws are refusals (usage: 2, otherwise 3). */
+  const attempt = <T>(stage: () => T): T | CliResult => {
+    try { return stage(); } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== "usage" && code !== "no-rows" && code !== "lost-content") throw error;
+      return err(`issuemd adopt: ${(error as Error).message}\n`, code === "usage" ? 2 : 3);
     }
-    throw error;
-  }
-  // Round 12 §6 B1: every invariant below is proven against the ledger the
-  // conversion read — the input with duplicate sections merged — so a merge
-  // is not mistaken for lost close notes, proofs or markers.
-  const sourceLedger = result.source;
+  };
+  // Round 12 §6 B1: merge duplicate sections first; every invariant below is proven against
+  // the merged ledger, so a merge is not taken for lost notes, proofs or markers.
+  const merged = attempt(() => mergedInput(input));
+  if ("code" in merged) return merged;
+  const sourceLedger = merged.ledger;
   const sourceNotes = inventoryCloseNotes(sourceLedger);
   // `source.errors` checks the ledger only now (the adopt open checks lazily).
   const sourceErrors = sourceLedger === input ? snap.source.errors : checkParsedLedger(sourceLedger, "").errors;
   if ((sourceNotes.notes.length > 0 || sourceNotes.problems.length > 0 || sourceNotes.reservedIds.length > 0) && sourceErrors.length > 0) {
     return err("issuemd adopt: the source ledger has structural errors; fix the structure before migrating close notes\n", 3);
   }
+  if (reportPath != null) {
+    const refused = snap.peek(reportPath, { reportTarget: true });
+    if (refused) return err(`issuemd adopt: refusing --report '${reportPath}': ${refused}\n`, 2);
+  }
+  const result = attempt(() => adopt(loaded.doc.text, input, { ...(statusClasses ? { statusClasses } : {}), merged }));
+  if ("code" in result) return result;
   if (result.lines.some((line) => line.includes("\r"))) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const target = joinDocument(result.lines, loaded.doc);
   if (/\r(?!\n)/.test(target)) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
