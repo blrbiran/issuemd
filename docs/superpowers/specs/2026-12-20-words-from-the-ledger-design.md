@@ -122,3 +122,20 @@ E112 挡住所有写入（行读不准）；重复附录只让「写到哪个附
 - 让 adopt 转换幂等（§3.6）。
 - 合并重复的状态口径（§3.1）。
 - #285 结构化关联（仍延后）。
+
+## 6. 独立审阅后的修订（2 阻断、8 重要、5 次要，全部处理）
+
+- **B1（合并要成为 planner 与 adopt 共用的基准台账）。** `mergeDuplicateSections` 放进独立模块 `src/merge-sections.ts` 并导出；`write/planners/adopt.ts` 先算合并结果，之后**所有**不变量（源台账 error 门、`closeNotesPreserved`、`inventoryExpungeTo`、保留号归属、`lostArchiveMarkers`）都以合并后的台账为基准，用户原文只用于 diff；`adopt()` 接收合并后的文本与 `origin`。理由：`close-notes.ts` 在 `appendices.length !== 1` 时把附录里的 close note 帧都判为 problem，以源台账为基准会让修复路径本身被拒。补用例：重复附录 + 附录里有 close note。
+- **B2（移动开放块会吞掉后面的标题）。** 被移动的内容（以及接收它的第一个小节的末尾）若结束在未闭合的 fence/注释/raw HTML 里，拒绝合并（exit 3，`lost-content` 类），提示先闭合；合并后断言：H2 标题序列 = 合并前的序列去掉被删的重复标题。
+- **I1、I2（`serializeArchiveFrame` 中文包装、`PreparedPublication` 事后赋值）。** 已在实现中处理：`serializeArchiveFrame(frame, vocabulary)` 必填（删掉 `In` 变体），只做校验的 4 处改用 `assertArchiveFrame`；`prepareArchiveForPublish(path, vocabulary, …)` 入参必填，`PreparedArchive`（读路径）不再带词表，模拟追加的 `archiveAfterAppend`/`framesAfterAppend`/`reuseAfter` 显式收词表。帧身份不含标题，伴档哈希不变（审阅已核对）。
+- **I3（门禁可绕过）。** 门禁同时禁止 `VOCABULARIES.zh`/`.en`/`["zh"]`/`["en"]`。词表新增 `LEGACY_LANG`（未声明 = 中文，唯一定义处，`ledgerLanguage` 也用它）与 `MARKED_LANG`（`begin english` 声明的语言），`statuses.ts`、`start-ledger.ts` 改用 `VOCABULARIES[lang]`。`PARSE_FRAME` 带 `lang`；`ledger-search.ts` 与 `new-manifest.ts` 的伪台账骨架合成 `ledger.ts` 的一个 `parseAsBody`（若两处的参数差异使合并反而变复杂，则只共用 `PARSE_FRAME.skeleton`，在实现提交里说明）。
+- **I4（判据块头两种写法）。** 先用单元测试比对 `**验收判据**` 与 `**验收判据**：` 作头时 `bodyLabels`/`criteriaItemsFromBlock` 的结果；等价则统一为一个 `PARSE_FRAME.criteriaHead`，不等价则保留两个具名值并注明差别。
+- **I5（`strictFailure` 不存在）。** `diagnostic-classes.ts` 导出 `strictFailures(warnings)`，`check --strict` 与 adopt 共用。§3.3 的计数在合并、改拼写之后的台账上算，排除已经在报告里单独说过的 W225（它有自己的一行）。文案：`the structure is canonical (check: 0 errors); N warning(s) remain that fail --strict and adopt does not fix — see issuemd check FILE`；W225 那一行与改拼写那一行照旧各自出现。
+- **I6（重复附录的拒绝点不全、措辞四种）。** 所有拒绝点（`move-evidence.ts`、`close-workflow.ts` 的两处、`reopen-workflow.ts`、`ledger-edit.ts`、`ledger.ts`）改走一个 `duplicateAppendixProblem`，在那一处统一措辞并挂 `next`（adopt 预演）。
+- **I7（`source L` 坐标）。** `adopt()` 内部一律以合并后的文本为工作文本，输出行号只经一个 `userLine()`（合并 origin ∘ 分隔行 origin）；测试断言合并用例里每个 `source L` 指向的用户行确实含被引用的文字。
+- **I8（`APPENDIX_AUTO` 的位置有语义）。** 规则：第一个附录的行原样保留；从重复附录移过来的内容里，可见的 `APPENDIX_AUTO` 行去掉（它只表示「issuemd 建的附录，空了可以删」；合并后的附录是否算 issuemd 建的，以第一个附录为准——第一个没有时不加，宁可不自动删用户内容）。补测试。
+- **M1。** `ledger-edit.ts:478` 与 `reopen-workflow.ts:199` 共用 `criteriaVocabulary(label)`（不叫 `vocabularyOfLabel`，避免与 `vocabularyOf` 混淆）；`relabelCommand` 的引号判断改为「是普通词就不加引号」（`/^[\p{L}\p{N}_-]+$/u`），不再和中文判据词比较；`relabelAdvice` 的默认值删掉。
+- **M2。** `statusBlockLines` 的 `entries = DEFAULT_STATUSES.entries`、`ledger-search.ts` 的 `statuses = DEFAULT_STATUSES.classOf` 两处默认值一并改为必填（若调用方都已传值则直接删默认）。
+- **M3。** §2 门禁按「任何名为 `sectionTitles` 的标识符或字符串键」计数（覆盖解构与 `words["sectionTitles"]`）。漏列的写标题点（`sync-criteria-items.ts`、`move-evidence.ts`、`close-workflow.ts` 两处、`close.ts`、`closed-record.ts`、`ledger-edit.ts`）一并改用 `sectionHeading`；`close-workflow.ts` 用 `sectionName` 写新标题处改为：有实际附录标题时沿用它（这是「接在已有附录后」）、新建时用 `sectionHeading`。`adopt.ts` 整个文件在白名单内是有意的：它按词表生成整套结构，消息里的小节名用的是转换后的拼写。
+- **M4。** 含重复小节（E112）的台账，合并后可能直接是规范台账而走早退，只删一个标题，比今天的完整转换改动小；黄金里这类用例的输出会变，审计时单列。
+- **M5。** §1.1 的「8 处」指编译器报出的 8 个调用（`compaction.ts` 两次），表按位置列 7 行。
