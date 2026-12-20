@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十三批，2026-12-20 第十四轮，逐字移自 handoff.md）
+
+### 词从台账来；一个角色一个小节（2026-12-20 第十二轮，上一轮）
+
+- **接手入口。** 分支 `feat/round12-ledger-words` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`docs(spec)` ×2（规格与独立审阅）、`fix(vocabulary)`（阶段 1，#430 与同类）、`fix(messages)`（阶段 2，#431）、`feat(adopt,check)`（阶段 3，#426 判据 3，含黄金重录）、`docs:` ×2、`fix:`（代码审阅）、`docs(handoff)`。规格 `docs/superpowers/specs/2026-12-20-words-from-the-ledger-design.md`（§6 规格审阅、§7 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.7。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者台账：#425、#427、#428、#429 已由测试者关闭；未决 3 条全部属实：#426（判据 3：重复附录在任何拼写下都是 W266，adopt 却说「已规范」；有别的错误时转换又以「会丢失」拒绝）、#430（预览帧标题用中文）、#431（半英文台账的 sync/close/list 消息用词表拼写）。顺着 #430 的根因查出同类写入缺陷：英文台账上 `rename` 把 `（已关闭，正文保留）` 写进台账、`archive --adopt` 写中文伴档头、`compact --close-notes` 写中文指针标签、`sync --criteria-items` 写中文记录。
+- **设计要点（owner 要求「从头设计会怎样」）。** ①语言是台账的属性：生成函数没有「不知道语言」的状态，词表参数必填；「未声明即中文」只在 `LEGACY_LANG` 定义一次；门禁让 src 无法点名单一语言词表。②词表的小节拼写只用来写新标题，称呼已有小节只问台账（`sectionName`）。③「一个角色一个小节」是一条规则：adopt 合并重复 H2（状态口径除外）。用实验否掉了两个替代方案：让 adopt 对规范台账幂等、取消早退（黄金 3,280 个台账输入里 1,836 个会被改写，代价太大）；把 W266 统一成 E112（E112 挡所有写入，重复附录只该挡归档写入，码按后果分、修复路径统一指向 adopt）。
+- **需要 owner 审核的偏差（已按推荐执行）。** F1：重复附录仍是 W266（警告、`--strict` 失败、只挡归档写入），没有改成 E112；修的是 adopt（合并）与下一步（W266/E112 的 `next`、所有重复附录拒写的同一句话）。这改写了测试者 #426 判据 3 的「统一为 E112」一支，按「修 adopt 早退」一支完成。F2：合并不只附录，怎么用/索引/已关闭/正文的重复也合并（原来正文、怎么用的重复会以「丢内容」拒绝）；被注释/raw HTML 遮住的标题不参与；宿主是文档顺序第一个（附录在正文之前时合并后仍在那里）。F3：adopt 的「已规范」说实话，只计台账文本里 `--strict` 会失败的警告（伴档类 W278 不计，那不是格式问题）；Orca 真实台账的 `adopt --dry-run` 报告因此多一句「1 warning(s) remain …」，台账字节不变。F4：英文台账上证据移动的预演令牌变化一次（帧标题参与布局哈希），旧预演 exit 4 需重新预演；`narrow --note` 的输入校验发生在读台账之前，示例照旧同时列两种拼写。
+- **验证。** typecheck（src 与 tests）；全量 **3,806 过 / 5 跳过 / 0 失败**；win32 模拟 **3,079 / 722 / 0**；黄金 **9,346/9,346**（阶段 1、2 零差异；阶段 3 有意重录 32 例 × 2 平台，对上一版 main 审计，cases/inputs 逐字节不变、写出快照不变：check 13（E112/W266 的 `next`、W250 内嵌原因）、close 7 / reopen 3 / prune 1 / body --move-evidence 1（统一措辞与合并下一步）、adopt 5（4 例「remain」、1 例重复索引多一行合并说明）、list 1、show 1）；增长门禁 4 项 PASS，与上一版 main 耗时一致（close-dry 17,600 项约 2.4 s）；`real-ledger-probe` 三份真实台账（issuemd_dogfooding、cafe_dogfooding、orca_archived_files/issue-20261023.md）51/51 逐字相同；三份 `adopt --dry-run` 两份逐字相同、Orca 那份只多 F3 的一句。审阅：规格独立审阅（2 阻断 8 重要 5 次要，全部处理，规格 §6）；代码独立审阅（0 阻断 3 重要 7 次要：重要全修、次要修 4 条、3 条写为接受的限制，规格 §7）。
+- **踩到的坑。** ①`--report` 文件不能含 `FILE` 占位（`LEDGER`）：写入守卫会以内部错误拒绝；planner 在生成报告前按真实路径渲染。②`checkParsedLedger(ledger, "")` 不读伴档，W278 这类只有 `check FILE` 的完整流程（`inspectLedger`）才有。③含长中文行的 Python 编辑脚本照旧写成文件（stdin 会报编码错）。④真实台账探针第一次跑时中途退出、重跑通过（多半是测试者同时在改那份台账）；探针只读。⑤技能参考文件单行 ≤1,000 字符的测试只在全量里出现，改 references 后要跑。⑥`write/planners/adopt.ts` 行数天花板 182：不要抬，压代码。
+- **推送后 CI。** run 50580507668 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第十二轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#426（判据 3 按「adopt 合并 + 下一步」口径）、#430、#431 已修待复测。
+
 ## 交接正文旧稿（第十二批，2026-12-20 第十三轮，逐字移自 handoff.md）
 
 ### 台账语言的两层规则；关闭格含义一条规则（2026-12-20 第十一轮，上一轮）
