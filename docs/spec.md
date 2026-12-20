@@ -251,6 +251,12 @@ orca 用「一个状态一个 H3 小节」表达分组，代价是**换状态要
 - **重复小节的下一步。** E112 `Duplicate section`（状态口径除外）与 W266 的重复附录带 `next: preview the merge with issuemd adopt FILE --dry-run`；所有因重复附录拒写的命令（close、reopen、prune、`body --move-evidence`）用同一句（`duplicateAppendixProblem`）并给出这一步。重复附录仍是 W266（只挡归档写入），不统一成 E112。
 - **adopt 的「已规范」说实话。** 早退时若台账文本仍有 `--strict` 失败（`strictFailures`，与 `check --strict` 同一规则；W225 另有一行、伴档类警告不在 adopt 的范围），报告写 `the structure is canonical (check: 0 errors); nothing to convert` 与 `N warning(s) remain that fail --strict and adopt does not fix; see issuemd check FILE`，不再说 `already a canonical ledger`。
 
+### 3.8 遮住的重复小节；附录写入只有一道门（第十三轮，设计见 `docs/superpowers/specs/2026-12-20-hidden-duplicates-design.md`）
+
+- **两种可见性。** 标题是不是结构只看代码围栏（标题模型 B）：`parseLedger` 的 `unfenced` 是不在围栏里的行。内容（标记、载荷）则围栏、HTML 注释、raw HTML 都算遮住：`contentHidden(masks, index)`。真实的自动附录标记由 `isAutoMarker` 判定（逐字等于 `<!-- issuemd:appendix:auto -->` 且内容未被遮住）；`adopt` 合并重复附录时只去掉移来的真实标记，`<pre>`/`<div>`/注释/围栏里的同名字面行是正文，逐字保留（#432）。
+- **遮住的重复小节。** 被注释或 raw HTML 遮住的 H2 仍是结构，仍算重复（E112/W266 照报），但 `adopt` 不移动它。哪些结构标题被遮住、被哪个块遮住只有一个来源（`renderHiddenStructure`）。E112 `Duplicate section`（状态口径除外）与 W266 的 `next`：全部显示时是 `preview the merge with issuemd adopt FILE --dry-run`；有遮住的标题时先给解除遮挡的一步，再给这个预览（#433）。解除遮挡的说法只有一处（`unhideStep`）：注释在标题之前以 `-->` 开头的行关闭；靠空行结束的 raw HTML 块（`<div>`、独立标签）在标题前加空行；有结束标签的块（`<pre>`）在标题前关闭。W262、W292 与 `adopt` 的拒绝用同一说法。
+- **附录写入只有一道门。** 往附录里写、或按附录找归档的命令（close 的保留正文、帧、指针与关闭备注，reopen，prune，`body --move-evidence`，`sync --archive-lost`，`sync --criteria-items`）都从 `writableAppendix` 拿目标：有多个结构附录时拒绝并给 W266 句子与上面的下一步，句尾 `then retry`；只有一个但被遮住时按标题原文点名并给解除遮挡的一步。行号取自用户的台账。所有这类拒绝 exit 3。删除一个不存在的指针不需要附录：附录有重复时，不往附录写任何东西的 `close` 照常完成。
+
 ---
 
 ## 4. 语义模型与解析规则

@@ -169,9 +169,20 @@ notes** before you upgrade scripts or agents.
   used to call a ledger with two appendices canonical, or refuse the second
   section's text as lost. Two status sections are still refused.
 - `check`'s E112 `Duplicate section` and W266's duplicate appendix carry
-  `next: preview the merge with issuemd adopt FILE --dry-run`; `close`,
-  `reopen`, `prune` and `body --move-evidence` refuse two appendices with the
-  same sentence and step.
+  `next: preview the merge with issuemd adopt FILE --dry-run`. When a
+  comment or raw HTML block hides one of the headings, the step first says
+  how to unhide it (adopt does not move a hidden heading), then the preview.
+- Every write into the appendix takes its target from one gate: `close`,
+  `reopen`, `prune`, `body --move-evidence`, `sync --archive-lost` and
+  `sync --criteria-items` refuse two appendices, or a hidden one, with the
+  same sentence and exit 3 (`reopen`, `prune` and `close --keep-body` used
+  exit 2; the two `sync` modes used to write into the first appendix). A
+  plain `close` that writes nothing into the appendix is no longer stopped by
+  a second one (it used to fail with "Archive pointers need exactly one
+  visible ## Appendix").
+- `adopt` keeps a literal `<!-- issuemd:appendix:auto -->` that a fence,
+  comment or raw HTML block hides when it merges a duplicate appendix (it
+  was dropped as if it were the marker).
 - On a ledger that needs no conversion, `adopt` says how many `--strict`
   warnings remain in its text instead of "already a canonical ledger".
 
