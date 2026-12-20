@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十一批，2026-12-20 第十二轮，逐字移自 handoff.md）
+
+### 台账词表与英文起始台账、伴档最小化（2026-12-20 第十轮，上一轮）
+
+- **接手入口。** 分支 `feat/round10-vocabulary` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`docs(spec)` ×2（规格与独立审阅并入）、`refactor(vocabulary)` ×5（词表、H2 角色、生成文字两种拼写）、`feat(close,new)`（伴档最小化、`new --criteria`、更短的拒绝）、`test(new)`、`fix(close,reopen)`、`test:` 跟进、`test(golden)`（B 段 1,090 例重录）、`feat(vocabulary)`（英文台账、起始台账跟输入语言、W293、adopt 输出语言）、`feat(read)`（list/show 文字、CJK 字面量棘轮）、`test(golden)` ×2（C 段与 help）、`docs:`、`fix:`（代码审阅）、`chore(growth-gate)`、`fix(reopen,new)`（#423/#424）、`test:`、`docs(handoff)`。规格 `docs/superpowers/specs/2026-12-19-ledger-vocabulary-design.md`（§7 是规格审阅修订），计划同名在 `plans/`；`docs/spec.md` 新增 §3.5 汇总本轮规则与被取代的段落。现查 `git log --oneline -24`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
+- **分诊（用户视角）。** 开场时测试者台账的 #419–#422 已在当前构建验证修好，无新条目。用户提出「默认模板全英文」，据此设计词表方案（用户批准：`statuses:begin english` 作唯一语言声明；adopt 默认英文、输入能看出中文就中文；本轮批准改写所有必要判据）。会话中测试者新报 #423（`new` 拒绝信封带计划 id）、#424（E112 的 reopen 把错表开放行判据写成关闭理由），属实，已修。
+- **设计要点。** 见 spec §3.5。关键取舍：一份词表、按角色比较，不在各处加英文分支；读两种拼写、写一种，旧台账和混合台账都不用迁移；起始台账由词表生成（`TEMPLATE.md` 由测试守住相等），运行时不再读包内文件；`new` 也用 adopt 的「看输入是不是中文」规则（用户只对 adopt 说了这条，我按一致性推广到 `new`，见 D4）。
+- **需要 owner 审核的偏差（已按推荐执行）。** D1：adopt 输出英文台账时报告文字仍是中文（约 130 条消息，翻译会让 adopt.ts 超行数天花板；推荐下一轮把报告句式移进词表）。D2：规格审阅 M2 建议非已修关闭 reopen 后写 `**关闭理由**`，未采纳，仍写 `**关闭时判据**`，因为第四十一轮 #237/W285 依赖它。D3：带 `--note` 关闭开放项的预演令牌因计划变小而改变，旧构建给的预演会判过期（exit 4）需重新预演；`plan-token-pin` 三个令牌已重钉。D4：`new` 的起始台账语言按输入判断（中文标题/判据/状态 → 中文）；`new --from-manifest` 不看 manifest 内容，空文件上一律英文。D5：列名两种拼写在任何语言的台账里都认，中文台账里 `| # | Status | Summary |` 的自由表现在也算 issue 形表（W225、保留编号）；黄金零差异。D6：12-14 起的台账（英文声明、中文结构）从本轮起生成文字写英文（外移记录、复核记录标题等），结构保持中文直到跑 adopt；读两种都认，W293 提示。
+- **验证。** typecheck；全量 **3,756 过 / 5 跳过 / 0 失败**；win32 模拟 **3,035 / 716 / 0**；黄金 **9,346/9,346**（B 段 1,090 例 × 2 平台有意改写，逐例分类写进提交说明：W261 新提示 441、`.idx` 阈值 184、单条判据不写记录及连带的伴档/指针/令牌变化、空骨架不备份、拒绝文案、reopen 填判据、help；C 段与文档只改 help 8 例，中文用例逐字节不变；cases/inputs 逐字节不变）；增长门禁对上一版 main 4 项 PASS（close-dry 17,600 项约 2.4 s）；`real-ledger-probe` 三份真实台账 48/48 逐字相同，三份 `adopt --dry-run` 新旧逐字相同。审阅：规格独立审阅（3 阻断 8 重要 6 次要，全部并入规格 §7）；代码独立审阅（2 高 5 中 3 低：修 1–4、6、8、10 与 5 的空正文占位；7 写为有意行为 D5；9 不成立，scan 不识别 setext 标题；5 的 `；` 是两种语言共用分隔符，按设计保留）。CI 见本节末。
+- **踩到的坑。** ① 审计基线必须在 worktree 里跑：旧构建按包根读 `TEMPLATE.md`，拷进本仓库会读到新的英文模板。② `rm -r` 在本机是交互别名，删自己刚建的目录用 `/bin/rm -rf`。③ 黄金变异夹具按源码原文定位，挪进词表的字面量要同步改夹具。④ `errors-scope: skip` 标记必须独占一行、成对出现，行尾注释会吞掉下一个块。⑤ 技能参考文件有大小上限（单行 ≤1,000 字符、new-and-close ≤2,000 字节）。⑥ 测试文件名不能带轮次。⑦ 含长中文行的 Python 脚本别走 stdin，写成文件并声明 utf-8。
+- **推送后 CI。** 第一次 run 50514567924 的原生 Windows job 失败：新测试 `new-criteria` 的 manifest 部分在原生 Windows 上读不了 manifest（win32 模拟抓不到），拆成单独测试并 `skipOnWin32(WIN32.manifest)`。第二次 run 50515208822 的 Windows job 在无关的 `size-hint` 测试上卡到 5.5 s 超时（平时 35 ms，同一代码上一次 run 也是 35 ms），判为 runner 抖动，重跑失败 job 后 test、原生 Windows、node-min 全部通过（nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第十轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#423、#424 已修待复测；第十轮新行为请按新口径看；其余维持。
+
 ## 交接正文旧稿（第十批，2026-12-20 第十一轮，逐字移自 handoff.md）
 
 ### 第一次使用第三轮：错表行带移动命令、缺失台账即空源（2026-12-19 第九轮，上一轮）
