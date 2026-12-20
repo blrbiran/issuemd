@@ -1,7 +1,7 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
 import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
-import { appendixContentRefusal, contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, namedHiddenHeadings, POINTER_LABEL_LINE, renderHiddenStructure, unhideStep, type parseLedger } from "./ledger.js";
+import { appendixContentRefusal, contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, namedHiddenHeadings, POINTER_LABEL_LINE, renderHiddenStructure, unhideStep, type HidingBlock, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -461,16 +461,16 @@ export function damagedHistoryHint(ledger: ReturnType<typeof parseLedger>): stri
  * 16 §6): the first non-blank line after the last intact boundary before the
  * first problem. From there to EOF no write may change a byte; a block may be
  * added in the blank lines above it (a new note or record pointer at the top
- * of 附录, or the frame that ended on the boundary moving out). Boundaries are
- * the appendix heading and the end of a valid note frame or archive that does
- * not contain the problem (an archive whose end cannot be proved might); one inside a fence/comment/raw HTML, or inside a
- * frame that reaches the problem, is skipped. `removed`: ids a write takes
- * away (expunge), whose frames cannot bound anything after it. Undefined when
+ * of 附录, or the frame that ended on the boundary moving out, expunged
+ * or not). Boundaries are the appendix heading and the end of a valid note
+ * frame or archive that does not contain the problem (an archive whose end
+ * cannot be proved might); one inside a fence/comment/raw HTML, or inside a
+ * frame that reaches the problem, is skipped. Undefined when
  * the history is intact, or when the first problem lies outside every
  * appendix (nothing then bounds what it may claim). The write gate and
  * `sync --fix-hashes` read the same answer.
  */
-export function damagedHistoryStart(ledger: ReturnType<typeof parseLedger>, inventory: Pick<CloseNoteInventory, "notes" | "problems" | "uncertainEnds">, removed?: ReadonlySet<string>): number | undefined {
+export function damagedHistoryStart(ledger: ReturnType<typeof parseLedger>, inventory: Pick<CloseNoteInventory, "notes" | "problems" | "uncertainEnds">): number | undefined {
   const first = inventory.problems[0]?.line;
   if (first === undefined) return undefined;
   const { appendices, archives, masks } = archiveInventory(ledger);
@@ -478,7 +478,7 @@ export function damagedHistoryStart(ledger: ReturnType<typeof parseLedger>, inve
   if (!appendix) return undefined;
   const masked = (line: number) => contentHidden(masks, line - 1);
   const containers = [
-    ...inventory.notes.filter((note) => !removed?.has(note.id)).map((note) => [note.start, note.end] as const),
+    ...inventory.notes.map((note) => [note.start, note.end] as const),
     ...archives.map(({ section }) => [section.line_start, section.line_end] as const),
   ];
   const uncertain = new Set(inventory.uncertainEnds);
@@ -499,10 +499,9 @@ export function damagedHistoryStart(ledger: ReturnType<typeof parseLedger>, inve
  */
 export function closeNoteProblemText(ledger: ReturnType<typeof parseLedger>, problem: Problem): string {
   const { line } = problem;
-  if (namedHiddenHeadings(ledger).has(line)) {
-    const { masks } = archiveInventory(ledger);
-    const block = renderHiddenStructure(ledger.lines, ledger.sections, masks).by.get(line)!;
-    return `${ledger.lines[line - 1]!.trim()} at L${line} is hidden from rendering: ${unhideStep(masks, block, `L${line}`)}, then retry`;
+  const block = hidingBlock(ledger, line);
+  if (block) {
+    return `${ledger.lines[line - 1]!.trim()} at L${line} is hidden from rendering: ${unhideStep(archiveInventory(ledger).masks, block, `L${line}`)}, then retry`;
   }
   return `W273 at L${line}${problem.id ? ` (#${problem.id})` : ""}: close note history is damaged (${problem.message}); repair it first (see 'issuemd check')`;
 }
@@ -528,7 +527,12 @@ export function closeNoteHistoryRefusal(
  * block that hides it; anything else is W273 at the problem's line.
  */
 export function closeNoteProblemName(ledger: ReturnType<typeof parseLedger>, { line }: Problem): { code: "W273" | "W262" | "W292"; line: number } {
-  if (!namedHiddenHeadings(ledger).has(line)) return { code: "W273", line };
-  const block = renderHiddenStructure(ledger.lines, ledger.sections, archiveInventory(ledger).masks).by.get(line)!;
-  return { code: block.kind === "raw" ? "W292" : "W262", line: block.at + 1 };
+  const block = hidingBlock(ledger, line);
+  return block ? { code: block.kind === "raw" ? "W292" : "W262", line: block.at + 1 } : { code: "W273", line };
+}
+
+/** The comment or raw HTML block hiding a heading W262/W292 name (round 14 §2.3), if it is one. */
+function hidingBlock(ledger: ReturnType<typeof parseLedger>, line: number): HidingBlock | undefined {
+  if (!namedHiddenHeadings(ledger).has(line)) return undefined;
+  return renderHiddenStructure(ledger.lines, ledger.sections, archiveInventory(ledger).masks).by.get(line)!;
 }

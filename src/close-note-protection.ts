@@ -42,19 +42,41 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
 
 /**
  * Prove that existing note frames keep their history and that damaged
- * history keeps its context: the union proof and the damaged region, both.
+ * history keeps its bytes: the union proof and the damaged region, both.
  * The write gate runs the two halves on different views (round 16 §2.2).
  */
 export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
-  return closeNoteHistoryKept(before, after, expunged, lostNotes) && damagedRegionChange(before, after, expunged) === undefined;
+  return closeNoteHistoryKept(before, after, expunged, lostNotes) && damagedRegionChange(before, after) === undefined;
+}
+
+/** A problem as itself, wherever it moved: its owner, its message and the text of its line. */
+function problemKeys(ledger: Ledger, inventory: CloseNoteInventory): string[] {
+  return inventory.problems.map(({ line, id, message }) => JSON.stringify([id ?? null, message, ledger.lines[line - 1]])).sort();
+}
+
+/**
+ * The close-note problems `after` has that `before` does not (round 16):
+ * what a write would introduce, compared as themselves (owner, message,
+ * line text), not by line.
+ */
+export function introducedProblems(before: Ledger, after: Ledger): Problem[] {
+  const left = new Map<string, number>();
+  for (const key of problemKeys(before, inventoryCloseNotes(before))) left.set(key, (left.get(key) ?? 0) + 1);
+  return inventoryCloseNotes(after).problems.filter(({ line, id, message }) => {
+    const key = JSON.stringify([id ?? null, message, after.lines[line - 1]]);
+    const count = left.get(key) ?? 0;
+    left.set(key, count - 1);
+    return count <= 0;
+  });
 }
 
 /**
  * The history half (round 40 S2): the frames in the ledger and those its
  * pointers name are the same, byte for byte; no pointer or frame of another
- * id disappears; no problem appears. While the history is damaged, the ids it
+ * id disappears; the close-note problems are the same ones, wherever they
+ * moved (none appears, none goes); while there are any, the ids the history
  * reserves stay reserved (a set: the inventory's order means nothing,
- * round 16 §2.4). Where the bytes sit is `damagedRegionChange`'s question.
+ * round 16 §2.4). Where the damaged bytes sit is `damagedRegionChange`'s.
  */
 export function closeNoteHistoryKept(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
   const recorded = inventoryCloseNotes(before);
@@ -79,64 +101,63 @@ export function closeNoteHistoryKept(before: Ledger, after: Ledger, expunged?: R
     : all;
   if (expunged && expunged.size > 0 && (all.problems.some(({ id }) => id === undefined || expunged.has(id)) || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
   if (!historyPreserved(before, old, after, next)) return false;
-  if (!old.problems.length) return !next.problems.length;
+  if (JSON.stringify(problemKeys(before, old)) !== JSON.stringify(problemKeys(after, next))) return false;
+  if (!old.problems.length) return true;
   const ids = (inventory: CloseNoteInventory) => JSON.stringify([...new Set(inventory.reservedIds)].sort());
   return ids(old) === ids(next);
 }
 
 /**
  * Whether a write changed damaged close-note history (dogfood #202; round 16
- * §2.1): from `damagedHistoryStart` to the last non-blank line the bytes, the
- * problems and their masks must be as they were, shifted by what the write
- * added or removed above; one block may be appended after them, before the
- * trailing blanks. The answer is the problem that bounds the region (the
- * first), so a refusal names it; undefined when there is no damage before the
- * write or the region is kept. `removed`: ids the write takes away (expunge),
- * whose frames cannot be its boundary. The one rule for every writer: the
- * write gate runs it on the bytes it writes.
+ * §2.1). The region R runs from `damagedHistoryStart` to the last non-blank
+ * line; it moves with the problem that bounds it (the first), by `delta`.
+ * R must be byte-identical with the same masks, still inside an appendix as
+ * long as it was, and keep a blank line (or the same line) on both sides, so
+ * nothing written next to it can change how it reads (a setext underline, a
+ * lazy continuation, a raw HTML block running on). A block may go in above R
+ * or after it (close --keep-body appends its archive at the end of 附录); the
+ * blank lines at EOF are no history. The answer is the bounding problem, so a
+ * refusal names it; undefined when there was no damage or R is kept. The one
+ * rule for every writer: the write gate runs it on the bytes it writes.
  */
-export function damagedRegionChange(before: Ledger, after: Ledger, removed?: ReadonlySet<string>): Problem | undefined {
+export function damagedRegionChange(before: Ledger, after: Ledger): Problem | undefined {
   const old = inventoryCloseNotes(before);
   const first = old.problems[0];
   if (!first) return undefined;
-  const next = inventoryCloseNotes(after);
-  if (!next.problems.length || before.finalNewline !== after.finalNewline) return first;
-  const delta = next.problems[0]!.line - first.line;
-  const problems = (inventory: CloseNoteInventory, offset: number) => inventory.problems.map(({ line, id, message }) => [line - offset, id, message]);
-  if (JSON.stringify(problems(old, 0)) !== JSON.stringify(problems(next, delta))) return first;
-  const start = damagedHistoryStart(before, old, removed);
-  if (start === undefined) return first;
-  const left = archiveInventory(before);
-  const right = archiveInventory(after);
-  // A block inserted above the start (a new note, a kept-body archive, moved
-  // evidence, a record's pointers) leaves every damaged byte and its masks
-  // where they were, so it is allowed. Anything at or after the start must be
-  // byte-identical, shifted by `delta`.
-  // The protected region R runs from the start to the last non-blank line:
-  // byte-identical, shifted by `delta`, and still inside its appendix. A
-  // block may follow it (close --keep-body appends its archive at the end of
-  // 附录); the blank lines at EOF are no history, and a write that normalises
-  // them changes nothing protected (round 16).
-  const newStart = start + delta;
+  const start = damagedHistoryStart(before, old);
+  if (start === undefined || before.finalNewline !== after.finalNewline) return first;
   let r = before.lines.length - start + 1;
   while (r > 1 && before.lines[start + r - 2]!.trim() === "") r--;
-  if (newStart < 1 || JSON.stringify(after.lines.slice(newStart - 1, newStart - 1 + r)) !== JSON.stringify(before.lines.slice(start - 1, start - 1 + r))) return first;
-  const end = (line: number) => line + r - 1;
-  // The appendix the region starts in keeps at least as much of it.
+  const region = JSON.stringify(before.lines.slice(start - 1, start - 1 + r));
+  const blankOr = (line: string | undefined, same: string | undefined) => line === undefined || line.trim() === "" || line === same;
+  const left = archiveInventory(before);
   const appendix = left.appendices.find((section) => start >= section.line_start && start <= section.line_end)!;
-  const kept = Math.min(appendix.line_end, end(start)) - start;
-  if (!right.appendices.some((section) => section.line_start <= newStart && section.line_end - newStart >= kept)) return first;
-  const until = end;
-  const clip = (line: number, from: number) => Math.min(Math.max(line, from), until(from)) - from;
-  const context = (inventory: ReturnType<typeof archiveInventory>, from: number) => ({
-    masks: [inventory.masks.fenced.slice(from - 1, until(from)), inventory.masks.comments.slice(from - 1, until(from)), inventory.masks.rawHtml.slice(from - 1, until(from))],
-    appendices: inventory.appendices.filter((section) => section.line_end >= from && section.line_start <= until(from))
-      .map((section) => [clip(section.line_start, from), clip(section.line_end, from)]),
-    archives: inventory.archives.filter(({ section }) => section.line_end >= from && section.line_start <= until(from)).map(({ id, section, appendix: parent }) =>
-      [id, clip(section.line_start, from), clip(section.line_end, from), clip(parent.line_start, from), clip(parent.line_end, from)]),
-    hidden: inventory.hiddenArchives.filter(({ line }) => line >= from && line <= until(from)).map(({ id, line, mask }) => [id, line - from, mask]),
-  });
-  return JSON.stringify(context(left, start)) === JSON.stringify(context(right, newStart)) ? undefined : first;
+  const kept = Math.min(appendix.line_end, start + r - 1) - start;
+  // Where R went: with the bounding problem, at the same text.
+  const deltas = inventoryCloseNotes(after).problems
+    .filter(({ line, id, message }) => id === first.id && message === first.message && after.lines[line - 1] === before.lines[first.line - 1])
+    .map(({ line }) => line - first.line);
+  let right: ReturnType<typeof archiveInventory> | undefined;
+  const context = (inventory: ReturnType<typeof archiveInventory>, from: number) => {
+    const until = from + r - 1;
+    const clip = (line: number) => Math.min(Math.max(line, from), until) - from;
+    return JSON.stringify({
+      masks: [inventory.masks.fenced.slice(from - 1, until), inventory.masks.comments.slice(from - 1, until), inventory.masks.rawHtml.slice(from - 1, until)],
+      appendices: inventory.appendices.filter((section) => section.line_end >= from && section.line_start <= until).map((section) => [clip(section.line_start), clip(section.line_end)]),
+      archives: inventory.archives.filter(({ section }) => section.line_end >= from && section.line_start <= until).map(({ id, section, appendix: parent }) =>
+        [id, clip(section.line_start), clip(section.line_end), clip(parent.line_start), clip(parent.line_end)]),
+      hidden: inventory.hiddenArchives.filter(({ line }) => line >= from && line <= until).map(({ id, line, mask }) => [id, line - from, mask]),
+    });
+  };
+  const keptAt = (delta: number) => {
+    const at = start + delta;
+    if (at < 2 || JSON.stringify(after.lines.slice(at - 1, at - 1 + r)) !== region) return false;
+    if (!blankOr(after.lines[at - 2], before.lines[start - 2]) || !blankOr(after.lines[at - 1 + r], undefined)) return false;
+    right ??= archiveInventory(after);
+    if (!right.appendices.some((section) => section.line_start <= at && section.line_end - at >= kept)) return false;
+    return context(left, start) === context(right, at);
+  };
+  return deltas.some(keptAt) ? undefined : first;
 }
 
 /**

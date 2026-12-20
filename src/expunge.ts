@@ -442,7 +442,8 @@ export function removedAttachmentLine(ranges: readonly Range[], line: number): b
  * expunged ids' rows and attachments, nothing the ledger manages may change —
  * other ids' body/criteria/evidence/section pointers, criteria items records,
  * close notes and note pointers, and kept-body archives. Close notes are also
- * proved by `closeNotesPreserved(…, expunged)` in the commit gate. Preamble
+ * proved in the commit gate (`closeNoteHistoryKept(…, expunged)` and the
+ * damaged region, round 16). Preamble
  * metadata (the expunged marker and destination records) can change.
  */
 export function expungeConservationProblem(before: Ledger, after: Ledger, plan: Pick<ExpungePlan, "ids" | "removed">): string | undefined {

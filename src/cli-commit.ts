@@ -8,9 +8,9 @@ import { dirname } from "node:path";
 import { TextDecoder } from "node:util";
 import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomically, Document } from "./io.js";
 import { PreparedArchive, payloadSha, FrameInput, PublishedArchive } from "./archive-file.js";
-import { damagedHistoryHint, inventoryCloseNotes } from "./close-notes.js";
+import { inventoryCloseNotes } from "./close-notes.js";
 import { ManifestError } from "./body-manifest.js";
-import { closeNoteHistoryKept, damagedRegionChange, damagedRegionText, hasCloseNoteSignatures, untouchedDamageNotes } from "./close-note-protection.js";
+import { closeNoteHistoryKept, damagedRegionChange, damagedRegionText, hasCloseNoteSignatures, introducedProblems, untouchedDamageNotes } from "./close-note-protection.js";
 
 import { isBlankLedger, structuralView, parseLedger, Diagnostic } from "./ledger.js";
 import { refusedWhenIntroduced } from "./diagnostic-classes.js";
@@ -138,19 +138,18 @@ export function loadWritable(
  * message said only "history would change"; a user quoting a frame example or
  * editing the wrong line had no line to look at (dogfood #187).
  */
+/**
+ * The history half failed (the damaged region, if any, was kept: the gate
+ * named it otherwise, round 16 §2.2): name the problems this write would
+ * introduce, at their lines in the candidate.
+ */
 function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
-  // Name damage that already exists at its source line (stable across verbs,
-  // dogfood #202); only a problem this write would introduce is located in
-  // the candidate.
-  const sourceLedger = parseLedger(source.join("\n"));
-  const existing = inventoryCloseNotes(sourceLedger).problems;
-  const problems = existing.length > 0 ? existing : inventoryCloseNotes(parseLedger(candidate.join("\n"))).problems;
+  const problems = introducedProblems(parseLedger(source.join("\n")), parseLedger(candidate.join("\n")));
   const detail = problems.slice(0, 8).map(({ line, id, message }) => `  L${line}${id ? ` #${id}` : ""} ${message}`).join("\n");
   const more = problems.length > 8 ? `\n  … ${problems.length - 8} more` : "";
-  const hint = existing.length > 0 ? `\n${damagedHistoryHint(sourceLedger)} re-run 'issuemd check ${LEDGER}'.\n` : "\n";
   return err(
     "issuemd: refusing to write; close note history would change or its boundaries are ambiguous" +
-      (detail ? `:\n${detail}${more}` : "") + hint,
+      (detail ? `:\n${detail}${more}` : "") + "\n",
     3,
   );
 }
@@ -373,7 +372,7 @@ function gateCandidateIn(
   if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(candidateLines))) {
     // The damaged region is a property of the file's bytes: judged on what is
     // written, whatever view a writer proves its history on (round 16 §2.2).
-    const changed = damagedRegionChange(diskSource, writtenParsed, expunged);
+    const changed = damagedRegionChange(diskSource, writtenParsed);
     if (changed) return err(`issuemd: refusing to write; ${damagedRegionText(diskSource, changed, LEDGER)}\n`, 3);
     if (batch) {
       // Proved above, frame by frame.

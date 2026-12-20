@@ -663,3 +663,42 @@ test.skipIf(!archiveWrites)("round 16 review: expunging an id whose pointer is a
   expect(result.stderr).toMatch(new RegExp(`issuemd: refusing to write; ${W273_9.source}`, "u"));
   expect(readFileSync(path, "utf8")).toBe(before);
 });
+
+// ---- Code review of round 16 ----
+
+/** #3's note frame, then `region` right after its end (the boundary). */
+async function afterBoundary(region: string): Promise<string> {
+  const dir = tempDir("issuemd-damaged-region-gap-");
+  const path = join(dir, "l.md");
+  const body = join(dir, "b.md");
+  writeFileSync(body, "it breaks\n");
+  for (const title of ["A", "B", "C"]) expect((await run(["new", path, "--title", title, "--body-file", body, "--create"])).code).toBe(0);
+  for (const args of [["--no-criteria", "--drop-body"], ["--note", "N3"]]) expect((await run(["close", path, "3", ...args])).code).toBe(0);
+  const end = "<!-- issuemd:close-note:end -->\n";
+  writeFileSync(path, readFileSync(path, "utf8").replace(end, `${end}${region}`));
+  return path;
+}
+
+test.skipIf(!archiveWrites)("code review 16 I1: a line written into the blank gap above the region cannot change how the region reads", async () => {
+  const { __commitWithArchiveForTest } = await import("../commit-seam.js");
+  const damage = "### Close review #2 (2026-12-21)\n\nhand written\n";
+  for (const [region, line] of [[`\n===\n\n${damage}`, "foo"], [`\n${damage}`, "<foo-bar>"], [`\n${damage}`, "~~~"]] as const) {
+    const path = await afterBoundary(region);
+    const before = readFileSync(path, "utf8");
+    const { result } = await __commitWithArchiveForTest(path, (_, lines) => {
+      const at = lines.indexOf("<!-- issuemd:close-note:end -->");
+      return { candidate: [...lines.slice(0, at + 1), line, ...lines.slice(at + 2)], frames: [] };
+    }, false);
+    expect(result.code, `${line}: ${result.stderr}`).toBe(3);
+    expect(result.stderr).toMatch(/refusing to write; W273 at L\d+ \(#2\)/u);
+    expect(readFileSync(path, "utf8")).toBe(before);
+  }
+});
+
+test.skipIf(!archiveWrites)("code review 16 I2: expunging the id whose frame ends on the boundary is allowed, as moving it out is", async () => {
+  const path = await afterBoundary("\n### Close review #2 (2026-12-21)\n\nhand written\n");
+  const out = join(dirname(path), "out.md");
+  await applyPreview(["expunge", path, "3", "--to", out]);
+  expect(readFileSync(path, "utf8")).toContain("\n### Close review #2 (2026-12-21)\n\nhand written\n");
+  expect(await codes(path)).toContain("W273");
+});

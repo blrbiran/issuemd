@@ -52,9 +52,11 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const records = mixed.size > 0 ? recordMembers(ledger, archive, mixed) : new Map<string, RecordMember[]>();
   // Damaged close-note history is read-only (round 16 §2.3): an id whose
   // collapse would change it is skipped here, so the others still go; the
-  // write gate judges the whole write the same way.
-  const damaged = inventoryCloseNotes(ledger).problems.length > 0;
+  // write gate judges the whole write the same way. Every id kept before it
+  // kept the region, so the reason names the problem at its line in the file.
+  const bounding = inventoryCloseNotes(ledger).problems[0];
   const view = (text: readonly string[]) => parseLedger(text.join("\n") + (loaded.doc.finalNewline ? "\n" : ""));
+  let current = bounding && view(lines);
   for (const row of rows) {
     const id = idText(row.ids[0]!);
     if (row.record && !mixed.has(id)) continue;
@@ -66,10 +68,10 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     if (!gated && ("skip" in collapsed || collapsed.members.length > 0)) { requireWritableAppendix(ledger); gated = true; }
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
-    if (damaged) {
-      const before = view(lines);
-      const changed = damagedRegionChange(before, view(collapsed.lines));
-      if (changed) { skipped.push({ id, reason: closeNoteProblemText(before, changed) }); continue; }
+    if (current) {
+      const next = view(collapsed.lines);
+      if (damagedRegionChange(current, next)) { skipped.push({ id, reason: closeNoteProblemText(ledger, bounding!) }); continue; }
+      current = next;
     }
     lines = collapsed.lines;
     frames.push(...collapsed.frames);
