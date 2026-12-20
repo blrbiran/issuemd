@@ -11,10 +11,12 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { archiveWrites, tempDir } from "../kit.js";
 
 const AUTO = "<!-- issuemd:appendix:auto -->";
-const MERGE = (path: string) => `preview the merge with issuemd adopt ${path} --dry-run`;
+// As the CLI prints it: a path that needs quoting for the shell (Windows backslashes) is quoted.
+const MERGE = (path: string) => `preview the merge with issuemd adopt ${ledgerArgument(path)} --dry-run`;
 
 async function ledger(edit: (text: string) => string, setup: (path: string) => Promise<void> = async () => {}) {
   const path = join(tempDir("issuemd-hidden-duplicates-"), "l.md");
