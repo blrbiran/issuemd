@@ -15,8 +15,8 @@ const e112 = (src: string) => checkParsedLedger(parseLedger(src), "x.md").errors
 
 test("an English ledger's Chinese heading of a role it already has is a duplicate", () => {
   for (const role of ROLES.filter((role) => role !== "appendix")) {
-    const errors = e112(`${en}\n## ${ZH_VOCABULARY.sections[role]}\n\ntext\n`);
-    expect(errors.map(({ message }) => message), role).toEqual([`Duplicate section: ${ZH_VOCABULARY.sections[role]} (same role as ${EN_VOCABULARY.sections[role]} at L${en.split("\n").indexOf(`## ${EN_VOCABULARY.sections[role]}`) + 1})`]);
+    const errors = e112(`${en}\n## ${ZH_VOCABULARY.sectionTitles[role]}\n\ntext\n`);
+    expect(errors.map(({ message }) => message), role).toEqual([`Duplicate section: ${ZH_VOCABULARY.sectionTitles[role]} (same role as ${EN_VOCABULARY.sectionTitles[role]} at L${en.split("\n").indexOf(`## ${EN_VOCABULARY.sectionTitles[role]}`) + 1})`]);
   }
 });
 

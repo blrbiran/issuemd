@@ -1,5 +1,5 @@
 import { sectionName, archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
-import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary } from "./vocabulary.js";
+import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary, sectionHeading } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
 import { bodyLabels, bodyVisibility, criteriaBoundaryHints, criteriaOccurrences, endsInFence, fencedLines, insertBlock, insertLines, isCriteriaLabel, labelBlock, removeLines } from "./ledger-edit.js";
@@ -143,7 +143,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const inventory = archiveInventory(refreshed);
   const appendix = inventory.appendices[0];
   if (!appendix) {
-    const withAppendix = insertBlock(patchedBody, patchedBody.length + 1, [`## ${vocabulary.sections.appendix}`, "", ...evidence]);
+    const withAppendix = insertBlock(patchedBody, patchedBody.length + 1, [sectionHeading(vocabulary, "appendix"), "", ...evidence]);
     return { move: { lines: withAppendix, id, label: requestedLabel, anchor, copied, heading } };
   }
   const child = refreshed.sections.find((section) => section.level === 3 && section.line_start > appendix.line_start && section.line_start <= appendix.line_end);

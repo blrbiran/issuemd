@@ -22,7 +22,7 @@
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
 import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { bothSpellings, escapeRegExp, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, escapeRegExp, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary, sectionHeading } from "./vocabulary.js";
 import { foreignSpellings, respelled } from "./foreign-spellings.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
@@ -565,7 +565,7 @@ function resolveStatuses<S extends StatusDeclaration>(groups: ReadonlyMap<string
       kind: "added-status",
       line: 0,
       anchor: statusRowLine({ name, kind }),
-      message: `status '${name}' is not in the vocabulary: added to ${words.sections.statuses} as ${kind} (${reason})`,
+      message: `status '${name}' is not in the vocabulary: added to ${words.sectionTitles.statuses} as ${kind} (${reason})`,
       ...(source === "common" || source === "tables" ? { reclass: { name, to: kind === "open" ? "closed" as const : "open" as const } } : {}),
     });
   }
@@ -966,7 +966,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     const reasons = [
       ...titleless.length > 0 ? [`the issue tables under ${titleless.map(({ line, section }) => tableAt(line, section)).join(", ")} have no ${words.columns.summary} column; add a ${words.columns.summary} column with each issue's title`] : [],
       ...seen.length > 0 ? [`the tables with issue ids under ${seen.join(", ")} are not read as issue tables; ` +
-        `${tables.first ? `give the issue table a ${words.columns.status} column, or ` : ""}move the issue rows under ## ${words.sections.index}`] : [],
+        `${tables.first ? `give the issue table a ${words.columns.status} column, or ` : ""}move the issue rows under ## ${words.sectionTitles.index}`] : [],
     ];
     throw Object.assign(
       new Error(
@@ -1589,7 +1589,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   }
   if (archived.length > 0 && endsInFence(appendixOut)) {
     throw Object.assign(
-      new Error(`refusing to convert: the existing ${appendix?.title ?? words.sections.appendix} ends inside an unclosed code fence; close the fence before archiving issue bodies`),
+      new Error(`refusing to convert: the existing ${appendix?.title ?? words.sectionTitles.appendix} ends inside an unclosed code fence; close the fence before archiving issue bodies`),
       { code: "lost-content" },
     );
   }
@@ -1676,8 +1676,8 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       decisions.push({
         kind: "kept-section-text",
         line: section.line_start,
-        anchor: `## ${words.sections[role]}`,
-        message: `${words.sections[role]} keeps its text outside the managed block (${kept} line(s)); edit or delete it by hand if it is out of date`,
+        anchor: sectionHeading(words, role),
+        message: `${words.sectionTitles[role]} keeps its text outside the managed block (${kept} line(s)); edit or delete it by hand if it is out of date`,
       });
     }
     return { before, after, block: ordered ? { from: from!, to: to! } : undefined };
@@ -1685,7 +1685,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const guide = controlled("guide", "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->");
   const statusText = controlled("statuses", statuses.defaults.marker, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
   const around = (part: string[]) => (part.length > 0 ? [...neutralizePreserved(part), ""] : []);
-  changes.push(`rewrote the managed blocks of ${words.sections.guide} and ${words.sections.statuses} (text around them kept)`);
+  changes.push(`rewrote the managed blocks of ${words.sectionTitles.guide} and ${words.sectionTitles.statuses} (text around them kept)`);
   if (bodySection) changes.push("sorted the body blocks by id");
 
   const out = [
@@ -1694,7 +1694,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     ...header,
     "",
     ...around([...leadingLimits].map((line) => lines[line - 1]!)),
-    `## ${words.sections.guide}`,
+    sectionHeading(words, "guide"),
     "",
     ...around(guide.before),
     "<!-- issuemd:guide:begin -->",
@@ -1702,7 +1702,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     "<!-- issuemd:guide:end -->",
     "",
     ...around(guide.after),
-    `## ${words.sections.statuses}`,
+    sectionHeading(words, "statuses"),
     "",
     ...around(statusText.before),
     statuses.defaults.marker,
@@ -1710,24 +1710,24 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     STATUS_END,
     "",
     ...around(statusText.after),
-    `## ${words.sections.index}`,
+    sectionHeading(words, "index"),
     "",
     formatRow([...tableColumns(words, "open")]),
     "|---|---|---|---|",
     ...sortedOpen.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.open, row.priority, row.summary])),
     "",
-    `## ${words.sections.closed}`,
+    sectionHeading(words, "closed"),
     "",
     formatRow([...tableColumns(words, "closed")]),
     "|---|---|---|---|---|",
     ...closed.map((row) => formatRow([row.idText, row.status ?? statuses.defaults.unclassified, row.priority, row.summary,
       [row.criteria, row.extras, row.statusNote ?? ""].filter((value) => value !== "").join("；")])),
     "",
-    `## ${words.sections.body}`,
+    sectionHeading(words, "body"),
     "",
     ...bodyOut,
     // An existing (even empty) 附录 is kept: deleting it is not a mechanical fix.
-    ...(appendixOut.length > 0 || appendix ? [`## ${words.sections.appendix}`, "", ...appendixOut] : []),
+    ...(appendixOut.length > 0 || appendix ? [sectionHeading(words, "appendix"), "", ...appendixOut] : []),
   ];
   while (out.at(-1) === "") out.pop();
 

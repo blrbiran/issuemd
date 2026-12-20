@@ -499,7 +499,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
     }
   } else {
     const section = ledger.sections.find((candidate) => candidate.role === "body");
-    if (!section) return err(`issuemd body: the ${ledgerVocabulary(ledger.lines).sections.body} section is missing\n`, 3);
+    if (!section) return err(`issuemd body: the ${sectionName(ledger, "body")} section is missing\n`, 3);
     const at = bodyInsertAt(ledger, found.span, section.line_end);
     // A new body has no stamps to keep: any stamp in it is foreign (§8 R7).
     if (!append) {

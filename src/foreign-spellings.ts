@@ -41,8 +41,8 @@ export function foreignSpellings(ledger: Ledger): Respelling {
     if (at >= 0 && words.preamble[at] !== undefined) edits.set(line, words.preamble[at]!);
   }
   for (const section of ledger.sections) {
-    if (section.level !== 2 || !section.role || section.title !== other.sections[section.role] || !single(section.role)) continue;
-    edits.set(section.line_start, `## ${words.sections[section.role]}`);
+    if (section.level !== 2 || !section.role || section.title !== other.sectionTitles[section.role] || !single(section.role)) continue;
+    edits.set(section.line_start, `## ${words.sectionTitles[section.role]}`);
   }
   for (const kind of ["open", "closed"] as const) {
     const section = ledgerTableSection(ledger.sections, kind);

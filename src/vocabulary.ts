@@ -23,7 +23,8 @@ type Words = {
   readonly rootCause: string;
   readonly expected: string;
   readonly criteria: string;
-  readonly sections: Readonly<Record<SectionRole, string>>;
+  /** Section headings, for writing a new `## ` heading (`sectionHeading`); a message names a section with `sectionName` (round 12 §2). */
+  readonly sectionTitles: Readonly<Record<SectionRole, string>>;
   /** Issue-table column names (the id column is always `#`). */
   readonly columns: { readonly status: string; readonly priority: string; readonly summary: string; readonly criteria: string };
   /** The status declaration's header cells. */
@@ -147,7 +148,7 @@ const ZH_WORDS: Omit<Words, "display"> = {
   lang: "zh",
   colon: "：",
   symptom: "现象", rootCause: "根因", expected: "期望", criteria: "验收判据",
-  sections: { guide: "怎么用", statuses: "状态口径", index: "索引", closed: "已关闭", body: "正文", appendix: "附录" },
+  sectionTitles: { guide: "怎么用", statuses: "状态口径", index: "索引", closed: "已关闭", body: "正文", appendix: "附录" },
   columns: { status: "状态", priority: "P", summary: "摘要", criteria: "判据" },
   statusHeader: ["状态", "分类"],
   starterStatuses: [
@@ -230,7 +231,7 @@ const EN_WORDS: Omit<Words, "display"> = {
   lang: "en",
   colon: ":",
   symptom: "Symptom", rootCause: "Root cause", expected: "Expected behavior", criteria: "Acceptance criteria",
-  sections: { guide: "How to use", statuses: "Statuses", index: "Index", closed: "Closed", body: "Details", appendix: "Appendix" },
+  sectionTitles: { guide: "How to use", statuses: "Statuses", index: "Index", closed: "Closed", body: "Details", appendix: "Appendix" },
   columns: { status: "Status", priority: "P", summary: "Summary", criteria: "Criteria" },
   statusHeader: ["Status", "Class"],
   starterStatuses: [
@@ -355,6 +356,9 @@ export const LEXICON = {
   roundQualified: (label: string) => `${label}（本轮）`,
 } as const;
 
+/** A new section heading line in one vocabulary (`## 附录` / `## Appendix`). */
+export const sectionHeading = (vocabulary: Vocabulary, role: SectionRole) => `## ${vocabulary.sectionTitles[role]}`;
+
 /** A generated label line: `**X**：rest` (zh) / `**X**: rest` (en); no rest gives `**X**：` / `**X**:`. */
 export const labelLine = (vocabulary: Vocabulary, label: string, rest = "") => `**${label}**${plainLabel(vocabulary, "", rest)}`;
 
@@ -421,7 +425,7 @@ export const PARSE_FRAME = {
   lang: LEGACY_LANG,
   /** A criteria label line: what follows it reads as criteria items (`**X**` and `**X**：` read alike). */
   criteriaHead: `**${ZH.criteria}**${ZH.colon}`,
-  skeleton: (roles: readonly SectionRole[]) => roles.map((role) => `## ${ZH.sections[role]}`),
+  skeleton: (roles: readonly SectionRole[]) => roles.map((role) => sectionHeading(ZH, role)),
 } as const;
 
 const languages = new WeakMap<readonly string[], Lang>();
@@ -463,7 +467,7 @@ export function tableColumns(vocabulary: Vocabulary, kind: "open" | "closed"): r
 
 /** Heading text → section role, for one vocabulary. */
 const sectionRoles = (vocabulary: Vocabulary): [string, SectionRole][] =>
-  Object.entries(vocabulary.sections).map(([role, title]) => [title, role as SectionRole]);
+  Object.entries(vocabulary.sectionTitles).map(([role, title]) => [title, role as SectionRole]);
 
 /**
  * Round 11 §3 (#426, D5): a heading is its role in either spelling, in any

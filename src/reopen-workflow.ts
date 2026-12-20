@@ -452,7 +452,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
 
   const fresh = structuralView(lines, loaded.doc.finalNewline);
   const index = tableRange(fresh, "open");
-  if (!index) return refuse(`issuemd reopen: the ${ledgerVocabulary(ledger.lines).sections.index} table is missing\n`, 3);
+  if (!index) return refuse(`issuemd reopen: the ${sectionName(ledger, "index")} table is missing\n`, 3);
   const insertAt = (() => {
     for (const row of fresh.rows.open) {
       // Full ids: `2` sorts before `2a`.
@@ -470,7 +470,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const bodySection = reopened.sections.find(
     (section) => section.role === "body",
   );
-  if (!bodySection) return refuse(`issuemd reopen: the ${ledgerVocabulary(ledger.lines).sections.body} section is missing\n`, 3);
+  if (!bodySection) return refuse(`issuemd reopen: the ${sectionName(ledger, "body")} section is missing\n`, 3);
   const hasRestoredBody = (archived != null || framePayload != null) && restored != null;
   const bodyBlocksAfterReopen = bodyBlocks(reopened);
   const hasLaterBody = bodyBlocksAfterReopen.some((block) => compareIds(block.id, found.span) > 0);

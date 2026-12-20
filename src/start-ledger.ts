@@ -16,7 +16,7 @@ import { ABSENT_STAT, currentFile, joinDocument, type Document } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
 import { formatRow } from "./ledger-edit.js";
 import { STATUS_END, starterStatuses, statusBlockLines } from "./statuses.js";
-import { hasCjk, tableColumns, VOCABULARIES, type Lang } from "./vocabulary.js";
+import { hasCjk, tableColumns, VOCABULARIES, type Lang, sectionHeading } from "./vocabulary.js";
 
 
 /** What a new issue puts into the tables: the starter's language is read from these. */
@@ -52,12 +52,12 @@ export function starterLines(lang: Lang): string[] {
   };
   return [
     words.h1Placeholder, "", ...words.preamble, "",
-    `## ${words.sections.guide}`, "", "<!-- issuemd:guide:begin -->", ...words.guideRows, "<!-- issuemd:guide:end -->", "",
-    `## ${words.sections.statuses}`, "", statuses.defaults.marker, ...statusBlockLines(statuses.entries, words), STATUS_END, "",
-    `## ${words.sections.index}`, "", ...table("open"), "",
-    `## ${words.sections.closed}`, "", ...table("closed"), "",
-    `## ${words.sections.body}`, "",
-    `## ${words.sections.appendix}`,
+    sectionHeading(words, "guide"), "", "<!-- issuemd:guide:begin -->", ...words.guideRows, "<!-- issuemd:guide:end -->", "",
+    sectionHeading(words, "statuses"), "", statuses.defaults.marker, ...statusBlockLines(statuses.entries, words), STATUS_END, "",
+    sectionHeading(words, "index"), "", ...table("open"), "",
+    sectionHeading(words, "closed"), "", ...table("closed"), "",
+    sectionHeading(words, "body"), "",
+    sectionHeading(words, "appendix"),
   ];
 }
 

@@ -45,6 +45,7 @@ import { spanText } from "./ledger-read.js";
 import { closesTopLevelFence, openTopLevelFence } from "./scan.js";
 import { unifiedDiff } from "./write.js";
 import { LEDGER } from "./cli-text.js";
+import { sectionHeading } from "./vocabulary.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type Range = { start: number; end: number };
@@ -596,7 +597,7 @@ export function prepareExpungeTarget(
     return { refusal: `--to '${target}' is an archive file, which holds issuemd frames; name a plain Markdown file`, code: 2 };
   }
   const spelled = ledgerSpelling(text);
-  if (spelled) return { refusal: `--to '${target}' is an issuemd ledger (it has ## ${spelled.sections.index}, ## ${spelled.sections.closed} and ## ${spelled.sections.body}); name a plain Markdown file`, code: 2 };
+  if (spelled) return { refusal: `--to '${target}' is an issuemd ledger (it has ${sectionHeading(spelled, "index")}, ${sectionHeading(spelled, "closed")} and ${sectionHeading(spelled, "body")}); name a plain Markdown file`, code: 2 };
   if (stat.dev !== ledger.dev) return { refusal: `--to '${target}' is on another device than the ledger`, code: 3 };
   let recoverTmp: string | undefined;
   if (stat.nlink === 2) {

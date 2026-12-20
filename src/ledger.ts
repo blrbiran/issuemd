@@ -388,7 +388,7 @@ function strayRows(
   commentHides: ReadonlyMap<number, number[]>,
 ) {
   const comments = commentSpans(lines, visible, boundaries, fenced);
-  const { sections: names } = ledgerVocabulary(lines);
+  const { sectionTitles: names } = ledgerVocabulary(lines);
   const tablesText = `${names.index}/${names.closed}`;
   for (const line of comments.unclosedOpeners) {
     const hides = commentHides.get(line - 1);
@@ -475,7 +475,7 @@ export function closedPhysicalRows(ledger: Pick<ReturnType<typeof parseLedger>, 
 /** The vocabulary whose core sections `src` has, when it is a ledger in either language. */
 export function ledgerSpelling(src: string): Vocabulary | undefined {
   const titles = new Set(scan(src).filter((heading) => heading.level === 2).map((heading) => heading.title));
-  return Object.values(VOCABULARIES).find(({ sections }) => CORE.every((role) => titles.has(sections[role])));
+  return Object.values(VOCABULARIES).find(({ sectionTitles }) => CORE.every((role) => titles.has(sectionTitles[role])));
 }
 
 /** Decode a pipe row while retaining each decoded UTF-16 unit's source offset. */
@@ -642,7 +642,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   /** IDs cited by external tables and reserved for allocation. */
   const cited: UnreadableRow[] = [];
   const vocabulary = ledgerVocabulary(lines);
-  const missing = CORE.filter((role) => !h2s.some((section) => section.role === role)).map((role) => vocabulary.sections[role]);
+  const missing = CORE.filter((role) => !h2s.some((section) => section.role === role)).map((role) => vocabulary.sectionTitles[role]);
   const hasStatusSection = h2s.some(({ role }) => role === "statuses");
   const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, visible) : [];
   const masks = missing.length === 0 || hasStatusSection ? archiveMasks(lines) : undefined;
@@ -680,7 +680,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const required: SectionRole[] = ["guide", "statuses", ...CORE];
   let previous: Section | undefined;
   for (const role of required) {
-    const title = vocabulary.sections[role];
+    const title = vocabulary.sectionTitles[role];
     const matches = role === "statuses" ? statusSections : h2s.filter((section) => section.role === role);
     if (matches.length === 0) errors.push({ code: "E112", line: 1, message: `Missing section: ${title}` });
     const first = matches[0];
@@ -1565,7 +1565,7 @@ export function strayEvidenceMarkers(ledger: ReturnType<typeof parseLedger>): (A
  * that role as written in this ledger, else the ledger's own spelling.
  */
 export function sectionName(ledger: { readonly sections: readonly Section[]; readonly lines: readonly string[] }, role: SectionRole): string {
-  return ledger.sections.find((section) => section.level === 2 && section.role === role)?.title ?? ledgerVocabulary(ledger.lines).sections[role];
+  return ledger.sections.find((section) => section.level === 2 && section.role === role)?.title ?? ledgerVocabulary(ledger.lines).sectionTitles[role];
 }
 
 /** Ledger H2 sections no verb drops or moves as a whole (round 35 B §2): a role's title in either spelling (round 11 §3). */
@@ -1671,7 +1671,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
 }
 
 /** A line shaped like the appendix heading, in either spelling (review B1: archive writers refuse a hidden one). */
-const APPENDIX_HEADING_LINE = new RegExp(String.raw`^ {0,3}##[ \t]+(?:${bothSpellings((v) => v.sections.appendix)})(?:[ \t]+#+)?[ \t]*$`);
+const APPENDIX_HEADING_LINE = new RegExp(String.raw`^ {0,3}##[ \t]+(?:${bothSpellings((v) => v.sectionTitles.appendix)})(?:[ \t]+#+)?[ \t]*$`);
 
 /**
  * 1-based lines shaped like `## 附录` that archive writers refuse on (round 41

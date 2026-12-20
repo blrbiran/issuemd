@@ -1,4 +1,4 @@
-import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, isCanonicalCriteriaLabel, ledgerVocabulary, mixedCriteriaLines, VOCABULARIES, sectionHeading } from "./vocabulary.js";
 import { legacyCloseForTest } from "./closed-record.js";
 import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
@@ -134,7 +134,7 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
     return insertNoteFrames(lines, view, appendix.line_start, id, frames);
   }
   if (endsInFence(lines, true)) return err("issuemd close: ledger ends inside an unclosed fence\n", 3);
-  return [...lines, "", `## ${vocabulary.sections.appendix}`, "", ...frames, "", APPENDIX_AUTO];
+  return [...lines, "", sectionHeading(vocabulary, "appendix"), "", ...frames, "", APPENDIX_AUTO];
 }
 
 export function duplicateAppendixRefusal(verb: string, appendices: readonly { line_start: number; title: string }[], code = 2): CliResult | undefined {
@@ -544,7 +544,7 @@ export function planOpenClose(input: {
   if (!rowNow) return err(`issuemd close: #${idText} disappeared from the index during the edit\n`, 2);
   lines = removeLines(lines, rowNow.row.line, 1);
   const closedAt = tableRange(structuralView(lines, loaded.doc.finalNewline), "closed");
-  if (!closedAt) return err(`issuemd close: the ${vocabulary.sections.closed} table is missing\n`, 3);
+  if (!closedAt) return err(`issuemd close: the ${sectionName(ledger, "closed")} table is missing\n`, 3);
   lines = insertLines(lines, closedAt.end + 1, [
     formatRow([idText, status, found.row.priority, found.row.summary, criteria]),
   ]);

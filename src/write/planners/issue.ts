@@ -1,4 +1,4 @@
-import { bodyVocabulary, ledgerVocabulary } from "../../vocabulary.js";
+import { bodyVocabulary } from "../../vocabulary.js";
 /**
  * The single-issue planners (round 73 Tasks 7, 8, 10a):
  * - `status` / `priority`: set one cell of one or more rows; a batch refuses as a whole when any id is refused, and skips ids already at the value.
@@ -27,10 +27,7 @@ import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { expungedDestination } from "../../expunge-to.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
-import {
-  allocatedMax, expungedIds, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits,
-  LIMITS_MARKER, limitsRecords, preambleInsertionLine,
-} from "../../ledger.js";
+import { allocatedMax, expungedIds, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
@@ -340,7 +337,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   }
 
   const index = tableRange(ledger, "open");
-  if (!index) return err(`issuemd new: the ${ledgerVocabulary(ledger.lines).sections.index} table is missing\n`, 3);
+  if (!index) return err(`issuemd new: the ${sectionName(ledger, "index")} table is missing\n`, 3);
 
   // Keep the index ascending: insert before the first row with a larger id.
   const insertAt = (() => {
@@ -355,7 +352,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // and therefore shifts every later line by one.
   const afterIndex = parseLedger(lines.join("\n"));
   const shiftedBody = afterIndex.sections.find((section) => section.role === "body");
-  if (!shiftedBody) return err(`issuemd new: the ${ledgerVocabulary(ledger.lines).sections.body} section is missing\n`, 3);
+  if (!shiftedBody) return err(`issuemd new: the ${sectionName(ledger, "body")} section is missing\n`, 3);
   lines = insertBlock(lines, bodyInsertAt(afterIndex, span, shiftedBody.line_end), body);
   // Ids stepped over for a prose reference go into the skipped marker in the
   // same write; filing a skipped id with --id N takes it out.

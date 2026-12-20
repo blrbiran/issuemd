@@ -14,9 +14,7 @@ import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
-import {
-  parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds,
-} from "../../ledger.js";
+import { parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
   applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
@@ -48,16 +46,16 @@ export const planSyncGuide: Planner<NoInput> = (snap) => {
   const guideEnd = "<!-- issuemd:guide:end -->";
   const vocabulary = ledgerVocabulary(ledger.lines);
   const guide = ledger.sections.find(({ role }) => role === "guide");
-  if (!guide) return err(`issuemd sync --guide: the ${vocabulary.sections.guide} section is missing\n`, 3);
+  if (!guide) return err(`issuemd sync --guide: the ${sectionName(ledger, "guide")} section is missing\n`, 3);
   const pair = markerPair(loaded.lines, guideStart, guideEnd, { start: guide.line_start, end: guide.line_end });
-  if (!pair) return err(`issuemd sync --guide: 「${vocabulary.sections.guide}」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
+  if (!pair) return err(`issuemd sync --guide: 「${sectionName(ledger, "guide")}」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
 
   const { statuses } = ledger;
   if (statuses.state === "default" && statuses.diagnosticLine === undefined) {
-    return err(`issuemd sync --guide: the ${vocabulary.sections.statuses} section is missing\n`, 3);
+    return err(`issuemd sync --guide: the ${sectionName(ledger, "statuses")} section is missing\n`, 3);
   }
   if (statuses.state === "default" || (statuses.state === "malformed" && statuses.problem.message === "expected one visible, ordered status marker pair")) {
-    return err(`issuemd sync --guide: 「${vocabulary.sections.statuses}」 must contain exactly one ordered ${STATUS_BEGIN} / ${STATUS_END} pair\n`, 3);
+    return err(`issuemd sync --guide: 「${sectionName(ledger, "statuses")}」 must contain exactly one ordered ${STATUS_BEGIN} / ${STATUS_END} pair\n`, 3);
   }
   if (statuses.state === "malformed") return err(`issuemd sync --guide: ${malformedStatusMessage(statuses)}\n`, 3);
 
@@ -104,7 +102,7 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
   // resolve to the same body block.
   const byId = new Map([...bodyIdsOf(ledger)].map(([id, list]) => [id, list.at(-1)!] as const));
   const index = tableRange(ledger, "open");
-  if (!index) return err(`issuemd sync: the ${ledgerVocabulary(ledger.lines).sections.index} table is missing\n`, 3);
+  if (!index) return err(`issuemd sync: the ${sectionName(ledger, "index")} table is missing\n`, 3);
 
   type Change = { id: string; oldSummary: string; title: string; rowLine: number; bodyLine?: number };
   const changes: Change[] = [];
@@ -636,6 +634,6 @@ export const planSyncBlankLines: Planner<NoInput> = (snap) => {
   const { lines, changed } = collapseBlankRuns(ledger);
   if (changed.length === 0) return { change: { candidate: loaded.lines }, gate: { receipt: "sync --blank-lines" } };
   const perRun = changed.map((run) => `L${run.start}–L${run.end}: ${run.lines} → 1`).join("\n");
-  const report = `${snap.dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## ${ledgerVocabulary(snap.source.ledger.lines).sections.appendix} to 1 line each\n${perRun}\n`;
+  const report = `${snap.dryRun ? "preview: " : ""}collapse ${changed.length} blank run(s) in ## ${sectionName(ledger, "appendix")} to 1 line each\n${perRun}\n`;
   return { change: { candidate: lines }, gate: { receipt: `sync --blank-lines: collapsed ${changed.length} run(s)`, previewReceipt: `sync --blank-lines: collapse ${changed.length} run(s)`, report, extra: { blankRuns: changed } } };
 };

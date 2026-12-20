@@ -16,7 +16,7 @@
  * Legacy code never sees a record pointer: callers expand before handing a
  * ledger to it.
  */
-import { ledgerVocabulary, type Vocabulary } from "./vocabulary.js";
+import { ledgerVocabulary, type Vocabulary, sectionHeading } from "./vocabulary.js";
 import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
@@ -244,7 +244,7 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
   if (!appendix) {
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
-    return insertLines(lines, last + 1, ["", `## ${ledgerVocabulary(lines).sections.appendix}`, APPENDIX_AUTO, ...added]);
+    return insertLines(lines, last + 1, ["", sectionHeading(ledgerVocabulary(lines), "appendix"), APPENDIX_AUTO, ...added]);
   }
   const anchor = appendixTopAnchor(ledger, appendix.line_start);
   const next = lines[anchor];

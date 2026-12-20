@@ -575,8 +575,8 @@ function cmdList(rest: string[], v: Values): CliResult {
   // closed section. An empty table prints neither its header nor its rows;
   // stray rows keep their place without a header (round 41 G6).
   const stdout = table === "all"
-    ? [[`## ${words.sections.index}\n`, issues.filter((issue) => issue.table === "open")] as const,
-       [`## ${words.sections.closed}\n`, issues.filter((issue) => issue.table === "closed")] as const]
+    ? [[`## ${sectionName(ledger, "index")}\n`, issues.filter((issue) => issue.table === "open")] as const,
+       [`## ${sectionName(ledger, "closed")}\n`, issues.filter((issue) => issue.table === "closed")] as const]
       .filter(([, section]) => section.length > 0).map(([header, section]) => header + text(section)).join("\n")
     : text(issues);
   return { code: 0, stdout, stderr: stderr + cutNote };

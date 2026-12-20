@@ -48,15 +48,26 @@ function pinnedLanguage(node: ts.Node): boolean {
   return key === "zh" || key === "en";
 }
 
-function counts(): { strings: Record<string, number>; regexes: Record<string, number>; pinned: string[] } {
+/**
+ * Round 12 §2 (#431): the vocabulary's section titles spell a new `## `
+ * heading (`sectionHeading`); a message names a section as the ledger
+ * spells it (`sectionName`). Reading `sectionTitles` directly is for the
+ * modules that build or compare a whole structure, counted exactly.
+ */
+const SECTION_TITLES: Record<string, number> = {"adopt.ts":6,"foreign-spellings.ts":2,"ledger.ts":7};
+const isSectionTitles = (node: ts.Node) => (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && node.text === "sectionTitles";
+
+function counts(): { strings: Record<string, number>; regexes: Record<string, number>; pinned: string[]; titles: Record<string, number> } {
   const strings: Record<string, number> = {};
   const regexes: Record<string, number> = {};
   const pinned: string[] = [];
+  const titles: Record<string, number> = {};
   for (const path of walk(root)) {
     const name = relative(root, path).replaceAll("\\", "/");
     if (name === "vocabulary.ts") continue;
     const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
+      if (isSectionTitles(node)) titles[name] = (titles[name] ?? 0) + 1;
       if (pinnedLanguage(node)) pinned.push(`${name}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source)}`);
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
         if (HAN.test(node.text)) strings[name] = (strings[name] ?? 0) + 1;
@@ -69,7 +80,7 @@ function counts(): { strings: Record<string, number>; regexes: Record<string, nu
     };
     visit(source);
   }
-  return { strings, regexes, pinned };
+  return { strings, regexes, pinned, titles };
 }
 
 test("no Chinese word outside the vocabulary; Chinese prose parsers are counted exactly", () => {
@@ -91,4 +102,16 @@ test("the pinned-language gate sees every spelling of the reference", () => {
   const visit = (node: ts.Node): void => { if (pinnedLanguage(node)) found.push(node.getText(sample)); ts.forEachChild(node, visit); };
   visit(sample);
   expect(found).toEqual(["ZH_VOCABULARY", "VOCABULARIES.en", 'VOCABULARIES["zh"]']);
+});
+
+test("only the structure builders read the vocabulary's section titles; messages use sectionName (round 12 §2)", () => {
+  const { titles } = counts();
+  const drift = [...new Set([...Object.keys(titles), ...Object.keys(SECTION_TITLES)])]
+    .filter((name) => (titles[name] ?? 0) !== (SECTION_TITLES[name] ?? 0)).map((name) => `${name}: ${titles[name] ?? 0} != ${SECTION_TITLES[name] ?? 0}`);
+  expect(drift).toEqual([]);
+  const sample = ts.createSourceFile("x.ts", 'a(words.sectionTitles.index); const { sectionTitles } = words; b(words["sectionTitles"]);', ts.ScriptTarget.Latest, true);
+  let seen = 0;
+  const visit = (node: ts.Node): void => { if (isSectionTitles(node)) seen++; ts.forEachChild(node, visit); };
+  visit(sample);
+  expect(seen).toBe(3);
 });

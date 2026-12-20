@@ -1,5 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { bodyVocabulary, bothSpellings, criteriaLabelName, criteriaVocabulary, PARSE_FRAME, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, criteriaLabelName, criteriaVocabulary, PARSE_FRAME, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary, sectionHeading } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -228,7 +228,7 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   const headings = ledger.sections.filter((section) => section.role === "appendix");
   // A second or hidden 附录 makes "the top of 附录" ambiguous; callers refuse
   // that first (W266), so reaching here is a programming error.
-  const appendixHeading = `## ${ledgerVocabulary(lines).sections.appendix}`;
+  const appendixHeading = sectionHeading(ledgerVocabulary(lines), "appendix");
   if (appendices.length > 1 || headings.length !== appendices.length) throw new Error(`Archive pointers need exactly one visible ${appendixHeading}`);
   const appendix = appendices[0];
   const pointers = archivedPointers(ledger);
