@@ -20,3 +20,6 @@ issuemd_dogfooding
 
 # Historical bundle may remain as a local backup; the oracle is golden/corpus/.
 /golden/corpus.json.gz
+
+.DS_Store
+
