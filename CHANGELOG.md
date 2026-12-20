@@ -199,6 +199,20 @@ notes** before you upgrade scripts or agents.
   W262/W292 with how to unhide it, not again as W273; writers held up by a
   close note say the same: how to unhide it, or
   `W273 at Lx (#N): close note history is damaged (…); repair it first`.
+- When an ambiguous appendix also holds damaged close notes or moved
+  evidence that does not prove itself, writers give the appendix sentence
+  first (merging may move the lines the damage would name). `expunge` and
+  `sync --appendix-strays` refuse a second appendix with that sentence too
+  (they reported evidence damage, or skipped with `ambiguous-appendix`).
+- `expunge` is no longer held up by another issue's damaged close note.
+  Moving notes that lie after damaged history names the damage (W273)
+  instead of a bare conservation failure.
+- `sync --fix-hashes` repairs the bodies above damaged close-note history
+  and skips the rest (it refused); it still refuses damage outside every
+  appendix.
+- `show` reads a closed record's body while a `<pre>` or comment hides the
+  appendix heading (it said "no body kept"); a record that cannot be read
+  says so instead of "(closed, no body kept)".
 
 ### Smaller companions
 
