@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十五批，2026-12-21 第十六轮，逐字移自 handoff.md）
+
+### 附录有歧义时：读照常认，写只拦一处，原因只说一次（2026-12-20 第十四轮，上一轮）
+
+- **接手入口。** 分支 `fix/round14-appendix-recognition` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`fix(body)`（阶段 C，#435）、`docs(spec)`（规格与审阅修订、计划）、`fix(archive)`（阶段 A + 守卫 + B，#436 与 N2–N5，含黄金重录）、`docs:`（spec §3.9、W273 参考、CHANGELOG）、`fix:`（代码审阅）、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者已复测 #432–#434 为已修；未决 #435（P3：`body --move-evidence` 附录拒绝 exit 2）、#436（P3：备注外移遇重复/遮住附录报 W273），均属实。分析时另查出同根的 N2（`check` 在 W266 外把完好复核帧报 W273、`show` 说 incomplete）、N3（`close --note`、`sync --fix-hashes` 被 W273 挡）、N4（重复附录下退休槽报 W278「recover the matching ledger and archive」、伴档帧报无主 W279「put a pointer back」、附录 H3 下章节指针报「放错位置」、`read --archived`/`section --retire` 说找不到标题）、N5（重复附录 + 复核帧时 `rename` 已关闭项被备注保护拒绝，指引让人改完好的帧）。
+- **设计要点（owner 要求「从头设计会怎样」）。** 根因：「附录不是恰好一个」被约 12 处各自解读，读取侧有的认、有的不认，写入侧靠「不认 → 判损坏」顺带拦截，理由与下一步都错。三条规则：读照常认（规则 A）、写在提交处只拦一处（规则 C，单点执行，写入方不必记得问门）、原因在根上只报一次（规则 B）。比「在清单里标记被挡住」更好：去掉一个特例而不是加一种状态，读取口径与正文块一致。
+- **需要 owner 审核的偏差（已按推荐执行）。** H1：附录有歧义时，任何改附录行的写入都拒绝（严格口径，单点执行）；原地改正文块标题（rename，dogfood #23 的决定）与写入自己解除歧义（第十三轮）除外。代价：`compact --closed-records` 由逐条以 W273 跳过、exit 0 改为整条 exit 3；`section --retire`/`--to-archive`、`sync --appendix-strays`、expunge 等改为同一句话 exit 3。H2：`sync --fix-hashes` 跳过有歧义附录里的行（短理由 `ambiguous appendix (see W266/W262 in 'issuemd check')`），正文照常修。H3：reopen 收紧第十三轮 G3：仅可见重复时，#N 在附录里有归档、指针、判据记录或复核帧都被拒（G3 只列前两种）。H4：写入方被复核历史挡住时统一句子 `W273 at Lx (#N): close note history is damaged (<原因>); repair it first (see 'issuemd check')`（原来六处各写一句；expunge 原来最多列 3 个行号，现只点第一个）。不做：W250 每条照旧带门的句子（规格 §5 次要 7）。
+- **验证。** typecheck；全量 **3,857 过 / 5 跳过 / 0 失败**；win32 模拟 **3,118 / 734 / 0**；黄金 **9,346/9,346**（重录 10 例 ×2 平台，对 main 审计，cases/inputs 逐字节不变：`body --move-evidence` exit 2→3 共 3 例；W273 统一措辞 7 例：`close --note` 4、`sync --fix-hashes` 2、expunge 1。审计中途发现 round20 三例钉住「重复附录时 rename 同步所有正文块标题」，据此给守卫加了「原地改标题」例外，三例恢复原样）；增长门禁 4 项 PASS（与 main 同机对照）；`real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。审阅：规格独立审阅（0 阻断 5 重要 6 次要：重要 4 条采纳、1 条不采纳并写明理由，规格 §5）；代码独立审阅（1 阻断 2 重要 5 次要：阻断与重要全修，次要修 2 条、接受 3 条，规格 §6）。
+- **踩到的坑。** ①比较两份台账的行时，候选要按 `source.finalNewline` 补回结尾换行再解析（与 `structuralView` 同一做法），否则以多余空行结尾的文件里，最后一节会少一行（代码审阅阻断 1）。②关闭复核帧自己的 `~~~` 载荷在 `masks.fenced` 里为真：判断「整帧被遮住」只能看标题行是否在围栏里，不能要求整帧都不在围栏里。③W292 只在没有 E120 时由 check 发出，W262 在 E120 时也不发（解析提前返回）：凡是「这个原因已由 W262/W292 报了」的抑制，都要在 E120 时失效。④探针测试文件放在 `tests/` 下会被 layering 门禁（测试命名规则）抓到，用完立即删。⑤win32 模拟下外移类命令先报「不支持写伴档」：只在 `archiveWrites` 时断言它们的附录拒绝。⑥本机 Python 3.9 遇长中文行仍会误报编码错误：改中文文档用 Edit 工具或 Node 脚本。
+- **推送后 CI。** run 50631112363 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第十四轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#435、#436 已修待复测；N2–N5 建议补记。
+
 ## 交接正文旧稿（第十四批，2026-12-21 第十五轮，逐字移自 handoff.md）
 
 ### 遮住的重复小节；附录写入只有一道门（2026-12-20 第十三轮，上一轮）
