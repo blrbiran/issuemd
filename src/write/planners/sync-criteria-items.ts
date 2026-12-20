@@ -1,5 +1,5 @@
 // Reviewed repair of closed criteria item records. The source cell is never rewritten.
-import { err, type CliResult } from "../../cli-result.js";
+import { appendixRefusal, err, type CliResult } from "../../cli-result.js";
 import { ledgerVocabulary, sectionHeading } from "../../vocabulary.js";
 import { findRow } from "../../ledger-read.js";
 import { parseLedger, APPENDIX_AUTO, archiveFramingSnapshot, archivedPointers, writableAppendix } from "../../ledger.js";
@@ -162,14 +162,14 @@ function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acc
   // The records go into 附录: its one gate (round 13 §2.3), before and after
   // the stale records come out.
   const before = writableAppendix(ledger);
-  if ("problem" in before) return err(`issuemd sync --criteria-items: ${before.problem}\n`, 3);
+  if ("problem" in before) return appendixRefusal("sync --criteria-items", before.problem);
   let lines = loaded.lines;
   for (const record of [...priorRecords].sort((a, b) => b.start - a.start)) {
     lines = removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), record.start, record.end);
   }
   const fresh = parseLedger(lines.join("\n"));
   const after = writableAppendix(ledger, fresh);
-  if ("problem" in after) return err(`issuemd sync --criteria-items: ${after.problem}\n`, 3);
+  if ("problem" in after) return appendixRefusal("sync --criteria-items", after.problem);
   const target = after.appendix;
   const at = target ? appendixTopAnchor(fresh, target.line_start) : before.appendix?.line_start;
   if (at != null) {

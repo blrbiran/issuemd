@@ -1,5 +1,5 @@
 import { inputsRefusal, type RunContext } from "../cli-preview.js";
-import { err, type CliResult } from "../cli-result.js";
+import { appendixRefusal, err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import type { ApplyPolicy, WritePlan } from "./types.js";
 import { AppendixRefusal } from "../ledger.js";
@@ -62,7 +62,7 @@ export function planRefusingAppendix<T>(verb: string, plan: () => T): T | CliRes
   try {
     return plan();
   } catch (error) {
-    if (error instanceof AppendixRefusal) return err(`issuemd ${verb}: ${error.message}\n`, 3);
+    if (error instanceof AppendixRefusal) return appendixRefusal(verb, error.message);
     throw error;
   }
 }

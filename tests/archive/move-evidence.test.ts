@@ -153,7 +153,7 @@ test("preserves existing archive bytes and refuses duplicate or masked appendice
   const duplicateSource = readFileSync(duplicate.path, "utf8");
   writeFileSync(duplicate.path, duplicateSource + "\n## 附录\n\n## 附录\n");
   const duplicateBefore = readFileSync(duplicate.path, "utf8");
-  expect((await run(["body", duplicate.path, "1", "--move-evidence", "证据"])).code).toBe(2);
+  expect((await run(["body", duplicate.path, "1", "--move-evidence", "证据"])).code).toBe(3);
   expect(readFileSync(duplicate.path, "utf8")).toBe(duplicateBefore);
 
   const masked = fixture();
@@ -161,6 +161,6 @@ test("preserves existing archive bytes and refuses duplicate or masked appendice
   const maskedSource = readFileSync(masked.path, "utf8");
   writeFileSync(masked.path, maskedSource.replace("\n## 附录", "\n```md\n## 附录\n```\n"));
   const maskedBefore = readFileSync(masked.path, "utf8");
-  expect((await run(["body", masked.path, "1", "--move-evidence", "证据"])).code).toBe(2);
+  expect((await run(["body", masked.path, "1", "--move-evidence", "证据"])).code).toBe(3);
   expect(readFileSync(masked.path, "utf8")).toBe(maskedBefore);
 });

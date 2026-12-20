@@ -114,3 +114,8 @@ export function err(s: string, code = 1): CliResult {
   return { code, stdout: "", stderr: s };
 }
 
+/**
+ * The refusal of a write the appendix gate turns down (round 13 §2.3): its
+ * sentence as is, exit 3. The one place that code is written (round 14).
+ */
+export const appendixRefusal = (verb: string, problem: string): CliResult => err(`issuemd ${verb}: ${problem}\n`, 3);

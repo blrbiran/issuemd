@@ -4,7 +4,7 @@ import { archiveNameOf, payloadSha, type FrameInput } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parsePlanToken, planTokenFor } from "./body-manifest.js";
 import type { ApplyMode } from "./cli-preview.js";
-import type { CliResult } from "./cli-result.js";
+import { appendixRefusal, type CliResult } from "./cli-result.js";
 import { criteriaRecordLanded } from "./write/criteria-record.js";
 import type { MarkerAllowance } from "./marker-guard.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
@@ -134,8 +134,6 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
   return [...lines, "", sectionHeading(vocabulary, "appendix"), "", ...frames, "", APPENDIX_AUTO];
 }
 
-/** The refusal for an archive write `writableAppendix` turned down: its sentence as is, exit 3 (round 13 §2.3). */
-export const appendixRefusal = (verb: string, problem: string): CliResult => err(`issuemd ${verb}: ${problem}\n`, 3);
 
 export function criteriaPipeNote(criteria: string, raw: string): string {
   const pipe = criteria.includes("|")

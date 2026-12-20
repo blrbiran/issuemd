@@ -1,4 +1,4 @@
-import { contentHidden, sectionName, archiveInventory, parseLedger, writableAppendix } from "./ledger.js";
+import { contentHidden, sectionName, archiveInventory, parseLedger, requireWritableAppendix } from "./ledger.js";
 import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary, sectionHeading } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
@@ -63,12 +63,13 @@ function reservationIds(ledger: Ledger): string[] {
   return [...new Set(proseReferences(ledger).map(({ id }) => id))].sort();
 }
 
-function visibleAppendixProblem(ledger: Ledger): string | undefined {
-  // A closed fence quoting `## 附录` in a body, payload or note frame is text
-  // (round 41 E1); only a block that never closes can hide the real heading.
-  const gate = writableAppendix(ledger);
-  if ("problem" in gate) return gate.problem;
-  if (gate.appendix === undefined && endsInFence(ledger.lines)) return `the ledger ends inside a code fence; cannot safely create ## ${sectionName(ledger, "appendix")}`;
+/**
+ * A closed fence quoting `## 附录` in a body, payload or note frame is text
+ * (round 41 E1); only a block that never closes can hide the real heading.
+ * An ambiguous appendix throws the gate's `AppendixRefusal` (exit 3, round 14).
+ */
+function appendixFenceProblem(ledger: Ledger): string | undefined {
+  if (requireWritableAppendix(ledger) === undefined && endsInFence(ledger.lines)) return `the ledger ends inside a code fence; cannot safely create ## ${sectionName(ledger, "appendix")}`;
   return undefined;
 }
 
@@ -123,7 +124,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   if (found.lines.some((line) => /\]\(#issuemd-evidence-[^)]+\)/.test(line))) {
     return fail(`**${requestedLabel}** is already a generated evidence link`);
   }
-  const appendixProblem = visibleAppendixProblem(ledger);
+  const appendixProblem = appendixFenceProblem(ledger);
   if (appendixProblem) return fail(appendixProblem);
 
   const copied = [...found.lines];
@@ -138,9 +139,7 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const opening = "~".repeat(Math.max(3, ...copied.flatMap((line) => [...line.matchAll(/~+/g)].map((match) => match[0].length + 1))));
   const evidence = [`<a id="${anchor}"></a>`, "", heading, "", opening, ...copied, opening];
   const refreshed = parseLedger(patchedBody.join("\n"));
-  const gate = writableAppendix(ledger, refreshed);
-  if ("problem" in gate) return fail(gate.problem);
-  const appendix = gate.appendix;
+  const appendix = requireWritableAppendix(ledger, refreshed);
   if (!appendix) {
     const withAppendix = insertBlock(patchedBody, patchedBody.length + 1, [sectionHeading(vocabulary, "appendix"), "", ...evidence]);
     return { move: { lines: withAppendix, id, label: requestedLabel, anchor, copied, heading } };

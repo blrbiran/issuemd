@@ -28,14 +28,14 @@ import { materializedFrameIdentities } from "../../archive-file.js";
 import { ledgerVocabulary, sectionHeading } from "../../vocabulary.js";
 import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions, manifestRetryReason, type StalePlan } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
-import { err, missingIssue, type CliResult } from "../../cli-result.js";
+import { appendixRefusal, err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix } from "../../ledger.js";
 import { LEDGER, shortenNote } from "../../cli-text.js";
 import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
 import {
-  planOpenClose, resolveCloseStatus, criteriaPipeNote, appendixRefusal, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
+  planOpenClose, resolveCloseStatus, criteriaPipeNote, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { freedIds, locateSection, planSectionDrop } from "../../drop.js";

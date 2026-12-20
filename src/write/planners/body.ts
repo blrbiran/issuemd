@@ -33,6 +33,7 @@ import {
 } from "../text.js";
 import type { Planner } from "../types.js";
 import { buildMoveEvidence, validateMoveEvidence } from "../../move-evidence.js";
+import { planRefusingAppendix } from "../policy.js";
 import { planBlockDrop } from "../../drop.js";
 import { noChanges } from "../noop.js";
 import { archiveNameOf } from "../../archive-file.js";
@@ -578,7 +579,9 @@ export const planBodyMoveEvidence: Planner<MoveEvidenceInput> = (snap, { idText,
   if ("code" in found) return found;
   const pointer = pointerBlockRefusal(ledger, idText, requested, "--move-evidence", occurrence);
   if (pointer) return pointer;
-  const built = buildMoveEvidence(ledger, idText, requested, occurrence);
+  // An ambiguous appendix is the gate's refusal, exit 3 (round 14, #435).
+  const built = planRefusingAppendix("body --move-evidence", () => buildMoveEvidence(ledger, idText, requested, occurrence));
+  if ("stderr" in built) return built;
   if ("error" in built) {
     const owned = bodyBlocksFor(ledger, idText)[0];
     const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
