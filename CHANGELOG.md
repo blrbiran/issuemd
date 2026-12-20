@@ -185,6 +185,20 @@ notes** before you upgrade scripts or agents.
   was dropped as if it were the marker).
 - On a ledger that needs no conversion, `adopt` says how many `--strict`
   warnings remain in its text instead of "already a canonical ledger".
+- With two appendices, or a hidden one, everything under an appendix is
+  still read: `check` no longer reports intact close notes as W273,
+  retirement slots as W278 or their companion frames as orphans (W279), and
+  `show` lists the close notes. Instead, every write that would change the
+  appendix is refused at commit with the appendix sentence, exit 3 — moving
+  close notes out, `compact --closed-records` (it used to skip each id),
+  `section --retire` and the rest. `rename` still retitles kept bodies in
+  every appendix; `sync --fix-hashes` skips the appendix's lines and repairs
+  the bodies. `body --move-evidence` refuses an ambiguous appendix with exit
+  3 (it used 2).
+- A close note a comment or raw HTML block hides is reported once, by
+  W262/W292 with how to unhide it, not again as W273; writers held up by a
+  close note say the same: how to unhide it, or
+  `W273 at Lx (#N): close note history is damaged (…); repair it first`.
 
 ### Smaller companions
 
