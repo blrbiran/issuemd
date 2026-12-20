@@ -56,6 +56,8 @@ export function damagedRegionChange(before: Ledger, after: Ledger, removed?: Rea
 
 ### 2.3 写入方：不预测位置，检查自己的结果
 
+> **§6 修订**：下表只保留 `compact --closed-records`（逐号跳过）一处写入方自查；其余写入方交给提交门，`closeNoteMoveProblem` 只证历史。保护区起点改为边界之后第一个非空行。
+
 `closeNoteHistoryRefusal` 去掉 `moves` 参数，只回答语义问题：本号或无主的历史读不出来（第一条「无主或 `inScope`」的问题）。位置一律由 §2.1 的函数在**写入方自己的结果**上判：
 
 | 写入方 | 检查点 | 失败时 |
@@ -94,7 +96,6 @@ export function damagedRegionChange(before: Ledger, after: Ledger, removed?: Rea
 
 - **去掉 `judged`，让门在写出的文件上展开记录再证历史并集。** 那样就完全不信任写入方，但门要自己读伴档展开记录，等于第十五轮否掉的「记录成为一等数据」。数据安全已由 §2.2（保护区一律看实际字节）保证；历史并集由 `collapseProblem` 的往返证明负责。
 - **W273 自动修复**（把手写的 `### Close review #N` 改名）。三份真实台账 W273/W262/W292 均为 0。
-- **放宽「边界帧本身」**：边界是某帧末行时，搬走该帧仍算改动保护区（第十五轮 I3）。放宽要换锚点（边界之后第一行），而那一行常是会被空行折叠吃掉的空行，收益只在边角情况。
 - **被遮住的完好帧不划保护区**（测试者 #445 的期望之一）：门把它当问题（W262/W292 已点名，下一步是解除遮挡），保护区与门一致；在这里放开，写入会在门处被拒。
 
 ## 4. #446：行号的约定（不改行为）
@@ -109,3 +110,16 @@ export function damagedRegionChange(before: Ledger, after: Ledger, removed?: Rea
   - 提交门因保护区拒绝时的说法：从「refusing to write; close note history would change or its boundaries are ambiguous: 问题列表 + 提示」改为「refusing to write; W273 at Lx (#N): …; repair it first (see 'issuemd check')」+ 原提示（真损坏）或解除遮挡句（被遮住）。黄金中凡经门因保护区拒绝的例子会变，逐例审计后重录。
   - 回执与 `--fix-hashes` 对被遮住帧的命名（#445）。
 - 验证：typecheck；全量；win32 模拟；黄金逐例审计；增长门禁；`real-ledger-probe` 三份真实台账逐字相同；三份 `adopt --dry-run` 逐字相同。
+
+## 6. 规格审阅后的修订（2 阻断、4 重要、1 次要；全部处理）
+
+独立审阅的复现在标题边界台账上（附录里损坏之前没有任何完好的帧或归档，边界就是附录标题）。
+
+- **阻断 1（采纳，改法不同）**：门在写出文件上判保护区，会把写入自己插在附录顶部的帧（`close --note`、批量 close、判据记录）算成改动；今天只靠 strip 证明豁免单帧，批量路径根本不判保护区。审阅给了两种修法，采纳第二种（审阅重要 1）：**保护区从边界之后的第一个非空行开始**，改在 `damagedHistoryStart` 这一个定义里（门与 `--fix-hashes` 共用，同时变）。边界到它之间只有空行，插入块落在那里不碰任何受保护的字节；插入块若改变其后的遮挡，上下文掩码比较照常拦住。原型验证：审阅的三个复现（`close --note`、批量、默认关闭带正文）由「boundary line」失败变为放行；§2.2 表中四个场景结论不变。
+- **阻断 2（由阻断 1 的改法一并解决）**：写入方拿内存入口（展开视图或已插新帧的候选）自查时，落在附录顶部的内存块会被算进保护区。新起点下它们在起点之前。另按重要 3，写入方不再普遍自查（见下）。
+- **重要 1（采纳）**：见阻断 1。由此第十五轮 I3「边界就是某帧末行时搬走该帧算改动」不再成立：那帧在起点之前，可以搬。§3 第三条「放宽边界帧本身」删除，第十五轮代码审阅 2 的回归改为放行。
+- **重要 2（采纳）**：`reservedIds` 仍只在写前有问题时比较，只把比较改成集合比较，健康台账行为不变。
+- **重要 3（采纳）**：同一判断不在多处跑。保护区只由**提交门**判（§2.2）；`closeNoteMoveProblem` 改调 `closeNoteHistoryKept`（只证历史），不再经 `closeNotesPreserved` 重复判保护区；`planCloseNoteArchive` 不加自查，被门拒时说门的句子（`issuemd: refusing to write; W273 at …`，不再有动词前缀）。唯一的写入方自查在 `compact --closed-records`（`planClosedRecords` 的逐号循环，覆盖 `collapseRecord` 与 `mergeRecord`）：那里的拒绝要变成「该号跳过、其他号照常」，必须在规划时知道；比较的是本号折叠前后的磁盘形态行。`closeNotesPreserved`（历史 && 保护区）只剩 adopt 一个调用方。
+- **重要 4（采纳）**：边角语义写明：写前的第一条问题在所有附录之外（`damagedHistoryStart` 为 undefined）时，任何改动复核历史签名所在文件的写入都返回该问题（与今天相同）；写入新增或修掉问题、使问题列表平移后对不上时，返回写前第一条问题，说法同样是「repair it first」。
+- **次要（采纳）**：一个遮挡块遮住多帧时回执按码去重行号。
+- 审阅缺的测试，补：标题边界台账上 `close --note`、批量 close 放行；已有记录的号在标题边界台账上 prune / close 照常；被 W292 遮住的帧之后的指针，`compact --closed-records --ids` 说解除遮挡；expunge 一个帧在保护区里的号给门的句子、零写入。`sync --archive-lost` 与「问题在附录之外」行为不变，不另加。
