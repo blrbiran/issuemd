@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十二批，2026-12-20 第十三轮，逐字移自 handoff.md）
+
+### 台账语言的两层规则；关闭格含义一条规则（2026-12-20 第十一轮，上一轮）
+
+- **接手入口。** 分支 `feat/round11-ledger-language` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`docs(spec)` ×2（规格与独立审阅）、`refactor(vocabulary)`（LEXICON、读生成文字的正则两种拼写、AST 门禁）、`feat(sections)`（#426/D5）、`feat(messages)`（#425/#427、CLI 叙述英文）、`feat(close,reopen)`（D2）、`feat(new)`（#428/D4）、`feat(adopt)`（D1/#429）、`feat(adopt,check)`（D6）、`docs:`、`fix:`（代码审阅）、`docs(handoff)`。规格 `docs/superpowers/specs/2026-12-20-ledger-language-design.md`，计划同名在 `plans/`；`docs/spec.md` §3.6。现查 `git log --oneline -14`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者台账 5 条未决 #425–#429 全部属实，本轮全修。owner 对第十轮偏差的意见：D1 本轮翻译完（做了，且改为只用英文，见 E1）；D2 重新看（改为 `**关闭理由**`）；D3 无需处理；D4 与 #428 同根因（统一）；D5「统一」（标题也两种拼写都认）；D6 adopt 之后改成台账拼写（做了）。
+- **设计要点。** 见规格 §1：问题根源是「哪些输出算台账语言」没有定义。两层规则让每个输出点不用再判断；所有中文词进词表、AST 门禁让 #425 这类漏网写不进去。D2 的根源是同一格的含义判断散在四处，收成 `closedCellIsCriteria`。D6 的根源是 W293 与 adopt 的改写各写一份，收成 `foreignSpellings`。
+- **需要 owner 审核的偏差（已按推荐执行）。** E1：adopt 报告与报错对中文台账也改成英文（引用的台账词照旧中文），没有做双语——双语要永久维护两份约 130 句；同理 list/show 的说明句（`(no body block)`、关闭复核记录行的括注等）也变英文，只有列名「判据」和「关闭复核记录」随台账。E2：中文台账里 `## Appendix`/`## Details` 等英文角色标题现在就是该角色，与中文同角色标题并存时报 E112（附录是 W266）；三份真实台账无英文 H2，不受影响；改写了测试者 #426 判据 4。E3：`new --from-manifest` 也按条目内容定语言（取消第十轮 D4 的例外，改写了 #428 判据 3）；给了起始词表里的状态词时以它为准（`--status 未决` + 英文标题 → 中文台账）。E4：D2 的接受限制——`--drop-body` 关闭、非已修、且格子是从正文提升来的判据时，骨架 reopen 会把它写成 `**关闭理由**`（来源已随正文丢弃，今天就是这样）。E5：W293 现在也报中文台账里的英文正文标签与结构（advisory，不影响 `--strict`）；一条正文同时有两种拼写的判据标签时 W293 与 adopt 都不碰它。
+- **验证。** typecheck；全量 **3,781 过 / 5 跳过 / 0 失败**；win32 模拟 **3,060 / 716 / 0**；黄金 **9,346/9,346**（有意重录：第二阶段 2 例、第三阶段 132 例、第五阶段 18 例、第七阶段 220 例，各 ×2 平台，逐例分类写进各提交说明；第七阶段逐例核对写后快照相同，即台账字节未变；cases/inputs 逐字节不变）；增长门禁对上一版 main 4 项 PASS（close-dry 17,600 项约 2.4 s）；`real-ledger-probe` 三份真实台账 51/51 逐字相同；三份 `adopt --dry-run` 只有报告文字变化（都是「already a canonical ledger」）。审阅：规格独立审阅（2 阻断 7 重要 6 次要，全部处理，见规格 §12）；代码独立审阅（0 阻断 2 重要 8 次要：修 I-1 注释/HTML 内标签、I-2 重复角色不改写、剩余消息用实际标题等，见规格 §13）。
+- **踩到的坑。** ① 本机 `rm` 是交互别名，`rm FILE` 会卡在确认；删除用 `/bin/rm -f`，不要 `cd 目录 && rm ./*`（安全检查会拦）。② 黄金变异夹具按源码原文定位：改了消息字面量要同步 `scripts/golden-mutants.mjs`。③ 基线构建比较测试里的 JSON 是嵌套字符串，遮罩要递归解析（`maskAdoptReport`）。④ 行数天花板：`cli-commit.ts` 838、`commands/issue-edit.ts` 168；W273 提示因此挪进 `close-notes.ts` 的 `damagedHistoryHint`。⑤ typescript 包只能从仓库目录内 import（临时脚本放仓库根并用完删除）。⑥ worktree 占着 `main` 时不能在主目录切到 main，合并前先 `git worktree remove`。
+- **推送后 CI。** run 50540621561 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第十一轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#425–#429 已修待复测；其中 #426 判据 4、#428 判据 3、#429 的「报告随输出语言」按本轮 owner 授权改了口径。
+
 ## 交接正文旧稿（第十一批，2026-12-20 第十二轮，逐字移自 handoff.md）
 
 ### 台账词表与英文起始台账、伴档最小化（2026-12-20 第十轮，上一轮）
