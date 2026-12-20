@@ -12,11 +12,11 @@ import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaIte
 import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
-import { sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic } from "./ledger.js";
+import { sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic, duplicateAppendixProblem } from "./ledger.js";
 import { closedCellIsCriteria, malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
-  criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, escapeCell, formatRow,
+  criteriaTextFromOccurrences, currentCriteriaOccurrences, escapeCell, formatRow,
   insertBlock, insertLines, labelBlocksIn, missingCriteriaHint,
   removeArchivedPointer, removeLines, serializeKeptBodyV3, setArchivedPointer, tableRange, unescapeCell,
 } from "./ledger-edit.js";
@@ -504,9 +504,8 @@ export function planOpenClose(input: {
     const archiveIndex = discoverArchives(afterRemoval);
     const hiddenAppendix = hiddenAppendixGuard(ledger, afterRemoval);
     if (hiddenAppendix) return hiddenAppendix;
-    if (archiveIndex.appendices.length > 1) {
-      return err(`issuemd close: duplicate ## ${appendixName} headings (W266); resolve them before archiving\n`, 3);
-    }
+    const duplicate = duplicateAppendixRefusal("close", archiveIndex.appendices, 3);
+    if (duplicate) return duplicate;
     const target = archiveIndex.appendices[0];
     // Place the archive before the appendix's existing trailing blank lines so
     // `reopen` can later restore those bytes instead of `terminate` discarding

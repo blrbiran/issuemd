@@ -9,13 +9,10 @@ import { closedCriteriaItems, closedCriteriaSource } from "./criteria-source.js"
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
-import { sectionName,
-  APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory,
-  hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger,
-} from "./ledger.js";
+import { sectionName, APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory, hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger, duplicateAppendixProblem } from "./ledger.js";
 import {
   bodyInsertAt, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
-  criteriaTextFromOccurrences, currentCriteriaOccurrences, duplicateAppendixProblem, extractCriteria, fencedLines,
+  criteriaTextFromOccurrences, currentCriteriaOccurrences, extractCriteria, fencedLines,
   formatRow, insertBlock, insertLines,
   isCriteriaLabel, labelBlocksIn, reclaimEmptyAutoAppendix,
   removeArchivedPointer, removeLines, tableRange,

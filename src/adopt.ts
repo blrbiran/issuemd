@@ -27,7 +27,9 @@ import { foreignSpellings, respelled } from "./foreign-spellings.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
-import { hintWord, ledgerArgument } from "./cli-text.js";
+import { hintWord, ledgerArgument, LEDGER } from "./cli-text.js";
+import { mergeDuplicateSections } from "./merge-sections.js";
+import { strictFailures } from "./diagnostic-classes.js";
 import {
   DEFAULT_STATUSES, STATUS_END, commonWordClass, malformedStatusMessage, starterWord, statusBlockLines, statusRowLine, validStatusName, withAddedStatuses, withStarter,
   type StatusClass, type StatusDeclaration, type StatusEntry,
@@ -84,6 +86,12 @@ type AdoptResult = {
   archivePayloads?: { id: string; lines: string[] }[];
   /** Human-readable mechanical changes, for the report header. */
   changes: string[];
+  /**
+   * The ledger the conversion read: the input with duplicate sections merged
+   * (round 12 §3), else the input itself. The planner proves its invariants
+   * against it (spec §6 B1).
+   */
+  source: ReturnType<typeof parseLedger>;
 };
 
 
@@ -794,9 +802,30 @@ function respellChange(ledger: ReturnType<typeof parseLedger>): string {
   return `spelled the format in ${lang}: ${foreignSpellings(ledger).size} line(s)`;
 }
 
-export function adopt(src: string, sourceLedger = parseLedger(src), options: { statusClasses?: StatusClasses } = {}): AdoptResult {
+/**
+ * Round 12 §3: the input with every role in one section. A refusal when a
+ * moved section would carry an open fence; the merged text must keep the
+ * H2 order it promises (spec §6 B2).
+ */
+function mergedInput(input: ReturnType<typeof parseLedger>) {
+  const merge = mergeDuplicateSections(input);
+  if (!merge) return { ledger: input, userLine: (line: number) => line, changes: [] as string[] };
+  if ("refusal" in merge) throw Object.assign(new Error(`refusing to convert: ${merge.refusal}`), { code: "lost-content" });
+  const ledger = parseLedger(merge.lines.join("\n") + (input.finalNewline ? "\n" : ""));
+  const h2 = ledger.sections.filter(({ level }) => level === 2).map(({ title }) => title);
+  if (h2.join("\n") !== merge.kept.join("\n")) throw new Error("adopt: merging duplicate sections changed the heading structure");
+  const named = merge.merged.map(({ title, line, intoTitle, intoLine }) => `## ${title} (L${line}) into ## ${intoTitle} (L${intoLine})`);
+  return { ledger, userLine: (line: number) => merge.origin[line - 1] ?? line, changes: [`merged duplicate sections: ${named.join(", ")}`] };
+}
+
+/** The early exit's closing line when check still fails --strict on what adopt cannot fix (round 12 §3.3). */
+const remainingLine = (count: number) =>
+  `${count} warning(s) remain that fail --strict and adopt does not fix; see issuemd check ${LEDGER}`;
+
+export function adopt(src: string, input = parseLedger(src), options: { statusClasses?: StatusClasses } = {}): AdoptResult {
   const decisions: Decision[] = [];
-  const changes: string[] = [];
+  const { ledger: sourceLedger, userLine, changes: mergeChanges } = mergedInput(input);
+  const changes: string[] = [...mergeChanges];
   const { lines: original, statuses: declared } = sourceLedger;
   if (declared.state === "malformed") {
     throw Object.assign(new Error(malformedStatusMessage(declared)), { code: "lost-content" });
@@ -816,25 +845,31 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   if (precheck.errors.length === 0 && !precheck.warnings.some(({ code }) => code === "W220")) {
     if (options.statusClasses?.length) throw unaddedClasses(options.statusClasses.map(([name]) => name), [], []);
     // W293: the format takes the ledger's own spelling (round 11 §9, D6).
-    const lines = respelled(sourceLedger);
-    if (lines) return { lines, decisions: [], changes: [respellChange(sourceLedger)] };
+    const respell = respelled(sourceLedger);
+    if (respell) changes.push(respellChange(sourceLedger));
+    const lines = respell ?? original;
     // A W225 table is not converted, but it is still there: saying only
     // "nothing to convert" hid the retained table from the reader (#56/#57).
     const cited = precheck.warnings.filter(({ code }) => code === "W225").length;
-    return {
-      lines: original,
-      decisions: [],
-      changes: [cited > 0
+    // What --strict still fails on in the ledger's text, besides the W225
+    // line (round 12 §3.3). The companion file is not adopt's subject:
+    // its warnings (W278 …) are check's to report.
+    const result = respell ? checkParsedLedger(parseLedger(lines.join("\n") + (sourceLedger.finalNewline ? "\n" : "")), "") : precheck;
+    const remaining = strictFailures(result.warnings).filter(({ code }) => code !== "W225").length;
+    if (changes.length === 0) {
+      changes.push(cited > 0
         ? `the structure is valid (check: 0 errors); ${cited} table(s) stay as they are under W225 and are not migrated; nothing to convert`
-        : "already a canonical ledger (check: 0 errors); nothing to convert"],
-    };
+        : remaining > 0 ? "the structure is canonical (check: 0 errors); nothing to convert" : "already a canonical ledger (check: 0 errors); nothing to convert");
+    }
+    if (remaining > 0) changes.push(remainingLine(remaining));
+    return { lines, decisions: [], changes, source: sourceLedger };
   }
 
   const malformedSourceArchives = archiveEnvelopeDiagnostics(sourceLedger);
   if (malformedSourceArchives.length > 0) {
     const first = malformedSourceArchives[0]!;
     throw Object.assign(
-      new Error(`refusing to convert: existing archive #${first.id ?? "?"} is malformed at source L${first.line}: ${first.message}`),
+      new Error(`refusing to convert: existing archive #${first.id ?? "?"} is malformed at source L${userLine(first.line)}: ${first.message}`),
       { code: "lost-content" },
     );
   }
@@ -846,7 +881,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
   const [hiddenAt, hiddenHeads] = [...renderHidden.raw, ...renderHidden.comment].sort((a, b) => a[0] - b[0])[0] ?? [];
   if (hiddenHeads) {
     const block = renderHidden.raw.has(hiddenAt!) ? "a raw HTML block" : "an HTML comment";
-    throw Object.assign(new Error(`refusing to convert: ${block} at source L${hiddenAt! + 1} hides ${namedHeadings(original, hiddenHeads)} from rendering; ` +
+    throw Object.assign(new Error(`refusing to convert: ${block} at source L${userLine(hiddenAt! + 1)} hides ${namedHeadings(original, hiddenHeads)} from rendering; ` +
       "quote examples in a code fence or close the block before them, then retry"), { code: "lost-content" });
   }
   const tables = issueTableHeadings(sourceLedger, statuses);
@@ -898,7 +933,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         // A body heading names the issue whose count was stripped, so the
         // reader does not have to map a line number back to an id (round 14).
         const issue = /^Issue\s+([^:\s]+)\s*:/.exec(headingText(rename.before));
-        return `source L${sourceLineOf(line)}${issue ? ` #${issue[1]}` : ""}` +
+        return `source L${userLine(sourceLineOf(line))}${issue ? ` #${issue[1]}` : ""}` +
           ` '${headingText(rename.before)}' → '${headingText(rename.after)}'`;
       })
       .join(", ");
@@ -931,7 +966,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     { out: titleless, reads: tables.first ? (title) => !NEVER_TABLES.has(roleOfTitle(title)!) : tables.reads });
   /** Where a table sits, for a message: its heading and source line. */
   const tableAt = (line: number, h2 = sections.filter((s) => s.level === 2 && s.line_start < line).at(-1)) =>
-    `${headingLabel(h2, line, h1)} (L${sourceLineOf(line)})`;
+    `${headingLabel(h2, line, h1)} (L${userLine(sourceLineOf(line))})`;
   const badIds: BadIdRow[] = [];
   const plainRows: number[] = [];
   const rows = rowsOf(blocks, statuses, badIds, plainRows);
@@ -1454,7 +1489,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     for (let line = section.line_start; line <= section.line_end; line++) {
       const rename = renames.get(line);
       if (rename) {
-        renamed.push(`source L${sourceLineOf(line)} '${headingText(rename.before)}' → '${headingText(rename.after)}'`);
+        renamed.push(`source L${userLine(sourceLineOf(line))} '${headingText(rename.before)}' → '${headingText(rename.after)}'`);
       }
     }
     const content: string[] = [];
@@ -1599,7 +1634,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
     const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line, words));
     if (endsInFence(content, true)) {
       throw Object.assign(
-        new Error(`refusing to archive issue body #${row.idText}: it ends inside an unclosed code fence at source L${sourceLineOf(body.line)}`),
+        new Error(`refusing to archive issue body #${row.idText}: it ends inside an unclosed code fence at source L${userLine(sourceLineOf(body.line))}`),
         { code: "lost-content" },
       );
     }
@@ -1763,7 +1798,7 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
       .map((line) => {
         // Quote the input as written, not after H4 demotion / count stripping.
         const source = separated.origin[line - 1] ?? line;
-        return `  source L${source}: ${(original[source - 1] ?? lines[line - 1]!).trim().slice(0, 80)}`;
+        return `  source L${userLine(source)}: ${(original[source - 1] ?? lines[line - 1]!).trim().slice(0, 80)}`;
       })
       .join("\n");
     throw Object.assign(
@@ -1832,13 +1867,13 @@ export function adopt(src: string, sourceLedger = parseLedger(src), options: { s
         ? out.findIndex((line) => line.startsWith(`### #${id} `))
         : -1;
     const line = bodyIndex >= 0 ? bodyIndex : index;
-    const sourceLine = decision.line > 0 ? separated.origin[decision.line - 1] ?? decision.line : undefined;
+    const sourceLine = decision.line > 0 ? userLine(separated.origin[decision.line - 1] ?? decision.line) : undefined;
     return line >= 0 ? { ...decision, line: line + 1, sourceLine } : { ...decision, line: 0, sourceLine };
   });
   // A converted body keeps its labels as written; the format takes the output's spelling (§9, D6).
   const converted = parseLedger(out.join("\n"));
   const outRespelled = respelled(converted);
   if (outRespelled) changes.push(respellChange(converted));
-  return { lines: outRespelled ?? out, decisions: located, changes, archivePayloads };
+  return { lines: outRespelled ?? out, decisions: located, changes, archivePayloads, source: sourceLedger };
 }
 

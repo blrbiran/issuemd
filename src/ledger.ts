@@ -688,7 +688,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     // spelled duplicate also names the first heading of its role.
     for (const other of matches.slice(1)) {
       const same = other.title === first!.title ? "" : ` (same role as ${first!.title} at L${first!.line_start})`;
-      errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${other.title}${same}` });
+      errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${other.title}${same}`, ...(role === "statuses" ? {} : { next: MERGE_SECTIONS_NEXT }) });
     }
     if (first) {
       if (previous && previous.line_start > first.line_start) {
@@ -2065,7 +2065,8 @@ export function prunableArchive(
   const inventory = facts?.inventory ?? archiveInventory(ledger);
   const appendices = inventory.appendices;
   if (appendices.length > 1) {
-    return { refusal: { code: 2, reason: `multiple ## ${sectionName(ledger, "appendix")} sections (W266)`, lines: appendices.map((section) => section.line_start) } };
+    // The reason names every heading's line already.
+    return { refusal: { code: 2, reason: duplicateAppendixProblem(appendices)!, lines: [] } };
   }
   if (appendices.length === 0) return { refusal: { code: 1, reason: `no kept-body archive for #${id}`, lines: [] } };
 
@@ -2491,5 +2492,20 @@ export function hiddenArchiveNote(inventory: ArchiveInventory, id: string, ledge
   if (malformed) return `#${id}: ${malformed.reason} (L${malformed.line})`;
   if (visible.length > 0) return undefined;
   const refusal = hiddenArchiveRefusal(inventory, id);
-  if (refusal) return `#${id}: ${refusal.reason} (${refusal.lines.map((line) => `L${line}`).join(", ")})`;
+  if (refusal) return `#${id}: ${refusal.reason}${refusal.lines.length ? ` (${refusal.lines.map((line) => `L${line}`).join(", ")})` : ""}`;
+}
+
+/** The next step for a role that is there twice: adopt merges it (round 12 §3.4). */
+export const MERGE_SECTIONS_NEXT = `preview the merge with issuemd adopt ${LEDGER} --dry-run`;
+
+/**
+ * The one refusal for a write that needs the appendix while there are
+ * several (W266; round 12 §6 I6): the headings as written — two spellings
+ * are named each at its line — and the command that merges them.
+ */
+export function duplicateAppendixProblem(appendices: readonly { line_start: number; title: string }[]): string | undefined {
+  if (appendices.length <= 1) return undefined;
+  const same = appendices.every(({ title }) => title === appendices[0]!.title);
+  const locations = appendices.map(({ line_start, title }) => same ? `L${line_start}` : `## ${title} at L${line_start}`).join(", ");
+  return `W266 multiple ${same ? `## ${appendices[0]!.title} ` : "appendix "}sections (${locations}); ${MERGE_SECTIONS_NEXT}`;
 }

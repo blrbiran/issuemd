@@ -1,4 +1,4 @@
-import { sectionName, archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger } from "./ledger.js";
+import { sectionName, archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger, duplicateAppendixProblem } from "./ledger.js";
 import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary, sectionHeading } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
@@ -65,7 +65,8 @@ function reservationIds(ledger: Ledger): string[] {
 
 function visibleAppendixProblem(ledger: Ledger): string | undefined {
   const inventory = archiveInventory(ledger);
-  if (inventory.appendices.length > 1) return `multiple visible ## ${sectionName(ledger, "appendix")} sections; review the appendix before retrying`;
+  const duplicate = duplicateAppendixProblem(inventory.appendices);
+  if (duplicate) return duplicate;
   // A closed fence quoting `## 附录` in a body, payload or note frame is text
   // (round 41 E1); only a block that never closes can hide the real heading.
   const masked = hiddenAppendixHeadings(ledger)[0];

@@ -16,17 +16,13 @@ import { inventoryExpungeTo } from "../../expunge-to.js";
 import { lostArchiveMarkers, markerLossRefusal } from "../../marker-guard.js";
 import { adopt, reclassHint, type Decision, type StatusClasses } from "../../adopt.js";
 import type { Planner } from "../types.js";
+import { renderLedgerArgument } from "../../cli-text.js";
 
 type AdoptInput = { report?: string; statusClasses?: StatusClasses };
 
 export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statusClasses }) => {
   const { file } = snap;
-  const { loaded, ledger: sourceLedger } = snap.source;
-  const sourceNotes = inventoryCloseNotes(sourceLedger);
-  // `source.errors` checks the ledger only now (the adopt open checks lazily).
-  if ((sourceNotes.notes.length > 0 || sourceNotes.problems.length > 0 || sourceNotes.reservedIds.length > 0) && snap.source.errors.length > 0) {
-    return err("issuemd adopt: the source ledger has structural errors; fix the structure before migrating close notes\n", 3);
-  }
+  const { loaded, ledger: input } = snap.source;
   if (reportPath != null) {
     const refused = snap.peek(reportPath, { reportTarget: true });
     if (refused) return err(`issuemd adopt: refusing --report '${reportPath}': ${refused}\n`, 2);
@@ -34,7 +30,7 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statu
 
   let result;
   try {
-    result = adopt(loaded.doc.text, sourceLedger, statusClasses ? { statusClasses } : {});
+    result = adopt(loaded.doc.text, input, statusClasses ? { statusClasses } : {});
   } catch (error) {
     const code = (error as { code?: string }).code;
     if (code === "usage") return err(`issuemd adopt: ${(error as Error).message}\n`, 2);
@@ -42,6 +38,16 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statu
       return err(`issuemd adopt: ${(error as Error).message}\n`, 3);
     }
     throw error;
+  }
+  // Round 12 §6 B1: every invariant below is proven against the ledger the
+  // conversion read — the input with duplicate sections merged — so a merge
+  // is not mistaken for lost close notes, proofs or markers.
+  const sourceLedger = result.source;
+  const sourceNotes = inventoryCloseNotes(sourceLedger);
+  // `source.errors` checks the ledger only now (the adopt open checks lazily).
+  const sourceErrors = sourceLedger === input ? snap.source.errors : checkParsedLedger(sourceLedger, "").errors;
+  if ((sourceNotes.notes.length > 0 || sourceNotes.problems.length > 0 || sourceNotes.reservedIds.length > 0) && sourceErrors.length > 0) {
+    return err("issuemd adopt: the source ledger has structural errors; fix the structure before migrating close notes\n", 3);
   }
   if (result.lines.some((line) => line.includes("\r"))) return err("issuemd adopt: refusing a candidate containing a bare CR\n", 2);
   const target = joinDocument(result.lines, loaded.doc);
@@ -88,7 +94,9 @@ export const planAdopt: Planner<AdoptInput> = (snap, { report: reportPath, statu
       line,
       message: "this table looks like an issue table but sits outside the ledger's table sections: kept as is, not migrated (W225); its ids are reserved, so new will not reuse them",
     }));
-  const report = renderAdoptReport(file, result.changes, [...result.decisions, ...citedTables], snap.dryRun, sectionName(convertedLedger, "statuses"));
+  // The report is also a file (--report): name the ledger as the caller did, never the placeholder.
+  const changes = result.changes.map((change) => renderLedgerArgument(change, file, false));
+  const report = renderAdoptReport(file, changes, [...result.decisions, ...citedTables], snap.dryRun, sectionName(convertedLedger, "statuses"));
   return {
     change: { candidate: result.lines },
     gate: {

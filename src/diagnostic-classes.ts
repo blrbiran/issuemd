@@ -46,6 +46,9 @@ export function diagnosticClass(code: string): DiagnosticClass {
 /** Does not count for `--strict`. */
 export const isAdvisoryWarning = (code: string): boolean => WARNINGS[code] === "advisory";
 
+/** The warnings `check --strict` fails on (one rule for check and adopt's report, round 12 §3.3). */
+export const strictFailures = <T extends { code: string }>(warnings: readonly T[]): T[] => warnings.filter(({ code }) => !isAdvisoryWarning(code));
+
 /**
  * A write that introduces this warning is refused. A lone hidden `## 附录`
  * (W266 without a visible one) is not: a fenced example of the format reads

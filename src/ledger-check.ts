@@ -13,9 +13,9 @@ import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRe
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { relationDiagnostics } from "./issue-relations.js";
 import { hintWord, LEDGER } from "./cli-text.js";
-import { isAdvisoryWarning, WARNING_CODES } from "./diagnostic-classes.js";
+import { isAdvisoryWarning, WARNING_CODES, strictFailures } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
-import { archivePruneFacts, sectionName } from "./ledger.js";
+import { archivePruneFacts, sectionName, MERGE_SECTIONS_NEXT } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
@@ -527,6 +527,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
     for (const appendix of appendices) warnings.push({
       code: "W266", line: appendix.line_start,
       message: `Duplicate ## ${appendix.title} heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
+      next: MERGE_SECTIONS_NEXT,
     });
   }
   // The same judgement the archive writers refuse on (round 41 E1), so a
@@ -1969,9 +1970,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // W250 records a deliberate `--keep-body` archive, not a defect. Failing
   // `--strict` on it would leave every ledger that used the escape hatch
   // permanently red, so it is reported but does not affect `ok`.
-  const strictFailures = warnings.filter(({ code }) => !isAdvisoryWarning(code));
   return {
-    file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures.length === 0),
+    file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures(warnings).length === 0),
     expunged: [...expunged, ...proofExports],
     ...(notes.length > 0 ? { notes } : {}),
     ...(archive ? { archive } : {}),
