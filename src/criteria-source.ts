@@ -29,7 +29,7 @@ import {
   type CriteriaOccurrence,
 } from "./ledger-edit.js";
 import { parseId, spanCovers } from "./issue-id.js";
-import { sectionName, archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
+import { AppendixRefusal, sectionName, archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 import { LEDGER } from "./cli-text.js";
 
 export { archivedCriteriaPointers } from "./criteria-items-record.js";
@@ -340,7 +340,8 @@ export function planCriteriaMove(
   try {
     lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), id, payloadSha(framePayload).slice(0, 16), "criteria");
   } catch (error) {
-    return { error: `#${id}: ${(error as Error).message}`, code: 3 };
+    // The appendix gate's refusal is already the whole sentence (round 13 §2.3).
+    return { error: error instanceof AppendixRefusal ? error.message : `#${id}: ${(error as Error).message}`, code: 3 };
   }
   return {
     candidate: lines, frame, summary: next, original: row.criteria, sourcePayload, warnings,

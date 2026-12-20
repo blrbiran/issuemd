@@ -31,6 +31,7 @@ import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
 import {
   archivedPointers, archiveInventory, bodyBlocks, inPlacePointerLabels, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
   sectionName, strayEvidenceMarkers,
+  requireWritableAppendix,
 } from "./ledger.js";
 import { criteriaBoundaryHints, criteriaItemsFromOccurrences, criteriaOccurrences } from "./ledger-edit.js";
 import { LEDGER } from "./cli-text.js";
@@ -200,7 +201,10 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     if (remove.has(line)) return;
     out.push(replace.get(line) ?? text);
   });
-  if (recordLines.length > 0) out = insertAtAppendixTop(out, parseLedger(out.join("\n")), recordLines);
+  if (recordLines.length > 0) {
+    const parsed = parseLedger(out.join("\n"));
+    out = insertAtAppendixTop(out, parsed, recordLines, requireWritableAppendix(parsed));
+  }
   const byLine = (a: { line: number }, b: { line: number }) => a.line - b.line;
   return {
     lines: out,

@@ -165,10 +165,12 @@ test("N1: a lone appendix that a comment hides: the refusal names it as written 
     const body = join(tempDir("issuemd-hidden-duplicates-body-"), "b.md");
     writeFileSync(body, "some prose here\n");
     expect((await run(["body", file, "1", "--append", "--body-file", body])).code).toBe(0);
+    // #2 is last, so the comment belongs to its body and closing #1 leaves it in place.
+    expect((await run(["new", file, "--title", "Two", "--criteria", "Ok"])).code).toBe(0);
   });
   const lines = readFileSync(path, "utf8").split("\n");
   const heading = lines.indexOf("## Appendix") + 1;
-  const closed = await run(["close", path, "1", "--dry-run"]);
+  const closed = await run(["close", path, "1", "--keep-body", "--dry-run"]);
   expect(closed.code).toBe(3);
   expect(closed.stderr).toBe(`issuemd close: ## Appendix at L${heading} is hidden from rendering: close the HTML comment at L${heading - 1} with a line starting with --> before L${heading} (or remove that heading), then retry\n`);
 });

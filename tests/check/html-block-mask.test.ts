@@ -127,7 +127,8 @@ test("prune refuses ambiguous ownership, duplicate appendices, and legacy archiv
   const duplicateAppendix = await oneArchiveLedger("prune-dup-appendix");
   writeFileSync(duplicateAppendix, `${readFileSync(duplicateAppendix, "utf8")}\n## 附录\n`);
   result = await run(["prune", duplicateAppendix, "2", "--dry-run"]);
-  expect(result.code).toBe(2);
+  // A ledger state, not a usage error: exit 3 like every appendix refusal (round 13 §2.3).
+  expect(result.code).toBe(3);
   expect(result.stderr).toContain("multiple ## 附录");
 
   const legacy = await oneArchiveLedger("prune-legacy");

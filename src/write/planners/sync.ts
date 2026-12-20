@@ -14,7 +14,7 @@ import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
-import { parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName } from "../../ledger.js";
+import { AppendixRefusal, parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
   applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
@@ -592,7 +592,13 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
   if (recovery.available) {
     return err(`issuemd sync --archive-lost: a matching companion may still be available; ${recovery.hint} (see 'issuemd check' W278). Nothing written\n`, 2);
   }
-  const plan = planArchiveLost(ledger, loaded.lines, name, snap.dates().today);
+  let plan: ReturnType<typeof planArchiveLost>;
+  try {
+    plan = planArchiveLost(ledger, loaded.lines, name, snap.dates().today);
+  } catch (error) {
+    if (error instanceof AppendixRefusal) return err(`issuemd sync --archive-lost: ${error.message}\n`, 3);
+    throw error;
+  }
   // Final review C1: recording a loss must never change how an open issue's criteria read.
   const moved = criteriaProjectionChanges(ledger, plan.lines);
   if (moved.length > 0) {

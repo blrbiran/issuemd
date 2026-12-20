@@ -9,7 +9,7 @@ import { closedCriteriaItems, closedCriteriaSource } from "./criteria-source.js"
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
-import { sectionName, APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory, hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger, duplicateAppendixProblem } from "./ledger.js";
+import { sectionName, APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory, hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger, writableAppendix } from "./ledger.js";
 import {
   bodyInsertAt, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, extractCriteria, fencedLines,
@@ -295,8 +295,9 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // is a closing reason. One rule for the skeleton, the restore and promotion.
   const fixed = closedCellIsCriteria(ledger.statuses, found.row.status);
   const cell = fixed ? "criteria" : "reason";
-  const ambiguity = duplicateAppendixProblem(appendices);
-  if (ambiguity) return refuse(`issuemd reopen: ${ambiguity}\n`, 2);
+  // Which archive is #N's needs one readable 附录 (round 13 §2.3).
+  const gate = writableAppendix(ledger);
+  if ("problem" in gate) return refuse(`issuemd reopen: ${gate.problem}\n`, 3);
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
   if (archivedCandidates.length > 1) {
     const locations = archivedCandidates.map(({ section }) => `L${section.line_start}`).join(", ");

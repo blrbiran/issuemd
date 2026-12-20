@@ -1771,8 +1771,19 @@ const APPENDIX_HEADING_LINE = new RegExp(String.raw`^ {0,3}##[ \t]+(?:${bothSpel
  *   It counts while rendering hides it in a comment or raw HTML block: frames
  *   written there would carry markers every marker scan ignores.
  */
+const hiddenAppendixCache = new WeakMap<string[], number[]>();
 export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, lines: string[] = ledger.lines): number[] {
-  const inventory = lines === ledger.lines ? archiveInventory(ledger) : archiveInventory(parseLedger(lines.join("\n")));
+  // Every appendix writer asks through writableAppendix, a batch prune once per id.
+  if (lines !== ledger.lines) return computeHiddenAppendixHeadings(parseLedger(lines.join("\n")), lines);
+  const cached = hiddenAppendixCache.get(lines);
+  if (cached) return cached;
+  const hidden = computeHiddenAppendixHeadings(ledger, lines);
+  hiddenAppendixCache.set(lines, hidden);
+  return hidden;
+}
+
+function computeHiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, lines: string[]): number[] {
+  const inventory = archiveInventory(ledger);
   const { masks } = inventory;
   const lone = inventory.appendices.length === 0;
   let unclosedFence: number | null | undefined;
@@ -1793,7 +1804,7 @@ export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, l
 export function hiddenAppendixReason(ledger: ReturnType<typeof parseLedger>, line: number, located = true): string {
   const inventory = archiveInventory(ledger);
   const at = located ? ` at L${line}` : "";
-  const appendix = `## ${sectionName(ledger, "appendix")}`;
+  const appendix = ledger.lines[line - 1]!.trim();
   if (!inventory.masks.fenced[line - 1]) {
     // The structural appendix, hidden by a comment or raw HTML (W262/W292 name the block).
     return `${appendix}${at} is hidden from rendering by an open comment or raw HTML block above it`;
@@ -2007,7 +2018,7 @@ export function archiveEnvelopeDiagnostics(ledger: ReturnType<typeof parseLedger
 }
 
 
-type ArchivePruneRefusal = { code: 1 | 2; reason: string; lines: number[] };
+type ArchivePruneRefusal = { code: 1 | 2 | 3; reason: string; lines: number[] };
 export type ArchivePruneTarget = {
   section: Section;
   /** The archive heading and envelope, reported back to the caller. */
@@ -2150,10 +2161,9 @@ export function prunableArchive(
 
   const inventory = facts?.inventory ?? archiveInventory(ledger);
   const appendices = inventory.appendices;
-  if (appendices.length > 1) {
-    // The reason names every heading's line already.
-    return { refusal: { code: 2, reason: duplicateAppendixProblem(appendices)!, lines: [] } };
-  }
+  // The reason names every heading's line already.
+  const gate = writableAppendix(ledger);
+  if ("problem" in gate) return { refusal: { code: 3, reason: gate.problem, lines: [] } };
   if (appendices.length === 0) return { refusal: { code: 1, reason: `no kept-body archive for #${id}`, lines: [] } };
 
   const candidates = facts ? facts.archived.get(id) ?? [] : inventory.archives.filter((archive) => archive.appendix.line_start === appendices[0]!.line_start && archive.id === id);
@@ -2584,14 +2594,47 @@ export function hiddenArchiveNote(inventory: ArchiveInventory, id: string, ledge
 /** The next step for a role that is there twice: adopt merges it (round 12 §3.4). */
 export const MERGE_SECTIONS_NEXT = `preview the merge with issuemd adopt ${LEDGER} --dry-run`;
 
+/** A write that needs 附录 while `writableAppendix` refuses it; its message is the whole refusal. */
+export class AppendixRefusal extends Error {}
+
 /**
- * The one refusal for a write that needs the appendix while there are
- * several (W266; round 12 §6 I6): the headings as written — two spellings
- * are named each at its line — and the command that merges them.
+ * Where an archive write goes in 附录, or why it cannot (round 13 §2.3):
+ * the one gate every writer and every reader of the appendix's archives
+ * takes its target from, so none can skip it. `planned` is the in-memory
+ * ledger the write extends (moving a body out can remove the block that hid
+ * the heading); line numbers come from `source`, the ledger as the user has
+ * it, whenever it shows the same problem. `appendix` is undefined when there
+ * is none (the writer creates one as before).
+ *
+ * Several structural appendices (W266): the headings as written and the
+ * duplicate-section step (unhide, then merge). One hidden appendix: how to
+ * unhide it, by its heading as written.
  */
-export function duplicateAppendixProblem(appendices: readonly { line_start: number; title: string }[]): string | undefined {
-  if (appendices.length <= 1) return undefined;
-  const same = appendices.every(({ title }) => title === appendices[0]!.title);
-  const locations = appendices.map(({ line_start, title }) => same ? `L${line_start}` : `## ${title} at L${line_start}`).join(", ");
-  return `W266 multiple ${same ? `## ${appendices[0]!.title} ` : "appendix "}sections (${locations}); ${MERGE_SECTIONS_NEXT}`;
+export function writableAppendix(source: ReturnType<typeof parseLedger>, planned: ReturnType<typeof parseLedger> = source): { appendix: Section | undefined } | { problem: string } {
+  const inventory = archiveInventory(planned);
+  if (inventory.appendices.length > 1) {
+    const sourceInventory = planned === source ? inventory : archiveInventory(source);
+    const [ledger, { appendices, masks }] = sourceInventory.appendices.length > 1 ? [source, sourceInventory] : [planned, inventory];
+    const same = appendices.every(({ title }) => title === appendices[0]!.title);
+    const locations = appendices.map(({ line_start, title }) => same ? `L${line_start}` : `## ${title} at L${line_start}`).join(", ");
+    const next = duplicateSectionsNext(masks, renderHiddenStructure(ledger.lines, ledger.sections, masks), appendices);
+    return { problem: `W266 multiple ${same ? `## ${appendices[0]!.title} ` : "appendix "}sections (${locations}); ${next}, then retry` };
+  }
+  const hidden = hiddenAppendixHeadings(planned);
+  if (hidden.length > 0) {
+    const fromSource = planned === source ? undefined : hiddenAppendixHeadings(source)[0];
+    const [ledger, line] = fromSource != null ? [source, fromSource] : [planned, hidden[0]!];
+    const { masks } = archiveInventory(ledger);
+    const block = masks.fenced[line - 1] ? undefined : renderHiddenStructure(ledger.lines, ledger.sections, masks).by.get(line);
+    if (block) return { problem: `${ledger.lines[line - 1]!.trim()} at L${line} is hidden from rendering: ${unhideStep(masks, block, `L${line}`)} (or remove that heading), then retry` };
+    return { problem: `${hiddenAppendixReason(ledger, line)}; move it out or remove it, then retry` };
+  }
+  return { appendix: inventory.appendices[0] };
+}
+
+/** `writableAppendix`'s target, or an `AppendixRefusal` for a writer that has no refusal of its own to return. */
+export function requireWritableAppendix(source: ReturnType<typeof parseLedger>, planned: ReturnType<typeof parseLedger> = source): Section | undefined {
+  const gate = writableAppendix(source, planned);
+  if ("problem" in gate) throw new AppendixRefusal(gate.problem);
+  return gate.appendix;
 }

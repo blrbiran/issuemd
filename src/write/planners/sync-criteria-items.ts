@@ -2,7 +2,7 @@
 import { err, type CliResult } from "../../cli-result.js";
 import { ledgerVocabulary, sectionHeading } from "../../vocabulary.js";
 import { findRow } from "../../ledger-read.js";
-import { parseLedger, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory, archivedPointers } from "../../ledger.js";
+import { parseLedger, APPENDIX_AUTO, archiveFramingSnapshot, archivedPointers, writableAppendix } from "../../ledger.js";
 import { endsInFence, insertBlock } from "../../ledger-edit.js";
 import { clip, shortenNote } from "../../cli-text.js";
 import { archivedCriteriaPointers, closedCriteriaSource, sameCriteriaItems } from "../../criteria-source.js";
@@ -159,14 +159,19 @@ function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acc
   const frames = candidates.flatMap(({ id, cell, items }, index) =>
     [...(index === 0 ? [] : [""]), ...serializeCriteriaItemsRecord(id, today, cell, items, false, ledgerVocabulary(loaded.lines))]);
   const priorRecords = candidates.flatMap(({ record }) => record ? [record] : []);
-  const appendix = archiveInventory(ledger).appendices[0];
+  // The records go into 附录: its one gate (round 13 §2.3), before and after
+  // the stale records come out.
+  const before = writableAppendix(ledger);
+  if ("problem" in before) return err(`issuemd sync --criteria-items: ${before.problem}\n`, 3);
   let lines = loaded.lines;
   for (const record of [...priorRecords].sort((a, b) => b.start - a.start)) {
     lines = removeAppendixBlock(parseLedger(joinDocument(lines, loaded.doc)), record.start, record.end);
   }
   const fresh = parseLedger(lines.join("\n"));
-  const target = archiveInventory(fresh).appendices[0];
-  const at = target ? appendixTopAnchor(fresh, target.line_start) : appendix?.line_start;
+  const after = writableAppendix(ledger, fresh);
+  if ("problem" in after) return err(`issuemd sync --criteria-items: ${after.problem}\n`, 3);
+  const target = after.appendix;
+  const at = target ? appendixTopAnchor(fresh, target.line_start) : before.appendix?.line_start;
   if (at != null) {
     lines = insertBlock(lines, at + 1, frames);
   } else {

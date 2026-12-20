@@ -11,7 +11,7 @@ import { bodyVocabulary, bothSpellings, criteriaLabelName, criteriaVocabulary, P
  */
 
 import type { TableKind } from "./ledger.js";
-import { bodyBlocks, ledgerTableSection, lineInSection, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
+import { requireWritableAppendix, bodyBlocks, ledgerTableSection, lineInSection, structuralView, KEPT_BODY_VERSION_V3, KEPT_BODY_START, keptBodyLinesMarker, KEPT_BODY_END, APPENDIX_AUTO, archiveInventory, archivedPointers, LOST_RECORD, type parseLedger } from "./ledger.js";
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 export { statusBlockLines } from "./statuses.js";
 import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
@@ -224,17 +224,15 @@ function rewritePointers(lines: string[], ledger: ReturnType<typeof parseLedger>
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) throw new Error(`Invalid issue id for an archive pointer: ${id}`);
   if (sha16 !== undefined && !/^[0-9a-f]{16}$/.test(sha16)) throw new Error(`Invalid archive pointer sha256 prefix: ${sha16}`);
-  const { appendices } = archiveInventory(ledger);
-  const headings = ledger.sections.filter((section) => section.role === "appendix");
-  // A second or hidden 附录 makes "the top of 附录" ambiguous; callers refuse
-  // that first (W266), so reaching here is a programming error.
-  const appendixHeading = sectionHeading(ledgerVocabulary(lines), "appendix");
-  if (appendices.length > 1 || headings.length !== appendices.length) throw new Error(`Archive pointers need exactly one visible ${appendixHeading}`);
-  const appendix = appendices[0];
   const pointers = archivedPointers(ledger);
-  // Nothing to remove: leave every byte, including odd spacing, alone.
+  // Nothing to remove: leave every byte, including odd spacing, alone. No
+  // appendix is needed to remove nothing (round 13 N1); a pointer in any
+  // structural 附录 is found, so a stale one still meets the gate below.
   const own = (pointer: { kind: string; id: string }) => pointer.kind === kind && pointer.id === id;
   if (sha16 === undefined && !pointers.some(own)) return lines;
+  // A second or hidden 附录 makes "the top of 附录" ambiguous: the one gate.
+  const appendix = requireWritableAppendix(ledger);
+  const appendixHeading = sectionHeading(ledgerVocabulary(lines), "appendix");
 
   if (!appendix) {
     if (sha16 === undefined) return lines;

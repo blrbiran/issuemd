@@ -7,6 +7,7 @@ import { terminate } from "../../edit-plan.js";
 import { joinDocument } from "../../io.js";
 import {
   archivedPointers, archiveInventory, archiveFramingSnapshot, archivePayloadSnapshot, locateArchivePayload, parseLedger, type ArchivePruneTarget, type Diagnostic,
+  AppendixRefusal,
 } from "../../ledger.js";
 import { checkParsedLedger } from "../../ledger-check.js";
 import { keptBodyAdvice } from "../../kept-body-advice.js";
@@ -95,6 +96,7 @@ function planToArchive(snap: WriteSnapshot, idText: string, target: ArchivePrune
     assertArchiveFrame(frame);
     moved = setArchivedPointer(candidateLines, parseLedger(candidateLines.join("\n")), idText, payloadSha(payload).slice(0, 16));
   } catch (error) {
+    if (error instanceof AppendixRefusal) return err(`issuemd prune: ${error.message}\n`, 3);
     return err(`issuemd prune: #${idText}'s kept body cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 3);
   }
   // Unlike close, moving a kept body is optional: refuse rather than let

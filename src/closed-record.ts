@@ -25,6 +25,7 @@ import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove } from "./criteria-source.js";
 import { idText } from "./issue-id.js";
 import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
+import type { Section } from "./sections.js";
 import { APPENDIX_AUTO, archiveInventory, archivedPointers, lostRecordLines, parseLedger, sectionName, type LedgerRow } from "./ledger.js";
 import { recordPointerText, withRecordPointer } from "./record-pointer.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
@@ -229,18 +230,21 @@ export function expandRecords(source: readonly string[], members: ReadonlyMap<st
     added.push("", ...pointers.map(({ kind, key, sha16 }) => archivedPointerLine(key, sha16, kind as "body" | "criteria")));
     if (noteBlock.length > 0) added.push(...(pointers.length > 0 ? [""] : []), ...noteBlock);
   }
-  return insertAtAppendixTop(lines, ledger, added);
+  // The expanded form is in memory only: every caller collapses it again
+  // before writing, and members are keyed by id, so which 附录 holds them
+  // does not matter and a duplicate one must not stop a read (round 13 §2.3).
+  return insertAtAppendixTop(lines, ledger, added, archiveInventory(ledger).appendices[0]);
 }
 
 /**
  * Insert `added` (each run led by its own blank line) where 附录's pointer
  * block sits: after its heading, auto marker and intro, before any
  * subsection; a missing 附录 is created at the end. `ledger` is `lines`
- * parsed (row edits that keep the line count may differ).
+ * parsed (row edits that keep the line count may differ); `appendix` is the
+ * target, from `writableAppendix` for a write to the file.
  */
-export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof parseLedger>, added: readonly string[]): string[] {
+export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof parseLedger>, added: readonly string[], appendix: Section | undefined): string[] {
   if (added.length === 0) return lines;
-  const appendix = archiveInventory(ledger).appendices[0];
   if (!appendix) {
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;

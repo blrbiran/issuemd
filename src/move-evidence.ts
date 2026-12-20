@@ -1,4 +1,4 @@
-import { sectionName, archiveInventory, hiddenAppendixHeadings, hiddenAppendixReason, parseLedger, duplicateAppendixProblem } from "./ledger.js";
+import { sectionName, archiveInventory, parseLedger, writableAppendix } from "./ledger.js";
 import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary, sectionHeading } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
@@ -64,14 +64,11 @@ function reservationIds(ledger: Ledger): string[] {
 }
 
 function visibleAppendixProblem(ledger: Ledger): string | undefined {
-  const inventory = archiveInventory(ledger);
-  const duplicate = duplicateAppendixProblem(inventory.appendices);
-  if (duplicate) return duplicate;
   // A closed fence quoting `## 附录` in a body, payload or note frame is text
   // (round 41 E1); only a block that never closes can hide the real heading.
-  const masked = hiddenAppendixHeadings(ledger)[0];
-  if (masked != null) return `${hiddenAppendixReason(ledger, masked)}; move it out or remove it, then retry`;
-  if (inventory.appendices.length === 0 && endsInFence(ledger.lines)) return `the ledger ends inside a code fence; cannot safely create ## ${sectionName(ledger, "appendix")}`;
+  const gate = writableAppendix(ledger);
+  if ("problem" in gate) return gate.problem;
+  if (gate.appendix === undefined && endsInFence(ledger.lines)) return `the ledger ends inside a code fence; cannot safely create ## ${sectionName(ledger, "appendix")}`;
   return undefined;
 }
 
@@ -141,8 +138,9 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const opening = "~".repeat(Math.max(3, ...copied.flatMap((line) => [...line.matchAll(/~+/g)].map((match) => match[0].length + 1))));
   const evidence = [`<a id="${anchor}"></a>`, "", heading, "", opening, ...copied, opening];
   const refreshed = parseLedger(patchedBody.join("\n"));
-  const inventory = archiveInventory(refreshed);
-  const appendix = inventory.appendices[0];
+  const gate = writableAppendix(ledger, refreshed);
+  if ("problem" in gate) return fail(gate.problem);
+  const appendix = gate.appendix;
   if (!appendix) {
     const withAppendix = insertBlock(patchedBody, patchedBody.length + 1, [sectionHeading(vocabulary, "appendix"), "", ...evidence]);
     return { move: { lines: withAppendix, id, label: requestedLabel, anchor, copied, heading } };

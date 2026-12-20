@@ -31,11 +31,11 @@ import { replayCommand, shellWord } from "../../cli-preview.js";
 import { err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
-import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic } from "../../ledger.js";
+import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix } from "../../ledger.js";
 import { LEDGER, shortenNote } from "../../cli-text.js";
 import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
 import {
-  planOpenClose, resolveCloseStatus, criteriaPipeNote, duplicateAppendixRefusal, hiddenAppendixGuard, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
+  planOpenClose, resolveCloseStatus, criteriaPipeNote, appendixRefusal, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
@@ -328,13 +328,12 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
   const vocabulary = ledgerVocabulary(loaded.lines);
   const frame = serializeCloseNote(idText, date, sequence, note.lines, supersedes, vocabulary);
   const before = parseLedger(joinDocument(loaded.lines, loaded.doc));
-  const index = discoverArchives(before);
   // An earlier note, a kept body or an issue body may quote a literal
   // `## 附录` inside its own closed fence; that is payload, not a second
   // heading (review finding 4, round 41 E1).
-  const appendixProblem = hiddenAppendixGuard(before) ?? duplicateAppendixRefusal("close", index.appendices, 3);
-  if (appendixProblem) return appendixProblem;
-  const appendix = index.appendices[0];
+  const gate = writableAppendix(before);
+  if ("problem" in gate) return appendixRefusal("close", gate.problem);
+  const appendix = gate.appendix;
   if (appendix && endsInFence(loaded.lines.slice(0, appendix.line_end), true)) return err(`issuemd close: ${sectionName(before, "appendix")} ends inside an unclosed fence\n`, 3);
   let lines = loaded.lines;
   if (appendix) {

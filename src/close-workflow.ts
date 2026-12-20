@@ -12,7 +12,7 @@ import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaIte
 import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
-import { sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenAppendixHeadings, hiddenAppendixReason, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic, duplicateAppendixProblem } from "./ledger.js";
+import { sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix, AppendixRefusal } from "./ledger.js";
 import { closedCellIsCriteria, malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
@@ -122,13 +122,10 @@ export function insertNoteFrames(lines: string[], ledger: ReturnType<typeof pars
 
 export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines: string[], finalNewline: boolean, id: string, frames: string[]): string[] | CliResult {
   const view = structuralView(lines, finalNewline);
-  const index = discoverArchives(view);
-  const problem = hiddenAppendixGuard(ledger, view) ??
-    duplicateAppendixRefusal("close", index.appendices.length > 1 ? discoverArchives(ledger).appendices : [], 3) ??
-    duplicateAppendixRefusal("close", index.appendices, 3);
-  if (problem) return problem;
+  const gate = writableAppendix(ledger, view);
+  if ("problem" in gate) return appendixRefusal("close", gate.problem);
   const vocabulary = ledgerVocabulary(ledger.lines);
-  const appendix = index.appendices[0];
+  const appendix = gate.appendix;
   if (appendix) {
     if (endsInFence(lines.slice(0, appendix.line_end), true)) return err(`issuemd close: ${appendix.title} ends inside an unclosed fence\n`, 3);
     return insertNoteFrames(lines, view, appendix.line_start, id, frames);
@@ -137,29 +134,8 @@ export function insertCloseFrames(ledger: ReturnType<typeof parseLedger>, lines:
   return [...lines, "", sectionHeading(vocabulary, "appendix"), "", ...frames, "", APPENDIX_AUTO];
 }
 
-export function duplicateAppendixRefusal(verb: string, appendices: readonly { line_start: number; title: string }[], code = 2): CliResult | undefined {
-  const problem = duplicateAppendixProblem(appendices);
-  return problem === undefined ? undefined : err(`issuemd ${verb}: ${problem}\n`, code);
-}
-
-/**
- * Refuse an archive/note write when a `## 附录`-shaped line is hidden by a
- * block that does not close inside its own unit (round 41 E1). The judgement
- * is made on `planned`, the in-memory ledger the write will extend (moving a
- * body out can remove the block that hid the heading); the line number is
- * taken from `source`, the ledger as the user has it, when it shows one too.
- */
-export function hiddenAppendixGuard(source: ReturnType<typeof parseLedger>, planned: ReturnType<typeof parseLedger> = source): CliResult | undefined {
-  const hidden = hiddenAppendixHeadings(planned);
-  if (hidden.length === 0) return;
-  const fromSource = hiddenAppendixHeadings(source)[0];
-  const [ledger, line] = fromSource != null ? [source, fromSource] : [planned, hidden[0]!];
-  const structural = !discoverArchives(ledger).masks.fenced[line - 1];
-  if (structural || discoverArchives(ledger).appendices.length === 0) {
-    return err(`issuemd close: ${hiddenAppendixReason(ledger, line)}; ${structural ? "close that block before it" : "move it out or remove it"}, then retry\n`, 3);
-  }
-  return err(`issuemd close: ## ${sectionName(ledger, "appendix")} at L${line} is hidden inside a fence/comment/HTML block outside any issue body; move it out or remove it, then retry\n`, 3);
-}
+/** The refusal for an archive write `writableAppendix` turned down: its sentence as is, exit 3 (round 13 §2.3). */
+export const appendixRefusal = (verb: string, problem: string): CliResult => err(`issuemd ${verb}: ${problem}\n`, 3);
 
 export function criteriaPipeNote(criteria: string, raw: string): string {
   const pipe = criteria.includes("|")
@@ -289,9 +265,13 @@ export function planOpenClose(input: {
   const bodySection = h2Sections.find((section) => section.role === "body");
   const keptBodyRefusal = () => {
     const archiveIndex = discoverArchives(ledger);
-    const appendices = archiveIndex.appendices;
-    const ambiguity = duplicateAppendixRefusal("close", appendices);
-    if (ambiguity) return ambiguity;
+    // Several appendices come first: no body removal can merge them, and
+    // "#N already has an archive" may only be the other one's. A hiding
+    // block can go with the body, so hiding waits for the planned view.
+    if (archiveIndex.appendices.length > 1) {
+      const gate = writableAppendix(ledger);
+      if ("problem" in gate) return appendixRefusal("close", gate.problem);
+    }
     const existing = archiveIndex.archives.find(({ id }) => id === idText)?.section;
     if (existing) {
       return err(
@@ -501,12 +481,9 @@ export function planOpenClose(input: {
     // Locate 附录 *after* the body removal: it may sit before 正文, in which
     // case inserting first would shift the block we then delete.
     const afterRemoval = structuralView(lines, loaded.doc.finalNewline);
-    const archiveIndex = discoverArchives(afterRemoval);
-    const hiddenAppendix = hiddenAppendixGuard(ledger, afterRemoval);
-    if (hiddenAppendix) return hiddenAppendix;
-    const duplicate = duplicateAppendixRefusal("close", archiveIndex.appendices, 3);
-    if (duplicate) return duplicate;
-    const target = archiveIndex.appendices[0];
+    const gate = writableAppendix(ledger, afterRemoval);
+    if ("problem" in gate) return appendixRefusal("close", gate.problem);
+    const target = gate.appendix;
     // Place the archive before the appendix's existing trailing blank lines so
     // `reopen` can later restore those bytes instead of `terminate` discarding
     // them when the archive is removed.
@@ -649,15 +626,15 @@ export function planOpenClose(input: {
     if (backup) {
       // The pointer goes into 附录: the same guards as any frame written there
       // (before round 10 a one-item criteria record always ran them first).
-      const view = structuralView(lines, loaded.doc.finalNewline);
-      const guarded = hiddenAppendixGuard(ledger, view) ?? duplicateAppendixRefusal("close", discoverArchives(view).appendices, 3);
-      if (guarded) return guarded;
+      const gate = writableAppendix(ledger, structuralView(lines, loaded.doc.finalNewline));
+      if ("problem" in gate) return appendixRefusal("close", gate.problem);
       frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
       lines = setArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, payloadSha(backup.payload).slice(0, 16));
     } else {
       lines = removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText);
     }
   } catch (error) {
+    if (error instanceof AppendixRefusal) return appendixRefusal("close", error.message);
     return err(`issuemd close: cannot update the archive pointer in ${appendixName}: ${(error as Error).message}\n`, 3);
   }
 
