@@ -416,8 +416,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   }
   // An ambiguous 附录 is not written (round 14 §2.2): its lines are skipped
   // with the gate's sentence, and the bodies are still repaired.
-  const gate = writableAppendix(ledger);
-  const appendixRefused = "problem" in gate ? gate.problem : undefined;
+  const appendixRefused = "problem" in writableAppendix(ledger);
   for (const { section: archive } of archiveIndex.archives) {
     headings.add(archive.line_start);
     const range = archivePayloadRange(ledger, archive, fenced);
@@ -451,7 +450,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else if (rawHtml[warning.line - 1]) reason = "raw HTML block";
     else if (fenced[warning.line - 1]) reason = "fenced code";
     else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1, continuesComment(warning.line - 1))) reason = "HTML comment text";
-    else if (appendixRefused && appendixLines.has(warning.line)) reason = appendixRefused;
+    else if (appendixRefused && appendixLines.has(warning.line)) reason = "ambiguous appendix (see W266/W262 in 'issuemd check')";
     else if (!editableBodyLines.has(warning.line) && !appendixLines.has(warning.line)) {
       reason = allBodyLines.has(warning.line) ? "body is not open" : "outside open bodies and appendix prose";
     } else {

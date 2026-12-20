@@ -102,3 +102,15 @@
 - **次要 11**（平台差异）：黄金分平台审计；win32 模拟跑全量。
 - **审阅外，实现时查到**：`compact --closed-records` 在附录标题被 `<pre>`/注释遮住时，不会经过守卫，而是以「the record round trip cannot be proved」逐条跳过（计划不变）。它把附录指针换成记录，是找落点的写入，改为在第一个要处理的号之前问门（§2.2）。
 - **黄金审计时查到**：round20 的三个黄金用例（`duplicate-appendix-rename` 等）钉住「重复附录时 rename 同步所有附录里的正文块标题」，这是 dogfood #23 修过的口径。守卫初版把它拒成 W266；改为守卫认出「原地改同一号正文块标题」不算写附录（§2.2 第 3 步），这三例恢复原样。最终黄金差异 10 例 × 2 平台，全部属预期：`body --move-evidence` 的附录拒绝 exit 2→3（3 例，#435）；写入方的 W273 拒绝改用统一句子（7 例：`close --note` 4、`sync --fix-hashes` 2、expunge 1，新句子点名具体问题与 `see 'issuemd check'`）。cases/inputs 逐字节不变。
+
+## 6. 代码审阅后的修订（1 阻断、2 重要、5 次要）
+
+- **阻断 1**（以多余空行结尾的文件，最后一个附录在末尾时所有写入都被拒）：候选台账 `join` 后没补回结尾换行，`parseLedger` 少读一个末尾空行，附录行数对不上。修：按 `source.finalNewline` 补回（与 `structuralView` 同一做法）。回归：四种形态各加「以 `\n\n` 结尾」的变体，`status`/`rename`/`new` 照常。
+- **重要 2**（E120 时 W273 被压掉、W292 却没报）：W292 只在没有 E120 时由 check 发出，W262 在 E120 时解析提前返回也不发。修：`namedHiddenHeadings` 在 E120 时为空，check 与写入方都照旧报 W273。回归已加。
+- **重要 3**（「写入方不问门也溜不过去」对在未闭合围栏里新建第一个附录不成立）：不改机制（会新建附录的写入方都先问门），把注释改准确。
+- **次要 4**（`retitled` 只比 id）：限定为 source 里真实正文块的标题行。
+- **次要 5**（`namedHiddenHeadings` 按 `lines` 缓存却读 `warnings`）：接受。审阅核实现有调用方都带解析期警告；`structuralView` 与 `parse()` 都新建 lines 数组，不会串缓存。
+- **次要 6**（`--fix-hashes` 每个跳过行都打一遍门的长句）：每行改短理由 `ambiguous appendix (see W266/W262 in 'issuemd check')`。
+- **次要 7**（`compact --closed-records` 任一号要处理即问门）：接受。现有跳过理由都与附录有关，规格 §2.2 已写明。
+- **次要 8**（expunge 只点名第一个 W273 行）：接受，统一句子换来具体原因。
+- **测试缺口**：补了三种遮住形态下 `section --to-archive`（不问门、只靠提交守卫）的拒绝用例。改正文块 id 的写入经 CLI 不可达，没有加反向用例。

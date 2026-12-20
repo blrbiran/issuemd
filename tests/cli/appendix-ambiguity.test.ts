@@ -148,7 +148,7 @@ test("N3: sync --fix-hashes repairs the bodies and skips an ambiguous appendix's
   expect(result.code, result.stderr).toBe(0);
   expect(result.stdout).toContain("`0f1e2d3c4b5a6978`");
   expect(result.stdout).not.toContain("`1a2b3c4d5e6f7a8b`");
-  expect(result.stdout + result.stderr).toMatch(/W266 multiple ## Appendix sections/u);
+  expect(result.stdout + result.stderr).toContain("ambiguous appendix (see W266/W262");
 });
 
 const SECTION_KEY = "s-0123456789ab";
@@ -189,3 +189,31 @@ test.skipIf(!archiveWrites)("N4: a retirement slot under a duplicate 附录 is s
   expect(found).not.toContain("W278");
   expect(found).not.toContain("W279");
 });
+
+for (const kind of Object.keys(AMBIGUOUS)) {
+  test(`N3: a ${kind} appendix at the end of a file with extra trailing blank lines holds up no unrelated write`, async () => {
+    const path = await ambiguous(kind);
+    writeFileSync(path, `${readFileSync(path, "utf8")}\n\n`);
+    for (const args of [["status", path, "1", "Watching", "--dry-run"], ["rename", path, "1", "Gamma", "--dry-run"], ["new", path, "--title", "Delta", "--criteria", "x", "--dry-run"]]) {
+      const result = await run(args);
+      expect(result.code, `${args.join(" ")}: ${result.stderr}`).toBe(0);
+    }
+  });
+}
+
+test("B: under E120 a hidden close note frame is still W273 (W292 does not run there)", async () => {
+  const path = await base();
+  const heading = "### Close review #2 (2026-12-20)";
+  writeFileSync(path, readFileSync(path, "utf8").replace(`\n${heading}\n`, `\n<div>\n${heading}\n`).replace("\n## Index\n", "\n## Indexx\n"));
+  const found = await codes(path);
+  expect(found).toContain("E120");
+  expect(found.includes("W292") || found.includes("W273")).toBe(true);
+});
+
+for (const [kind, { edit, says }] of Object.entries(AMBIGUOUS)) {
+  test.skipIf(!archiveWrites)(`C: section --to-archive of an appendix H3 asks no gate, and the commit guard refuses a ${kind} appendix`, async () => {
+    const path = await base();
+    writeFileSync(path, edit(`${readFileSync(path, "utf8").trimEnd()}\n\n### Notes\n\nsome appendix notes\n`));
+    await refused(path, ["section", path, "### Notes", "--to-archive", "--dry-run"], says);
+  });
+}

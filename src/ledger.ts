@@ -1282,6 +1282,13 @@ const namedHiddenCache = new WeakMap<readonly string[], Set<number>>();
 export function namedHiddenHeadings(ledger: ReturnType<typeof parseLedger>): Set<number> {
   const cached = namedHiddenCache.get(ledger.lines);
   if (cached) return cached;
+  // Under E120 neither W262 (parse stops early) nor W292 (check skips the
+  // appendix) is reported, so nothing is theirs.
+  if (ledger.errors.some(({ code }) => code === "E120")) {
+    const none = new Set<number>();
+    namedHiddenCache.set(ledger.lines, none);
+    return none;
+  }
   const { masks } = archiveInventory(ledger);
   const hidden = renderHiddenStructure(ledger.lines, ledger.sections, masks);
   const warned = new Set(ledger.warnings.filter(({ code }) => code === "W262").map(({ line }) => line));
@@ -2665,7 +2672,9 @@ export function requireWritableAppendix(source: ReturnType<typeof parseLedger>, 
  * Round 14 §2.2: while the appendix is ambiguous (two structural appendices,
  * or the one rendering hides), no write changes its bytes; the one sentence
  * of `writableAppendix` says how to resolve it. Checked once, at commit, for
- * every gated write, so a writer that never asks the gate cannot slip past it.
+ * every gated write, so a writer that never asks the gate cannot change a
+ * structural appendix behind it. (Creating a first appendix inside an
+ * unclosed fence is not seen here: writers that create one ask the gate.)
  * A clear appendix costs two cached lookups. A write that resolves the
  * ambiguity itself (it removes the block that hid the heading) passes, as in
  * round 13; so does one that leaves every appendix line, its headings and
@@ -2674,7 +2683,9 @@ export function requireWritableAppendix(source: ReturnType<typeof parseLedger>, 
  */
 export function appendixWriteRefusal(source: ReturnType<typeof parseLedger>, candidate: readonly string[]): string | undefined {
   if (archiveInventory(source).appendices.length <= 1 && hiddenAppendixHeadings(source).length === 0) return undefined;
-  const planned = parseLedger(candidate.join("\n"));
+  // The candidate keeps the source's final newline (the writer terminates it
+  // so), else a trailing blank line of the last appendix would read as a change.
+  const planned = parseLedger(candidate.join("\n") + (source.finalNewline ? "\n" : ""));
   const gate = writableAppendix(source, planned);
   if (!("problem" in gate)) return undefined;
   const said = (ledger: ReturnType<typeof parseLedger>) => archiveInventory(ledger).appendices
@@ -2684,8 +2695,9 @@ export function appendixWriteRefusal(source: ReturnType<typeof parseLedger>, can
   // Retitling an archive in place (rename keeps every copy in step, dogfood
   // #23) is not a write to the appendix: each changed line is the heading of
   // the same id's archive on both sides, and nothing else moves.
+  const archiveHeadings = new Set(archiveInventory(source).archives.map(({ section }) => source.lines[section.line_start - 1]));
   const retitled = (was: string, now: string) => {
-    const id = ARCHIVE_HEADING.exec(was)?.[1];
+    const id = archiveHeadings.has(was) ? ARCHIVE_HEADING.exec(was)?.[1] : undefined;
     return id !== undefined && ARCHIVE_HEADING.exec(now)?.[1] === id;
   };
   return before.length === after.length && before.every((line, at) => line === after[at] || retitled(line, after[at]!)) ? undefined : gate.problem;
