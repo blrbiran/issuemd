@@ -213,6 +213,15 @@ notes** before you upgrade scripts or agents.
 - `show` reads a closed record's body while a `<pre>` or comment hides the
   appendix heading (it said "no body kept"); a record that cannot be read
   says so instead of "(closed, no body kept)".
+- Damaged close-note history is protected on the bytes a write produces:
+  `compact --closed-records` no longer moves another issue's close-note or
+  body pointers out of it (it did, exit 0). Moves above the damage, closes
+  whose notes go into records, and writes that tidy blank lines at the end
+  of the file are no longer refused. A refusal names the damage in one
+  sentence (`W273 at Lx (#N): …`) instead of a bare conservation failure.
+- A whole close note a raw HTML block or comment hides is named W292/W262 in
+  write receipts and `sync --fix-hashes` skip reasons, as `check` names it
+  (it said W273).
 
 ### Smaller companions
 
