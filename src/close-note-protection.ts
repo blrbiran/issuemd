@@ -1,7 +1,7 @@
 import { payloadSha } from "./archive-file.js";
 import { anySpelling, escapeRegExp, spellingsOf, VOCABULARIES } from "./vocabulary.js";
 import { closeNotePointerLabel, inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
-import { archiveInventory, type parseLedger } from "./ledger.js";
+import { contentHidden, archiveInventory, type parseLedger } from "./ledger.js";
 
 const CLOSE_NOTE_WORDS = [...spellingsOf((v) => v.closeNote)];
 const heading = anySpelling((v) => new RegExp(String.raw`^ {0,3}### ${escapeRegExp(v.closeNote)} #[1-9]\d*[a-z]?${escapeRegExp(v.open)}\d{4}-\d{2}-\d{2}${escapeRegExp(v.close)}$`));
@@ -82,7 +82,7 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
   // masks where they were, so it is allowed; the caller already proved the
   // inserted frames and the problem list. Anything at or after the boundary
   // must be byte-identical, shifted by `delta`.
-  const masked = (line: number) => left.masks.fenced[line - 1] || left.masks.comments[line - 1] || left.masks.rawHtml[line - 1];
+  const masked = (line: number) => contentHidden(left.masks, line - 1);
   const containers = [
     ...old.notes.map((note) => [note.start, note.end] as const),
     ...left.archives.map(({ section }) => [section.line_start, section.line_end] as const),

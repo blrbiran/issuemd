@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { anySpelling, escapeRegExp, qualified, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
-import { sectionName, archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
+import { contentHidden, sectionName, archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, readFencedPayload } from "./frame-grammar.js";
 import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
@@ -336,7 +336,7 @@ export function inventoryCriteriaItemsRecords(ledger: ReturnType<typeof parseLed
 } {
   const { lines } = ledger;
   const { appendices, masks } = archiveInventory(ledger);
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   const inAppendix = (line: number) => appendices.some(({ line_start, line_end }) =>
     line > line_start && line <= line_end);
   const records: CriteriaItemsRecord[] = [];

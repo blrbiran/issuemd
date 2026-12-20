@@ -6,7 +6,7 @@ import { diagnosticsBeyond } from "../diagnostic-key.js";
 import { bodyBlocksFor } from "../document-index.js";
 import type { EditSource } from "../edit-plan.js";
 import { parseId, spanCovers, type IdSpan } from "../issue-id.js";
-import { archivedPointers, archiveMasks, inPlaceMarkers, lostRecordLines, lostRecordOwner, type Diagnostic } from "../ledger.js";
+import { contentHidden, archivedPointers, archiveMasks, inPlaceMarkers, lostRecordLines, lostRecordOwner, type Diagnostic } from "../ledger.js";
 import { bodyLabels, labelName, padBlock, replaceCell } from "../ledger-edit.js";
 import { isCanonicalCriteriaLabel } from "../vocabulary.js";
 import { isCalendarDate } from "../body-manifest.js";
@@ -43,11 +43,11 @@ function localOwner(ledger: Ledger, candidate: NonNullable<ReturnType<typeof own
 // adding a check warning. The one allowed comment is a generated round stamp.
 function visibleInsertion(ledger: Ledger, at: number, lines: readonly string[]): boolean {
   let stamped = false;
-  const { fenced, rawHtml, comments } = archiveMasks(ledger.lines);
+  const masks = archiveMasks(ledger.lines);
   for (const [i, line] of lines.entries()) {
     if (line.trim() === "") continue;
     const index = at + i;
-    if (!ledger.visible.has(index + 1) || fenced[index] || rawHtml[index] || comments[index]) return false;
+    if (!ledger.unfenced.has(index + 1) || contentHidden(masks, index)) return false;
     const stamp = visibleStamp(line);
     stamped ||= stamp !== undefined;
     const prose = stamp ? stripSeqStamp(line) : line;
@@ -289,7 +289,7 @@ export function localAppendEffect(source: EditSource, final: Final, { id, at, li
   const criterion = criteria.length === 1 ? criteria[0]!.line - 1 : undefined;
   const criterionLine = criterion == null ? undefined : before.body.line + criterion;
   const visibleCriteria = criterion != null && criterionLine != null && bodyLines[criterion]?.startsWith("**") &&
-    ledger.visible.has(criterionLine) && final.parsed.visible.has(advance(criterionLine)) &&
+    ledger.unfenced.has(criterionLine) && final.parsed.unfenced.has(advance(criterionLine)) &&
     reviewBoundaryVisibility(loaded.lines, before.body.line - 1, before.body.end, criterionLine - 1) === "visible" &&
     reviewBoundaryVisibility(final.parsed.lines, after.body.line - 1, after.body.end, advance(criterionLine) - 1) === "visible";
   if (paired && visibleCriteria && !detached()) {

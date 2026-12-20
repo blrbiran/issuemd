@@ -10,7 +10,7 @@
  * records, cell suffixes, pointer sentences and close-note frames stay as
  * written (they are read in both spellings). Every edit replaces one line.
  */
-import { archiveMasks, bodyBlocks, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
+import { contentHidden, archiveMasks, bodyBlocks, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
 import { formatRow } from "./ledger-edit.js";
 import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, sectionRoleOf, tableColumns, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 
@@ -77,12 +77,12 @@ function respellBodies(ledger: Ledger, words: Vocabulary, other: Vocabulary, edi
   const ours = new Map(BODY_LABELS.map((key) => [other[key], words[key]] as const));
   const blocks = bodyBlocks(ledger);
   if (blocks.length === 0) return;
-  const { fenced, comments, rawHtml } = archiveMasks(ledger.lines);
+  const masks = archiveMasks(ledger.lines);
   for (const block of blocks) {
     const found: { line: number; label: string; rest: string }[] = [];
     const criteriaSpellings = new Set<string>();
     for (let line = block.line + 1; line <= block.end; line++) {
-      if (fenced[line - 1] || comments[line - 1] || rawHtml[line - 1]) continue;
+      if (contentHidden(masks, line - 1)) continue;
       const match = LABEL_LINE.exec(ledger.lines[line - 1]!);
       if (!match) continue;
       if (isCanonicalCriteriaLabel(match[1])) criteriaSpellings.add(match[1]!);

@@ -291,7 +291,7 @@ function dataRows(rows: string[][], header: string[] | undefined): { cells: stri
 type CommentScan = { hidden: Set<number>; unclosed: Map<number, number>; unclosedOpeners: number[] };
 
 /** Comments may hide example tables within one structural scope. */
-function commentSpans(lines: string[], visible: Set<number>, boundaries: Map<number, boolean>, fenced: boolean[]): CommentScan {
+function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<number, boolean>, fenced: boolean[]): CommentScan {
   const hidden = new Set<number>();
   const unclosed = new Map<number, number>();
   const unclosedOpeners: number[] = [];
@@ -313,7 +313,7 @@ function commentSpans(lines: string[], visible: Set<number>, boundaries: Map<num
       inArchive = archiveStart;
       continue;
     }
-    if (fenced[index] || !visible.has(line) || /^ {0,3}\|/.test(text)) continue;
+    if (fenced[index] || !unfenced.has(line) || /^ {0,3}\|/.test(text)) continue;
     if (inArchive && text.trim() === KEPT_BODY_END) {
       endScope(line);
       inArchive = false;
@@ -381,13 +381,13 @@ function strayRows(
   unreadable: UnreadableRow[],
   cited: UnreadableRow[],
   lines: string[],
-  visible: Set<number>,
+  unfenced: Set<number>,
   boundaries: Map<number, boolean>,
   fenced: boolean[],
   statuses: ReadonlyMap<string, StatusClass>,
   commentHides: ReadonlyMap<number, number[]>,
 ) {
-  const comments = commentSpans(lines, visible, boundaries, fenced);
+  const comments = commentSpans(lines, unfenced, boundaries, fenced);
   const { sectionTitles: names } = ledgerVocabulary(lines);
   const tablesText = `${names.index}/${names.closed}`;
   for (const line of comments.unclosedOpeners) {
@@ -521,7 +521,7 @@ export function splitCells(line: string): string[] {
   return scanPipeCells(line, false).map(({ text }) => text);
 }
 
-function pipeBlocks(lines: string[], visible: Set<number>): PipeBlock[] {
+function pipeBlocks(lines: string[], unfenced: Set<number>): PipeBlock[] {
   const blocks: PipeBlock[] = [];
   let rows: string[][] = [];
   let start = 0;
@@ -534,7 +534,7 @@ function pipeBlocks(lines: string[], visible: Set<number>): PipeBlock[] {
   }
   lines.forEach((text, index) => {
     const line = index + 1;
-    if (visible.has(line) && /^ {0,3}\|/.test(text)) {
+    if (unfenced.has(line) && /^ {0,3}\|/.test(text)) {
       if (rows.length === 0) start = line;
       rows.push(splitCells(text));
     } else {
@@ -633,8 +633,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const finalNewline = src.endsWith("\n");
   const lines = ledgerLines(src);
   if (language) declareLanguage(lines, language);
-  const visible = new Set<number>();
-  const sections = ledgerSections(lines, finalNewline, visible);
+  const unfenced = new Set<number>();
+  const sections = ledgerSections(lines, finalNewline, unfenced);
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -644,21 +644,21 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const vocabulary = ledgerVocabulary(lines);
   const missing = CORE.filter((role) => !h2s.some((section) => section.role === role)).map((role) => vocabulary.sectionTitles[role]);
   const hasStatusSection = h2s.some(({ role }) => role === "statuses");
-  const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, visible) : [];
+  const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, unfenced) : [];
   const masks = missing.length === 0 || hasStatusSection ? archiveMasks(lines) : undefined;
-  const hidden = (line: number) => !!(masks?.fenced[line - 1] || masks?.rawHtml[line - 1] || masks?.comments[line - 1]);
+  const hidden = (line: number) => masks !== undefined && contentHidden(masks, line - 1);
   // Headings are structure unless fenced (heading model D1); `hidden` is for the declaration's content lines.
   const visibleTop = hasStatusSection ? sections.filter(({ level }) => level <= 2) : [];
   const statusSections = visibleTop.flatMap((section, index) => section.role === "statuses"
     ? [{ ...section, line_end: (visibleTop[index + 1]?.line_start ?? lines.length + 1) - 1 }]
     : []);
-  const statuses = readStatusDeclaration(lines, statusSections, blocks, visible, hidden);
+  const statuses = readStatusDeclaration(lines, statusSections, blocks, unfenced, hidden);
   if (missing.length > 0) {
     // The next step (first-run spec §2): `new` starts an empty file, adopt converts anything else.
     errors.push({ code: "E120", line: 1, message: isBlankLedger(lines)
       ? `the file is empty; issuemd new ${LEDGER} --title "…" lays out a new ledger in it`
       : `Canonical ledger sections missing: ${missing.join(", ")}; to convert an existing Markdown ledger, preview issuemd adopt ${LEDGER} --dry-run` });
-    return { lines, finalNewline, visible, sections, rows: { open: [] as LedgerRow[], closed: [] as LedgerRow[] }, statuses, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
+    return { lines, finalNewline, unfenced, sections, rows: { open: [] as LedgerRow[], closed: [] as LedgerRow[] }, statuses, unreadable, cited, blocks: [] as PipeBlock[], errors, warnings };
   }
 
   const roots = sections.filter((section) => section.level === 1);
@@ -670,7 +670,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     const markers: string[] = [];
     for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
       const text = lines[line - 1];
-      if (visible.has(line) && /^<!-- issuemd:guide:(?:begin|end) -->$/.test(text)) markers.push(text);
+      if (unfenced.has(line) && /^<!-- issuemd:guide:(?:begin|end) -->$/.test(text)) markers.push(text);
     }
     if (markers.join("\n") !== "<!-- issuemd:guide:begin -->\n<!-- issuemd:guide:end -->") {
       errors.push({ code: "E112", line: guide.line_start, message: `${guide.title} must contain one ordered guide marker pair` });
@@ -731,8 +731,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     }
   }
   const commentHides = renderHiddenStructure(lines, sections, masks!).comment;
-  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, visible, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides);
-  return { lines, finalNewline, visible, sections, rows, statuses, unreadable, cited, blocks, errors, warnings };
+  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides);
+  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings };
 }
 
 type HighWaterRecord = { line: number; value?: number };
@@ -1223,9 +1223,20 @@ function hasVisibleRetirementOpener(text: string, code: readonly [number, number
   }
   return false;
 }
-/** Content (markers, payload lines) that a fence, comment or raw HTML block hides; never used for headings. */
-const renderHidden = (masks: ArchiveMasks, index: number) =>
-  masks.fenced[index] || masks.rawHtml[index] || masks.comments[index];
+/**
+ * Content (markers, payload lines) that a fence, comment or raw HTML block
+ * hides. Never used for headings: a heading is structure unless fenced
+ * (heading model B), which `ledger.unfenced` holds.
+ */
+export const contentHidden = (masks: ArchiveMasks, index: number): boolean =>
+  !!(masks.fenced[index] || masks.rawHtml[index] || masks.comments[index]);
+/**
+ * The real APPENDIX_AUTO at 1-indexed `line`: the marker's exact text where
+ * rendering shows it. A literal copy that a fence, comment or raw HTML block
+ * hides is someone's text (round 13, #432).
+ */
+export const isAutoMarker = (lines: readonly string[], masks: ArchiveMasks, line: number): boolean =>
+  lines[line - 1] === APPENDIX_AUTO && !contentHidden(masks, line - 1);
 
 type LedgerText = { lines: string[]; finalNewline: boolean };
 type PhysicalSectionLayout = {
@@ -1238,9 +1249,9 @@ type PhysicalSectionLayout = {
 };
 const physicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
 
-function ledgerSections(lines: string[], finalNewline: boolean, visible: Set<number>): Section[] {
+function ledgerSections(lines: string[], finalNewline: boolean, unfenced: Set<number>): Section[] {
   // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
-  const { headings } = scanHeadings(lines, (line) => visible.add(line));
+  const { headings } = scanHeadings(lines, (line) => unfenced.add(line));
   if (lines.some(retirementShape)) return physicalSectionLayout({ lines, finalNewline }).sections;
   return withRoles(buildSections(headings, lines.length));
 }
@@ -1410,7 +1421,7 @@ export function parseArchivedMarker(text: string): { kind: ArchivedKind; id: str
 export function archiveMarkerScope(ledger: ReturnType<typeof parseLedger>) {
   const inventory = archiveInventory(ledger);
   const { masks, payloads } = inventory;
-  const hidden = (line: number) => renderHidden(masks, line - 1);
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   const payloadAt = (line: number) => {
     const at = payloads[lowerBound(payloads, line + 1, ({ start }) => start) - 1];
     return at && line <= at.end ? at : undefined;
@@ -1639,7 +1650,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
     // A frame is authority, so rendering must show its heading: one under a
     // comment or raw HTML is a section boundary (structure) but no frame; it
     // is listed in hiddenArchives below (heading model D2, like managed slots).
-    if (!match || renderHidden(masks, section.line_start - 1)) continue;
+    if (!match || contentHidden(masks, section.line_start - 1)) continue;
     const id = match[1]!;
     archives.push({ appendix, section, id });
     // The legacy marker fold protects references even when a hidden v3 tail
@@ -1655,7 +1666,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   let payloadIndex = 0;
   for (const appendix of appendices) {
     for (let line = appendix.line_start + 1; line + 2 <= appendix.line_end; line++) {
-      if (!renderHidden(masks, line - 1) || lines[line + 1]!.trim() !== KEPT_BODY_START) continue;
+      if (!contentHidden(masks, line - 1) || lines[line + 1]!.trim() !== KEPT_BODY_START) continue;
       const version = lines[line]!.trim();
       if (version !== KEPT_BODY_VERSION_V2 && version !== KEPT_BODY_VERSION_V3) continue;
       const match = ARCHIVE_HEADING.exec(lines[line - 1]!);
@@ -1734,8 +1745,8 @@ export function locateArchivePayload(
   masks = archiveMasks(ledger.lines),
 ): ArchivePayloadResult {
   const lines = ledger.lines;
-  const { fenced, rawHtml, comments } = masks;
-  const hidden = (line: number) => fenced[line - 1] || rawHtml[line - 1] || comments[line - 1];
+  const { fenced, rawHtml } = masks;
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   const refusal = (line: number, reason: string, recognized = true): ArchivePayloadResult => ({
     refusal: { line, reason, recognized },
   });
@@ -2104,7 +2115,7 @@ export function prunableArchive(
     }
     const { masks } = inventory;
     for (let line = range.start; line <= range.framingEnd; line++) {
-      const hidden = masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+      const hidden = contentHidden(masks, line - 1);
       if (hidden && ARCHIVE_HEADING.test(ledger.lines[line - 1] ?? "")) {
         return { refusal: { code: 2, reason: `legacy archive boundary would swallow a hidden archive heading`, lines: [line] } };
       }
@@ -2465,20 +2476,20 @@ export function maxIssueId(rows: { open: LedgerRow[]; closed: LedgerRow[] }, unr
  * candidate still passes the full parser and write gate.
  */
 export function structuralView(lines: string[], finalNewline: boolean) {
-  const visible = new Set<number>();
+  const unfenced = new Set<number>();
   // parseLedger splits the joined text and drops a trailing empty line, so a
   // document without a final newline has one fewer line than the array when
   // the array ends with a blank. Match that extent exactly.
   const text = lines.join("\n") + (finalNewline ? "\n" : "");
   lines = ledgerLines(text);
-  const sections = ledgerSections(lines, finalNewline, visible);
-  const blocks = pipeBlocks(lines, visible);
+  const sections = ledgerSections(lines, finalNewline, unfenced);
+  const blocks = pipeBlocks(lines, unfenced);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
   const unreadable: UnreadableRow[] = [];
   const rows = readLedgerTables(sections, blocks, errors, warnings, unreadable, false, ledgerVocabulary(lines));
   return {
-    lines, finalNewline, visible, sections, rows, unreadable,
+    lines, finalNewline, unfenced, sections, rows, unreadable,
     cited: [] as UnreadableRow[], statuses: { ...DEFAULT_STATUSES, state: "default" as const }, blocks, errors, warnings,
   };
 }

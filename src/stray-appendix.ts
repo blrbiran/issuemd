@@ -1,4 +1,4 @@
-import { APPENDIX_AUTO, archivedPointers, archiveInventory, lostRecordLines, type parseLedger } from "./ledger.js";
+import { contentHidden, isAutoMarker, APPENDIX_AUTO, archivedPointers, archiveInventory, lostRecordLines, type parseLedger } from "./ledger.js";
 import { spellingsOf } from "./vocabulary.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -52,7 +52,7 @@ function scanStrayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun
   const { lines } = ledger;
   const { appendices, masks } = archiveInventory(ledger);
   if (appendices.length === 0) return [];
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   const notes = inventoryCloseNotes(ledger);
   const records = inventoryCriteriaItemsRecords(ledger).records;
 
@@ -92,7 +92,7 @@ function scanStrayAppendixRuns(ledger: ReturnType<typeof parseLedger>): StrayRun
   // close puts it after the frames it created 附录 for): never stray text.
   for (const appendix of appendices) {
     for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) {
-      if (lines[line - 1] === APPENDIX_AUTO && !hidden(line)) owned.add(line);
+      if (isAutoMarker(lines, masks, line)) owned.add(line);
     }
   }
   const headings = new Map(ledger.sections.map(({ line_start, level }) => [line_start, level]));
@@ -141,7 +141,7 @@ export function appendixIntroEnd(ledger: ReturnType<typeof parseLedger>): number
   const { appendices, masks, archives } = archiveInventory(ledger);
   if (appendices.length !== 1) return undefined;
   const appendix = appendices[0]!;
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   const notes = inventoryCloseNotes(ledger);
   const managed = new Set<number>();
   const own = (from: number, to: number) => { for (let line = from; line <= to; line++) managed.add(line); };

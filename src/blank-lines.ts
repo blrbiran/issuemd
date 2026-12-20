@@ -1,4 +1,4 @@
-import { archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
+import { contentHidden, archiveInventory, KEPT_BODY_VERSION_V3, locateArchivePayload, type parseLedger } from "./ledger.js";
 import { noteProjection } from "./ledger-facts.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { spellingsOf } from "./vocabulary.js";
@@ -28,7 +28,7 @@ export function appendixBlankLines(ledger: Ledger): boolean[] {
     let pending = line_start;
     for (let index = line_start; index < line_end; index++) {
       const text = lines[index]!;
-      if (kept.has(index) || masks.fenced[index] || masks.comments[index] || masks.rawHtml[index]) {
+      if (kept.has(index) || contentHidden(masks, index)) {
         indented = false;
         pending = index + 1;
       } else if (isBlank(text)) {

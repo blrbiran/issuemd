@@ -14,7 +14,7 @@ import type { Values } from "../cli-shared.js";
 import { retryPreview } from "../cli-token.js";
 import { parseMovedNotePayload } from "../close-notes.js";
 import { readBytesNoFollow, sha256Hex, withRegularFileNoFollow } from "../io.js";
-import { archiveMasks, hasPointerLabel, parseArchivedMarker, parseLedger } from "../ledger.js";
+import { contentHidden, archiveMasks, hasPointerLabel, parseArchivedMarker, parseLedger } from "../ledger.js";
 import { digestFile } from "../sidecar-write.js";
 import { retirementArchiveState } from "../section-retirement-claims.js";
 import { sectionClaimInventory } from "../section-claims.js";
@@ -62,10 +62,10 @@ function resolvePointers(archive: ParsedArchive, pointers: ReturnType<typeof rel
     // A closed body restores to its own open issue. Only its labelled
     // evidence pointers are live there. Appendix markers in prose are text.
     if (frameKind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived kind=evidence "))) continue;
-    const { fenced, rawHtml, comments } = archiveMasks(payload);
+    const masks = archiveMasks(payload);
     let labelledAt = -2;
     for (const [at, line] of payload.entries()) {
-      if (fenced[at] || rawHtml[at] || comments[at]) continue;
+      if (contentHidden(masks, at)) continue;
       const marker = parseArchivedMarker(line);
       if (marker?.kind !== "evidence" || marker.id !== key || !(hasPointerLabel(payload, at + 1) || labelledAt === at - 1)) continue;
       pending.push(marker);

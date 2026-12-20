@@ -37,7 +37,7 @@ import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlE
 import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sameSnapshot, testStage, withRegularFileNoFollow, writeBufferAtomically } from "./io.js";
 import { compareIds, exactKey, frameIssueId, IdSet, idText, parseExactId, parseId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
-import { sectionName,
+import { contentHidden, sectionName,
   archiveFramingSnapshot, archiveInventory, archivedPointers, archivePayloadSnapshot, boundedRetirementList, expungedIds, ID_MARKER_LIMIT, inPlaceMarkers, ledgerSpelling, LOST_RECORD, lostRecordLines, lostRecordOwner,
   archiveMasks, mappingFor, mergeTargetOf, parseArchivedMarker, POINTER_LABEL_LINE, prunableArchive, retirementId, setIdMarker, skippedIds, splitCells, strayEvidenceMarkers, type LedgerRow, type parseLedger,
 } from "./ledger.js";
@@ -179,7 +179,7 @@ export function planExpunge<F extends FrameIdentity>(
     const masks = archiveMasks(ledger.lines);
     for (const { id, range } of exclusive) for (let at = range.start - 1; at < range.end; at++) {
       const raw = ledger.lines[at]!;
-      if (masks.fenced[at] || masks.rawHtml[at] || masks.comments[at]) continue;
+      if (contentHidden(masks, at)) continue;
       if (LOST_RECORD.test(raw)) return { code: 3, error: `#${id} attachment records archive loss at L${at + 1}` };
       if (/^ {0,3}<!-- issuemd:archived(?:\b|$)/u.test(raw) && !attachmentFacts.pointers.has(at + 1)) {
         return { code: 3, error: `#${id} has a malformed or unowned archive pointer at L${at + 1}` };

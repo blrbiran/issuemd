@@ -5,7 +5,7 @@ import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
@@ -124,7 +124,7 @@ function toolFrames(ledger: Ledger, ranges: SourceRange[]): { ranges: SourceRang
   const masks = archiveInventory(ledger).masks;
   for (let line = 1; line <= ledger.lines.length; line++) {
     const id = evidenceHeadingId(ledger.lines[line - 1]!);
-    if (!id || !inProse(line) || masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1]) continue;
+    if (!id || !inProse(line) || contentHidden(masks, line - 1)) continue;
     // Heading, blank, an opening tilde fence, payload, the same fence.
     let open = line + 1;
     while (open <= ledger.lines.length && ledger.lines[open - 1]!.trim() === "") open++;
@@ -307,7 +307,7 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   const literalHtml = htmlBlockLines(lines, masks.fenced, masks.comments);
   // The mention scan sees prose only: single-line `<!-- … -->` is not in
   // `masks.comments`, so blank every comment and inline-code span here once.
-  const proseText = lines.map((text, index) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || literalHtml[index]
+  const proseText = lines.map((text, index) => contentHidden(masks, index) || literalHtml[index]
     ? ""
     : text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length)).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
   // Any heading line is a heading, in a ledger section or an issue body; only
@@ -368,7 +368,7 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   }
   const tagOpen = new Set<number>();
   if (!candidates.length) return { references: candidates, literalHtml, tagOpen };
-  const protectedLines = lines.map((text, index) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || literalHtml[index]
+  const protectedLines = lines.map((text, index) => contentHidden(masks, index) || literalHtml[index]
     ? ""
     : text);
   const inline = multilineInlineCodeRanges(protectedLines, masks.fenced);

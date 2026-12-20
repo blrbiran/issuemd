@@ -2,7 +2,7 @@ import { EXPLICIT_REVIEW_LABEL, isCanonicalCriteriaLabel, labelLine, ledgerVocab
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";
-import { archiveMasks } from "../ledger.js";
+import { contentHidden, archiveMasks } from "../ledger.js";
 import { inlineCodeRangesInDocument } from "../scan.js";
 import { bodyLabels, criteriaOccurrencesFromLabelBlocks, insertBlock, isCriteriaLabel, labelBlocksIn, trimBlank } from "../ledger-edit.js";
 import { stripSeqStamp, visibleStamp } from "../round-stamp-syntax.js";
@@ -50,8 +50,8 @@ export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNot
 
 /** The first column of a logical label is not necessarily visible Markdown. */
 export function reviewBoundaryVisibility(lines: string[], from: number, to: number, at: number): "visible" | "inline-code" | "hidden" {
-  const { fenced, comments, rawHtml } = archiveMasks(lines);
-  const hidden = (index: number) => !!(fenced[index] || comments[index] || rawHtml[index]);
+  const masks = archiveMasks(lines);
+  const hidden = (index: number) => !!(contentHidden(masks, index));
   if (hidden(at)) return "hidden";
   const body = lines.slice(from, to);
   if (!body.some((line) => line.includes("`"))) return "visible";

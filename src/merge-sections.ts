@@ -11,8 +11,8 @@
  * either (W262/W292 are about it; code review I-1): only the sections a
  * reader sees are moved or receive text.
  */
-import { APPENDIX_AUTO, archiveMasks, renderHiddenStructure, type parseLedger } from "./ledger.js";
-import { endsInFence, scanFences } from "./scan.js";
+import { isAutoMarker, archiveMasks, renderHiddenStructure, type parseLedger } from "./ledger.js";
+import { endsInFence } from "./scan.js";
 import type { Section } from "./sections.js";
 import type { SectionRole } from "./vocabulary.js";
 
@@ -57,7 +57,6 @@ export function mergeDuplicateSections(ledger: Ledger): SectionMerge | { refusal
     if (open) return { refusal: `## ${open.title} (L${open.line_start}) ends inside an unclosed code fence; close it before adopt merges the duplicate ${group[0]!.role} sections` };
   }
 
-  const fenced = scanFences(lines).fenced;
   // Per source line: 1 = inside a moved section (skipped where it stands).
   const skipped = new Uint8Array(lines.length + 1);
   const dropped: number[] = [];
@@ -77,7 +76,7 @@ export function mergeDuplicateSections(ledger: Ledger): SectionMerge | { refusal
       for (let line = start; line <= end; line++) {
         // An issuemd-made appendix may be removed once empty (APPENDIX_AUTO);
         // whether the merged one is that kind is the first appendix's to say (§6 I8).
-        if (first.role === "appendix" && lines[line - 1] === APPENDIX_AUTO && !fenced[line - 1] && ledger.visible.has(line)) {
+        if (first.role === "appendix" && isAutoMarker(lines, masks, line)) {
           dropped.push(line);
           continue;
         }

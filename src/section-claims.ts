@@ -2,7 +2,7 @@ import { noteProjection } from "./ledger-facts.js";
 import { bothSpellings } from "./vocabulary.js";
 import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
 import { sectionName,
-  APPENDIX_AUTO, archiveMarkerScope, isCoreSectionTitle, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
+  isAutoMarker, archiveMarkerScope, isCoreSectionTitle, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
   isTableSection, parseArchivedMarker, physicalSectionLayout, sectionOwners, type parseLedger,
   retirementShape,
 } from "./ledger.js";
@@ -80,7 +80,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
   if (cached) return cached;
   noteProjection("sectionPositions");
   const { sections, managedSlots } = physicalSectionLayout(ledger);
-  const { hidden, inPayload } = archiveMarkerScope(ledger);
+  const { inPayload, inventory: { masks } } = archiveMarkerScope(ledger);
   const ordinals = new Map<string, number>();
   const boundaries: Boundary[] = [];
   const appendices: Boundary[] = [];
@@ -110,7 +110,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
       appendices.push(boundary);
       let last = span.end - 1;
       while (last > line && blank(lines[last - 1]!)) last--;
-      if (last > line && lines[last - 1] === APPENDIX_AUTO && !hidden(last) && !inPayload(last)) footer = last;
+      if (last > line && isAutoMarker(lines, masks, last) && !inPayload(last)) footer = last;
     }
   }
 

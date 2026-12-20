@@ -1,4 +1,4 @@
-import { archiveMasks, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
+import { contentHidden, archiveMasks, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
 
 const pointerShape = /^ {0,3}<!-- issuemd:archived(?:\b|$)/u;
 
@@ -7,10 +7,10 @@ export function resolveBodyEvidence<F>(owner: string, payload: string[], lookup:
   strict: boolean): { frames: F[] } | { problem: string } {
   const frames: F[] = [];
   if (!payload.some((line) => line.startsWith("<!-- issuemd:archived ") || (strict && (pointerShape.test(line) || LOST_RECORD.test(line))))) return { frames };
-  const { fenced, comments, rawHtml } = archiveMasks(payload);
+  const masks = archiveMasks(payload);
   const nested = new Set<string>();
   for (const [at, text] of payload.entries()) {
-    if (fenced[at] || comments[at] || rawHtml[at]) continue;
+    if (contentHidden(masks, at)) continue;
     if (strict && LOST_RECORD.test(text)) return { problem: `archive body #${owner} records archive loss; restore the evidence before exporting` };
     const pointer = parseArchivedMarker(text);
     if (!pointer) {

@@ -12,7 +12,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { sectionName, allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { contentHidden, sectionName, allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -166,7 +166,7 @@ export function movesFreeNothing(ledger: Ledger, runs: readonly { key: string; f
   const managed = new Set([...ledger.cited, ...ledger.unreadable].map((row) => row.line - 1));
   // Lines the code-span scanner blanks (protectedLines). An open HTML tag is
   // not one of them: that line stays paragraph text for code-span pairing.
-  const protectedLine = (index: number) => masks.fenced[index] || masks.comments[index] || masks.rawHtml[index] || scan.literalHtml[index];
+  const protectedLine = (index: number) => contentHidden(masks, index) || scan.literalHtml[index];
   const masked = (index: number) => protectedLine(index) || scan.tagOpen.has(index);
   const blank = (index: number) => lines[index]!.trim() === "";
   // The pointer may join the paragraph above, so nothing there may still be open.
@@ -443,9 +443,9 @@ export function sectionSeamVisible(range: readonly string[]): boolean {
   let end = range.length;
   while (end > 1 && range[end - 1]!.trim() === "") end--;
   const seam = [...range.slice(0, end), "", "# issuemd-probe"];
-  const { fenced, comments, rawHtml } = archiveMasks(seam);
+  const masks = archiveMasks(seam);
   const at = seam.length - 1;
-  return !(fenced[at] || comments[at] || rawHtml[at]);
+  return !(contentHidden(masks, at));
 }
 
 type PhysicalHeading = ReturnType<typeof sectionPositions>["boundaries"][number];
@@ -508,7 +508,7 @@ export function sectionSelector(title: string) {
 export function locateSection(ledger: Ledger, title: string, occurrence?: number, verb = "drop"): SectionRange | DropRefusal {
   const { byTitle, managed, titles } = visibleSectionHeadings(ledger);
   const masks = archiveInventory(ledger).masks;
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.comments[line - 1] || masks.rawHtml[line - 1];
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   const { explicit, level, title: wanted } = sectionSelector(title);
   const sameTitle = byTitle.get(wanted) ?? [];
   const subsections = sameTitle.filter((heading) => heading.level === 3);
@@ -583,7 +583,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   const range = ledger.lines.slice(from - 1, Math.min(to - 1, ledger.lines.length));
   const masked = (lines: string[]) => {
     const own = archiveMasks(lines);
-    return (index: number) => own.fenced[index] || own.comments[index] || own.rawHtml[index];
+    return (index: number) => contentHidden(own, index);
   };
   // A heading-shaped line hidden by a container that is still open right
   // after the range is swallowed. A container that closes inside the range is

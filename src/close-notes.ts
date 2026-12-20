@@ -1,7 +1,7 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
 import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
-import { sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
+import { contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -170,7 +170,7 @@ function noteSource(archiveFile: Pick<ParsedArchive, "frames"> | NoteFrameSource
 function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource): CloseNoteInventory {
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
-  const hidden = (line: number) => masks.fenced[line - 1] || masks.rawHtml[line - 1] || masks.comments[line - 1];
+  const hidden = (line: number) => contentHidden(masks, line - 1);
   // A frame printed inside a *body* code fence is an example the issue quotes
   // (dogfood #187); it cannot change the appendix. Comments and raw HTML stay
   // hidden history, and an appendix fence still claims lines. Only the body

@@ -10,7 +10,7 @@ import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
+import { contentHidden, archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
 import { legacySectionPointers, resolveLiveSections, sectionClaimInventory } from "./section-claims.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
@@ -1298,7 +1298,7 @@ export function reuseSectionRun(ledger: Ledger, move: SectionMove, frames: reado
   for (const frame of matches) {
     const end = run.from + frame.payload.length;
     // Do not break a paragraph or a masked literal to insert a pointer.
-    if (end < run.to && (!isBlank(ledger.lines[end]!) || masks.fenced[end] || masks.comments[end] || masks.rawHtml[end])) continue;
+    if (end < run.to && (!isBlank(ledger.lines[end]!) || contentHidden(masks, end))) continue;
     let start = end;
     while (start < run.to && isBlank(ledger.lines[start]!)) start++;
     const prefix = { ...sectionRun(ledger, section, frame.key, run.from, end, run.k), reused: true as const };

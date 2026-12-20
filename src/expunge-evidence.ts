@@ -1,7 +1,7 @@
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { reliedPointers } from "./archive-edit-plans.js";
-import { archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
+import { contentHidden, archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
 import { evidenceFenceEnd, generatedEvidenceDefinition as definition, ownerLinks } from "./expunge-closure.js";
 export { ownerLinks };
 
@@ -30,7 +30,7 @@ export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): E
     const heading = section.line_start;
     const at = heading - 1;
     const id = evidenceHeadingId(lines[at]!);
-    if (!id || !selected.has(id) || masks.fenced[at] || masks.comments[at] || masks.rawHtml[at]) continue;
+    if (!id || !selected.has(id) || contentHidden(masks, at)) continue;
     while (appendices[appendixAt] && appendices[appendixAt]!.line_end < heading) appendixAt++;
     const appendix = appendices[appendixAt];
     if (!appendix || heading <= appendix.line_start) continue;

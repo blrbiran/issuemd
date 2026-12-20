@@ -143,7 +143,7 @@ function checkHeadings(ledger: Ledger) {
   }
   const headingLines = new Set(sections.map(({ line_start }) => line_start));
   for (let line = body.line_start + 2; line <= body.line_end; line++) {
-    if (!ledger.visible.has(line) || !ledger.visible.has(line - 1) || headingLines.has(line - 1)) continue;
+    if (!ledger.unfenced.has(line) || !ledger.unfenced.has(line - 1) || headingLines.has(line - 1)) continue;
     const text = ledger.lines[line - 2];
     // A Setext underline follows a single-line paragraph on the immediately
     // preceding line. An indented line only starts a paragraph when the line
@@ -234,7 +234,7 @@ function checkBodySize(
 function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile?: string): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   let criteriaOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
-  const { lines, visible, errors, warnings } = ledger;
+  const { lines, unfenced, errors, warnings } = ledger;
   const words = ledgerVocabulary(lines);
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
@@ -384,7 +384,7 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
     }
   }
   for (let line = body.line_start + 1; line <= body.line_end; line++) {
-    if (visible.has(line) && statusLabelPattern(words).test(lines[line - 1]) && !inRawHtml(line)) {
+    if (unfenced.has(line) && statusLabelPattern(words).test(lines[line - 1]) && !inRawHtml(line)) {
       errors.push({ code: "E107", line, message: `Status belongs in the table; remove **${words.columns.status}** from the body or keep the evidence under **${words.review}**` });
     }
   }
@@ -522,7 +522,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   for (const candidate of hiddenArchives.filter(({ mask }) => mask === "code fence")) {
     warnings.push({ code: "W269", line: candidate.line, id: candidate.id, message: hiddenArchiveReason(candidate) });
   }
-  const isVisible = (line: number) => ledger.visible.has(line) && !masks.rawHtml[line - 1] && !masks.comments[line - 1];
+  const isVisible = (line: number) => ledger.unfenced.has(line) && !masks.rawHtml[line - 1] && !masks.comments[line - 1];
   if (appendices.length > 1) {
     for (const appendix of appendices) warnings.push({
       code: "W266", line: appendix.line_start,
@@ -673,7 +673,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
 }
 
 function checkGuide(ledger: Ledger) {
-  const { lines, visible, sections, warnings } = ledger;
+  const { lines, unfenced, sections, warnings } = ledger;
   const guide = sections.find((section) => section.role === "guide");
   if (!guide) return;
   const headings = new Set(sections.map(({ level, title }) => `${"#".repeat(level)} ${title}`));
@@ -682,7 +682,7 @@ function checkGuide(ledger: Ledger) {
   const pair = markerPair(lines, "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->",
     { start: guide.line_start, end: guide.line_end });
   for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
-    if (!visible.has(line)) continue;
+    if (!unfenced.has(line)) continue;
     for (const match of lines[line - 1].matchAll(/`(#{1,6} [^`]+)`/g)) {
       if (headings.has(match[1])) continue;
       // A whole-table rewrite replaces every controlled row, so a reference

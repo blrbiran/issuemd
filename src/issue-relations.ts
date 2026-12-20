@@ -1,5 +1,5 @@
 import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
-import { expungedIds, physicalSectionLayout, preambleEnd, retirementId, type Diagnostic, type LedgerRow, type parseLedger } from "./ledger.js";
+import { contentHidden, expungedIds, physicalSectionLayout, preambleEnd, retirementId, type Diagnostic, type LedgerRow, type parseLedger } from "./ledger.js";
 import { inlineCodeRangesInDocument } from "./scan.js";
 import { err } from "./cli-result.js";
 
@@ -44,7 +44,7 @@ function readInventory(ledger: Ledger): Inventory {
   if (!lines.some((line) => markerHint.test(line))) return empty;
   const { masks } = physicalSectionLayout(ledger);
   const outside = relationPreambleEnd(ledger);
-  const hidden = lines.map((_, at) => masks.fenced[at] || masks.comments[at] || masks.rawHtml[at]);
+  const hidden = lines.map((_, at) => contentHidden(masks, at));
   const code = lines.some((line) => line.includes("`")) ? inlineCodeRangesInDocument(lines, hidden) : undefined;
   const seen: number[] = [];
   for (let at = 0; at < lines.length; at++) {
