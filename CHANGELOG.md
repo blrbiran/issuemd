@@ -152,6 +152,28 @@ notes** before you upgrade scripts or agents.
   and manifest items. A starter status word decides first.
 - `show --label` reads a closed issue's criteria from the table for the
   label or column name in either spelling.
+- Text issuemd writes into an English ledger or its companion is English on
+  every path: `rename` of a closed issue whose body stays in the Appendix,
+  `archive --adopt`'s companion header, `compact --close-notes`' pointer
+  label, `sync --criteria-items`' record, and the frame headings a `close` or
+  `compact` preview shows.
+- A message names a section as the ledger spells it, so a ledger with an
+  English declaration and Chinese headings reads `## 附录` in `sync`, `close`
+  and `list --all` output, as `check` does.
+
+### Duplicate sections
+
+- `adopt` merges a role that is there twice — `## Appendix` and `## 附录`,
+  two `## Details`, two `## How to use` — into the first: the later text
+  moves to the end of the first section, in order, and the heading goes. It
+  used to call a ledger with two appendices canonical, or refuse the second
+  section's text as lost. Two status sections are still refused.
+- `check`'s E112 `Duplicate section` and W266's duplicate appendix carry
+  `next: preview the merge with issuemd adopt FILE --dry-run`; `close`,
+  `reopen`, `prune` and `body --move-evidence` refuse two appendices with the
+  same sentence and step.
+- On a ledger that needs no conversion, `adopt` says how many `--strict`
+  warnings remain in its text instead of "already a canonical ledger".
 
 ### Smaller companions
 

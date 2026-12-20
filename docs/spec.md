@@ -243,6 +243,14 @@ orca 用「一个状态一个 H3 小节」表达分组，代价是**换状态要
 - **`new` 的起始台账语言**在读完全部输入后判定：标题、状态、`--criteria`、`--criteria-file`、manifest 各条；给了起始词表里的状态词时以它为准，否则任一含汉字就用中文起始台账。
 - **`show --label`**：已关闭项的判据标签（两种拼写）与判据列名都读表格那一格，段落标签用台账语言。
 
+### 3.7 词从台账来；一个角色一个小节（第十二轮，设计见 `docs/superpowers/specs/2026-12-20-words-from-the-ledger-design.md`）
+
+- **生成文字的词表必填。** 生成函数（帧标题、伴档文件头、保留正文标题、指针标签、判据条目记录等）不再有中文默认词表；`PreparedPublication` 带台账词表，`prepareArchiveForPublish(path, words, …)`。英文台账上 `rename`、`archive --adopt`、`compact --close-notes`、`sync --criteria-items` 与 close/compact 预览的帧标题因此都是英文（#430 及同类）。「未声明的台账是中文」只在 `LEGACY_LANG` 定义一次；解析器借用的固定框架是 `PARSE_FRAME`。`tests/tools/vocabulary-literals.test.ts` 另禁止在 `vocabulary.ts` 之外引用 `ZH_VOCABULARY`/`EN_VOCABULARY`/`VOCABULARIES.zh|en`。
+- **消息称呼小节只走 `sectionName`。** 词表的小节拼写（`sectionTitles`）只用来写新标题（`sectionHeading`）；称呼已有小节一律用实际标题（#431：英文声明、中文结构的台账上 sync/close/list 的消息与 `check` 一致）。门禁按文件精确计数 `sectionTitles` 的直接读取（adopt、foreign-spellings、ledger）。
+- **一个角色一个小节。** `adopt` 先把同一角色（怎么用、索引、已关闭、正文、附录；任一拼写）的后续 H2 合并进第一个：内容按文档顺序接在其末尾、标题去掉，再做早退或完整转换；planner 的所有不变量都以合并后的台账为基准；报告里的 `source L` 仍指向用户文件。被移动的小节（或接收它的小节）结束在未闭合围栏里时拒绝；从重复附录移来的 `APPENDIX_AUTO` 行去掉。两个状态口径仍拒绝。
+- **重复小节的下一步。** E112 `Duplicate section`（状态口径除外）与 W266 的重复附录带 `next: preview the merge with issuemd adopt FILE --dry-run`；所有因重复附录拒写的命令（close、reopen、prune、`body --move-evidence`）用同一句（`duplicateAppendixProblem`）并给出这一步。重复附录仍是 W266（只挡归档写入），不统一成 E112。
+- **adopt 的「已规范」说实话。** 早退时若台账文本仍有 `--strict` 失败（`strictFailures`，与 `check --strict` 同一规则；W225 另有一行、伴档类警告不在 adopt 的范围），报告写 `the structure is canonical (check: 0 errors); nothing to convert` 与 `N warning(s) remain that fail --strict and adopt does not fix; see issuemd check FILE`，不再说 `already a canonical ledger`。
+
 ---
 
 ## 4. 语义模型与解析规则
