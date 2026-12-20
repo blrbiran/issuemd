@@ -33,8 +33,12 @@ test("#202 editing the damaged history itself is still refused", async () => {
   const { parseLedger } = await import("../../src/ledger.js");
   const edited = text.replace("手写的复核段落", "改过的复核段落");
   expect(closeNotesPreserved(parseLedger(text), parseLedger(edited))).toBe(false);
-  const inserted = text.replace("### 关闭复核记录 #1（2026-12-01）", "插入一行\n### 关闭复核记录 #1（2026-12-01）");
-  expect(closeNotesPreserved(parseLedger(text), parseLedger(inserted))).toBe(false);
+  const inside = text.replace("### 关闭复核记录 #1（2026-12-01）\n", "### 关闭复核记录 #1（2026-12-01）\n插入一行\n");
+  expect(closeNotesPreserved(parseLedger(text), parseLedger(inside))).toBe(false);
+  // Round 16 §6: the region starts at the damaged heading, the first
+  // non-blank line after the last intact frame; a block before it is allowed.
+  const before = text.replace("\n### 关闭复核记录 #1（2026-12-01）", "\n插入一行\n\n### 关闭复核记录 #1（2026-12-01）");
+  expect(closeNotesPreserved(parseLedger(text), parseLedger(before))).toBe(true);
 });
 
 test("#202 a change after damaged history is refused at its source line with a repair hint", async () => {
@@ -44,7 +48,8 @@ test("#202 a change after damaged history is refused at its source line with a r
   const before = readFileSync(path);
   const pruned = await run(["prune", path, "3", "--dry-run"]);
   expect(pruned.code).toBe(3);
-  expect(pruned.stderr).toContain(`L${line} #1 Malformed or truncated close note frame`);
+  // Round 16 §2.2: the gate names the problem that bounds the region, in the one W273 sentence.
+  expect(pruned.stderr).toContain(`refusing to write; W273 at L${line} (#1): close note history is damaged (Malformed or truncated close note frame)`);
   expect(pruned.stderr).toMatch(/rename it \(for example `### 复核记录 #N`\)/);
   expect(readFileSync(path)).toEqual(before);
 });

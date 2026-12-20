@@ -128,7 +128,7 @@ export function collapseRecord(
   if (row.record) return { skip: `#${id} already has a record` };
   const frames: FrameInput[] = [];
   const notes = inventoryCloseNotes(ledger);
-  const damaged = closeNoteHistoryRefusal(ledger, notes, (owner) => owner === id, true);
+  const damaged = closeNoteHistoryRefusal(ledger, notes, (owner) => owner === id);
   if (damaged) return { skip: damaged };
   if (notes.pointers.some((pointer) => pointer.id === id && !pointer.labelled)) return { skip: `#${id} has an unlabelled close-note pointer (W278)` };
   if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
@@ -358,7 +358,7 @@ export type Renumbered = { id: string; from: string; to: string };
 function renumberLaterNotes(source: readonly string[], id: string, members: readonly RecordMember[]): { lines: string[]; renumbered: Renumbered[] } | { skip: string } {
   const parsed = parse(source);
   const inventory = inventoryCloseNotes(parsed);
-  const damaged = closeNoteHistoryRefusal(parsed, inventory, (owner) => owner === id, true);
+  const damaged = closeNoteHistoryRefusal(parsed, inventory, (owner) => owner === id);
   if (damaged) return { skip: damaged };
   const inline = inventory.notes.filter((note) => note.id === id).sort((a, b) => a.line - b.line);
   const held = [

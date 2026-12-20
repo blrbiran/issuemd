@@ -144,7 +144,7 @@ export function planExpunge<F extends FrameIdentity>(
   if (typeof evidence === "string") return { error: evidence, code: 3 };
   const notes = inventoryCloseNotes(ledger);
   // Expunging moves its ids' history, so that must be provable first (round 15 §2.2: only theirs).
-  const damaged = closeNoteHistoryRefusal(ledger, notes, (id) => wanted.has(id), true);
+  const damaged = closeNoteHistoryRefusal(ledger, notes, (id) => wanted.has(id));
   if (damaged) return { error: damaged, code: 3 };
   // Each id's attachments: refusals first, then the line ranges.
   const owned = evidence;

@@ -579,7 +579,7 @@ export function planOpenClose(input: {
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
-    const damaged = closeNoteHistoryRefusal(ledger, sourceNotes, (id) => id === idText, false);
+    const damaged = closeNoteHistoryRefusal(ledger, sourceNotes, (id) => id === idText);
     if (damaged) return err(`issuemd close: ${damaged}\n`, 3);
     const ownNotes = snap.archive().noteHistory(ledger, sourceNotes, idText);
     if (note && supersedes != null) {

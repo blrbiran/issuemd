@@ -1,6 +1,6 @@
 import { payloadSha } from "./archive-file.js";
 import { anySpelling, escapeRegExp, spellingsOf, VOCABULARIES } from "./vocabulary.js";
-import { closeNotePointerLabel, damagedHistoryStart, inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
+import { closeNotePointerLabel, closeNoteProblemName, closeNoteProblemText, damagedHistoryHint, damagedHistoryStart, inventoryCloseNotes, type CloseNoteInventory, type Problem } from "./close-notes.js";
 import { archiveInventory, type parseLedger } from "./ledger.js";
 
 const CLOSE_NOTE_WORDS = [...spellingsOf((v) => v.closeNote)];
@@ -40,8 +40,23 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
   return protectedLines;
 }
 
-/** Prove that existing note frames and any ambiguous history retain their context. */
+/**
+ * Prove that existing note frames keep their history and that damaged
+ * history keeps its context: the union proof and the damaged region, both.
+ * The write gate runs the two halves on different views (round 16 §2.2).
+ */
 export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
+  return closeNoteHistoryKept(before, after, expunged, lostNotes) && damagedRegionChange(before, after, expunged) === undefined;
+}
+
+/**
+ * The history half (round 40 S2): the frames in the ledger and those its
+ * pointers name are the same, byte for byte; no pointer or frame of another
+ * id disappears; no problem appears. While the history is damaged, the ids it
+ * reserves stay reserved (a set: the inventory's order means nothing,
+ * round 16 §2.4). Where the bytes sit is `damagedRegionChange`'s question.
+ */
+export function closeNoteHistoryKept(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
   const recorded = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
   // Round 41 E3: `sync --archive-lost` turns exactly these pointers into
@@ -56,7 +71,7 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
   // Round 40 Task 2: `expunge` takes exactly the notes and note pointers of
   // the ids it expunges (an explicit allow-list); every other note must stay.
   // Damage to their history (W273) is refused by expunge before it gets here
-  // (round 15 §2.2); another id's damage is protected as for any write below.
+  // (round 15 §2.2); another id's damage is protected as for any write.
   const old = expunged && expunged.size > 0
     ? { ...all, notes: all.notes.filter((note) => !expunged.has(note.id)), pointers: all.pointers.filter((pointer) => !expunged.has(pointer.id)),
       // Their ids are no longer reserved by notes either (round 15, N7).
@@ -64,40 +79,54 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
     : all;
   if (expunged && expunged.size > 0 && (all.problems.some(({ id }) => id === undefined || expunged.has(id)) || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
   if (!historyPreserved(before, old, after, next)) return false;
-  if (!old.problems.length && !next.problems.length) return true;
-  if (!old.problems.length || !next.problems.length || before.finalNewline !== after.finalNewline) return false;
-  const delta = next.problems[0]!.line - old.problems[0]!.line;
-  const problems = (inventory: typeof old, offset: number) => inventory.problems.map(({ line, id, message }) => [line - offset, id, message]);
-  if (JSON.stringify(problems(old, 0)) !== JSON.stringify(problems(next, delta)) ||
-      JSON.stringify(old.reservedIds) !== JSON.stringify(next.reservedIds)) return false;
+  if (!old.problems.length) return !next.problems.length;
+  const ids = (inventory: CloseNoteInventory) => JSON.stringify([...new Set(inventory.reservedIds)].sort());
+  return ids(old) === ids(next);
+}
 
+/**
+ * Whether a write changed damaged close-note history (dogfood #202; round 16
+ * §2.1): from `damagedHistoryStart` to the last non-blank line the bytes, the
+ * problems and their masks must be as they were, shifted by what the write
+ * added or removed above; one block may be appended after them, before the
+ * trailing blanks. The answer is the problem that bounds the region (the
+ * first), so a refusal names it; undefined when there is no damage before the
+ * write or the region is kept. `removed`: ids the write takes away (expunge),
+ * whose frames cannot be its boundary. The one rule for every writer: the
+ * write gate runs it on the bytes it writes.
+ */
+export function damagedRegionChange(before: Ledger, after: Ledger, removed?: ReadonlySet<string>): Problem | undefined {
+  const old = inventoryCloseNotes(before);
+  const first = old.problems[0];
+  if (!first) return undefined;
+  const next = inventoryCloseNotes(after);
+  if (!next.problems.length || before.finalNewline !== after.finalNewline) return first;
+  const delta = next.problems[0]!.line - first.line;
+  const problems = (inventory: CloseNoteInventory, offset: number) => inventory.problems.map(({ line, id, message }) => [line - offset, id, message]);
+  if (JSON.stringify(problems(old, 0)) !== JSON.stringify(problems(next, delta))) return first;
+  const start = damagedHistoryStart(before, old, removed);
+  if (start === undefined) return first;
   const left = archiveInventory(before);
   const right = archiveInventory(after);
-  const start = damagedHistoryStart(before, old);
-  if (start === undefined) return false;
-  const appendix = left.appendices.find((section) => start >= section.line_start && start <= section.line_end)!;
-  // A block inserted above the boundary (a new note, a kept-body archive,
-  // moved evidence) leaves every damaged byte and its masks where they were,
-  // so it is allowed; the caller already proved the inserted frames and the
-  // problem list. Anything at or after the boundary must be byte-identical,
-  // shifted by `delta`.
+  // A block inserted above the start (a new note, a kept-body archive, moved
+  // evidence, a record's pointers) leaves every damaged byte and its masks
+  // where they were, so it is allowed. Anything at or after the start must be
+  // byte-identical, shifted by `delta`.
+  // The protected region R runs from the start to the last non-blank line:
+  // byte-identical, shifted by `delta`, and still inside its appendix. A
+  // block may follow it (close --keep-body appends its archive at the end of
+  // 附录); the blank lines at EOF are no history, and a write that normalises
+  // them changes nothing protected (round 16).
   const newStart = start + delta;
-  if (newStart < 1 || before.lines[start - 1] !== after.lines[newStart - 1]) return false;
-  if (!right.appendices.some((section) => section.line_start <= newStart && section.line_end >= newStart &&
-      section.line_end - newStart >= appendix.line_end - start)) return false;
-  // The protected region R runs from the boundary to the last non-blank line;
-  // the trailing blanks T stay at EOF. One block may be appended between R and
-  // T (close --keep-body puts its archive at the end of 附录), so the new tail
-  // must be R + inserted + T with R and T byte-identical.
-  const oldTail = before.lines.slice(start - 1);
-  const newTail = after.lines.slice(newStart - 1);
-  let r = oldTail.length;
-  while (r > 1 && oldTail[r - 1]!.trim() === "") r--;
-  const trailing = oldTail.slice(r);
-  if (newTail.length < oldTail.length ||
-      JSON.stringify(newTail.slice(0, r)) !== JSON.stringify(oldTail.slice(0, r)) ||
-      JSON.stringify(newTail.slice(newTail.length - trailing.length)) !== JSON.stringify(trailing)) return false;
-  const until = (from: number) => from + r - 1;
+  let r = before.lines.length - start + 1;
+  while (r > 1 && before.lines[start + r - 2]!.trim() === "") r--;
+  if (newStart < 1 || JSON.stringify(after.lines.slice(newStart - 1, newStart - 1 + r)) !== JSON.stringify(before.lines.slice(start - 1, start - 1 + r))) return first;
+  const end = (line: number) => line + r - 1;
+  // The appendix the region starts in keeps at least as much of it.
+  const appendix = left.appendices.find((section) => start >= section.line_start && start <= section.line_end)!;
+  const kept = Math.min(appendix.line_end, end(start)) - start;
+  if (!right.appendices.some((section) => section.line_start <= newStart && section.line_end - newStart >= kept)) return first;
+  const until = end;
   const clip = (line: number, from: number) => Math.min(Math.max(line, from), until(from)) - from;
   const context = (inventory: ReturnType<typeof archiveInventory>, from: number) => ({
     masks: [inventory.masks.fenced.slice(from - 1, until(from)), inventory.masks.comments.slice(from - 1, until(from)), inventory.masks.rawHtml.slice(from - 1, until(from))],
@@ -107,7 +136,35 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
       [id, clip(section.line_start, from), clip(section.line_end, from), clip(parent.line_start, from), clip(parent.line_end, from)]),
     hidden: inventory.hiddenArchives.filter(({ line }) => line >= from && line <= until(from)).map(({ id, line, mask }) => [id, line - from, mask]),
   });
-  return JSON.stringify(context(left, start)) === JSON.stringify(context(right, newStart));
+  return JSON.stringify(context(left, start)) === JSON.stringify(context(right, newStart)) ? undefined : first;
+}
+
+/**
+ * Why the gate refuses a write that changes damaged history (round 16
+ * §2.2): the one sentence for the problem that bounds it, at the file's line
+ * as `check` reports it, and for real damage what a write may still do.
+ */
+export function damagedRegionText(source: Ledger, problem: Problem, ledgerArgument: string): string {
+  const hint = closeNoteProblemName(source, problem).code === "W273" ? `\n${damagedHistoryHint(source)} re-run 'issuemd check ${ledgerArgument}'.` : "";
+  return `${closeNoteProblemText(source, problem)}${hint}`;
+}
+
+/**
+ * Damaged history a write left untouched, named on its receipt as `check`
+ * names it (dogfood #202 criterion 6; round 16 §2.5): one line per code, at
+ * the lines of the file as written. Empty when there is none.
+ */
+export function untouchedDamageNotes(written: Ledger, ledgerArgument: string): string {
+  const named = new Map<string, Set<number>>();
+  for (const problem of inventoryCloseNotes(written).problems) {
+    const { code, line } = closeNoteProblemName(written, problem);
+    named.set(code, (named.get(code) ?? new Set()).add(line));
+  }
+  return [...named].map(([code, set]) => {
+    const lines = [...set];
+    const at = lines.slice(0, 3).map((line) => `L${line}`).join(", ") + (lines.length > 3 ? `, … ${lines.length - 3} more` : "");
+    return `note: existing ${code} left unchanged (${at}); fix it by hand or see 'issuemd check ${ledgerArgument}'\n`;
+  }).join("");
 }
 
 /**

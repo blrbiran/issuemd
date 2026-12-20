@@ -10,7 +10,7 @@ import { decodeDocument, fsyncDir, joinDocument, readRaw, testStage, writeAtomic
 import { PreparedArchive, payloadSha, FrameInput, PublishedArchive } from "./archive-file.js";
 import { damagedHistoryHint, inventoryCloseNotes } from "./close-notes.js";
 import { ManifestError } from "./body-manifest.js";
-import { closeNotesPreserved, hasCloseNoteSignatures } from "./close-note-protection.js";
+import { closeNoteHistoryKept, damagedRegionChange, damagedRegionText, hasCloseNoteSignatures, untouchedDamageNotes } from "./close-note-protection.js";
 
 import { isBlankLedger, structuralView, parseLedger, Diagnostic } from "./ledger.js";
 import { refusedWhenIntroduced } from "./diagnostic-classes.js";
@@ -371,6 +371,10 @@ function gateCandidateIn(
     candidateParsed = stripped;
   }
   if (!unchangedCandidate && (hasCloseNoteSignatures(loaded.lines) || hasCloseNoteSignatures(candidateLines))) {
+    // The damaged region is a property of the file's bytes: judged on what is
+    // written, whatever view a writer proves its history on (round 16 §2.2).
+    const changed = damagedRegionChange(diskSource, writtenParsed, expunged);
+    if (changed) return err(`issuemd: refusing to write; ${damagedRegionText(diskSource, changed, LEDGER)}\n`, 3);
     if (batch) {
       // Proved above, frame by frame.
     } else if (appendedNote && !Array.isArray(appendedNote)) {
@@ -390,20 +394,16 @@ function gateCandidateIn(
       if (added.length !== 1 || next.problems.length !== old.problems.length ||
           JSON.stringify(candidateLines.slice(added[0]!.start - 1, added[0]!.end)) !== JSON.stringify(appendedNote.lines) ||
           JSON.stringify(frames(source, old.notes)) !== JSON.stringify(frames(candidateParsed, next.notes.filter((note) => note.key !== appendedNote.key))) ||
-          !(closeNotesPreserved(source, strip(1)) || closeNotesPreserved(source, strip(0)))) {
+          !(closeNoteHistoryKept(source, strip(1)) || closeNoteHistoryKept(source, strip(0)))) {
         return closeNoteRefusal(loaded.lines, candidateLines);
       }
-    } else if (!closeNotesPreserved(source, candidateParsed, expunged, lostNotes)) {
+    } else if (!closeNoteHistoryKept(source, candidateParsed, expunged, lostNotes)) {
       return closeNoteRefusal(loaded.lines, candidateLines);
     }
     // Damaged history the write proved untouched is named, not passed silently
-    // (dogfood #202 criterion 6).
-    const kept = inventoryCloseNotes(parsed).problems;
-    if (kept.length > 0) {
-      const at = kept.slice(0, 3).map((problem) => `L${problem.line}`).join(", ") + (kept.length > 3 ? `, … ${kept.length - 3} more` : "");
-      const line = `note: existing W273 left unchanged (${at}); fix it by hand or see 'issuemd check ${LEDGER}'\n`;
-      report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${line}` : line;
-    }
+    // (dogfood #202 criterion 6), as `check` names it and where it is now (round 16 §2.5, §4).
+    const kept = untouchedDamageNotes(writtenParsed, LEDGER);
+    if (kept) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${kept}` : kept;
   }
   const checked = scope === "full" ? checkParsedLedger(writtenParsed, file) : checkLedgerWithIndex(writtenParsed, file, {}, undefined, scope);
   if (checked.notes) {

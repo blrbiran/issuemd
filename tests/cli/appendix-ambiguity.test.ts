@@ -403,11 +403,11 @@ test("review 3: closing an open issue with a note says the one W273 sentence, or
   const path = await base();
   const damaged = `${readFileSync(path, "utf8").trimEnd()}\n\n### Close review #1 (2026-12-20)\n\nhand-written\n`;
   writeFileSync(path, damaged);
-  const plain = await run(["close", path, "1", "--status", "Fixed", "--note", "hi", "--dry-run"]);
+  const plain = await run(["close", path, "1", "--status", "Fixed", "--no-criteria", "--note", "hi", "--dry-run"]);
   expect(plain.code).toBe(3);
   expect(plain.stderr).toMatch(/W273 at L\d+ \(#1\): close note history is damaged \(.*\); repair it first \(see 'issuemd check'\)/u);
   writeFileSync(path, AMBIGUOUS.duplicate!.edit(damaged));
-  await refused(path, ["close", path, "1", "--status", "Fixed", "--note", "hi", "--dry-run"], AMBIGUOUS.duplicate!.says);
+  await refused(path, ["close", path, "1", "--status", "Fixed", "--no-criteria", "--note", "hi", "--dry-run"], AMBIGUOUS.duplicate!.says);
 });
 
 test.skipIf(!archiveWrites)("review 6: planning on a closed record's expanded view still names the file's appendix lines", async () => {
@@ -468,7 +468,10 @@ test.skipIf(!archiveWrites)("code review 1: a trailing blank line does not let a
   expect(JSON.parse(shown.stdout).recordUnavailable).toMatch(/## Appendix at L\d+ is hidden from rendering: close the raw HTML block <pre> at L\d+ before L\d+ \(or remove that heading\)$/u);
 });
 
-test.skipIf(!archiveWrites)("code review 2: moving a note whose last line is the boundary before another id's damage names the damage", async () => {
+// Round 16 §6: the region starts at the first non-blank line after the
+// boundary, so the frame that ends on the boundary moves out (it was refused
+// in round 15, I3); the damage below stays the same W273.
+test.skipIf(!archiveWrites)("code review 2: a note whose last line is the boundary before another id's damage moves out", async () => {
   const path = await base();
   const text = readFileSync(path, "utf8");
   // Right after #2's last frame (2.2): every frame moved out starts above the
@@ -476,15 +479,15 @@ test.skipIf(!archiveWrites)("code review 2: moving a note whose last line is the
   const marker = "<!-- issuemd:close-note:end -->\n";
   const end = text.indexOf(marker, text.indexOf(marker) + 1) + marker.length;
   writeFileSync(path, `${text.slice(0, end)}\n### Close review #1 (2026-12-20)\n\nhand-written\n${text.slice(end)}`);
-  const result = await run(["close", path, "2", "--notes-to-archive", "--keep-latest", "0", "--dry-run"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toMatch(/W273 at L\d+ \(#1\): close note history is damaged/u);
-  expect(result.stderr).not.toContain("conservation check failed");
+  await applyPreview(["close", path, "2", "--notes-to-archive", "--keep-latest", "0"]);
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W273").map(({ id }: { id: string }) => id)).toEqual(["1"]);
+  expect(readFileSync(path, "utf8")).toContain("### Close review #1 (2026-12-20)\n\nhand-written\n");
 });
 
 test.skipIf(!archiveWrites)("code review 3: N7 holds for an expunged id with close notes of its own", async () => {
   const path = await contentFixture(undefined, true);
-  expect((await run(["close", path, "1", "--status", "Fixed", "--note", "mine"])).code).toBe(0);
+  expect((await run(["close", path, "1", "--status", "Fixed", "--no-criteria", "--note", "mine"])).code).toBe(0);
   const out = join(dirname(path), "out.md");
   const preview = await run(["expunge", path, "1", "--to", out, "--dry-run"]);
   expect(preview.code, preview.stderr).toBe(0);
@@ -609,4 +612,54 @@ test("#445: real damage is still W273 in the receipt and in --fix-hashes", async
   const at = readFileSync(path, "utf8").split("\n").indexOf(OTHER_DAMAGE.split("\n")[0]!) + 1;
   expect((await run(["status", path, "1", "Watching", "--dry-run"])).stderr).toContain(`note: existing W273 left unchanged (L${at})`);
   expect((await run(["sync", path, "--fix-hashes", "--dry-run"])).stderr).toContain(`close note history is damaged (W273 at L${at})`);
+});
+
+/** Three open issues; the appendix holds only a hand-written damaged frame, so its heading is the boundary. */
+async function headingBoundary(): Promise<string> {
+  const dir = tempDir("issuemd-damaged-region-heading-");
+  const path = join(dir, "l.md");
+  const body = join(dir, "b.md");
+  writeFileSync(body, "it breaks\n");
+  for (const title of ["A", "B", "C"]) expect((await run(["new", path, "--title", title, "--body-file", body, "--create"])).code).toBe(0);
+  writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n\n${OTHER_DAMAGE}`);
+  expect(readFileSync(path, "utf8")).toMatch(/\n## Appendix\n(?:\n|<!--[^\n]*-->\n)*### Close review #9/u);
+  expect(await codes(path)).toContain("W273");
+  return path;
+}
+
+test.skipIf(!archiveWrites)("round 16 review: with the appendix heading as the boundary, blocks still go in at the top of the appendix", async () => {
+  const path = await headingBoundary();
+  for (const args of [["close", path, "1", "--status", "Fixed", "--no-criteria", "--note", "n1"], ["close", path, "2", "3", "--status", "Fixed", "--no-criteria", "--note", "batch"], ["close", path, "2", "--no-criteria"]]) {
+    const result = await run([...args, "--dry-run"]);
+    expect(result.code, `${args.join(" ")}: ${result.stderr}`).toBe(0);
+  }
+  // Its body kept, #1's note stays inline, at the top of the appendix.
+  await applyPreview(["close", path, "1", "--status", "Fixed", "--no-criteria", "--keep-body", "--note", "n1"]);
+  await applyPreview(["close", path, "2", "--no-criteria"]);
+  const text = readFileSync(path, "utf8");
+  const damage = OTHER_DAMAGE.trimEnd();
+  expect(text).toContain(damage);
+  expect(text.indexOf("issuemd:close-note:v1 key=1.1")).toBeLessThan(text.indexOf(damage));
+});
+
+test.skipIf(!archiveWrites)("round 16 review: a pointer after a frame raw HTML hides is refused with the step to unhide it", async () => {
+  const path = await pointerAfterDamage("note");
+  const text = readFileSync(path, "utf8");
+  // Swap the hand-written damage for #3's own frame, hidden whole by a <div>.
+  const frame = /### Close review #3 \(\d{4}-\d{2}-\d{2}\)\n[^]*?<!-- issuemd:close-note:end -->\n/u.exec(text)![0];
+  writeFileSync(path, text.replace(frame, "").replace(OTHER_DAMAGE, `<div>\n${frame}</div>\n\n`));
+  expect(await codes(path)).toContain("W292");
+  const result = await run(["compact", path, "--closed-records", "--ids", "2", "--dry-run"]);
+  expect(result.code, result.stderr).toBe(3);
+  expect(result.stderr).toMatch(/### Close review #3 \(\d{4}-\d{2}-\d{2}\) at L\d+ is hidden from rendering: put a blank line before L\d+ to end the raw HTML block <div> at L\d+, then retry/u);
+  expect(result.stderr).not.toContain("W273");
+});
+
+test.skipIf(!archiveWrites)("round 16 review: expunging an id whose pointer is after another id's damage is the gate's W273, nothing written", async () => {
+  const path = await pointerAfterDamage("note");
+  const before = readFileSync(path, "utf8");
+  const result = await run(["expunge", path, "2", "--to", join(dirname(path), "out.md"), "--dry-run"]);
+  expect(result.code, result.stderr).toBe(3);
+  expect(result.stderr).toMatch(new RegExp(`issuemd: refusing to write; ${W273_9.source}`, "u"));
+  expect(readFileSync(path, "utf8")).toBe(before);
 });

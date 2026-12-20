@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNoteHistoryRefusal, closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
-import { closeNotesPreserved } from "./close-note-protection.js";
+import { closeNoteHistoryKept } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
@@ -1467,7 +1467,7 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
     }
   }
   const inScope = (id: string | undefined) => selected === undefined || id === undefined || selected.has(id);
-  const damaged = closeNoteHistoryRefusal(ledger, inventory, inScope, true);
+  const damaged = closeNoteHistoryRefusal(ledger, inventory, inScope);
   if (damaged) return { error: `${verb}: ${damaged}`, code: 3 };
   const unlabelled = inventory.pointers.find((pointer) => inScope(pointer.id) && !pointer.labelled);
   if (unlabelled) {
@@ -1521,14 +1521,15 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
 /**
  * The proof a close-note move runs before and under the lock: the note
  * history (ledger frames ∪ pointer-backed frames) is byte-identical
- * (`closeNotesPreserved`); every new pointer names a frame this write
+ * (`closeNoteHistoryKept`; the damaged region is the gate's); every new pointer names a frame this write
  * publishes; and with note frames, pointer blocks and runs of blank lines
  * set aside, the two ledgers are line-for-line equal.
  */
 export function closeNoteMoveProblem(original: string[], candidate: string[], frames: readonly FrameInput[]): string | undefined {
   const before = parseLedger(original.join("\n"));
   const after = parseLedger(candidate.join("\n"));
-  if (!closeNotesPreserved(before, after)) return "the close note history would change";
+  // Where the bytes land is the write gate's question (round 16 §2.2).
+  if (!closeNoteHistoryKept(before, after)) return "the close note history would change";
   const old = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
   const known = new Set(old.pointers.map((pointer) => `${pointer.key}\0${pointer.sha16}`));

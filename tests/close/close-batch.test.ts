@@ -435,11 +435,13 @@ test.skipIf(!archiveWrites)("another id's damaged history (W273): the batch does
   const plain = await equivalent(damaged, ["2", "3"], ["--status", "延后", "--no-criteria", "--drop-body"]);
   expect([plain.batchCode, plain.singleCode]).toEqual([0, 0]);
   expect(read(plain.batch.path)).toBe(read(plain.single.path));
-  // A note would land after the damage: both refuse (exit 3), nothing written.
+  // The notes go into the records in the archive file: 附录 is untouched, so
+  // both succeed with the same bytes (round 16 §2.2: the gate judges the bytes
+  // written; it refused the pre-collapse form before).
   const noted = await equivalent(damaged, ["2", "3"], ["--status", "已修", "--note", "复核"]);
-  expect([noted.batchCode, noted.singleCode]).toEqual([3, 3]);
-  expect(read(noted.batch.path)).toBe(damaged);
-  expect(read(noted.single.path)).toBe(damaged);
+  expect([noted.batchCode, noted.singleCode]).toEqual([0, 0]);
+  expect(read(noted.batch.path)).toBe(read(noted.single.path));
+  expect(read(noted.batch.path)).toContain("\n### 关闭复核记录 #5\n\n手写的复核。\n");
 });
 
 test.skipIf(!archiveWrites)("a crash after the frames landed: re-running the batch reuses all three frames", async () => {

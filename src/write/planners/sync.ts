@@ -28,7 +28,7 @@ import { LEDGER } from "../../cli-text.js";
 import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
-import { closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
+import { closeNoteProblemName, closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
 import { commentOpenAtLineStart } from "../../scan.js";
@@ -386,6 +386,9 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const problem = notes?.problems[0];
   const damagedFrom = problem && damagedHistoryStart(ledger, notes!);
   if (problem && damagedFrom === undefined) return err(`issuemd sync --fix-hashes: ${closeNoteProblemText(ledger, problem)}\n`, 3);
+  // As `check` names it (round 16 §2.5): a hidden frame is not damage.
+  const damagedReason = problem && (({ code, line }) =>
+    `close note history is ${code === "W273" ? "damaged" : "hidden from rendering"} (${code} at L${line})`)(closeNoteProblemName(ledger, problem));
   const lines = [...loaded.lines];
   const hashWarnings = warnings.filter(({ code }) => code === "W202");
   const fenced = fencedLines(lines, true);
@@ -456,7 +459,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else if (fenced[warning.line - 1]) reason = "fenced code";
     else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1, continuesComment(warning.line - 1))) reason = "HTML comment text";
     else if (appendixRefused && appendixLines.has(warning.line)) reason = AMBIGUOUS_APPENDIX_SEE;
-    else if (damagedFrom !== undefined && warning.line >= damagedFrom) reason = `close note history is damaged (W273 at L${problem!.line})`;
+    else if (damagedFrom !== undefined && warning.line >= damagedFrom) reason = damagedReason!;
     else if (!editableBodyLines.has(warning.line) && !appendixLines.has(warning.line)) {
       reason = allBodyLines.has(warning.line) ? "body is not open" : "outside open bodies and appendix prose";
     } else {

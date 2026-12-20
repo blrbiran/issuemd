@@ -291,7 +291,7 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
     return err(`issuemd close: #${idText} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them before adding a note\n`, 3);
   }
   const inventory = inventoryCloseNotes(ledger);
-  const damaged = closeNoteHistoryRefusal(ledger, inventory, (id) => id === idText, false);
+  const damaged = closeNoteHistoryRefusal(ledger, inventory, (id) => id === idText);
   if (damaged) return err(`issuemd close: ${damaged}\n`, 3);
   const own = snap.archive().noteHistory(ledger, inventory, idText);
   // Replaying the note this id's latest frame already holds records
