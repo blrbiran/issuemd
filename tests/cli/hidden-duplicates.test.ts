@@ -11,7 +11,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir } from "../kit.js";
+import { archiveWrites, tempDir } from "../kit.js";
 
 const AUTO = "<!-- issuemd:appendix:auto -->";
 const MERGE = (path: string) => `preview the merge with issuemd adopt ${path} --dry-run`;
@@ -175,7 +175,8 @@ test("N1: a lone appendix that a comment hides: the refusal names it as written 
   expect(closed.stderr).toBe(`issuemd close: ## Appendix at L${heading} is hidden from rendering: close the HTML comment at L${heading - 1} with a line starting with --> before L${heading} (or remove that heading), then retry\n`);
 });
 
-test("review I1: an appendix refusal deep in a planner is a refusal (exit 3), never a crash", async () => {
+// The setup writes the criteria frame to the companion, which Windows refuses (kit.ts archiveWrites).
+test.skipIf(!archiveWrites)("review I1: an appendix refusal deep in a planner is a refusal (exit 3), never a crash", async () => {
   const path = await ledger((text) => text, async (file) => {
     expect((await run(["close", file, "1"])).code).toBe(0);
     const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run", "--json"]);
