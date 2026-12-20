@@ -51,7 +51,7 @@
 - **需要 owner 审核的偏差（已按推荐执行）。** F1：重复附录仍是 W266（警告、`--strict` 失败、只挡归档写入），没有改成 E112；修的是 adopt（合并）与下一步（W266/E112 的 `next`、所有重复附录拒写的同一句话）。这改写了测试者 #426 判据 3 的「统一为 E112」一支，按「修 adopt 早退」一支完成。F2：合并不只附录，怎么用/索引/已关闭/正文的重复也合并（原来正文、怎么用的重复会以「丢内容」拒绝）；被注释/raw HTML 遮住的标题不参与；宿主是文档顺序第一个（附录在正文之前时合并后仍在那里）。F3：adopt 的「已规范」说实话，只计台账文本里 `--strict` 会失败的警告（伴档类 W278 不计，那不是格式问题）；Orca 真实台账的 `adopt --dry-run` 报告因此多一句「1 warning(s) remain …」，台账字节不变。F4：英文台账上证据移动的预演令牌变化一次（帧标题参与布局哈希），旧预演 exit 4 需重新预演；`narrow --note` 的输入校验发生在读台账之前，示例照旧同时列两种拼写。
 - **验证。** typecheck（src 与 tests）；全量 **3,806 过 / 5 跳过 / 0 失败**；win32 模拟 **3,079 / 722 / 0**；黄金 **9,346/9,346**（阶段 1、2 零差异；阶段 3 有意重录 32 例 × 2 平台，对上一版 main 审计，cases/inputs 逐字节不变、写出快照不变：check 13（E112/W266 的 `next`、W250 内嵌原因）、close 7 / reopen 3 / prune 1 / body --move-evidence 1（统一措辞与合并下一步）、adopt 5（4 例「remain」、1 例重复索引多一行合并说明）、list 1、show 1）；增长门禁 4 项 PASS，与上一版 main 耗时一致（close-dry 17,600 项约 2.4 s）；`real-ledger-probe` 三份真实台账（issuemd_dogfooding、cafe_dogfooding、orca_archived_files/issue-20261023.md）51/51 逐字相同；三份 `adopt --dry-run` 两份逐字相同、Orca 那份只多 F3 的一句。审阅：规格独立审阅（2 阻断 8 重要 5 次要，全部处理，规格 §6）；代码独立审阅（0 阻断 3 重要 7 次要：重要全修、次要修 4 条、3 条写为接受的限制，规格 §7）。
 - **踩到的坑。** ①`--report` 文件不能含 `FILE` 占位（`LEDGER`）：写入守卫会以内部错误拒绝；planner 在生成报告前按真实路径渲染。②`checkParsedLedger(ledger, "")` 不读伴档，W278 这类只有 `check FILE` 的完整流程（`inspectLedger`）才有。③含长中文行的 Python 编辑脚本照旧写成文件（stdin 会报编码错）。④真实台账探针第一次跑时中途退出、重跑通过（多半是测试者同时在改那份台账）；探针只读。⑤技能参考文件单行 ≤1,000 字符的测试只在全量里出现，改 references 后要跑。⑥`write/planners/adopt.ts` 行数天花板 182：不要抬，压代码。
-- **推送后 CI。** 见本节末（推送后补）。
+- **推送后 CI。** run 50580507668 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。
 
 ### 交给测试者的意见（第十二轮）
 
