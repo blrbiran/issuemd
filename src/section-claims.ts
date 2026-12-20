@@ -114,9 +114,11 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
     }
   }
 
-  const cuts = boundaries.filter(({ level, appendix }) => level <= 2 || (appendices.length === 1 && appendix));
+  // An H3 under any structural 附录 is an appendix section; how many 附录
+  // there are is the write gate's question (W266, round 14 §2.1).
+  const cuts = boundaries.filter(({ level, appendix }) => level <= 2 || appendix);
   const ordinary = (heading: Boundary) => !heading.managed &&
-    (heading.level === 2 || (heading.level === 3 && appendices.length === 1 && heading.appendix));
+    (heading.level === 2 || (heading.level === 3 && heading.appendix));
   const ownerAt = (line: number) => {
     const heading = cuts[lowerBound(cuts, line, atLine) - 1];
     if (!heading || line >= heading.span.end || !ordinary(heading) || inPayload(line)) return undefined;
@@ -152,8 +154,8 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
     const marker = RETIREMENT.exec(raw);
     const uncertainty = uncertainAt(line);
     if (uncertainty) record.problem = { line, reason: uncertainty };
-    else if (!appendix || positions.appendices.length !== 1) {
-      record.problem = { line, reason: `section retirement marker needs one visible ## ${sectionName(ledger, "appendix")}` };
+    else if (!appendix) {
+      record.problem = { line, reason: `section retirement marker is not under ## ${sectionName(ledger, "appendix")}` };
     } else if (!marker) {
       record.problem = { line, reason: "malformed or unsupported section retirement marker" };
     } else {

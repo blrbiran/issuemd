@@ -5,7 +5,7 @@ import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
-import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
+import { closeNotePointerLabel, closeNotePointerLine, closeNoteProblemText, inventoryCloseNotes } from "./close-notes.js";
 import { closeNotesPreserved } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
@@ -1469,7 +1469,7 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
   const inScope = (id: string | undefined) => selected === undefined || id === undefined || selected.has(id);
   const damaged = inventory.problems.find((problem) => inScope(problem.id));
   if (damaged) {
-    return { error: `${verb}: W273 at L${damaged.line}${damaged.id ? ` (#${damaged.id})` : ""}: close note history is damaged or ambiguous (${damaged.message}); repair it first (see 'issuemd check')`, code: 3 };
+    return { error: `${verb}: ${closeNoteProblemText(ledger, damaged)}`, code: 3 };
   }
   const unlabelled = inventory.pointers.find((pointer) => inScope(pointer.id) && !pointer.labelled);
   if (unlabelled) {

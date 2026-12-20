@@ -1272,6 +1272,25 @@ export function duplicateSectionsNext(masks: ArchiveMasks, hidden: RenderHidden,
   return `${steps.slice(0, 3).join("; ")}${steps.length > 3 ? `; and ${steps.length - 3} more` : ""}, then ${MERGE_SECTIONS_NEXT}`;
 }
 
+const namedHiddenCache = new WeakMap<readonly string[], Set<number>>();
+/**
+ * The structural headings W262 or W292 name, with how to unhide them (round
+ * 14 §2.3): every heading a raw HTML block hides, and those an unclosed
+ * comment hides (the comment's W262 is a parse warning, so writers and
+ * `check` read the same set). A diagnosis about such a line is theirs.
+ */
+export function namedHiddenHeadings(ledger: ReturnType<typeof parseLedger>): Set<number> {
+  const cached = namedHiddenCache.get(ledger.lines);
+  if (cached) return cached;
+  const { masks } = archiveInventory(ledger);
+  const hidden = renderHiddenStructure(ledger.lines, ledger.sections, masks);
+  const warned = new Set(ledger.warnings.filter(({ code }) => code === "W262").map(({ line }) => line));
+  const named = new Set([...hidden.raw.values()].flat());
+  for (const [at, heads] of hidden.comment) if (warned.has(at + 1)) for (const head of heads) named.add(head);
+  namedHiddenCache.set(ledger.lines, named);
+  return named;
+}
+
 /** `L70 "### Issue 3: …", L77 "## 附录"` (at most three, then `and N more`). */
 export function namedHeadings(lines: readonly string[], heads: readonly number[]): string {
   const shown = heads.slice(0, 3).map((line) => {
@@ -1663,7 +1682,7 @@ type OwnerHeading = { line: number; level: number; title: string };
 
 /**
  * Round 37 §4.2: the section a line belongs to, as `section --to-archive`
- * sees it — the nearest visible H2 above it, or, inside the single visible
+ * sees it — the nearest visible H2 above it, or, inside a structural
  * `## 附录`, the nearest H3 under it. undefined before the first H2 or below
  * an H1. A section marker belongs to the section that owns its line.
  */
@@ -1673,12 +1692,13 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly =
   const backupHeadings = scope && new Set(inventory.archives.map(({ section }) => section.line_start));
   const physical = liveOnly || ledger.lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
   const headings = physical?.sections ?? ledger.sections;
-  const appendix = inventory.appendices.length === 1 ? inventory.appendices[0]! : undefined;
+  // Any structural 附录: how many there are is the write gate's question (round 14 §2.1).
+  const appendixLines = new Set(inventory.appendices.map(({ line_start }) => line_start));
   const boundaries: { line: number; owner?: OwnerHeading }[] = [];
   let inAppendix = false;
   for (const { level, line_start: line, title } of headings) {
     if (level > 3 || scope?.inPayload(line)) continue;
-    if (level <= 2) inAppendix = line === appendix?.line_start;
+    if (level <= 2) inAppendix = appendixLines.has(line);
     if (level <= 2 || inAppendix) {
       boundaries.push(level === 1 || physical?.managedSlots.has(line) || backupHeadings?.has(line) ? { line } : { line, owner: { line, level, title } });
     }
@@ -2639,4 +2659,34 @@ export function requireWritableAppendix(source: ReturnType<typeof parseLedger>, 
   const gate = writableAppendix(source, planned);
   if ("problem" in gate) throw new AppendixRefusal(gate.problem);
   return gate.appendix;
+}
+
+/**
+ * Round 14 §2.2: while the appendix is ambiguous (two structural appendices,
+ * or the one rendering hides), no write changes its bytes; the one sentence
+ * of `writableAppendix` says how to resolve it. Checked once, at commit, for
+ * every gated write, so a writer that never asks the gate cannot slip past it.
+ * A clear appendix costs two cached lookups. A write that resolves the
+ * ambiguity itself (it removes the block that hid the heading) passes, as in
+ * round 13; so does one that leaves every appendix line, its headings and
+ * blank lines included, as it was (a blank line can end a raw HTML block or
+ * split a frame, so it is content here).
+ */
+export function appendixWriteRefusal(source: ReturnType<typeof parseLedger>, candidate: readonly string[]): string | undefined {
+  if (archiveInventory(source).appendices.length <= 1 && hiddenAppendixHeadings(source).length === 0) return undefined;
+  const planned = parseLedger(candidate.join("\n"));
+  const gate = writableAppendix(source, planned);
+  if (!("problem" in gate)) return undefined;
+  const said = (ledger: ReturnType<typeof parseLedger>) => archiveInventory(ledger).appendices
+    .flatMap(({ line_start, line_end }) => ledger.lines.slice(line_start - 1, line_end));
+  const before = said(source);
+  const after = said(planned);
+  // Retitling an archive in place (rename keeps every copy in step, dogfood
+  // #23) is not a write to the appendix: each changed line is the heading of
+  // the same id's archive on both sides, and nothing else moves.
+  const retitled = (was: string, now: string) => {
+    const id = ARCHIVE_HEADING.exec(was)?.[1];
+    return id !== undefined && ARCHIVE_HEADING.exec(now)?.[1] === id;
+  };
+  return before.length === after.length && before.every((line, at) => line === after[at] || retitled(line, after[at]!)) ? undefined : gate.problem;
 }

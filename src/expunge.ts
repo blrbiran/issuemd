@@ -31,7 +31,7 @@ import { accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lsta
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
 import { archiveHeaderLedger, directoryEntries, fileId, indexFrameLookup, reservedCompanionName, type FrameIdentity } from "./archive-file.js";
-import { inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
+import { closeNoteProblemText, inventoryCloseNotes, parseMovedNotePayload } from "./close-notes.js";
 import { hasMovedSuffix, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { expungedDestination, exportAttachmentOwner, exportedRowIds, exportHtmlEnd } from "./expunge-to.js";
 import { EMBEDDED_FRAME_INFO, MAX_EXPORT_BYTES } from "./expunge-proof.js";
@@ -143,10 +143,8 @@ export function planExpunge<F extends FrameIdentity>(
   const evidence = expungeEvidence(ledger, new Set(wanted.keys()), archive);
   if (typeof evidence === "string") return { error: evidence, code: 3 };
   const notes = inventoryCloseNotes(ledger);
-  if (notes.problems.length > 0) {
-    const at = notes.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ");
-    return { error: `the close-note history is damaged (W273 at ${at}); repair it before expunging, so the move can be proven`, code: 3 };
-  }
+  // Expunging moves the history, so it must be provable first (round 14: one wording).
+  if (notes.problems.length > 0) return { error: closeNoteProblemText(ledger, notes.problems[0]!), code: 3 };
   // Each id's attachments: refusals first, then the line ranges.
   const owned = evidence;
   const blocked: string[] = [];

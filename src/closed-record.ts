@@ -20,7 +20,7 @@ import { ledgerVocabulary, type Vocabulary, sectionHeading } from "./vocabulary.
 import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
-import { inventoryCloseNotes } from "./close-notes.js";
+import { closeNoteProblemText, inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove } from "./criteria-source.js";
 import { idText } from "./issue-id.js";
@@ -129,7 +129,7 @@ export function collapseRecord(
   const frames: FrameInput[] = [];
   const notes = inventoryCloseNotes(ledger);
   const damaged = notes.problems.find((problem) => !problem.id || problem.id === id);
-  if (damaged) return { skip: `#${id}'s close note history needs repair (W273 at L${damaged.line}: ${damaged.message})` };
+  if (damaged) return { skip: closeNoteProblemText(ledger, damaged) };
   if (notes.pointers.some((pointer) => pointer.id === id && !pointer.labelled)) return { skip: `#${id} has an unlabelled close-note pointer (W278)` };
   if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
   if (notes.notes.some((note) => note.id === id)) {
@@ -322,9 +322,10 @@ export type Renumbered = { id: string; from: string; to: string };
  * naming an inline note follows it. Only the marker lines change.
  */
 function renumberLaterNotes(source: readonly string[], id: string, members: readonly RecordMember[]): { lines: string[]; renumbered: Renumbered[] } | { skip: string } {
-  const inventory = inventoryCloseNotes(parse(source));
+  const parsed = parse(source);
+  const inventory = inventoryCloseNotes(parsed);
   const damaged = inventory.problems.find((problem) => !problem.id || problem.id === id);
-  if (damaged) return { skip: `#${id}'s close note history needs repair (W273 at L${damaged.line}: ${damaged.message})` };
+  if (damaged) return { skip: closeNoteProblemText(parsed, damaged) };
   const inline = inventory.notes.filter((note) => note.id === id).sort((a, b) => a.line - b.line);
   const held = [
     ...members.filter(({ kind }) => kind === "close-note").map(({ key }) => key),

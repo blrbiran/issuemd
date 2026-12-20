@@ -459,7 +459,7 @@ const headingIndexes = new WeakMap<readonly string[], HeadingIndex>();
 function visibleSectionHeadings(ledger: Ledger): HeadingIndex {
   const existing = headingIndexes.get(ledger.lines);
   if (existing) return existing;
-  const { boundaries, appendices, ordinaryHeadings } = sectionPositions(ledger);
+  const { boundaries, ordinaryHeadings } = sectionPositions(ledger);
   // Keep the locator's historical handling of closing hashes. Strict callers
   // can compare its title with the ATX title in the physical inventory.
   const legacyTitle = (heading: PhysicalHeading) => H1_H3.exec(heading.raw)?.[2]?.trim() ?? heading.title;
@@ -474,12 +474,10 @@ function visibleSectionHeadings(ledger: Ledger): HeadingIndex {
     if (heading.level === 2) titles.h2.push(title);
     else titles.h3.push(`### ${title}`);
   }
-  if (appendices.length === 1) {
-    for (const heading of boundaries) {
-      if (!heading.managed || !heading.appendix) continue;
-      const title = legacyTitle(heading);
-      if (!managed.has(title)) managed.set(title, heading);
-    }
+  for (const heading of boundaries) {
+    if (!heading.managed || !heading.appendix) continue;
+    const title = legacyTitle(heading);
+    if (!managed.has(title)) managed.set(title, heading);
   }
   const index = { byTitle, managed, titles };
   headingIndexes.set(ledger.lines, index);

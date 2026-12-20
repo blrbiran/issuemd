@@ -8,8 +8,8 @@
  * write that adds none reads nothing more.
  */
 import { findFrame, payloadSha, type FrameInput } from "../archive-file.js";
-import { err, type CliResult } from "../cli-result.js";
-import { inPlaceMarkers, parseLedger } from "../ledger.js";
+import { appendixRefusal, err, type CliResult } from "../cli-result.js";
+import { appendixWriteRefusal, inPlaceMarkers, parseLedger } from "../ledger.js";
 import type { WriteSnapshot } from "./snapshot.js";
 
 const MARKER = /<!-- issuemd:archived kind=(?:evidence|section) /u;
@@ -46,4 +46,10 @@ export function unprovenMarkers(snap: WriteSnapshot, candidate: readonly string[
   return err(`issuemd: refusing to write; the change adds ${unproven.length} archive marker(s) that name no frame:\n${list}\n` +
     "an archive marker is created by the verb that moves the text (body --to-archive, --move-evidence, section --to-archive); " +
     "to quote one as an example, put it in a code fence\n", 3);
+}
+
+/** Round 14 §2.2: a write that would change an ambiguous appendix, refused with the gate's sentence (exit 3). */
+export function appendixWriteGuard(verb: string, snap: WriteSnapshot, candidate: readonly string[]): CliResult | undefined {
+  const problem = appendixWriteRefusal(snap.source.ledger, candidate);
+  return problem === undefined ? undefined : appendixRefusal(verb, problem);
 }

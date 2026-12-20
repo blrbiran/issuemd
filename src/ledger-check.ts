@@ -15,7 +15,7 @@ import { relationDiagnostics } from "./issue-relations.js";
 import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES, strictFailures } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
-import { archivePruneFacts, sectionName, duplicateSectionsNext } from "./ledger.js";
+import { archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
@@ -535,10 +535,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   // A structural 附录 that rendering hides is W262/W292's when they name it
   // (one report per cause); W266 keeps the fenced one and any other, so a
   // refused archive write always has a matching check line.
-  const hidden = renderHiddenStructure(lines, ledger.sections, masks);
-  const commentWarned = new Set(warnings.filter(({ code }) => code === "W262").map(({ line }) => line));
-  const named = new Set([...hidden.raw.values()].flat());
-  for (const [at, heads] of hidden.comment) if (commentWarned.has(at + 1)) for (const head of heads) named.add(head);
+  const named = namedHiddenHeadings(ledger);
   for (const line of hiddenAppendixHeadings(ledger).filter((line) => masks.fenced[line - 1] || !named.has(line))) warnings.push({
     code: "W266", line,
     message: `${hiddenAppendixReason(ledger, line, false)}; archive writes refuse until it is moved out or removed`,
@@ -1688,7 +1685,9 @@ function readCloseNotes(parsed: Ledger, checkSource: CheckFrameSource | undefine
   const ledgerOnly = inventoryCloseNotes(parsed);
   const readable = checkSource && checkSource.problem === undefined ? noteFrameSource(checkSource) : undefined;
   const closeNotes = readable && ledgerOnly.pointers.length > 0 ? inventoryCloseNotes(parsed, readable) : ledgerOnly;
-  for (const problem of closeNotes.problems) warnings.push({ code: "W273", ...problem });
+  // A frame W262/W292 name is theirs: they say how to unhide it (round 14 §2.3).
+  const named = namedHiddenHeadings(parsed);
+  for (const problem of closeNotes.problems) if (!named.has(problem.line)) warnings.push({ code: "W273", ...problem });
   checkCloseNoteKeys(closeNotes, warnings, ledgerVocabulary(parsed.lines));
   return closeNotes;
 }

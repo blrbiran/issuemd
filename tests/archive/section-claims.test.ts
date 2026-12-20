@@ -179,12 +179,18 @@ test("literalAndManagedRangeExamplesNeverOwnASlot", () => {
 
 test("bareOrOutsideAppendixMarkerCannotAuthorizeRestore", () => {
   const bare = slot.slice(slot.indexOf("<!--"));
-  for (const source of [appendix("## Other", slot), appendix(slot, "## 附录"), appendix(slot, "#### Child"), appendix(slot, "foreign prose")]) {
+  for (const source of [appendix("## Other", slot), appendix(slot, "#### Child"), appendix(slot, "foreign prose")]) {
     const ledger = parseLedger(source);
     expect(inventory(ledger).slots).toMatchObject([{ line: lineOf(ledger, slot), problem: { reason: expect.any(String) } }]);
     expect(inventory(ledger).slots[0]?.identity).toBeUndefined();
   }
   expect(inventory(parseLedger(appendix(bare))).slots).toEqual([]);
+  // Round 14 §2.1: a second 附录 after it does not make the slot a problem;
+  // the duplicate is W266's, and writes refuse at commit.
+  const duplicated = parseLedger(appendix(slot, "## 附录"));
+  expect(inventory(duplicated).slots).toMatchObject([{ line: lineOf(duplicated, slot) }]);
+  expect(inventory(duplicated).slots[0]?.problem).toBeUndefined();
+  expect(inventory(duplicated).slots[0]?.identity).toBeDefined();
 });
 
 test("wholeSectionBlockSharesOnlyAdjacentCompatibleLabel", () => {

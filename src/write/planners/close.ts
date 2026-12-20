@@ -30,7 +30,7 @@ import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type Comm
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { appendixRefusal, err, missingIssue, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
-import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
+import { closeNoteProblemText, inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix } from "../../ledger.js";
 import { LEDGER, shortenNote } from "../../cli-text.js";
 import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
@@ -291,9 +291,8 @@ function planClosedNote(snap: WriteSnapshot, input: CloseInput & { note: CloseNo
     return err(`issuemd close: #${idText} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them before adding a note\n`, 3);
   }
   const inventory = inventoryCloseNotes(ledger);
-  if (inventory.problems.some((problem) => !problem.id || problem.id === idText)) {
-    return err(`issuemd close: W273 close note history is ambiguous for #${idText}; repair it first\n`, 3);
-  }
+  const damaged = inventory.problems.find((problem) => !problem.id || problem.id === idText);
+  if (damaged) return err(`issuemd close: ${closeNoteProblemText(ledger, damaged)}\n`, 3);
   const own = snap.archive().noteHistory(ledger, inventory, idText);
   // Replaying the note this id's latest frame already holds records
   // nothing (#234; §12 item 4: only here, where the row cannot change, and

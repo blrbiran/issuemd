@@ -14,7 +14,7 @@ import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
-import { AppendixRefusal, parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName } from "../../ledger.js";
+import { AppendixRefusal, parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName, writableAppendix } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
   applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
@@ -28,7 +28,7 @@ import { LEDGER } from "../../cli-text.js";
 import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
-import { inventoryCloseNotes } from "../../close-notes.js";
+import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
 import { commentOpenAtLineStart } from "../../scan.js";
@@ -380,7 +380,7 @@ type SyncFixHashesInput = { requireComplete: boolean };
 export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireComplete }) => {
   const { loaded, ledger, warnings } = snap.source;
   const problem = hasCloseNoteSignatures(ledger.lines) ? inventoryCloseNotes(ledger).problems[0] : undefined;
-  if (problem) return err(`issuemd sync --fix-hashes: W273 at L${problem.line}; repair close note history first\n`, 3);
+  if (problem) return err(`issuemd sync --fix-hashes: ${closeNoteProblemText(ledger, problem)}\n`, 3);
   const lines = [...loaded.lines];
   const hashWarnings = warnings.filter(({ code }) => code === "W202");
   const fenced = fencedLines(lines, true);
@@ -414,6 +414,10 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   for (const appendix of archiveIndex.appendices) {
     for (let line = appendix.line_start + 1; line <= appendix.line_end; line++) appendixLines.add(line);
   }
+  // An ambiguous 附录 is not written (round 14 §2.2): its lines are skipped
+  // with the gate's sentence, and the bodies are still repaired.
+  const gate = writableAppendix(ledger);
+  const appendixRefused = "problem" in gate ? gate.problem : undefined;
   for (const { section: archive } of archiveIndex.archives) {
     headings.add(archive.line_start);
     const range = archivePayloadRange(ledger, archive, fenced);
@@ -447,6 +451,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else if (rawHtml[warning.line - 1]) reason = "raw HTML block";
     else if (fenced[warning.line - 1]) reason = "fenced code";
     else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1, continuesComment(warning.line - 1))) reason = "HTML comment text";
+    else if (appendixRefused && appendixLines.has(warning.line)) reason = appendixRefused;
     else if (!editableBodyLines.has(warning.line) && !appendixLines.has(warning.line)) {
       reason = allBodyLines.has(warning.line) ? "body is not open" : "outside open bodies and appendix prose";
     } else {

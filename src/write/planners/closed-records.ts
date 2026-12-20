@@ -8,6 +8,7 @@ import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
 import { collapseRecord, mergeRecord, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember, type Renumbered } from "../../closed-record.js";
 import { idText } from "../../issue-id.js";
+import { requireWritableAppendix } from "../../ledger.js";
 import type { FrameInput } from "../../archive-file.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
@@ -42,6 +43,10 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const renumbered: Renumbered[] = [];
   // A record an older writer added attachments next to is merged with them.
   const mixed = new Set(recordsWithLegacyAttachments(ledger));
+  // A record replaces 附录 pointers: the first id that would touch them asks
+  // the appendix gate, so an ambiguous appendix is its sentence, exit 3, and
+  // not a per-id skip (round 14 §2.2).
+  let gated = false;
   const records = mixed.size > 0 ? recordMembers(ledger, archive, mixed) : new Map<string, RecordMember[]>();
   for (const row of rows) {
     const id = idText(row.ids[0]!);
@@ -51,6 +56,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     const collapsed: ReturnType<typeof mergeRecord> = members
       ? mergeRecord(lines, id, members, date, verb, () => archive)
       : (() => { const plain = collapseRecord(lines, id, date, verb, () => archive); return "skip" in plain ? plain : { ...plain, renumbered: [] }; })();
+    if (!gated && ("skip" in collapsed || collapsed.members.length > 0)) { requireWritableAppendix(ledger); gated = true; }
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
     lines = collapsed.lines;

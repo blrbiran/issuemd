@@ -1,7 +1,7 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
 import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
-import { contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
+import { contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, namedHiddenHeadings, POINTER_LABEL_LINE, renderHiddenStructure, unhideStep, writableAppendix, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -171,6 +171,13 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => contentHidden(masks, line - 1);
+  // Its heading under a comment or raw HTML (not a code fence: that quotes
+  // it), and no line of it visible.
+  const wholeFrameHidden = (from: number, to: number) => {
+    if (masks.fenced[from - 1]) return false;
+    for (let line = from; line <= to; line++) if (!hidden(line)) return false;
+    return true;
+  };
   // A frame printed inside a *body* code fence is an example the issue quotes
   // (dogfood #187); it cannot change the appendix. Comments and raw HTML stay
   // hidden history, and an appendix fence still claims lines. Only the body
@@ -288,13 +295,19 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
       problem(line, ids, "Malformed or truncated close note frame");
     } else if (!frameIsFenced) {
       problem(line, ids, "Close note frame is hidden or has an unproven literal fence");
-    } else if (!appendix || frame.end > appendix.line_end || appendices.length !== 1 || uncertainAfter.has(line)) {
+    } else if (!appendix || frame.end > appendix.line_end || uncertainAfter.has(line)) {
+      // Under any structural 附录: how many there are is the write gate's
+      // question (W266), never this frame's (round 14 §2.1).
       problem(line, ids, "Close note frame has no unambiguous appendix boundary");
     } else {
       notes.push({ id: head[1]!, key: `${head[1]}.${meta[2]}`, date: head[2]!, line, start: line, end: frame.end, lines: frame.payload, ...(meta[3] ? { supersedes: meta[3] } : {}) });
     }
     // Skip only a proven literal payload, or the already classified adjacent marker.
-    if (frameIsFenced) line = frame.end;
+    // A whole frame a comment or raw HTML block hides is one problem, at its
+    // heading (W262/W292 name it); its end marker is not a second (round 14
+    // §2.3). Only a whole hidden frame: a count never swallows a visible
+    // frame or a quoted one.
+    if (frameIsFenced || (frame && wholeFrameHidden(line, frame.end))) line = frame!.end;
     else if (headSignature && hasMarker) line++;
   }
 
@@ -434,4 +447,22 @@ export function damagedHistoryHint(ledger: ReturnType<typeof parseLedger>): stri
     `but not change, move or delete bytes at or after it. Repair it by hand first: a hand-written \`### ${words.closeNote} #N\` ` +
     `heading without its \`<!-- issuemd:close-note:v1 … -->\` frame is the usual cause — rename it (for example \`### ${words.review} #N\`) ` +
     "or remove it, then";
+}
+
+/**
+ * Why a write cannot go past a close-note problem (round 14 §2.3), the one
+ * wording every writer uses: a frame W262/W292 name is hidden, so the step is
+ * to unhide it (the appendix gate's own sentence when the 附录 heading is the
+ * hidden one); anything else is damage W273 reports.
+ */
+export function closeNoteProblemText(ledger: ReturnType<typeof parseLedger>, problem: Problem): string {
+  const { line } = problem;
+  if (namedHiddenHeadings(ledger).has(line)) {
+    const gate = writableAppendix(ledger);
+    if ("problem" in gate) return gate.problem;
+    const { masks } = archiveInventory(ledger);
+    const block = renderHiddenStructure(ledger.lines, ledger.sections, masks).by.get(line)!;
+    return `${ledger.lines[line - 1]!.trim()} at L${line} is hidden from rendering: ${unhideStep(masks, block, `L${line}`)}, then retry`;
+  }
+  return `W273 at L${line}${problem.id ? ` (#${problem.id})` : ""}: close note history is damaged (${problem.message}); repair it first (see 'issuemd check')`;
 }
