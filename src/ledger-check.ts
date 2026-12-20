@@ -15,12 +15,12 @@ import { relationDiagnostics } from "./issue-relations.js";
 import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES, strictFailures } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
-import { archivePruneFacts, sectionName, MERGE_SECTIONS_NEXT } from "./ledger.js";
+import { archivePruneFacts, sectionName, duplicateSectionsNext } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, type GapScope } from "./ledger.js";
-import { ARCHIVE_HEADING, namedHeadings, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
 import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
@@ -503,12 +503,11 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
 function checkRenderHiddenStructure(ledger: Ledger, masks: ReturnType<typeof archiveInventory>["masks"]) {
   const { lines, warnings } = ledger;
   for (const [at, heads] of renderHiddenStructure(lines, ledger.sections, masks).raw) {
-    const opener = masks.rawOpeners.get(at)!;
     const them = heads.length === 1 ? "it" : "them";
     warnings.push({
       code: "W292", line: at + 1,
-      message: `raw HTML block ${/^<\/?[A-Za-z]/.test(opener.tag) ? `${opener.tag}>` : opener.tag} hides ${namedHeadings(lines, heads)} from rendering, but ${them === "it" ? "it is" : "they are"} still structure to issuemd. ` +
-        `Quote examples in a code fence, or ${opener.endsAtBlank ? `put a blank line before ${them}` : `close the block before ${them}`}`,
+      message: `raw HTML block ${rawHtmlTag(masks.rawOpeners.get(at)!)} hides ${namedHeadings(lines, heads)} from rendering, but ${them === "it" ? "it is" : "they are"} still structure to issuemd. ` +
+        `Quote examples in a code fence, or ${unhideStep(masks, { kind: "raw", at }, them, false)}`,
     });
   }
 }
@@ -524,10 +523,11 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
   }
   const isVisible = (line: number) => ledger.unfenced.has(line) && !masks.rawHtml[line - 1] && !masks.comments[line - 1];
   if (appendices.length > 1) {
+    const next = duplicateSectionsNext(masks, renderHiddenStructure(lines, ledger.sections, masks), appendices);
     for (const appendix of appendices) warnings.push({
       code: "W266", line: appendix.line_start,
       message: `Duplicate ## ${appendix.title} heading (${appendices.length} found); resolve the ambiguity before reading the section or writing archives`,
-      next: MERGE_SECTIONS_NEXT,
+      next,
     });
   }
   // The same judgement the archive writers refuse on (round 41 E1), so a

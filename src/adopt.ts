@@ -21,7 +21,7 @@
 
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, unhideStep, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
 import { bothSpellings, escapeRegExp, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary, sectionHeading } from "./vocabulary.js";
 import { foreignSpellings, respelled } from "./foreign-spellings.js";
 import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
@@ -887,9 +887,10 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const renderHidden = renderHiddenStructure(original, sourceLedger.sections, sourceArchiveIndex.masks);
   const [hiddenAt, hiddenHeads] = [...renderHidden.raw, ...renderHidden.comment].sort((a, b) => a[0] - b[0])[0] ?? [];
   if (hiddenHeads) {
-    const block = renderHidden.raw.has(hiddenAt!) ? "a raw HTML block" : "an HTML comment";
-    throw Object.assign(new Error(`refusing to convert: ${block} at source L${userLine(hiddenAt! + 1)} hides ${namedHeadings(original, hiddenHeads)} from rendering; ` +
-      "quote examples in a code fence or close the block before them, then retry"), { code: "lost-content" });
+    const kind = renderHidden.raw.has(hiddenAt!) ? "raw" : "comment";
+    const step = unhideStep(sourceArchiveIndex.masks, { kind, at: hiddenAt! }, hiddenHeads.length === 1 ? "it" : "them", false);
+    throw Object.assign(new Error(`refusing to convert: ${kind === "raw" ? "a raw HTML block" : "an HTML comment"} at source L${userLine(hiddenAt! + 1)} hides ${namedHeadings(original, hiddenHeads)} from rendering; ` +
+      `quote examples in a code fence or ${step}, then retry`), { code: "lost-content" });
   }
   const tables = issueTableHeadings(sourceLedger, statuses);
   const legacyGroups = new Set(sourceLedger.sections.filter(({ level, parent, title }) =>

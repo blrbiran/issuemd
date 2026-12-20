@@ -394,7 +394,7 @@ function strayRows(
     const hides = commentHides.get(line - 1);
     const them = hides?.length === 1 ? "it" : "them";
     warnings.push({ code: "W262", line, message: hides
-      ? `Unclosed HTML comment hides ${namedHeadings(lines, hides)} from rendering, but ${them === "it" ? "it is" : "they are"} still structure to issuemd. Close the comment with a line starting with --> before ${them}`
+      ? `Unclosed HTML comment hides ${namedHeadings(lines, hides)} from rendering, but ${them === "it" ? "it is" : "they are"} still structure to issuemd. ${sentence(unhideStep(archiveMasks(lines), { kind: "comment", at: line - 1 }, them, false))}`
       : "Unclosed HTML comment; following free-form issue tables remain reserved" });
   }
   for (const block of blocks) {
@@ -686,9 +686,13 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     const first = matches[0];
     // Round 11 (review I2): name the heading as written; a differently
     // spelled duplicate also names the first heading of its role.
+    // One step for the group (round 13 §2.2); masks are cached per lines, so
+    // computing them here costs nothing once a duplicate exists.
+    const groupMasks = role !== "statuses" && matches.length > 1 ? archiveMasks(lines) : undefined;
+    const next = groupMasks && duplicateSectionsNext(groupMasks, renderHiddenStructure(lines, sections, groupMasks), matches);
     for (const other of matches.slice(1)) {
       const same = other.title === first!.title ? "" : ` (same role as ${first!.title} at L${first!.line_start})`;
-      errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${other.title}${same}`, ...(role === "statuses" ? {} : { next: MERGE_SECTIONS_NEXT }) });
+      errors.push({ code: "E112", line: other.line_start, message: `Duplicate section: ${other.title}${same}`, ...(next ? { next } : {}) });
     }
     if (first) {
       if (previous && previous.line_start > first.line_start) {
@@ -1161,13 +1165,38 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
   return masks;
 }
 
+/** The block that hides a structural heading: a comment or raw HTML block, by its 0-based opening line. */
+export type HidingBlock = { kind: "comment" | "raw"; at: number };
+export type RenderHidden = {
+  /** Raw HTML opener (0-based) → the 1-indexed headings it hides. */
+  raw: Map<number, number[]>;
+  /** Comment opener (0-based) → the 1-indexed headings it hides. */
+  comment: Map<number, number[]>;
+  /** 1-indexed heading → the block that hides it. */
+  by: Map<number, HidingBlock>;
+};
+const renderHiddenCache = new WeakMap<readonly Section[], WeakMap<ArchiveMasks, RenderHidden>>();
+
 /**
  * Structural headings that rendering hides (heading model D3, 2026-12-19),
  * grouped by the 0-based line of the raw HTML block or comment that hides
  * them. Structural: H1/H2, `### Issue N:` under 正文, any H3 under 附录.
- * One pass over the masks; the caller names the headings in W292/W262.
+ * The one answer to "which headings does rendering hide, and by what":
+ * W262/W292, the duplicate-section step, adopt's merge and its refusal all
+ * read it (round 13 §2.2). One pass over the masks, cached per sections and
+ * masks, so a check computes it once.
  */
-export function renderHiddenStructure(lines: readonly string[], sections: readonly Section[], masks: ArchiveMasks): { raw: Map<number, number[]>; comment: Map<number, number[]> } {
+export function renderHiddenStructure(lines: readonly string[], sections: readonly Section[], masks: ArchiveMasks): RenderHidden {
+  let byMasks = renderHiddenCache.get(sections);
+  const cached = byMasks?.get(masks);
+  if (cached) return cached;
+  const result = computeRenderHidden(lines, sections, masks);
+  if (!byMasks) renderHiddenCache.set(sections, byMasks = new WeakMap());
+  byMasks.set(masks, result);
+  return result;
+}
+
+function computeRenderHidden(lines: readonly string[], sections: readonly Section[], masks: ArchiveMasks): RenderHidden {
   const structural = new Set<number>();
   for (const section of sections) {
     const parent = section.parent?.level === 2 ? section.parent.role : undefined;
@@ -1177,7 +1206,8 @@ export function renderHiddenStructure(lines: readonly string[], sections: readon
   }
   const raw = new Map<number, number[]>();
   const comment = new Map<number, number[]>();
-  if (structural.size === 0 || masks.rawOpeners.size + masks.commentOpeners.size === 0) return { raw, comment };
+  const by = new Map<number, HidingBlock>();
+  if (structural.size === 0 || masks.rawOpeners.size + masks.commentOpeners.size === 0) return { raw, comment, by };
   let rawOpener: number | undefined;
   let commentOpener: number | undefined;
   for (let index = 0; index < lines.length; index++) {
@@ -1186,13 +1216,58 @@ export function renderHiddenStructure(lines: readonly string[], sections: readon
     if (masks.commentOpeners.has(index)) commentOpener = index;
     else if (!masks.comments[index]) commentOpener = undefined;
     if (!structural.has(index)) continue;
-    const add = (map: Map<number, number[]>, at: number) => (map.get(at) ?? map.set(at, []).get(at)!).push(index + 1);
+    const add = (kind: HidingBlock["kind"], at: number) => {
+      const map = kind === "comment" ? comment : raw;
+      (map.get(at) ?? map.set(at, []).get(at)!).push(index + 1);
+      by.set(index + 1, { kind, at });
+    };
     // A heading under both (a block tag line that also left a comment open):
     // the comment is what keeps it hidden past the blank line.
-    if (masks.comments[index] && !masks.commentOpeners.has(index) && commentOpener !== undefined) add(comment, commentOpener);
-    else if (masks.rawHtml[index] && rawOpener !== undefined) add(raw, rawOpener);
+    if (masks.comments[index] && !masks.commentOpeners.has(index) && commentOpener !== undefined) add("comment", commentOpener);
+    else if (masks.rawHtml[index] && rawOpener !== undefined) add("raw", rawOpener);
   }
-  return { raw, comment };
+  return { raw, comment, by };
+}
+
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A raw HTML block's opening tag as written: `<pre>`, `<!--`-free types as is (`<?`, `<![CDATA[`). */
+export const rawHtmlTag = (opener: RawHtmlOpener) => /^<\/?[A-Za-z]/.test(opener.tag) ? `${opener.tag}>` : opener.tag;
+
+/**
+ * How to let `target` render (round 13 §2.4), the one wording W262, W292,
+ * the duplicate-section step, the appendix write gate and adopt's refusal
+ * share: a comment closes before it; a raw HTML block that a blank line ends
+ * (`<div>`, a lone tag) needs that blank line, a closing tag does nothing;
+ * one with an end tag (`<pre>`) closes before it. `named` says which block;
+ * W262/W292 stand on the block's own line and leave it out.
+ */
+export function unhideStep(masks: ArchiveMasks, block: HidingBlock, target: string, named = true): string {
+  const at = `L${block.at + 1}`;
+  if (block.kind === "comment") {
+    return named ? `close the HTML comment at ${at} with a line starting with --> before ${target}` : `close the comment with a line starting with --> before ${target}`;
+  }
+  const opener = masks.rawOpeners.get(block.at)!;
+  if (opener.endsAtBlank) return named ? `put a blank line before ${target} to end the raw HTML block ${rawHtmlTag(opener)} at ${at}` : `put a blank line before ${target}`;
+  return named ? `close the raw HTML block ${rawHtmlTag(opener)} at ${at} before ${target}` : `close the block before ${target}`;
+}
+
+/**
+ * The next step for a role that is there more than once (round 13 §2.2):
+ * adopt merges the headings rendering shows; one a comment or raw HTML block
+ * hides is unhidden first (adopt cannot tell what hiding it meant), after
+ * which the whole group shows and one adopt merges it. `group` holds the
+ * role's structural H2s.
+ */
+export function duplicateSectionsNext(masks: ArchiveMasks, hidden: RenderHidden, group: readonly { line_start: number }[]): string {
+  const blocks = new Map<number, { block: HidingBlock; heads: number[] }>();
+  for (const { line_start } of group) {
+    const block = hidden.by.get(line_start);
+    if (block) (blocks.get(block.at) ?? blocks.set(block.at, { block, heads: [] }).get(block.at)!).heads.push(line_start);
+  }
+  if (blocks.size === 0) return MERGE_SECTIONS_NEXT;
+  const steps = [...blocks.values()].map(({ block, heads }) => unhideStep(masks, block, heads.map((line) => `L${line}`).join(", ")));
+  return `${steps.slice(0, 3).join("; ")}${steps.length > 3 ? `; and ${steps.length - 3} more` : ""}, then ${MERGE_SECTIONS_NEXT}`;
 }
 
 /** `L70 "### Issue 3: …", L77 "## 附录"` (at most three, then `and N more`). */

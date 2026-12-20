@@ -87,7 +87,8 @@ test("#433: a comment-hidden duplicate appendix: W266 says to close the comment,
   }
   const adopt = await run(["adopt", path, "--dry-run"]);
   expect(adopt.code, adopt.stderr).toBe(0);
-  expect(adopt.stdout).toBe("");
+  expect(adopt.stdout).not.toContain("merged duplicate sections");
+  expect(adopt.stdout).toContain("warning(s) remain");
 });
 
 test("#433: a hidden duplicate Index (comment, <pre>, <div>): E112 does not promise a merge adopt refuses", async () => {

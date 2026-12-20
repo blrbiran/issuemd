@@ -48,7 +48,9 @@ export const hiddenHeadingCount = (ledger: Ledger): number => {
 export function mergeDuplicateSections(ledger: Ledger): SectionMerge | { refusal: string } | undefined {
   const { lines } = ledger;
   const masks = archiveMasks(lines);
-  const rendered = (section: Section) => !masks.comments[section.line_start - 1] && !masks.rawHtml[section.line_start - 1];
+  // The headings W262/W292 and the duplicate-section step call hidden (round 13 §2.2).
+  const hidden = renderHiddenStructure(lines, ledger.sections, masks).by;
+  const rendered = (section: Section) => !hidden.has(section.line_start);
   const h2s = ledger.sections.filter((section) => section.level === 2);
   const groups = MERGED_ROLES.map((role) => h2s.filter((section) => section.role === role && rendered(section))).filter((group) => group.length > 1);
   if (groups.length === 0) return undefined;
