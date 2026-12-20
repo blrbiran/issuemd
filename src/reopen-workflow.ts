@@ -9,7 +9,7 @@ import { closedCriteriaItems, closedCriteriaSource } from "./criteria-source.js"
 import { terminate, type EditPlan, type EditSource, type Loaded } from "./edit-plan.js";
 import { hashSpans } from "./hash-scan.js";
 import { compareIds } from "./issue-id.js";
-import { sectionName, APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory, hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger, writableAppendix } from "./ledger.js";
+import { sectionName, APPENDIX_AUTO, archivedPointers, archivePayloadSnapshot, bodyBlocks, archiveInventory, hiddenArchiveNote, locateArchivePayload, structuralView, type parseLedger, writableAppendix, hiddenAppendixHeadings } from "./ledger.js";
 import {
   bodyInsertAt, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, extractCriteria, fencedLines,
@@ -295,9 +295,14 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   // is a closing reason. One rule for the skeleton, the restore and promotion.
   const fixed = closedCellIsCriteria(ledger.statuses, found.row.status);
   const cell = fixed ? "criteria" : "reason";
-  // Which archive is #N's needs one readable 附录 (round 13 §2.3).
+  // A hidden 附录 hides #N's frames from the lookup itself; several visible
+  // ones only matter when #N has something there to restore or remove
+  // (round 13 §2.3, review I3). Either way the one gate says why.
   const gate = writableAppendix(ledger);
-  if ("problem" in gate) return refuse(`issuemd reopen: ${gate.problem}\n`, 3);
+  if ("problem" in gate && (hiddenAppendixHeadings(ledger).length > 0 ||
+      archiveIndex.archives.some(({ id }) => id === idText) || archivedPointers(ledger).some(({ id }) => id === idText))) {
+    return refuse(`issuemd reopen: ${gate.problem}\n`, 3);
+  }
   const archivedCandidates = archiveIndex.archives.filter(({ id }) => id === idText);
   if (archivedCandidates.length > 1) {
     const locations = archivedCandidates.map(({ section }) => `L${section.line_start}`).join(", ");

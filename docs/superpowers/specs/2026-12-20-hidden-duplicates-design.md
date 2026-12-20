@@ -95,3 +95,12 @@ W262/W292 现在的句子（`Close the comment with a line starting with --> bef
 - **M3** `contentHidden` 替换全部逐字相同的内联判断与 `archiveMarkerScope().hidden`。
 - **M4** `parseLedger` 内部同名参数一并改名。
 - **M5** §0 对默认 close 的描述按实测改正。
+
+## 6. 代码审阅后的修订（0 阻断、3 重要、8 次要）
+
+- **I1** `close --criteria … --replace-archived-criteria` 在附录有重复时，`removeArchivedPointer` 抛出的 `AppendixRefusal` 没人接，进程带栈退出 1（main 上同样崩溃，只是错误类型不同）。修法：写入执行器调用 planner 时统一接住 `AppendixRefusal`，转成 `issuemd VERB: <句子>`、exit 3（`write/policy.ts` 的 `planRefusingAppendix`）。漏查的写入方以后也只会给出这句话。
+- **I2** `sync --archive-lost` 的拒绝行号取自删除指针之后的视图；改为 `requireWritableAppendix(ledger, parsed)`，行号取自原台账。
+- **I3** reopen 对没有归档、也没有指针的 #N 也因可见的重复附录拒绝，与 close「不写附录就不挡」不对称；`archives`/`archivedPointers` 本来就覆盖全部结构附录。改为：附录被遮住时总是拒绝（遮住的帧查不到）；只有可见的重复附录时，#N 在附录里有归档或指针才拒绝。
+- **M1** move-evidence 漏掉的一处内联三项判断改用 `contentHidden`。**M2** `hiddenAppendixHeadings` 去掉无人使用的 `lines` 参数。**M5** 靠空行结束的块下有多个重复标题时，只点名第一个（加一个空行后其余也显示）。**M7** 去掉多余的 `!!`/括号。**M8** `docs/spec.md` §3.7 的旧说法指向 §3.8。**M4** `prunableArchive` 也过门（附录被遮住时 W250 的修剪提示、expunge 同样说不能修剪），写进 §3.8。
+- 接受、不改：**M3** 拒绝句子以 `then retry` 结尾，个别调用方再接 `; nothing written` 或前缀，读来略重复，但每句仍正确，统一改动的面大于收益。**M6** 标题行本身打开注释（`## Appendix <!--`）时标题文字不再是角色名，不参与合并，无需另测。
+- 新增回归：I1 的路径、I3 的放宽、`<div>`/`<pre>` 遮住单个附录时的整句。

@@ -13,7 +13,7 @@ import {
   publicationRefusal, publishRefusal, readOnlyRefusal, withLedgerLock, writeFailure, writeReceipt, renderArchiveReceipt, durabilityNote, syncDirectoryAfterWrite,
   type CommitOptions, type CommitWithArchiveOptions, type LockedRefusal,
 } from "../cli-commit.js";
-import { guardRefusal, lenientGate, plannedReviewRefusal, stalePlanning, wrapIfPlanFailure } from "./policy.js";
+import { guardRefusal, lenientGate, plannedReviewRefusal, planRefusingAppendix, stalePlanning, wrapIfPlanFailure } from "./policy.js";
 import { captureReadSet, inputsRefusal, READ_SET_PREFIX, readSetRefusal, snapshotNote, type RunContext } from "../cli-preview.js";
 import { isLocalReview, retryPreview } from "../cli-token.js";
 import { proveReviewedInsertion, reviewDatedClose, reviewLedgerEffect, reviewedEffectChanged, reviewedRoundExtra } from "./reviewed-ledger.js";
@@ -99,7 +99,7 @@ function writeOnce<I extends PlannerInput>(
   const local = isLocalReview(context.gate);
   const snap = openWriteSnapshot(context, file, dryRun, how);
   if ("code" in snap) return { result: local && snap.code === 3 ? reviewedEffectChanged(context) : stalePlanning(context, policy, snap) };
-  const plan = planner(snap, input);
+  const plan = planRefusingAppendix(context.argv[0]!, () => planner(snap, input));
   if ("done" in plan) return { result: context.gate?.reviewedEffect && plan.done.code === 0 ? reviewedEffectChanged(context) : plan.done };
   const wrap = (result: CliResult) => wrapIfPlanFailure(context, policy, result);
   if ("code" in plan) return { result: local && plan.code !== 4 ? reviewedEffectChanged(context) : stalePlanning(context, policy, wrap(plan)) };

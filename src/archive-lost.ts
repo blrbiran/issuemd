@@ -203,7 +203,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
   });
   if (recordLines.length > 0) {
     const parsed = parseLedger(out.join("\n"));
-    out = insertAtAppendixTop(out, parsed, recordLines, requireWritableAppendix(parsed));
+    out = insertAtAppendixTop(out, parsed, recordLines, requireWritableAppendix(ledger, parsed));
   }
   const byLine = (a: { line: number }, b: { line: number }) => a.line - b.line;
   return {

@@ -1,4 +1,4 @@
-import { sectionName, archiveInventory, parseLedger, writableAppendix } from "./ledger.js";
+import { contentHidden, sectionName, archiveInventory, parseLedger, writableAppendix } from "./ledger.js";
 import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary, sectionHeading } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { parseId, spanCovers } from "./issue-id.js";
@@ -179,8 +179,7 @@ export function validateMoveEvidence(before: Ledger, after: Ledger, move: Move):
   const destination = after.sections.find((section) => section.level === 3 && section.line_start === anchorIndex + 3 &&
     section.title === move.heading.slice(4));
   if (!destination || destination.line_start <= appendix.line_start || destination.line_start > appendix.line_end ||
-      inventory.masks.fenced[destination.line_start - 1] || inventory.masks.comments[destination.line_start - 1] ||
-      inventory.masks.rawHtml[destination.line_start - 1]) {
+      contentHidden(inventory.masks, destination.line_start - 1)) {
     return `the evidence destination is not one visible child of a single ## ${sectionName(after, "appendix")}`;
   }
   const headingLine = destination.line_start;

@@ -2,6 +2,7 @@ import { inputsRefusal, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import type { ApplyPolicy, WritePlan } from "./types.js";
+import { AppendixRefusal } from "../ledger.js";
 
 /** A gate that compares only the ledger's bytes (a bare S): no identity/operation segments, not a legacy token. */
 export const lenientGate = (gate: RunContext["gate"]): boolean =>
@@ -50,4 +51,18 @@ export function plannedReviewRefusal(plan: WritePlan, context: RunContext, file:
   if (!("reviewRequired" in plan) || !plan.reviewRequired) return undefined;
   const { message, requiresFullToken } = plan.reviewRequired;
   return guardRefusal({ guard: { kind: "preview-required", message: () => message, requiresFullToken } }, context, file, dryRun);
+}
+
+/**
+ * A planner that reaches an appendix write the one gate refuses (round 13
+ * §2.3) answers with that refusal and exit 3, wherever the throw comes from:
+ * a writer that did not ask the gate first still never crashes.
+ */
+export function planRefusingAppendix<T>(verb: string, plan: () => T): T | CliResult {
+  try {
+    return plan();
+  } catch (error) {
+    if (error instanceof AppendixRefusal) return err(`issuemd ${verb}: ${error.message}\n`, 3);
+    throw error;
+  }
 }

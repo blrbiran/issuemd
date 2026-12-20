@@ -445,7 +445,7 @@ export function sectionSeamVisible(range: readonly string[]): boolean {
   const seam = [...range.slice(0, end), "", "# issuemd-probe"];
   const masks = archiveMasks(seam);
   const at = seam.length - 1;
-  return !(contentHidden(masks, at));
+  return !contentHidden(masks, at);
 }
 
 type PhysicalHeading = ReturnType<typeof sectionPositions>["boundaries"][number];

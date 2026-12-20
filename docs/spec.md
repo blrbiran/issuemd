@@ -248,14 +248,14 @@ orca 用「一个状态一个 H3 小节」表达分组，代价是**换状态要
 - **生成文字的词表必填。** 生成函数（帧标题、伴档文件头、保留正文标题、指针标签、判据条目记录等）不再有中文默认词表；`PreparedPublication` 带台账词表，`prepareArchiveForPublish(path, words, …)`。英文台账上 `rename`、`archive --adopt`、`compact --close-notes`、`sync --criteria-items` 与 close/compact 预览的帧标题因此都是英文（#430 及同类）。「未声明的台账是中文」只在 `LEGACY_LANG` 定义一次；解析器借用的固定框架是 `PARSE_FRAME`。`tests/tools/vocabulary-literals.test.ts` 另禁止在 `vocabulary.ts` 之外引用 `ZH_VOCABULARY`/`EN_VOCABULARY`/`VOCABULARIES.zh|en`。
 - **消息称呼小节只走 `sectionName`。** 词表的小节拼写（`sectionTitles`）只用来写新标题（`sectionHeading`）；称呼已有小节一律用实际标题（#431：英文声明、中文结构的台账上 sync/close/list 的消息与 `check` 一致）。门禁按文件精确计数 `sectionTitles` 的直接读取（adopt、foreign-spellings、ledger）。
 - **一个角色一个小节。** `adopt` 先把同一角色（怎么用、索引、已关闭、正文、附录；任一拼写）的后续 H2 合并进第一个：内容按文档顺序接在其末尾、标题去掉，再做早退或完整转换；planner 的所有不变量都以合并后的台账为基准；报告里的 `source L` 仍指向用户文件。被移动的小节（或接收它的小节）结束在未闭合围栏里时拒绝；从重复附录移来的 `APPENDIX_AUTO` 行去掉。两个状态口径仍拒绝。
-- **重复小节的下一步。** E112 `Duplicate section`（状态口径除外）与 W266 的重复附录带 `next: preview the merge with issuemd adopt FILE --dry-run`；所有因重复附录拒写的命令（close、reopen、prune、`body --move-evidence`）用同一句（`duplicateAppendixProblem`）并给出这一步。重复附录仍是 W266（只挡归档写入），不统一成 E112。
+- **重复小节的下一步。** E112 `Duplicate section`（状态口径除外）与 W266 的重复附录带 `next: preview the merge with issuemd adopt FILE --dry-run`；所有因重复附录拒写的命令用同一句并给出这一步（第十三轮起由 `writableAppendix` 统一给出，退出码 3，见 §3.8）。重复附录仍是 W266（只挡归档写入），不统一成 E112。
 - **adopt 的「已规范」说实话。** 早退时若台账文本仍有 `--strict` 失败（`strictFailures`，与 `check --strict` 同一规则；W225 另有一行、伴档类警告不在 adopt 的范围），报告写 `the structure is canonical (check: 0 errors); nothing to convert` 与 `N warning(s) remain that fail --strict and adopt does not fix; see issuemd check FILE`，不再说 `already a canonical ledger`。
 
 ### 3.8 遮住的重复小节；附录写入只有一道门（第十三轮，设计见 `docs/superpowers/specs/2026-12-20-hidden-duplicates-design.md`）
 
 - **两种可见性。** 标题是不是结构只看代码围栏（标题模型 B）：`parseLedger` 的 `unfenced` 是不在围栏里的行。内容（标记、载荷）则围栏、HTML 注释、raw HTML 都算遮住：`contentHidden(masks, index)`。真实的自动附录标记由 `isAutoMarker` 判定（逐字等于 `<!-- issuemd:appendix:auto -->` 且内容未被遮住）；`adopt` 合并重复附录时只去掉移来的真实标记，`<pre>`/`<div>`/注释/围栏里的同名字面行是正文，逐字保留（#432）。
 - **遮住的重复小节。** 被注释或 raw HTML 遮住的 H2 仍是结构，仍算重复（E112/W266 照报），但 `adopt` 不移动它。哪些结构标题被遮住、被哪个块遮住只有一个来源（`renderHiddenStructure`）。E112 `Duplicate section`（状态口径除外）与 W266 的 `next`：全部显示时是 `preview the merge with issuemd adopt FILE --dry-run`；有遮住的标题时先给解除遮挡的一步，再给这个预览（#433）。解除遮挡的说法只有一处（`unhideStep`）：注释在标题之前以 `-->` 开头的行关闭；靠空行结束的 raw HTML 块（`<div>`、独立标签）在标题前加空行；有结束标签的块（`<pre>`）在标题前关闭。W262、W292 与 `adopt` 的拒绝用同一说法。
-- **附录写入只有一道门。** 往附录里写、或按附录找归档的命令（close 的保留正文、帧、指针与关闭备注，reopen，prune，`body --move-evidence`，`sync --archive-lost`，`sync --criteria-items`）都从 `writableAppendix` 拿目标：有多个结构附录时拒绝并给 W266 句子与上面的下一步，句尾 `then retry`；只有一个但被遮住时按标题原文点名并给解除遮挡的一步。行号取自用户的台账。所有这类拒绝 exit 3。删除一个不存在的指针不需要附录：附录有重复时，不往附录写任何东西的 `close` 照常完成。
+- **附录写入只有一道门。** 往附录里写、或按附录找归档的命令（close 的保留正文、帧、指针与关闭备注，reopen，prune，`body --move-evidence`，`sync --archive-lost`，`sync --criteria-items`）都从 `writableAppendix` 拿目标：有多个结构附录时拒绝并给 W266 句子与上面的下一步，句尾 `then retry`；只有一个但被遮住时按标题原文点名并给解除遮挡的一步。行号取自用户的台账。所有这类拒绝 exit 3；planner 深处的写入方漏查时也由写入执行器转成同一句拒绝，不会崩溃。删除一个不存在的指针不需要附录：附录有重复时，不往附录写任何东西的 `close` 照常完成。`reopen` 在附录被遮住时总是拒绝（#N 的帧可能就在里面，查不到），附录有多个但都可见时，只有 #N 在附录里有归档或指针才拒绝。`prune` 的可修剪判定（check 的 W250 修剪提示、expunge 也用它）同样过这道门，因此附录被遮住时也说不能修剪。
 
 ---
 

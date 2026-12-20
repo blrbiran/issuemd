@@ -1266,7 +1266,9 @@ export function duplicateSectionsNext(masks: ArchiveMasks, hidden: RenderHidden,
     if (block) (blocks.get(block.at) ?? blocks.set(block.at, { block, heads: [] }).get(block.at)!).heads.push(line_start);
   }
   if (blocks.size === 0) return MERGE_SECTIONS_NEXT;
-  const steps = [...blocks.values()].map(({ block, heads }) => unhideStep(masks, block, heads.map((line) => `L${line}`).join(", ")));
+  // A blank line ends a <div>-style block at the first heading; the rest then show too.
+  const steps = [...blocks.values()].map(({ block, heads }) => unhideStep(masks, block,
+    block.kind === "raw" && masks.rawOpeners.get(block.at)!.endsAtBlank ? `L${heads[0]}` : heads.map((line) => `L${line}`).join(", ")));
   return `${steps.slice(0, 3).join("; ")}${steps.length > 3 ? `; and ${steps.length - 3} more` : ""}, then ${MERGE_SECTIONS_NEXT}`;
 }
 
@@ -1772,17 +1774,17 @@ const APPENDIX_HEADING_LINE = new RegExp(String.raw`^ {0,3}##[ \t]+(?:${bothSpel
  *   written there would carry markers every marker scan ignores.
  */
 const hiddenAppendixCache = new WeakMap<string[], number[]>();
-export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, lines: string[] = ledger.lines): number[] {
+export function hiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>): number[] {
   // Every appendix writer asks through writableAppendix, a batch prune once per id.
-  if (lines !== ledger.lines) return computeHiddenAppendixHeadings(parseLedger(lines.join("\n")), lines);
-  const cached = hiddenAppendixCache.get(lines);
+  const cached = hiddenAppendixCache.get(ledger.lines);
   if (cached) return cached;
-  const hidden = computeHiddenAppendixHeadings(ledger, lines);
-  hiddenAppendixCache.set(lines, hidden);
+  const hidden = computeHiddenAppendixHeadings(ledger);
+  hiddenAppendixCache.set(ledger.lines, hidden);
   return hidden;
 }
 
-function computeHiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>, lines: string[]): number[] {
+function computeHiddenAppendixHeadings(ledger: ReturnType<typeof parseLedger>): number[] {
+  const { lines } = ledger;
   const inventory = archiveInventory(ledger);
   const { masks } = inventory;
   const lone = inventory.appendices.length === 0;

@@ -174,3 +174,43 @@ test("N1: a lone appendix that a comment hides: the refusal names it as written 
   expect(closed.code).toBe(3);
   expect(closed.stderr).toBe(`issuemd close: ## Appendix at L${heading} is hidden from rendering: close the HTML comment at L${heading - 1} with a line starting with --> before L${heading} (or remove that heading), then retry\n`);
 });
+
+test("review I1: an appendix refusal deep in a planner is a refusal (exit 3), never a crash", async () => {
+  const path = await ledger((text) => text, async (file) => {
+    expect((await run(["close", file, "1"])).code).toBe(0);
+    const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run", "--json"]);
+    expect((await run(["close", file, "1", "--criteria-to-archive", "--if-unchanged", JSON.parse(preview.stdout).nextCommand.split("--if-unchanged ")[1]])).code).toBe(0);
+  });
+  writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n\n## Appendix\n\nx\n`);
+  const result = await run(["close", path, "1", "--criteria", "new text", "--replace-archived-criteria", "--dry-run"]);
+  expect(result.code, result.stderr).toBe(3);
+  expect(result.stderr).toContain("W266 multiple ## Appendix sections");
+  expect(result.stderr).toContain(`${MERGE(path)}, then retry`);
+});
+
+test("review I3: reopen is not stopped by a second visible appendix when #N has nothing there", async () => {
+  const path = await ledger((text) => text, async (file) => {
+    expect((await run(["close", file, "1"])).code).toBe(0);
+  });
+  writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n\n## Appendix\n\nx\n`);
+  const result = await run(["reopen", path, "1", "--dry-run"]);
+  expect(result.code, result.stderr).toBe(0);
+});
+
+test("a lone appendix that raw HTML hides: <div> needs a blank line, <pre> closes before it", async () => {
+  for (const [open, close, step] of [
+    ["<div>", "</div>", (h: number) => `put a blank line before L${h} to end the raw HTML block <div> at L${h - 1}`],
+    ["<pre>", "</pre>", (h: number) => `close the raw HTML block <pre> at L${h - 1} before L${h}`],
+  ] as const) {
+    const path = await ledger((text) => text.replace("## Appendix\n", `${open}\n## Appendix\n${close}\n`), async (file) => {
+      const body = join(tempDir("issuemd-hidden-duplicates-body-"), "b.md");
+      writeFileSync(body, "some prose here\n");
+      expect((await run(["body", file, "1", "--append", "--body-file", body])).code).toBe(0);
+      expect((await run(["new", file, "--title", "Two", "--criteria", "Ok"])).code).toBe(0);
+    });
+    const heading = readFileSync(path, "utf8").split("\n").indexOf("## Appendix") + 1;
+    const closed = await run(["close", path, "1", "--keep-body", "--dry-run"]);
+    expect(closed.code, open).toBe(3);
+    expect(closed.stderr, open).toBe(`issuemd close: ## Appendix at L${heading} is hidden from rendering: ${step(heading)} (or remove that heading), then retry\n`);
+  }
+});

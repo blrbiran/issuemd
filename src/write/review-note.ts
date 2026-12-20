@@ -51,7 +51,7 @@ export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNot
 /** The first column of a logical label is not necessarily visible Markdown. */
 export function reviewBoundaryVisibility(lines: string[], from: number, to: number, at: number): "visible" | "inline-code" | "hidden" {
   const masks = archiveMasks(lines);
-  const hidden = (index: number) => !!(contentHidden(masks, index));
+  const hidden = (index: number) => contentHidden(masks, index);
   if (hidden(at)) return "hidden";
   const body = lines.slice(from, to);
   if (!body.some((line) => line.includes("`"))) return "visible";
