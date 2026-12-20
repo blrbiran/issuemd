@@ -616,7 +616,7 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
   if (mixed) {
     for (const id of recordsWithLegacyAttachments(ledger)) {
       const own = members.get(id);
-      if (own) mixed.set(id, mergeBlocker(ledger.lines, id, own, () => read));
+      if (own) mixed.set(id, mergeBlocker(ledger.lines, id, own, () => read, ledger));
     }
   }
   // A record that cannot be read is never shown as an empty history.
@@ -632,7 +632,8 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
   } catch (error) {
     // Rendering hides the appendix where the records would go (round 15 §2.4).
     if (!(error instanceof AppendixRefusal)) throw error;
-    for (const id of members.keys()) unreadable?.set(id, { reason: error.message, archive: false });
+    // A reader cannot retry; the gate's step is what is left of its sentence.
+    for (const id of members.keys()) unreadable?.set(id, { reason: error.message.replace(/, then retry$/u, ""), archive: false });
     return document;
   }
   return ledgerDocument(document.raw, lines.join("\n") + (ledger.finalNewline ? "\n" : ""));

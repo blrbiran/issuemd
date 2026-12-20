@@ -1185,7 +1185,7 @@ function checkRecordFrames(
     // whole, and only as the merge itself (run dry) would do it (#411, #414).
     if (mixed.has(id) && whole) {
       w278(`#${id} has a closed record and also close notes or pointers in ${sectionName(ledger, "appendix")}; an older issuemd, which cannot see records, or a hand edit added them, ` +
-        `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members), LEDGER)}`);
+        `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members, undefined, ledger), LEDGER)}`);
     }
   }
 }

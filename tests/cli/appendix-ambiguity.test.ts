@@ -457,3 +457,38 @@ test.skipIf(!archiveWrites)("D: moved evidence that does not prove itself yields
   writeFileSync(path, AMBIGUOUS.duplicate!.edit(damaged));
   await refused(path, ["expunge", path, "1", "--to", out, "--dry-run"], AMBIGUOUS.duplicate!.says);
 });
+
+// ---- Code review of round 15 ----
+
+test.skipIf(!archiveWrites)("code review 1: a trailing blank line does not let an unclosed <pre> swallow the record", async () => {
+  const path = await base();
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  writeFileSync(path, `${readFileSync(path, "utf8").replace(HEADING, "\n<pre>\n## Appendix\n")}\n`);
+  const shown = await run(["show", path, "1", "--json"]);
+  expect(JSON.parse(shown.stdout).recordUnavailable).toMatch(/## Appendix at L\d+ is hidden from rendering: close the raw HTML block <pre> at L\d+ before L\d+ \(or remove that heading\)$/u);
+});
+
+test.skipIf(!archiveWrites)("code review 2: moving a note whose last line is the boundary before another id's damage names the damage", async () => {
+  const path = await base();
+  const text = readFileSync(path, "utf8");
+  // Right after #2's last frame (2.2): every frame moved out starts above the
+  // boundary, and the last one ends on it.
+  const marker = "<!-- issuemd:close-note:end -->\n";
+  const end = text.indexOf(marker, text.indexOf(marker) + 1) + marker.length;
+  writeFileSync(path, `${text.slice(0, end)}\n### Close review #1 (2026-12-20)\n\nhand-written\n${text.slice(end)}`);
+  const result = await run(["close", path, "2", "--notes-to-archive", "--keep-latest", "0", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toMatch(/W273 at L\d+ \(#1\): close note history is damaged/u);
+  expect(result.stderr).not.toContain("conservation check failed");
+});
+
+test.skipIf(!archiveWrites)("code review 3: N7 holds for an expunged id with close notes of its own", async () => {
+  const path = await contentFixture(undefined, true);
+  expect((await run(["close", path, "1", "--status", "Fixed", "--note", "mine"])).code).toBe(0);
+  const out = join(dirname(path), "out.md");
+  const preview = await run(["expunge", path, "1", "--to", out, "--dry-run"]);
+  expect(preview.code, preview.stderr).toBe(0);
+  const applied = await run(["expunge", path, "1", "--to", out, "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
+  expect(applied.code, applied.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(DAMAGED_FRAME);
+});

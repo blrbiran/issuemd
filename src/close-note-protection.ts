@@ -58,7 +58,9 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
   // Damage to their history (W273) is refused by expunge before it gets here
   // (round 15 §2.2); another id's damage is protected as for any write below.
   const old = expunged && expunged.size > 0
-    ? { ...all, notes: all.notes.filter((note) => !expunged.has(note.id)), pointers: all.pointers.filter((pointer) => !expunged.has(pointer.id)) }
+    ? { ...all, notes: all.notes.filter((note) => !expunged.has(note.id)), pointers: all.pointers.filter((pointer) => !expunged.has(pointer.id)),
+      // Their ids are no longer reserved by notes either (round 15, N7).
+      reservedIds: all.reservedIds.filter((id) => !expunged.has(id)) }
     : all;
   if (expunged && expunged.size > 0 && (all.problems.some(({ id }) => id === undefined || expunged.has(id)) || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
   if (!historyPreserved(before, old, after, next)) return false;

@@ -250,7 +250,7 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
     while (last > 0 && lines[last - 1] === "") last--;
     return insertLines(lines, last + 1, ["", sectionHeading(ledgerVocabulary(lines), "appendix"), APPENDIX_AUTO, ...added]);
   }
-  const anchor = recordLanding(lines, ledger, appendix);
+  const anchor = recordLanding(ledger, appendix);
   const next = lines[anchor];
   return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : [...added]);
 }
@@ -264,7 +264,9 @@ export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof p
  * block runs to the appendix's end, the gate's sentence is the refusal: a
  * reader reports the record unreadable, a writer exits 3.
  */
-function recordLanding(lines: readonly string[], ledger: ReturnType<typeof parseLedger>, appendix: Section): number {
+function recordLanding(ledger: ReturnType<typeof parseLedger>, appendix: Section): number {
+  // The parsed lines, which the masks index (a final blank line is not among them).
+  const { lines } = ledger;
   const top = appendixTopAnchor(ledger, appendix.line_start);
   const { masks } = archiveInventory(ledger);
   const hides = (index: number) => !!(masks.comments[index] || masks.rawHtml[index]);
@@ -313,10 +315,12 @@ export const mergeAdvice = (id: string, ledgerArgument: string) =>
  * attachments an older writer left in 附录, or undefined when it would: the
  * merge itself, run dry, so the advice and the command never disagree (#411, #414).
  */
-export function mergeBlocker(source: readonly string[], id: string, members: readonly RecordMember[], archive?: () => ArchiveRead | undefined): string | undefined {
+export function mergeBlocker(
+  source: readonly string[], id: string, members: readonly RecordMember[], archive?: () => ArchiveRead | undefined, parsed?: ReturnType<typeof parseLedger>,
+): string | undefined {
   // Advice only; compact --closed-records itself asks the gate first. An
   // ambiguous appendix is diagnosed once, at its root (round 15).
-  if ("problem" in writableAppendix(parse(source))) return AMBIGUOUS_APPENDIX_SEE;
+  if ("problem" in writableAppendix(parsed ?? parse(source))) return AMBIGUOUS_APPENDIX_SEE;
   const merged = mergeRecord(source, id, members, "2000-01-01", "issuemd compact --closed-records", archive);
   return "skip" in merged ? merged.skip : undefined;
 }

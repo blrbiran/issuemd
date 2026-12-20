@@ -495,7 +495,8 @@ export function closeNoteProblemText(ledger: ReturnType<typeof parseLedger>, pro
 /**
  * Why a writer of close-note history cannot write it (round 15 §2.2): the
  * first problem that is unowned or `inScope`; and for a writer that moves or
- * removes frames (`moves`), any damage before one of the frames in scope,
+ * removes frames (`moves`), any damage before one of the frames in scope
+ * (one that reaches the protected region, its last line being the boundary included),
  * since no write may change bytes after damaged history (the write gate's
  * rule, `damagedHistoryStart`). While the appendix is ambiguous, the gate's
  * sentence instead (structure before content). Undefined when the write may go on.
@@ -506,7 +507,7 @@ export function closeNoteHistoryRefusal(
   let problem = inventory.problems.find(({ id }) => id === undefined || inScope(id));
   if (!problem && moves && inventory.problems.length > 0) {
     const start = damagedHistoryStart(ledger, inventory);
-    if (start !== undefined && inventory.notes.some((note) => inScope(note.id) && note.start >= start)) problem = inventory.problems[0];
+    if (start !== undefined && inventory.notes.some((note) => inScope(note.id) && note.end >= start)) problem = inventory.problems[0];
   }
   return problem && appendixContentRefusal(ledger, closeNoteProblemText(ledger, problem));
 }
