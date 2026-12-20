@@ -20,6 +20,7 @@ import { retirementArchiveState } from "../section-retirement-claims.js";
 import { sectionClaimInventory } from "../section-claims.js";
 import { hasRetirementSyntax } from "../section-retirement-guard.js";
 import { isRetirementControl } from "../section-retirement-proof.js";
+import { ledgerVocabulary } from "../vocabulary.js";
 
 function sourcePath(source: string): string {
   return join(realpathSync(dirname(source)), basename(source));
@@ -123,7 +124,7 @@ export function cmdArchive(context: RunContext, args: string[], values: Values):
     // Keep everything from the second header line's LF onward, including
     // inter-frame spacing, all unreferenced frames and the exact EOF.
     const endOfHeader = read.raw.indexOf(10, read.raw.indexOf(10) + 1);
-    const data = Buffer.concat([Buffer.from(ARCHIVE_HEADER(target.ledgerName).join("\n")), read.raw.subarray(endOfHeader)]);
+    const data = Buffer.concat([Buffer.from(ARCHIVE_HEADER(target.ledgerName, ledgerVocabulary(ledger.lines)).join("\n")), read.raw.subarray(endOfHeader)]);
     if (hasSlots) {
       const rebased = parseArchive(data);
       const frames = new Map(rebased.frames.map((frame) => [frameIdentityKey(frame), frame]));

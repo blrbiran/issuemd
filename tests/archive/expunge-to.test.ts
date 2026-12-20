@@ -4,13 +4,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, symlinkSync,
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
-import { closeNotePointerLabel, closeNotePointerLine, serializeCloseNote } from "../../src/close-notes.js";
+import { parseArchive, payloadSha } from "../../src/archive-file.js";
+import { closeNotePointerLine } from "../../src/close-notes.js";
 import { __setTestHook } from "../../src/io.js";
 import { parseLedger } from "../../src/ledger.js";
 import { findLedgerText } from "../../src/ledger-search.js";
 import { canonical, tempDir, skipOnWin32 } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER, closeNotePointerLabel, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

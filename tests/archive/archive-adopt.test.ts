@@ -2,12 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, relative } from "node:path";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, canonical, tempDir, printedToken, skipOnWin32, WIN32 } from "../kit.js";
 import { built } from "../built.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

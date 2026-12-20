@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { __setTestHook } from "../../src/io.js";
 import { encodeRetirementProof } from "../../src/section-retirement-proof.js";
-import { retirementSlot } from "../../src/section-retirement-layout.js";
+
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { payloadSha } from "../../src/archive-file.js";
 import { archiveWrites, canonical, pinnedDate, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, retirementSlot, serializeArchiveFrame } from "../zh.js";
 
 pinnedDate("2026-12-15");
 const fixture = writerInDirs(tempDir("issuemd-retirement-cli-"));

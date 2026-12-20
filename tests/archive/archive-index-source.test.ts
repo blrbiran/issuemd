@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ARCHIVE_HEADER, serializeArchiveFrame, withArchiveManifestOffsets, type FrameInput } from "../../src/archive-file.js";
+import { withArchiveManifestOffsets, type FrameInput } from "../../src/archive-file.js";
 import { indexSource } from "../../src/archive-index-bridge.js";
 import { indexPath, writeArchiveIndex } from "../../src/archive-index.js";
 import { IndexFallback, indexedCheckSource } from "../../src/archive-index-source.js";
 import { parseLedger } from "../../src/ledger.js";
 import { tempDir } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const dir = tempDir("issuemd-index-source-");
 let sequence = 0;

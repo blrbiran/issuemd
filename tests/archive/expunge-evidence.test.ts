@@ -2,13 +2,14 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, payloadSha, readArchiveFor, serializeArchiveFrame } from "../../src/archive-file.js";
+import { payloadSha, readArchiveFor } from "../../src/archive-file.js";
 import { expungeAttachmentChunk, planExpunge } from "../../src/expunge.js";
 import { inventoryExpungeTo, setExpungeTo } from "../../src/expunge-to.js";
 import { parseLedger } from "../../src/ledger.js";
 import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, pinnedDate, tempDir } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

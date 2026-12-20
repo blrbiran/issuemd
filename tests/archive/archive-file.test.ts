@@ -1,14 +1,12 @@
 import { expect, test } from "bun:test";
-import { reuseAfter } from "../../src/archive-edit-plans.js";
+
 import { __setTestHook } from "../../src/io.js";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  ARCHIVE_HEADER, archiveNameFor, archiveOwnerProblem, archiveTailDiff, directoryEntries, findFrame, indexFrameLookup, parseArchive,
-  payloadSha, planArchiveAppend, serializeArchiveFrame, type DirEntry, type FrameInput, type PreparedArchive,
-} from "../../src/archive-file.js";
+import { archiveNameFor, archiveOwnerProblem, directoryEntries, findFrame, indexFrameLookup, parseArchive, payloadSha, type DirEntry, type FrameInput, type PreparedArchive } from "../../src/archive-file.js";
 import { tempDir } from "../kit.js";
+import { ARCHIVE_HEADER, archiveTailDiff, planArchiveAppend, reuseAfter, serializeArchiveFrame } from "../zh.js";
 
 // Round 36 T1: the archive file model — name derivation, header, frames and
 // a parser that never guesses where a damaged frame ends (spec §1, §2, §5).

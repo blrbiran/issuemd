@@ -1,5 +1,5 @@
 import { err } from "../cli-result.js";
-import { criteriaLabelName, labelLine, ledgerVocabulary, LEXICON, qualified, REVIEW_FAMILY_LABEL, type Vocabulary, ZH_VOCABULARY } from "../vocabulary.js";
+import { criteriaLabelName, labelLine, ledgerVocabulary, LEXICON, qualified, REVIEW_FAMILY_LABEL, type Vocabulary, PARSE_FRAME } from "../vocabulary.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
@@ -38,7 +38,7 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
       // A label new in both appended copies has no "existing" part (round 37).
       const where = [existing ? `existing at ${existing}` : "", added ? `new at ${added}` : ""].filter(Boolean).join(", ");
       const rename = (LEXICON.roundLabels as readonly string[]).includes(label)
-        ? `rename it to **${unusedReviewLabel(qualified(ZH_VOCABULARY, label, LEXICON.thisRound), new Set(afterLabels.keys()))}** or use a unique round-qualified name`
+        ? `rename it to **${unusedReviewLabel(LEXICON.roundQualified(label), new Set(afterLabels.keys()))}** or use a unique round-qualified name`
         : "rename it (e.g. a new label)";
       const message = `issuemd body: append would create duplicate label **${label}** in #${idText}` +
         `${where ? ` (${where})` : ""}; ` +
@@ -54,7 +54,7 @@ export function appendedDuplicate(before: string[], after: string[], idText: str
 }
 
 /** Fold or rename the incoming head exactly as for a single append. */
-export function prepareAppend(currentBody: string[], incoming: string[], idText: string, today: () => string, firstInputLine?: number, vocabulary: Vocabulary = ZH_VOCABULARY) {
+export function prepareAppend(currentBody: string[], incoming: string[], idText: string, today: () => string, firstInputLine: number | undefined, vocabulary: Vocabulary) {
   let relabeled: { from: string; to: string } | undefined;
   const incomingLabels = [...bodyLabels(incoming, 1, incoming.length)];
   // A block that opens with its own bold heading needs no empty parent
@@ -74,7 +74,7 @@ export function prepareAppend(currentBody: string[], incoming: string[], idText:
   // there (round 39 §12 item 6), so it is folded into the injected label
   // like any other bold heading the reader does not split on.
   const placedLabels = underCriteria
-    ? [...bodyLabels([labelLine(ZH_VOCABULARY, ZH_VOCABULARY.criteria), ...incoming], 1, incoming.length + 1)].filter(({ line }) => line > 1).map(({ label, line }) => ({ label, line: line - 1 }))
+    ? [...bodyLabels([PARSE_FRAME.criteriaHead, ...incoming], 1, incoming.length + 1)].filter(({ line }) => line > 1).map(({ label, line }) => ({ label, line: line - 1 }))
     : incomingLabels;
   const opensWithLabel = boldOpen != null && placedLabels[0]?.line === firstContent + 1;
   let addition = incoming;

@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
-import { serializeCloseNote } from "../../src/close-notes.js";
+import { parseArchive, payloadSha, type FrameInput } from "../../src/archive-file.js";
+
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

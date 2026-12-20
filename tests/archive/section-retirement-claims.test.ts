@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, withArchivePhysicalFacts, type FrameInput } from "../../src/archive-file.js";
+import { payloadSha, withArchivePhysicalFacts, type FrameInput } from "../../src/archive-file.js";
 import * as states from "../../src/section-retirement-claims.js";
 import { encodeRetirementProof } from "../../src/section-retirement-proof.js";
 import { canonical, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-retired-claims-"));
 const key = "s-0123456789ab";

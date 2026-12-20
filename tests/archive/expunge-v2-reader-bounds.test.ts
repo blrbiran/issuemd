@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { linkSync, mkdirSync, renameSync, truncateSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { inspectSerializedExport, inspectVerifiedExport, proofRoutesByPath, routeProof, type ExportChunkProof } from "../../src/expunge-proof.js";
 import { tempDir, writer } from "../kit.js";
+import { serializeArchiveFrame } from "../zh.js";
 
 const dir = tempDir("issuemd-expunge-v2-reader-bounds-");
 const fixture = writer(dir);

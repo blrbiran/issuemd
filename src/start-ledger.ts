@@ -138,8 +138,8 @@ export function absentLedger(context: RunContext, file: string, expected: string
  */
 /** What `new` says after laying a starter out, and how to get the other language. */
 const starterNote = (lang: Lang) => lang === "en"
-  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES.en.templateProject}' title (a Chinese title, status or criteria starts a Chinese ledger)\n`
-  : `note: laid out a new ledger (the Chinese starter, from the Chinese title, status or criteria); rename its '${VOCABULARIES.zh.templateProject}' title\n`;
+  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES[lang].templateProject}' title (a Chinese title, status or criteria starts a Chinese ledger)\n`
+  : `note: laid out a new ledger (the Chinese starter, from the Chinese title, status or criteria); rename its '${VOCABULARIES[lang].templateProject}' title\n`;
 
 export function startedLedger(context: RunContext, result: CliResult): CliResult {
   if (result.code !== 0 || !context.freshLedger) return result;

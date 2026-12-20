@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { run } from "../../src/cli.js";
 import { built } from "../built.js";
 import { tempDir } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const dir = tempDir("issuemd-find-single-pass-");
 

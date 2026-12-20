@@ -6,11 +6,12 @@ import { run } from "../../src/cli.js";
 import { sectionPointerSwaps } from "../../src/compaction.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonicalLedger, round42Fixtures } from "../ledger-fixtures.js";
+import * as zhw from "../zh.js";
 
 const { fixture } = round42Fixtures("archive-reader");
 const date = "2026-12-04";
-const body = (key: string, payload: string[]) => archive.serializeArchiveFrame({ kind: "body", key, date, payload });
-const makeArchive = (...lines: string[]) => [...archive.ARCHIVE_HEADER("x.md"), "", ...lines].join("\n");
+const body = (key: string, payload: string[]) => zhw.serializeArchiveFrame({ kind: "body", key, date, payload });
+const makeArchive = (...lines: string[]) => [...zhw.ARCHIVE_HEADER("x.md"), "", ...lines].join("\n");
 
 function stored(bytes: Buffer | string) {
   const ledger = fixture();
@@ -170,7 +171,7 @@ test("missing own archives carry verified sibling identities without retaining p
 });
 
 const sectionKey = "s-0123456789ab";
-const sectionFrame = (payload: string) => archive.serializeArchiveFrame({ kind: "section", key: sectionKey, title: "Archive target", date, payload: [payload] });
+const sectionFrame = (payload: string) => zhw.serializeArchiveFrame({ kind: "section", key: sectionKey, title: "Archive target", date, payload: [payload] });
 const marker = (payload: string) => `<!-- issuemd:archived kind=section key=${sectionKey} sha256=${archive.payloadSha([payload]).slice(0, 16)} -->`;
 const sectionLedger = (blocks: string) => fixture(`${canonicalLedger()}\n## Archive target\n\n${blocks}\n`);
 const archivedRead = (ledger: string) => run(["read", ledger, "Archive target", "--archived"]);

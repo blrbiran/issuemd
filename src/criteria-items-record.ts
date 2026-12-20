@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { anySpelling, escapeRegExp, qualified, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { anySpelling, escapeRegExp, qualified, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { sectionName, archiveInventory, archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, readFencedPayload } from "./frame-grammar.js";
@@ -311,7 +311,7 @@ export function criteriaItemsRecordProblem(items: string[]): string | undefined 
   return undefined;
 }
 
-export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[], explicit = false, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+export function serializeCriteriaItemsRecord(id: string, date: string, cell: string, items: string[], explicit = false, vocabulary: Vocabulary): string[] {
   const parsed = parseId(id);
   if (!parsed || idText(parsed) !== id) throw new Error("Invalid criteria items id");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Invalid criteria items date");

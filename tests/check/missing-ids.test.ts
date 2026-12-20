@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
-import { payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { payloadSha } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { serializeArchiveFrame } from "../zh.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");

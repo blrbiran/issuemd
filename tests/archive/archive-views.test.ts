@@ -3,11 +3,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { checkLedger, STRICT_EXEMPT_WARNINGS } from "../../src/ledger-check.js";
 import { built } from "../built.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

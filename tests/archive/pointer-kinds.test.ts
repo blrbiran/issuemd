@@ -3,11 +3,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, archiveFrameHeading, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
+import { parseArchive, payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { archivedPointers, inPlaceMarkers, parseLedger } from "../../src/ledger.js";
 import { removeArchivedPointer, setArchivedPointer } from "../../src/ledger-edit.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER, archiveFrameHeading, serializeArchiveFrame } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

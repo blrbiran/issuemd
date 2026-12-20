@@ -2,14 +2,15 @@ import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { reuseAfter } from "../../src/archive-edit-plans.js";
+
 import { reuseSnapshot } from "../../src/write/archive-reads.js";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type Frame, type FrameInput } from "../../src/archive-file.js";
+import { parseArchive, payloadSha, type Frame, type FrameInput } from "../../src/archive-file.js";
 import { planEvidenceMove, reuseEvidenceRuns } from "../../src/compaction.js";
 import { parseLedger } from "../../src/ledger.js";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { ARCHIVE_HEADER, reuseAfter, serializeArchiveFrame } from "../zh.js";
 
 const root = tempDir("issuemd-round43-reuse-");
 afterEach(() => { delete process.env.ISSUEMD_TEST_HOOKS; delete process.env.ISSUEMD_TEST_DATE; __setTestHook(undefined); });

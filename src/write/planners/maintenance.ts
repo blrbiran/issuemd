@@ -1,7 +1,7 @@
 /** Plan pruning; the executor owns publication and recovery. */
 import { createdNote } from "../../cli-commit.js";
 import { err, type CliResult } from "../../cli-result.js";
-import { archiveNameOf, payloadSha, serializeArchiveFrame, type FrameInput } from "../../archive-file.js";
+import { archiveNameOf, assertArchiveFrame, payloadSha, type FrameInput } from "../../archive-file.js";
 import { freedIds } from "../../drop.js";
 import { terminate } from "../../edit-plan.js";
 import { joinDocument } from "../../io.js";
@@ -92,7 +92,7 @@ function planToArchive(snap: WriteSnapshot, idText: string, target: ArchivePrune
   let moved: string[];
   try {
     frame = { kind: "body", key: idText, date: snap.dates().today, payload };
-    serializeArchiveFrame(frame);
+    assertArchiveFrame(frame);
     moved = setArchivedPointer(candidateLines, parseLedger(candidateLines.join("\n")), idText, payloadSha(payload).slice(0, 16));
   } catch (error) {
     return err(`issuemd prune: #${idText}'s kept body cannot become an archive frame: ${(error as Error).message}; nothing written\n`, 3);

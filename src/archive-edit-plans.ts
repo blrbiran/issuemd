@@ -1,8 +1,8 @@
 import {
-  archiveAfterAppend, framesAfterAppend, materializedFrameIdentities, serializeArchiveFrame,
+  archiveAfterAppend, assertArchiveFrame, framesAfterAppend, materializedFrameIdentities,
   type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
-import { ledgerVocabulary, pointerLabel } from "./vocabulary.js";
+import { ledgerVocabulary, pointerLabel, type Vocabulary } from "./vocabulary.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import {
   applyPointerRuns, closeNoteMoveProblem, conservationProblem,
@@ -20,8 +20,8 @@ export { reliedPointers } from "./archive-claims.js";
 export type ReuseSnapshot = { prepared: PreparedArchive; frames: ParsedArchive["frames"]; claimed: Set<string>;
   loadTransient(frame: ParsedArchive["frames"][number]): readonly string[] };
 
-export function reuseAfter(snapshot: Pick<ReuseSnapshot, "prepared">, frames: FrameInput[]): ParsedArchive["frames"] {
-  return framesAfterAppend(snapshot.prepared, frames);
+export function reuseAfter(snapshot: Pick<ReuseSnapshot, "prepared">, frames: FrameInput[], vocabulary: Vocabulary): ParsedArchive["frames"] {
+  return framesAfterAppend(snapshot.prepared, frames, vocabulary);
 }
 
 export function uniqueArchiveClaims(ledger: ReturnType<typeof parseLedger>): boolean {
@@ -111,7 +111,7 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   const runs = snapshot && identities && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed, identities) : [run];
   const frames: FrameInput[] = runs.map(({ key, payload }) => ({ kind: "section", key, date, payload, title: section.title }));
   try {
-    frames.forEach(serializeArchiveFrame);
+    frames.forEach(assertArchiveFrame);
   } catch (error) {
     return { error: `section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}`, code: 2 as const };
   }
@@ -137,7 +137,7 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
         return fallbackOrRefuse();
       }
     }
-    const next = archiveAfterAppend(snapshot.prepared, frames);
+    const next = archiveAfterAppend(snapshot.prepared, frames, ledgerVocabulary(ledger.lines));
     const swaps = sectionSwaps(parsed, `${"#".repeat(section.level)} ${section.title}`, occurrence, next.frames, "section --to-archive");
     const selected = new Map(restoredAt.map((entry) => [entry.pointerLine, entry]));
     if ("error" in swaps || sectionTransferProblem(parsed, swaps.swaps, next.identities)) return fallbackOrRefuse();

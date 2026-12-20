@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CompactIntentItem } from "./compact-intent.js";
 import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from "./archive-edit-plans.js";
-import { archiveFrameHeading, compatibilityFrameIdentities, frameIdentityKey, materializedFrameIdentities, payloadSha, serializeArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
+import { archiveFrameHeading, compatibilityFrameIdentities, frameIdentityKey, materializedFrameIdentities, payloadSha, assertArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
 import { clip, LEDGER } from "./cli-text.js";
 import {
   applyEvidencePlans, applyPointerRuns, comparable, compareRoundOrder, conservationProblem, evidenceSwaps,
@@ -13,6 +13,7 @@ import { idText, spanCovers } from "./issue-id.js";
 import { bodyBlocks, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE, structuralView } from "./ledger.js";
 import { spanText } from "./ledger-read.js";
 import { testStage } from "./io.js";
+import { ledgerVocabulary } from "./vocabulary.js";
 
 const thousands = (value: number) => value.toLocaleString("en-US");
 /** Logical payload bytes, before a reusable frame splits an otherwise continuous run. */
@@ -339,7 +340,7 @@ export function evidenceMoveIntent(ledger: ReturnType<typeof parseLedger>, plans
     const identity = { ...frame, sha256: payloadSha(frame.payload) };
     const prior = priorFrames.get(frameIdentityKey(identity));
     layouts.get(frame.key)!.update(JSON.stringify([prior?.date ?? frame.date,
-      prior?.heading ?? archiveFrameHeading(frame.kind, frame.key, frame)]));
+      prior?.heading ?? archiveFrameHeading(frame.kind, frame.key, frame, ledgerVocabulary(ledger.lines))]));
   }
   const result: CompactIntentItem[] = [];
   for (const { id, runs } of plans) {
@@ -424,7 +425,7 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
     for (const run of plan.runs) {
       const frame: FrameInput = { kind: "evidence", key: plan.id, date, payload: run.payload, label: run.blocks[0]!.label, blocks: run.blocks.length };
       try {
-        serializeArchiveFrame(frame);
+        assertArchiveFrame(frame);
       } catch (error) {
         return fallbackOrRefuse(`#${plan.id} **${frame.label}** cannot become an archive frame: ${(error as Error).message}`);
       }
@@ -450,7 +451,7 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
   const found = new Set(inPlaceMarkers(parsed).filter(({ kind }) => kind === "evidence").map(({ line }) => line));
   if (restored.some(({ pointerLine }) => !found.has(pointerLine))) return fallbackOrRefuse("an evidence pointer would not be readable; nothing moved");
   if (snapshot) {
-    const afterFrames = reuseAfter(snapshot, frames);
+    const afterFrames = reuseAfter(snapshot, frames, ledgerVocabulary(ledger.lines));
     const frameIndex = compatibilityFrameIdentities(afterFrames);
     const wanted = new Map(restored.map((entry) => [entry.pointerLine, entry]));
     const readBack: typeof restored = [];

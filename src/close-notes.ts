@@ -1,5 +1,5 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
-import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
 import { sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, POINTER_LABEL_LINE, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
@@ -58,7 +58,7 @@ export function parseCloseNotePointer(text: string): { id: string; key: string; 
 }
 
 /** The visible label of one id's pointer block: `count` frames moved. */
-export function closeNotePointerLabel(id: string, count: number, vocabulary: Vocabulary = ZH_VOCABULARY): string {
+export function closeNotePointerLabel(id: string, count: number, vocabulary: Vocabulary): string {
   return `**${vocabulary.pointer}**${vocabulary.colon}${vocabulary.colon === ":" ? " " : ""}${vocabulary.closeNotesMoved(count, id)}`;
 }
 
@@ -76,7 +76,7 @@ function hasPayload(lines: string[]): boolean {
   return lines.some((line) => line.trim() !== "") && lines.every((line) => !/[\r\n]/.test(line));
 }
 
-export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[], supersedes?: string, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+export function serializeCloseNote(id: string, date: string, sequence: number, lines: string[], supersedes: string | undefined, vocabulary: Vocabulary): string[] {
   if (owner(id) !== id || !validDate(date) || !Number.isSafeInteger(sequence) || sequence < 1 || !hasPayload(lines)) {
     throw new Error("Invalid close note identifier, date, sequence, or payload");
   }

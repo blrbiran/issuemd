@@ -3,9 +3,10 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __commitWithArchiveForTest } from "../commit-seam.js";
-import { ARCHIVE_HEADER, parseArchive } from "../../src/archive-file.js";
+import { parseArchive } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 import { ledgerArgument } from "../../src/cli-text.js";
+import { ARCHIVE_HEADER } from "../zh.js";
 
 // Round 37 C, Task 4 (spec §5, §9, §11, §15): `body --to-archive`,
 // `--all-open` and `--from-archive` end to end.

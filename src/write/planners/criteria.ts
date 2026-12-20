@@ -1,4 +1,4 @@
-import { bodyVocabulary, isCanonicalCriteriaLabel, ZH_VOCABULARY } from "../../vocabulary.js";
+import { bodyVocabulary, isCanonicalCriteriaLabel, PARSE_FRAME } from "../../vocabulary.js";
 // `criteria` and `narrow` share the open-issue criteria writer and loss reporting.
 import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
@@ -197,7 +197,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
           }
         } else {
           // Compare item by item so a list is not validated as one folded line.
-          const expected = criteriaItemsFromBlock([`**${ZH_VOCABULARY.criteria}**`, ...criteria]);
+          const expected = criteriaItemsFromBlock([PARSE_FRAME.criteriaHead, ...criteria]);
           const landed = view.criteriaItems ?? (view.criteria == null ? [] : [view.criteria]);
           const normalize = (items: string[]) => items.map((item) => item.replace(/\s+/g, " ").trim());
           if (JSON.stringify(normalize(landed)) !== JSON.stringify(normalize(expected))) {

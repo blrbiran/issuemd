@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { serializeCloseNote } from "../../src/close-notes.js";
+
 import { APPENDIX_AUTO, archivedPointers, ARCHIVED_POINTER, parseLedger } from "../../src/ledger.js";
-import { removeArchivedPointer, serializeKeptBodyV3, setArchivedPointer } from "../../src/ledger-edit.js";
+import { removeArchivedPointer, setArchivedPointer } from "../../src/ledger-edit.js";
 import { canonical } from "../kit.js";
+import { serializeCloseNote, serializeKeptBodyV3 } from "../zh.js";
 
 // Round 36 T2: the one-line pointers a default close leaves in 附录 (spec §3).
 // They form one sorted block at the top of 附录 and never move other bytes.

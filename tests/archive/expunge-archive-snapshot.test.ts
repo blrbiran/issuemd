@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { __setTestHook } from "../../src/io.js";
 import { canonical, pinnedDate, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 pinnedDate("2026-12-15");
 const fixture = writerInDirs(tempDir("issuemd-expunge-archive-snapshot-"));

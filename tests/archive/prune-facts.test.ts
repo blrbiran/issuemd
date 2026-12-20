@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { zhStarter } from "../kit.js";
 import { archivePruneFacts, archiveInventory, parseLedger } from "../../src/ledger.js";
-import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
+import { serializeKeptBodyV3 } from "../zh.js";
+
 
 test("overlapping closed ranges retain bounded archive-owner facts", () => {
   const size = 600;

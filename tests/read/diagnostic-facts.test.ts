@@ -3,8 +3,9 @@ import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { run } from "../../src/cli.js";
 import { diagnosticsField } from "../../src/cli-format.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { tempDir, writerInDirs, zhStarter } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const template = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-diagnostic-facts-"), "owner's ledger.md");

@@ -3,11 +3,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { run } from "../../src/cli.js";
 import { findOutputChunks, type FindOutput } from "../../src/find-output.js";
 import { built } from "../built.js";
 import { tempDir } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const cwd = tempDir("issuemd-find-output-");
 const ledger = join(cwd, "ledger.md");

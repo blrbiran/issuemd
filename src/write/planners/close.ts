@@ -50,7 +50,7 @@ import { removeAppendixBlock } from "../../blank-lines.js";
 import { criteriaItemsFromCell, criteriaItemsRecordProblem, hasMovedSuffix, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "../../criteria-items-record.js";
 import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record.js";
 import { joinDocument } from "../../io.js";
-import { type FrameInput, type PublishedFrame, archiveNameOf, findFrame, payloadSha, serializeArchiveFrame } from "../../archive-file.js";
+import { type FrameInput, type PublishedFrame, archiveNameOf, assertArchiveFrame, findFrame, payloadSha } from "../../archive-file.js";
 import { planCriteriaBatch, planSectionCandidate } from "../../archive-edit-plans.js";
 import { criteriaFramePayload, planCriteriaMove, type PlannedCriteriaMove } from "../../criteria-source.js";
 import { terminate } from "../../edit-plan.js";
@@ -676,7 +676,7 @@ export const criteriaMoveItems = (moves: PlannedCriteriaMove[]) => moves.map((mo
 export function unserialisableCriteria(moves: PlannedCriteriaMove[]): string | undefined {
   for (const move of moves) {
     try {
-      serializeArchiveFrame(move.frame);
+      assertArchiveFrame(move.frame);
     } catch (error) {
       return `#${move.frame.key} cannot become an archive frame: ${(error as Error).message}`;
     }

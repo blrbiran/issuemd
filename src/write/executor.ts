@@ -592,7 +592,7 @@ function archiveFrameSummary(prepared: PreparedPublication, frames: FrameInput[]
   if (shownFrames.length === 0) return "";
   const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
   for (const { frame, shown } of shownFrames) {
-    lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
+    lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame, prepared.vocabulary)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
   }
   return lines.join("\n") + "\n";
 }

@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
-import { closeNotePointerLabel, closeNotePointerLine, serializeCloseNote } from "../../src/close-notes.js";
+import { closeNotePointerLine } from "../../src/close-notes.js";
 import type { IssueView, ListedIssue } from "../../src/ledger-read.js";
 import { canonical, tempDir } from "../kit.js";
+import { ARCHIVE_HEADER, closeNotePointerLabel, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 const root = tempDir("issuemd-r42-range-notes-");
 let counter = 0;

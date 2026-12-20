@@ -1,5 +1,5 @@
-import { DEFAULT_STATUSES, type StatusClass } from "./statuses.js";
-import { ZH_VOCABULARY } from "./vocabulary.js";
+import type { StatusClass } from "./statuses.js";
+import { PARSE_FRAME } from "./vocabulary.js";
 import { sectionFrameTitle } from "./archive-file.js";
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
@@ -445,8 +445,8 @@ export type ArchivedFrames = { frames: readonly { kind: string; key: string; pay
  * reserve ids by the same strayRows rule (spec round 39 §12 item 3);
  * parseLedger reads tables only once the core sections exist.
  */
-/** A parsing device (zh-spelled, declared zh): the payload read as if it sat under its ledger's body. */
-const EVIDENCE_PREFIX = ["# evidence", ...(["index", "closed", "body"] as const).map((role) => `## ${ZH_VOCABULARY.sections[role]}`)];
+/** A parsing device (PARSE_FRAME): the payload read as if it sat under its ledger's body. */
+const EVIDENCE_PREFIX = ["# evidence", ...PARSE_FRAME.skeleton(["index", "closed", "body"])];
 type StatusLookup = ReadonlyMap<string, StatusClass>;
 const framePseudos = new WeakMap<readonly string[], { statuses?: StatusLookup; ledger: Ledger; first: number }>();
 function framePseudo(kind: string, payload: readonly string[], vocabulary: StatusLookup): { ledger: Ledger; first: number } {
@@ -458,7 +458,7 @@ function framePseudo(kind: string, payload: readonly string[], vocabulary: Statu
   if (!pseudo || pseudo.statuses !== statuses) {
     noteProjection("framePseudo");
     pseudo = statuses
-      ? { statuses, ledger: parseLedger([...EVIDENCE_PREFIX, ...payload].join("\n"), statuses, "zh"), first: EVIDENCE_PREFIX.length + 1 }
+      ? { statuses, ledger: parseLedger([...EVIDENCE_PREFIX, ...payload].join("\n"), statuses, PARSE_FRAME.lang), first: EVIDENCE_PREFIX.length + 1 }
       : { ledger: parseLedger(payload.join("\n")), first: 1 };
     framePseudos.set(payload, pseudo);
   }
@@ -500,7 +500,7 @@ function archivedReferences(archive: ArchivedFrames | undefined, statuses: Statu
  * keeps the reservations its numbered tables held in the body, as `cited`
  * rows do (no ceiling). Closed-body frames still reserve nothing.
  */
-export function archivedCitations(archive?: ArchivedFrames, statuses = DEFAULT_STATUSES.classOf): { ids: IdSpan[]; archived: { kind: string; key: string } }[] {
+export function archivedCitations(archive: ArchivedFrames | undefined, statuses: ReadonlyMap<string, StatusClass>): { ids: IdSpan[]; archived: { kind: string; key: string } }[] {
   return archivedCitationsOf(archive?.frames ?? [], (frame) => frame.payload, statuses);
 }
 
@@ -512,7 +512,7 @@ export function archivedCitations(archive?: ArchivedFrames, statuses = DEFAULT_S
 export function archivedCitationsOf<F extends { kind: string; key: string }>(
   frames: Iterable<F>,
   load: (frame: F) => readonly string[] | undefined,
-  statuses = DEFAULT_STATUSES.classOf,
+  statuses: ReadonlyMap<string, StatusClass>,
 ): { ids: IdSpan[]; archived: { kind: string; key: string } }[] {
   const found: { ids: IdSpan[]; archived: { kind: string; key: string } }[] = [];
   for (const frame of frames) {
@@ -533,7 +533,7 @@ export type ArchiveReservationFacts = {
 
 /** Ordered facts for a reservation proof, without holding any frame payload. */
 export function archiveReservationFactsOf<F extends ArchiveIdentity>(
-  frames: Iterable<F>, load: (frame: F) => readonly string[], statuses = DEFAULT_STATUSES.classOf,
+  frames: Iterable<F>, load: (frame: F) => readonly string[], statuses: ReadonlyMap<string, StatusClass>,
 ): ArchiveReservationFacts {
   const facts: ArchiveReservationFacts = { cited: [], notes: [], prose: [] };
   for (const frame of frames) {

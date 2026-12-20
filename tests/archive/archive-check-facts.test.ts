@@ -4,17 +4,17 @@ import { join } from "node:path";
 import * as archive from "../../src/archive-file.js";
 import { foldClaims, ledgerClaims, materializedSource, withArchiveFacts, type FrameHeader } from "../../src/archive-check-facts.js";
 import { __setTestHook } from "../../src/io.js";
-import { readArchiveReservationFacts } from "../../src/archive-reservations.js";
-import { archiveReservationFactsOf } from "../../src/ledger-search.js";
 import { parseLedger } from "../../src/ledger.js";
 import { checkParsedLedger } from "../../src/ledger-check.js";
 import { canonicalLedger, round42Fixtures } from "../ledger-fixtures.js";
+import { archiveReservationFactsOf, readArchiveReservationFacts } from "../zh.js";
+import * as zhw from "../zh.js";
 
 const { fixture } = round42Fixtures("check-facts");
 const date = "2026-12-04";
-const evidence = (key: string, payload: string[]) => archive.serializeArchiveFrame({ kind: "evidence", key, date, label: "复核", blocks: 1, payload });
-const body = (key: string, payload: string[]) => archive.serializeArchiveFrame({ kind: "body", key, date, payload });
-const makeArchive = (...lines: string[]) => [...archive.ARCHIVE_HEADER("x.md"), "", ...lines].join("\n");
+const evidence = (key: string, payload: string[]) => zhw.serializeArchiveFrame({ kind: "evidence", key, date, label: "复核", blocks: 1, payload });
+const body = (key: string, payload: string[]) => zhw.serializeArchiveFrame({ kind: "body", key, date, payload });
+const makeArchive = (...lines: string[]) => [...zhw.ARCHIVE_HEADER("x.md"), "", ...lines].join("\n");
 
 function stored(bytes: Buffer | string) {
   const ledger = fixture();
@@ -76,7 +76,7 @@ test("materialized source keeps one payload array per frame and full sha256", ()
 });
 
 test("only section frames keep a heading", () => {
-  const section = archive.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] });
+  const section = zhw.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] });
   const parsed = archive.parseArchive(Buffer.from(makeArchive(...section, ...evidence("2", ["y"]))));
   const source = materializedSource({ parsed });
   const headers = source.frames as FrameHeader[];
@@ -85,7 +85,7 @@ test("only section frames keep a heading", () => {
 });
 
 test("manifest retains section headings and reports file bytes", () => {
-  const section = archive.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] });
+  const section = zhw.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] });
   const bytes = Buffer.from(makeArchive(...section, ...evidence("2", ["y"])));
   const ledger = stored(bytes);
   const read = archive.withArchiveManifest(ledger, (manifest) => ({
@@ -103,8 +103,8 @@ test("streamed facts match the materialized source on frames, claims and bytes",
   const bytes = Buffer.from(makeArchive(
     ...evidence("2", ["原文😀", ""]),
     ...body("3", ["正文", ""]),
-    ...archive.serializeArchiveFrame({ kind: "close-note", key: "2.1", date, payload: ["note"] }),
-    ...archive.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] }),
+    ...zhw.serializeArchiveFrame({ kind: "close-note", key: "2.1", date, payload: ["note"] }),
+    ...zhw.serializeArchiveFrame({ kind: "section", key: "s-0123456789ab", title: "载荷", date, payload: ["x"] }),
   ));
   const ledgerPath = stored(bytes);
   const parsed = archive.parseArchive(bytes);
@@ -194,13 +194,13 @@ test("streamed and materialized check and reservation facts agree on 500 damaged
       if (!payload.some((line) => line.trim() !== "")) payload[0] = "plain";
       const kind = ["evidence", "body", "close-note", "section"][next(4)]!;
       const key = kind === "section" ? "s-0123456789ab" : kind === "close-note" ? "2.1" : String(2 + next(3));
-      frames.push(archive.serializeArchiveFrame(
+      frames.push(zhw.serializeArchiveFrame(
         kind === "section" ? { kind, key, title: "载荷", date, payload }
         : kind === "evidence" ? { kind, key, date, label: "复核", blocks: 1, payload }
         : { kind: kind as "body" | "close-note", key, date, payload },
       ));
     }
-    let lines = [...archive.ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((frame) => [...frame, ""])];
+    let lines = [...zhw.ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((frame) => [...frame, ""])];
     // Deterministic damage: drop a line, corrupt a payload line, or truncate.
     const damage = next(4);
     if (damage === 1 && lines.length > 6) lines.splice(4 + next(lines.length - 5), 1);

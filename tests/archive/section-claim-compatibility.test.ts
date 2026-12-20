@@ -2,17 +2,18 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, readArchiveForCheck, withArchiveManifestOffsets, type FrameInput } from "../../src/archive-file.js";
+import { parseArchive, payloadSha, readArchiveForCheck, withArchiveManifestOffsets, type FrameInput } from "../../src/archive-file.js";
 import { foldClaims, materializedSource, withArchiveFacts } from "../../src/archive-check-facts.js";
 import { writeIndexFromManifest } from "../../src/archive-index-bridge.js";
 import { indexedCheckSource } from "../../src/archive-index-source.js";
 import { __setTestHook } from "../../src/io.js";
 import { run } from "../../src/cli.js";
 import { checkParsedLedger } from "../../src/ledger-check.js";
-import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
+
 import { parseLedger } from "../../src/ledger.js";
 import * as claims from "../../src/section-claims.js";
 import { archiveIndexOn, archiveWrites, canonical, printedToken, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame, serializeKeptBodyV3 } from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-section-claims-"));
 const title = "历史快照";

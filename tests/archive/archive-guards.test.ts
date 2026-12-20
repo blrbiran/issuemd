@@ -4,8 +4,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, archiveHeaderLedger, archiveWritesSupported, serializeArchiveFrame } from "../../src/archive-file.js";
+import { archiveHeaderLedger, archiveWritesSupported } from "../../src/archive-file.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // Round 36 T4: an archive file passed where a ledger belongs is refused with
 // exit 2 naming the ledger (spec §1); stdin has no directory and no archive;

@@ -1,4 +1,4 @@
-import { bodyVocabulary, bothSpellings, EN_VOCABULARY, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, criteriaVocabulary, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary } from "./vocabulary.js";
 import { closedCellIsCriteria } from "./statuses.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
@@ -196,7 +196,7 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
   if (items.length === 0) return undefined;
   const lines = [...restored];
   const name = blocks.find(({ label }) => isCanonicalCriteriaLabel(label))?.label ?? words.criteria;
-  const spelling = name === EN_VOCABULARY.criteria ? EN_VOCABULARY : name === ZH_VOCABULARY.criteria ? ZH_VOCABULARY : words;
+  const spelling = criteriaVocabulary(name) ?? words;
   // Items go in verbatim (no hash wrapping): §4.2 requires criteriaItems to
   // read the same before and after reopen, or the next close drifts the cell.
   const canonical = items.length > 1

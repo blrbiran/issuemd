@@ -14,7 +14,6 @@ export function gateArchiveCandidate(file: string, loaded: Pick<Loaded, "doc" | 
 export function prepareArchiveForFrames(path: string, ledger: ReturnType<typeof parseLedger>, frames: FrameInput[], options: CommitWithArchiveOptions, reviewDates: boolean) {
   const checkedSection = options.retirement?.mode === "retire" && options.retirementArchive
     ? { ...options.retirement.identity, witness: options.retirementArchive.witness } : undefined;
-  const prepared = prepareArchiveForPublish(path, { pointers: archivePointersAfterPublishing(ledger, frames), selected: options.reuseSnapshot, frames, checkedSection, ...(reviewDates ? { reviewDates: true } : {}) });
-  if (!("refusal" in prepared)) prepared.vocabulary = ledgerVocabulary(ledger.lines);
+  const prepared = prepareArchiveForPublish(path, ledgerVocabulary(ledger.lines), { pointers: archivePointersAfterPublishing(ledger, frames), selected: options.reuseSnapshot, frames, checkedSection, ...(reviewDates ? { reviewDates: true } : {}) });
   return prepared;
 }

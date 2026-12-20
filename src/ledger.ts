@@ -5,7 +5,7 @@ import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCo
 import { DEFAULT_STATUSES, readStatusDeclaration, type StatusClass } from "./statuses.js";
 import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
-import { bothSpellings, declareLanguage, LEXICON, sectionRoleOf, type Lang, ledgerVocabulary, spellingsOf, tableColumns, VOCABULARIES, ZH_VOCABULARY, type SectionRole, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, declareLanguage, LEXICON, sectionRoleOf, type Lang, ledgerVocabulary, spellingsOf, tableColumns, VOCABULARIES, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
@@ -51,7 +51,7 @@ export function lostRecordOwner(record: { kind: string; key: string }): string |
 }
 
 /** The lost-record line for one pointer (round 41 E3), exactly as `sync --archive-lost` writes it. */
-export function lostRecordLine(kind: string, key: string, sha16: string, archiveName: string, date: string, vocabulary: Vocabulary = ZH_VOCABULARY): string {
+export function lostRecordLine(kind: string, key: string, sha16: string, archiveName: string, date: string, vocabulary: Vocabulary): string {
   return `> ${vocabulary.lostRecordPrefix}kind=${kind} key=${key} sha256=${sha16}${vocabulary.lostRecordTail(archiveName, date)}`;
 }
 

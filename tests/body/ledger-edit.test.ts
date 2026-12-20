@@ -1,19 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { parseLedger } from "../../src/ledger.js";
-import {
-  bodySkeleton,
-  escapeCell,
-  extractCriteria,
-  guideBlockLines,
-  insertLines,
-  removeLines,
-  replaceCell,
-  rewriteBlock,
-  statusBlockLines,
-  tableRange,
-  unescapeCell,
-} from "../../src/ledger-edit.js";
+import { bodySkeleton, escapeCell, extractCriteria, insertLines, removeLines, replaceCell, rewriteBlock, tableRange, unescapeCell } from "../../src/ledger-edit.js";
+import { guideBlockLines, statusBlockLines } from "../zh.js";
 
 const src = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 

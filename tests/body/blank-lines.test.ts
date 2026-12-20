@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
-import { lostRecordLine } from "../../src/ledger.js";
+
 import { canonical, tempDir, writer, archiveWrites } from "../kit.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { legacyCloseForm } from "../kit.js";
+import { lostRecordLine } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

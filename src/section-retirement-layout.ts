@@ -1,5 +1,5 @@
 import { finalizeCandidate, type Loaded } from "./edit-plan.js";
-import { ledgerVocabulary, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { ledgerVocabulary, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { joinDocument, sha256Hex } from "./io.js";
 import { encodeRetirementProof, type RetirementLayout, type SectionFrameRef } from "./section-retirement-proof.js";
 
@@ -14,7 +14,7 @@ type LayoutEffect = ReturnType<typeof finalizeCandidate> & {
   bytesSaved: number;
 };
 
-export const retirementSlot = ({ key, sha256 }: SectionFrameRef, vocabulary: Vocabulary = ZH_VOCABULARY) =>
+export const retirementSlot = ({ key, sha256 }: SectionFrameRef, vocabulary: Vocabulary) =>
   `### ${vocabulary.retiredSection} <!-- issuemd:section-retired:v1 key=${key} sha256=${sha256} -->`;
 const terminatedAt = ({ doc, lines }: Source, end: number) => end < lines.length || doc.finalNewline;
 

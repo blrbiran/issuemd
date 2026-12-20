@@ -5,19 +5,20 @@ import { dirname, join } from "node:path";
 import * as archive from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonical, pinnedDate, skipOnWin32, tempDir, writerInDirs } from "../kit.js";
+import * as zhw from "../zh.js";
 
 pinnedDate("2026-12-15");
 
 const fixture = writerInDirs(tempDir("issuemd-archive-physical-facts-"));
 const payload = ["Preserved criteria."];
 const sha256 = createHash("sha256").update(payload[0]!).digest("hex");
-const frame = archive.serializeArchiveFrame({ kind: "criteria", key: "1", date: "2026-12-15", payload })
+const frame = zhw.serializeArchiveFrame({ kind: "criteria", key: "1", date: "2026-12-15", payload })
   .map((line) => line === "~~~" ? "~~~~~~" : line).join("\n") + "\n";
 
 function source(contents: string) {
   const ledger = fixture(canonical);
   const path = ledger.replace(/x\.md$/u, "x.archive.md");
-  const raw = archive.ARCHIVE_HEADER("x.md").join("\n") + "\n\n" + contents;
+  const raw = zhw.ARCHIVE_HEADER("x.md").join("\n") + "\n\n" + contents;
   writeFileSync(path, raw);
   return { ledger, path, raw };
 }

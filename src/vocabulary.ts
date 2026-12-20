@@ -351,6 +351,8 @@ export const LEXICON = {
   roundLabels: ["用户原话", "结论"],
   /** The qualifier such a rename appends. */
   thisRound: "本轮",
+  /** `用户原话（本轮）`: a round label is a Chinese word, qualified in its own punctuation. */
+  roundQualified: (label: string) => `${label}（本轮）`,
 } as const;
 
 /** A generated label line: `**X**：rest` (zh) / `**X**: rest` (en); no rest gives `**X**：` / `**X**:`. */
@@ -391,13 +393,36 @@ export function anySpelling(build: (vocabulary: Vocabulary) => RegExp): { exec(t
   };
 }
 export const VOCABULARIES: Readonly<Record<Lang, Vocabulary>> = { zh: ZH, en: EN };
+/** Tests and this module only: src takes words from a ledger (round 12 §1, `vocabulary-literals` gate). */
 export const ZH_VOCABULARY: Vocabulary = ZH;
 export const EN_VOCABULARY: Vocabulary = EN;
 
+/** Round 12 §1: a ledger without a declaration is Chinese — the one place this rule lives. */
+export const LEGACY_LANG: Lang = "zh";
+/** The language `ENGLISH_STATUS_BEGIN` declares. */
+export const MARKED_LANG: Lang = "en";
+
 /** The vocabulary of a status declaration's profile (undeclared: zh). */
 export function vocabularyOf(statuses: { readonly defaults: { readonly marker: string } } | undefined): Vocabulary {
-  return statuses?.defaults.marker === ENGLISH_STATUS_BEGIN ? EN : ZH;
+  return VOCABULARIES[statuses?.defaults.marker === ENGLISH_STATUS_BEGIN ? MARKED_LANG : LEGACY_LANG];
 }
+
+/** The vocabulary that spells `label` as its criteria label, if any (either language). */
+export const criteriaVocabulary = (label: string): Vocabulary | undefined => [ZH, EN].find((words) => words.criteria === label);
+
+/**
+ * Parsing devices (round 12 §1): fixed text a reader wraps around a fragment
+ * so the ordinary parser reads it — a criteria label to read lines as
+ * criteria items, a skeleton of core sections to read a payload as if it sat
+ * in a ledger. Never written or shown; every reader takes both spellings, so
+ * the language here does not change a result.
+ */
+export const PARSE_FRAME = {
+  lang: LEGACY_LANG,
+  /** A criteria label line: what follows it reads as criteria items (`**X**` and `**X**：` read alike). */
+  criteriaHead: `**${ZH.criteria}**${ZH.colon}`,
+  skeleton: (roles: readonly SectionRole[]) => roles.map((role) => `## ${ZH.sections[role]}`),
+} as const;
 
 const languages = new WeakMap<readonly string[], Lang>();
 
@@ -409,7 +434,7 @@ const languages = new WeakMap<readonly string[], Lang>();
 export function ledgerLanguage(lines: readonly string[]): Lang {
   const cached = languages.get(lines);
   if (cached) return cached;
-  let lang: Lang = "zh";
+  let lang: Lang = LEGACY_LANG;
   const candidates: number[] = [];
   for (let at = 0; at < lines.length; at++) if (lines[at]!.includes("issuemd:statuses:begin english")) candidates.push(at);
   if (candidates.length > 0) {

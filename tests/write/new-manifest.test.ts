@@ -3,8 +3,9 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { __setTestHook } from "../../src/io.js";
 import { basename, dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-new-manifest-"), "batch ledger.md", starter);

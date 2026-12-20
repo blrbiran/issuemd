@@ -157,7 +157,7 @@ function planLegacyCriteriaItems(snap: WriteSnapshot, { confirm, dropRecord, acc
     if (problem) return err(`issuemd sync --criteria-items: #${id} cannot record its items: ${problem}; nothing written\n`, 3);
   }
   const frames = candidates.flatMap(({ id, cell, items }, index) =>
-    [...(index === 0 ? [] : [""]), ...serializeCriteriaItemsRecord(id, today, cell, items)]);
+    [...(index === 0 ? [] : [""]), ...serializeCriteriaItemsRecord(id, today, cell, items, false, ledgerVocabulary(loaded.lines))]);
   const priorRecords = candidates.flatMap(({ record }) => record ? [record] : []);
   const appendix = archiveInventory(ledger).appendices[0];
   let lines = loaded.lines;

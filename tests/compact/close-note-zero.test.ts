@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
-import { serializeCloseNote } from "../../src/close-notes.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
+
 import { canonical, tempDir, writerInDirs, archiveWrites } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-close-note-zero-"));
 const single = (file: string, id: string) => ["close", file, id, "--notes-to-archive", "--keep-latest", "0"];

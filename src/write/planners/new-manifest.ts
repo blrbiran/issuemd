@@ -1,6 +1,6 @@
 import { allocationCitations } from "../../allocation-citations.js";
 import { manifestCriteriaLines } from "../../criteria-lines.js";
-import { bodyVocabulary, ZH_VOCABULARY } from "../../vocabulary.js";
+import { bodyVocabulary, PARSE_FRAME } from "../../vocabulary.js";
 import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
 import { resolveBodyEvidence } from "../../archived-body-claims.js";
 import { createHash } from "node:crypto";
@@ -185,8 +185,8 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     if (fenced.at(-1) || bodyVisibility(seam, fenced).hidden.at(-1) || htmlBlockLines(seam, fenced).at(-1)) {
       return fail("close the HTML block, comment or fence before adding another body", 3);
     }
-    // A parsing device: the body read as if it sat in a (zh-spelled) ledger.
-    const fragment = parseLedger([`# Batch body`, ...(["index", "closed", "body"] as const).map((role) => `## ${ZH_VOCABULARY.sections[role]}`), ...block, "", `## ${ZH_VOCABULARY.sections.appendix}`].join("\n"), statuses.classOf, "zh");
+    // A parsing device (PARSE_FRAME): the body read as if it sat in a ledger.
+    const fragment = parseLedger([`# Batch body`, ...PARSE_FRAME.skeleton(["index", "closed", "body"]), ...block, "", ...PARSE_FRAME.skeleton(["appendix"])].join("\n"), statuses.classOf, PARSE_FRAME.lang);
     if (bodyBlocks(fragment).length !== 1) return fail("body headings make ownership ambiguous", 3);
     if (new IdSet(fragment.cited.flatMap(({ ids }) => ids ?? [])).has(parsedId)) return fail(`#${id} is reserved by a table in this item`);
     const refs = proseReferences(fragment);

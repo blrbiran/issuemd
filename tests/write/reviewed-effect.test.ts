@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
 import { reviewedLedgerToken } from "../../src/cli-token.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonical, pinnedDate, tempDir } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 pinnedDate("2026-12-01");
 const root = tempDir("issuemd-reviewed-effect-");

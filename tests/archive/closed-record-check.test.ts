@@ -4,10 +4,11 @@
 import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
 import { archiveWrites, legacyCloseForm, tempDir, writerInDirs, zhStarter } from "../kit.js";
 import { recordPointerText, splitRecordCell, withRecordPointer } from "../../src/record-pointer.js";
+import { serializeArchiveFrame } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

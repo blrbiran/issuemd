@@ -31,14 +31,33 @@ const walk = (dir: string): string[] => readdirSync(dir).flatMap((name) => {
 });
 const HAN = /[\u3400-\u9fff]/u;
 
-function counts(): { strings: Record<string, number>; regexes: Record<string, number> } {
+/**
+ * Round 12 §1: a generator takes the ledger's words. Naming one language's
+ * vocabulary outside src/vocabulary.ts (`ZH_VOCABULARY`, `VOCABULARIES.en`,
+ * `VOCABULARIES["zh"]`) is how text came out in the wrong language (#430);
+ * code asks the ledger, or the vocabulary's named rules (`LEGACY_LANG`,
+ * `MARKED_LANG`, `PARSE_FRAME`, `criteriaVocabulary`).
+ */
+const PINNED_LANGUAGE = new Set(["ZH_VOCABULARY", "EN_VOCABULARY"]);
+function pinnedLanguage(node: ts.Node): boolean {
+  if (ts.isIdentifier(node) && PINNED_LANGUAGE.has(node.text)) return true;
+  const target = ts.isPropertyAccessExpression(node) ? node.expression : ts.isElementAccessExpression(node) ? node.expression : undefined;
+  if (!target || !ts.isIdentifier(target) || target.text !== "VOCABULARIES") return false;
+  const key = ts.isPropertyAccessExpression(node) ? node.name.text
+    : ts.isStringLiteralLike((node as ts.ElementAccessExpression).argumentExpression) ? ((node as ts.ElementAccessExpression).argumentExpression as ts.StringLiteral).text : undefined;
+  return key === "zh" || key === "en";
+}
+
+function counts(): { strings: Record<string, number>; regexes: Record<string, number>; pinned: string[] } {
   const strings: Record<string, number> = {};
   const regexes: Record<string, number> = {};
+  const pinned: string[] = [];
   for (const path of walk(root)) {
     const name = relative(root, path).replaceAll("\\", "/");
     if (name === "vocabulary.ts") continue;
     const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
+      if (pinnedLanguage(node)) pinned.push(`${name}:${source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1}: ${node.getText(source)}`);
       if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
         if (HAN.test(node.text)) strings[name] = (strings[name] ?? 0) + 1;
       } else if (ts.isTemplateExpression(node)) {
@@ -50,7 +69,7 @@ function counts(): { strings: Record<string, number>; regexes: Record<string, nu
     };
     visit(source);
   }
-  return { strings, regexes };
+  return { strings, regexes, pinned };
 }
 
 test("no Chinese word outside the vocabulary; Chinese prose parsers are counted exactly", () => {
@@ -60,4 +79,16 @@ test("no Chinese word outside the vocabulary; Chinese prose parsers are counted 
   const drift = [...new Set([...Object.keys(regexes), ...Object.keys(REGEXES)])]
     .filter((name) => (regexes[name] ?? 0) !== (REGEXES[name] ?? 0)).map((name) => `${name}: ${regexes[name] ?? 0} regex(es) != ${REGEXES[name] ?? 0}`);
   expect([...over, ...drift]).toEqual([]);
+});
+
+test("no source outside the vocabulary names one language's words (round 12 §1)", () => {
+  expect(counts().pinned).toEqual([]);
+});
+
+test("the pinned-language gate sees every spelling of the reference", () => {
+  const sample = ts.createSourceFile("x.ts", 'f(ZH_VOCABULARY); g(VOCABULARIES.en); h(VOCABULARIES["zh"]); ok(VOCABULARIES[lang]);', ts.ScriptTarget.Latest, true);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => { if (pinnedLanguage(node)) found.push(node.getText(sample)); ts.forEachChild(node, visit); };
+  visit(sample);
+  expect(found).toEqual(["ZH_VOCABULARY", "VOCABULARIES.en", 'VOCABULARIES["zh"]']);
 });

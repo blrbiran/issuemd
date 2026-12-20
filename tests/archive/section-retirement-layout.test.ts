@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { loadWritable } from "../../src/cli-commit.js";
 import * as retirement from "../../src/section-retirement-layout.js";
 import { canonical, tempDir, writerInDirs } from "../kit.js";
+import * as zhw from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-retirement-layout-"));
 const ref = { key: "s-0123456789ab", sha256: "54480cc5bb9a97a69f4320a5fc0c9136b448c8354bd7cb12fb30e8ce5991478f" };
@@ -25,7 +26,7 @@ for (const eol of ["\n", "\r\n"] as const) for (const final of [true, false]) {
     const start = loaded.lines.indexOf(head);
     const plan = retirement.retireLayout(loaded, { start, end: loaded.lines.length, title: "证据", occurrence: 1, references: [ref] });
     if ("problem" in plan) throw new Error(plan.problem);
-    expect(plan.content).toBe(prefix + retirement.retirementSlot(plan.identity) + (final ? eol : ""));
+    expect(plan.content).toBe(prefix + zhw.retirementSlot(plan.identity) + (final ? eol : ""));
     expect(plan.bytesSaved).toBeGreaterThan(0);
     const current = opened(plan.content);
     const restored = retirement.restoreLayout(current, start, plan.layout, plan.identity);

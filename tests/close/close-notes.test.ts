@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseLedger } from "../../src/ledger.js";
-import { inventoryCloseNotes, serializeCloseNote } from "../../src/close-notes.js";
+import { inventoryCloseNotes } from "../../src/close-notes.js";
+import { serializeCloseNote } from "../zh.js";
 
 const ledger = (lines: string[]) => parseLedger(["# Ledger", "## 索引", "## 已关闭", "## 正文", "## 附录", ...lines].join("\n"));
 const frame = (id = "7", key = "7.1", count = 1, payload = ["reviewed"]) => [

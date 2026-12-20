@@ -3,12 +3,13 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, FRAME_KINDS, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
-import { closeNotePointerLabel, inventoryCloseNotes, serializeCloseNote } from "../../src/close-notes.js";
+import { FRAME_KINDS, parseArchive, payloadSha } from "../../src/archive-file.js";
+import { inventoryCloseNotes } from "../../src/close-notes.js";
 import { closeNotesPreserved } from "../../src/close-note-protection.js";
 import { parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
 import { fileURLToPath } from "node:url";
+import { ARCHIVE_HEADER, closeNotePointerLabel, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 // Round 40 C Task 4 (spec §4, §11 S1/S2; dogfood #235): older close-note
 // frames move into `<stem>.archive.md`, a pointer block stays in 附录, and

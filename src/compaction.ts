@@ -1450,6 +1450,7 @@ const noteSequence = (key: string) => Number(key.split(".").at(-1));
  * code 3: the frames cannot be proved, so nothing moves.
  */
 export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | undefined, keepLatest: number, date: string, verb: string, ownerLedger = ledger): CloseNotePlan | PlanError {
+  const words = ledgerVocabulary(ownerLedger.lines);
   const inventory = inventoryCloseNotes(ledger);
   const notes = byNoteOwner(inventory.notes);
   const pointers = byNoteOwner(inventory.pointers);
@@ -1496,11 +1497,11 @@ export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | un
     if (block.length > 0) {
       // Extend the id's block: new count on the label, markers after its last one.
       const labelIndex = block[0]!.line - 2;
-      replace.set(labelIndex, [closeNotePointerLabel(id, block.length + moving.length)]);
+      replace.set(labelIndex, [closeNotePointerLabel(id, block.length + moving.length, words)]);
       append.set(block.at(-1)!.line - 1, markers);
     } else {
       anchor = moving[0]!.start - 1;
-      replace.set(anchor, [closeNotePointerLabel(id, moving.length), ...markers]);
+      replace.set(anchor, [closeNotePointerLabel(id, moving.length, words), ...markers]);
     }
     for (const note of moving) {
       for (let index = note.start - 1; index < note.end; index++) remove[index] = true;

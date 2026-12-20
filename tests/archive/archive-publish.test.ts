@@ -2,12 +2,17 @@ import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  ARCHIVE_HEADER, archiveTailDiff, parseArchive, payloadSha, planArchiveAppend, prepareArchive, prepareArchiveForPublish, publishFrames, serializeArchiveFrame,
-  type ArchiveRefusal, type FrameInput, type PreparedArchive,
-} from "../../src/archive-file.js";
+import { parseArchive, payloadSha, prepareArchive, type ArchiveRefusal, type FrameInput, type PreparedArchive } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { tempDir, skipOnWin32, WIN32 } from "../kit.js";
+
+/** A publication is the prepared archive plus the ledger's vocabulary (round 12 §1). */
+const withoutWords = <T extends object>(prepared: T): unknown => {
+  if (!("vocabulary" in prepared)) return prepared;
+  const { vocabulary: _words, ...rest } = prepared as T & { vocabulary: unknown };
+  return rest;
+};
+import { ARCHIVE_HEADER, archiveTailDiff, planArchiveAppend, prepareArchiveForPublish, publishFrames, serializeArchiveFrame } from "../zh.js";
 
 // Round 36 T3: publishing frames into the archive file (spec §4, §5). These
 // call the primitives directly; the lock and the ledger write are the CLI's.
@@ -187,7 +192,7 @@ test("selected preparation reuses exact parsed bytes while checking newly relied
   const stages: string[] = [];
   __setTestHook((stage) => stages.push(stage));
   const result = prepareArchiveForPublish(ledger, { selected });
-  expect(result).toEqual(selected);
+  expect(withoutWords(result)).toEqual(selected);
   if ("refusal" in result) throw new Error(result.refusal);
   expect(result.current?.raw).toBe(selected.current?.raw);
   expect(stages).toEqual(["archive-selected-byte-compare"]);
@@ -200,7 +205,7 @@ test.each(["shorter", "same size", "missing"] as const)("selected preparation re
   const raw = text(body("1", ["first"]));
   const { ledger, archivePath } = setup(change === "missing" ? undefined : raw);
   const selected = prepared(ledger);
-  if (change === "missing") expect(prepareArchiveForPublish(ledger, { selected })).toEqual(selected);
+  if (change === "missing") expect(withoutWords(prepareArchiveForPublish(ledger, { selected }))).toEqual(selected);
   writeFileSync(archivePath, change === "shorter" ? raw.slice(0, -10) : raw.replace("first", "other"));
   const pointers = [{ kind: "body", id: "2", sha16: "a".repeat(16) }];
   expect(prepareArchiveForPublish(ledger, { selected, pointers })).toEqual({
@@ -219,7 +224,7 @@ test("publication preparation retains frame identities and the full reader's dia
   expect(summary.current.parsed.problems).toEqual(full.current!.parsed.problems);
   expect(summary.current.parsed.frames).toEqual([{ kind: "body", key: "2", sha256: payloadSha(["intact"]) }]);
   const options = { pointers: [{ kind: "body", id: "1", sha16: payloadSha(["old"]).slice(0, 16) }] };
-  expect(prepareArchiveForPublish(ledger, options)).toEqual(prepareArchive(ledger, options));
+  expect(withoutWords(prepareArchiveForPublish(ledger, options))).toEqual(prepareArchive(ledger, options));
 });
 
 test.each([false, true])("publication prepares healthy bytes without a full decode (LF=%p)", (lf) => {
@@ -271,7 +276,7 @@ test("ordinary preparation uses one indexed recovery for repeated malformed coun
   } } });
   expect(stages).toContain("archive-buffered-scan");
   expect(stages.filter((stage) => stage === "archive-frame-payload")).toHaveLength(1);
-  expect(prepareArchiveForPublish(torn)).toEqual(expectedTorn);
+  expect(withoutWords(prepareArchiveForPublish(torn))).toEqual(expectedTorn);
 });
 
 test("unselected publication and buffered preparation agree on encoding and dangling pointers", () => {
@@ -285,7 +290,7 @@ test("unselected publication and buffered preparation agree on encoding and dang
     const { ledger } = setup(bytes);
     const expected = prepareArchive(ledger, { pointers });
     expect(expected).toHaveProperty("refusal");
-    expect(prepareArchiveForPublish(ledger, { pointers })).toEqual(expected);
+    expect(withoutWords(prepareArchiveForPublish(ledger, { pointers }))).toEqual(expected);
   }
 });
 

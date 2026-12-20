@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { linkSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { inspectSerializedExport, routeProof } from "../../src/expunge-proof.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../../src/archive-file.js";
+
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-expunge-v2-verify-"));
 const header = "| # | 状态 | P | 摘要 | 验收判据 |\n| --- | --- | --- | --- | --- |";

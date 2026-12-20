@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { openSync, readFileSync, statSync, writeFileSync, closeSync, writeSync } from "node:fs";
 import { basename, join } from "node:path";
-import { readArchiveFor, serializeArchiveFrame } from "../../src/archive-file.js";
+import { readArchiveFor } from "../../src/archive-file.js";
 import { archiveBodyResolver } from "../../src/archive-body.js";
 import { indexPath } from "../../src/archive-index.js";
 import { indexedCheckSource } from "../../src/archive-index-source.js";
@@ -12,6 +12,7 @@ import { issueReadDiagnostics } from "../../src/ledger-read-use-cases.js";
 import { viewIssue } from "../../src/ledger-read.js";
 import { canonical, tempDir, archiveWrites, archiveIndexOn, indexSmallArchives } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { serializeArchiveFrame } from "../zh.js";
 
 indexSmallArchives();
 

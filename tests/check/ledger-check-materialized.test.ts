@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame } from "../../src/archive-file.js";
+import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { bodyBlocks, parseLedger } from "../../src/ledger.js";
 import { checkLedger } from "../../src/ledger-check.js";
 import { canonical } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const date = "2026-12-04";
 

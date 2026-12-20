@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
+import { payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { canonical, pinnedDate, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 pinnedDate("2026-12-15");
 const fixture = writerInDirs(tempDir("issuemd-expunge-v2-publication-"));

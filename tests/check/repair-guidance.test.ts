@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { ARCHIVE_HEADER } from "../../src/archive-file.js";
+
 import { basename, dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { run } from "../../src/cli.js";
@@ -8,6 +8,7 @@ import { shellQuote } from "../../src/cli-text.js";
 import { archiveWrites, tempDir, writerInDirs, starter1214 } from "../kit.js";
 import { built } from "../built.js";
 import { legacyCloseForm } from "../kit.js";
+import { ARCHIVE_HEADER } from "../zh.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();

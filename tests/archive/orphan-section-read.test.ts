@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
-import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
+import { payloadSha, type FrameInput } from "../../src/archive-file.js";
+
 import { canonical, tempDir, writerInDirs } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame, serializeKeptBodyV3 } from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-orphan-section-read-"));
 const frame: FrameInput = { kind: "section", key: "s-0123456789ab", date: "2026-12-14", title: "历史快照", payload: ["A story kept only in the archive.", "", "细节。"] };

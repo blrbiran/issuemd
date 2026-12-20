@@ -1,6 +1,8 @@
-import { EN_VOCABULARY, ENGLISH_STATUS_BEGIN, LEXICON, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { ENGLISH_STATUS_BEGIN, LEGACY_LANG, LEXICON, MARKED_LANG, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
+const LEGACY_WORDS = VOCABULARIES[LEGACY_LANG];
+const MARKED_WORDS = VOCABULARIES[MARKED_LANG];
 /** The default status vocabulary (the zh starter's 状态口径): word → which table it lives in. */
-export const STATUS_CLASSES: Readonly<Record<string, StatusClass>> = Object.fromEntries(ZH_VOCABULARY.starterStatuses);
+export const STATUS_CLASSES: Readonly<Record<string, StatusClass>> = Object.fromEntries(LEGACY_WORDS.starterStatuses);
 
 export type StatusClass = "open" | "closed";
 export type StatusEntry = { readonly name: string; readonly kind: StatusClass };
@@ -9,8 +11,8 @@ export const STATUS_BEGIN = "<!-- issuemd:statuses:begin -->";
 export const STATUS_END = "<!-- issuemd:statuses:end -->";
 
 type StatusDefaults = { marker: string; open: string; fixed: string; merged: string; unclassified: string };
-const legacy: StatusDefaults = { marker: STATUS_BEGIN, ...ZH_VOCABULARY.statusDefaults };
-const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, ...EN_VOCABULARY.statusDefaults };
+const legacy: StatusDefaults = { marker: STATUS_BEGIN, ...LEGACY_WORDS.statusDefaults };
+const english: StatusDefaults = { marker: ENGLISH_STATUS_BEGIN, ...MARKED_WORDS.statusDefaults };
 
 function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, shared?: ReadonlyMap<string, StatusClass>) {
   return {
@@ -24,8 +26,8 @@ function vocabulary(entries: readonly StatusEntry[], defaults: StatusDefaults, s
 }
 
 const starterEntries = (words: Vocabulary): StatusEntry[] => words.starterStatuses.map(([name, kind]) => ({ name, kind }));
-export const DEFAULT_STATUSES = vocabulary(starterEntries(ZH_VOCABULARY), legacy);
-const ENGLISH_STATUSES = vocabulary(starterEntries(EN_VOCABULARY), english);
+export const DEFAULT_STATUSES = vocabulary(starterEntries(LEGACY_WORDS), legacy);
+const ENGLISH_STATUSES = vocabulary(starterEntries(MARKED_WORDS), english);
 const profiles = new Map([DEFAULT_STATUSES, ENGLISH_STATUSES].map((profile) => [profile.defaults.marker, profile]));
 
 /** The starter status vocabulary of a language. */
@@ -96,7 +98,7 @@ export function statusRowLine({ name, kind }: StatusEntry): string {
   return `| ${name} | ${kind} |`;
 }
 
-export function statusBlockLines(entries = DEFAULT_STATUSES.entries, vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+export function statusBlockLines(entries: readonly StatusEntry[], vocabulary: Vocabulary): string[] {
   return [`| ${vocabulary.statusHeader.join(" | ")} |`, "|---|---|", ...entries.map(statusRowLine)];
 }
 
@@ -149,7 +151,7 @@ export function readStatusDeclaration(
   const [columns, separator, ...rows] = block.rows;
   // Either language's header (round 10 review B1): it is generated structure.
   if (columns?.length !== 2 || !Object.values(VOCABULARIES).some(({ statusHeader }) => columns.every((cell, index) => cell === statusHeader[index]))) {
-    const [status, kind] = (profile === ENGLISH_STATUSES ? VOCABULARIES.en : ZH_VOCABULARY).statusHeader;
+    const [status, kind] = (profile === ENGLISH_STATUSES ? MARKED_WORDS : LEGACY_WORDS).statusHeader;
     return malformed(first, `expected status table columns ${status} and ${kind}`);
   }
   if (separator?.length !== 2 || !separator.every((cell) => /^:?-+:?$/.test(cell))) {

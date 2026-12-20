@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { serializeCloseNote } from "../../src/close-notes.js";
+
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
 import { ledgerArgument } from "../../src/cli-text.js";
+import { serializeCloseNote } from "../zh.js";
 
 // Round 40 C Task 6 (spec §6, §11 S4; dogfood #247): text in 附录 that follows
 // a managed block and sits under no heading belongs to no block (W284).

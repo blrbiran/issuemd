@@ -11,7 +11,7 @@
  * (spec §4). The CLI owns the lock and the ledger write.
  */
 
-import { bothSpellings, VOCABULARIES, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { bothSpellings, LEGACY_LANG, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -134,7 +134,7 @@ const HEADER_MARKER = /^<!-- issuemd:archive-file:v1 ledger=(.+) -->$/;
  * The two fixed header lines that tie an archive file to one ledger, so two
  * ledgers can never share one archive and one ledger lock covers every writer.
  */
-export function ARCHIVE_HEADER(ledgerName: string, vocabulary: Vocabulary = ZH_VOCABULARY): [string, string] {
+export function ARCHIVE_HEADER(ledgerName: string, vocabulary: Vocabulary): [string, string] {
   // The value sits inside an HTML comment: `-->` would end it early, and a
   // line break or control character would split or hide the header.
   if (ledgerName === "" || ledgerName.includes("-->") || /[\u0000-\u001f\u007f\u2028\u2029]/.test(ledgerName)) {
@@ -288,7 +288,7 @@ export function sectionFrameTitle(heading: string | undefined): string | undefin
   return undefined;
 }
 
-export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label?: string; title?: string; blocks?: number } = {}, vocabulary: Vocabulary = ZH_VOCABULARY): string {
+export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label?: string; title?: string; blocks?: number } = {}, vocabulary: Vocabulary): string {
   if (!validFrameKey(kind, key)) throw new Error(`Invalid archive frame key for kind=${kind}: ${key}`);
   const headings = vocabulary.frameHeadings;
   switch (kind) {
@@ -306,13 +306,17 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
   }
 }
 
-/** Serialize one frame. The date is for people only; it is not part of the frame's identity. */
-export function serializeArchiveFrame(frame: FrameInput): string[] {
-  return serializeArchiveFrameIn(frame, ZH_VOCABULARY);
+/**
+ * Throws exactly when `serializeArchiveFrame` would: the checks do not depend
+ * on the heading's language (round 12 §1), so a planner can validate a frame
+ * before it knows where it will be written.
+ */
+export function assertArchiveFrame(frame: FrameInput): void {
+  serializeArchiveFrame(frame, VOCABULARIES[LEGACY_LANG]);
 }
 
-/** `serializeArchiveFrame` with headings in one vocabulary (the ledger's). */
-export function serializeArchiveFrameIn({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary): string[] {
+/** Serialize one frame, its heading in the ledger's vocabulary. The date is for people only; it is not part of the frame's identity. */
+export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary): string[] {
   if (!validFrameKey(kind, key) || !validDate(date)) {
     throw new Error("Invalid archive frame kind, key or date");
   }
@@ -1069,8 +1073,6 @@ export type PreparedArchive = {
   path: string;
   /** The ledger's real directory entry name, recorded in a new header. */
   ledgerName: string;
-  /** The ledger's vocabulary: new frame headings and a new header are spelled in it (round 10). */
-  vocabulary?: Vocabulary;
   ledgerMode: number;
   /** "absent", or the sha256 of the bytes read here; re-checked under the lock. */
   sha: string;
@@ -1086,7 +1088,8 @@ type PreparedProjection<T extends PublicationArchive> = Omit<PreparedArchive, "c
   current?: Omit<NonNullable<PreparedArchive["current"]>, "parsed"> & { parsed: T };
 };
 
-export type PreparedPublication = PreparedProjection<PublicationArchive>;
+/** A publication also knows its ledger's vocabulary: new frame headings and a new header are spelled in it (round 10; required since round 12 §1). */
+export type PreparedPublication = PreparedProjection<PublicationArchive> & { vocabulary: Vocabulary };
 
 export type PublishedFrame = { kind: string; key: string; sha256: string; lines: number; bytes: number; appended: boolean };
 export type PublishedArchive = {
@@ -1229,7 +1232,7 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
 }
 
 /** Retain only identities when the rest of the write needs no historical payloads. */
-export function prepareArchiveForPublish(ledgerPath: string, options?: Parameters<typeof prepareArchive>[1] & {
+export function prepareArchiveForPublish(ledgerPath: string, vocabulary: Vocabulary, options?: Parameters<typeof prepareArchive>[1] & {
   frames?: readonly FrameInput[];
   reviewDates?: true;
   checkedSection?: { key: string; sha256: string; witness: ArchiveWitness };
@@ -1244,16 +1247,19 @@ export function prepareArchiveForPublish(ledgerPath: string, options?: Parameter
     if (!clean) physicalDates?.clear(); // The buffered recovery will see the whole archive again.
     return { ...(clean ?? scanBufferedArchive(raw, frameIdentityOf, observe)), ...(physicalDates ? { physicalDates } : {}) };
   }, options, true);
-  if ("refusal" in prepared || options?.selected || !prepared.current) return prepared;
+  if ("refusal" in prepared) return prepared;
+  // A new object: a selected snapshot passed in stays as the caller read it.
+  const publication: PreparedPublication = { ...prepared, vocabulary };
+  if (options?.selected || !publication.current) return publication;
   // Selection proves the entire short-hash lookup. With no selected snapshot,
   // don't let a late matching prefix pass through append de-duplication.
   const sections = options?.frames?.filter(({ kind }) => kind === "section");
   if (sections?.length) {
-    const existing = prepared.current.parsed.frames.filter(({ kind }) => kind === "section");
+    const existing = publication.current.parsed.frames.filter(({ kind }) => kind === "section");
     const prefixes = new Set(existing.map(({ key, sha256 }) => `${key}\0${sha256.slice(0, 16)}`));
     const checked = options?.checkedSection;
     const approved = checked && checked.witness.path === join(realpathSync(dirname(prepared.path)), basename(prepared.path)) && checked.witness.sha256 === prepared.sha &&
-      checked.witness.stat.dev === BigInt(prepared.current.dev) && checked.witness.stat.ino === BigInt(prepared.current.ino);
+      checked.witness.stat.dev === BigInt(publication.current.dev) && checked.witness.stat.ino === BigInt(publication.current.ino);
     if (prefixes.size && sections.some(({ key, payload }) => {
       const sha256 = payloadSha(payload);
       return prefixes.has(`${key}\0${sha256.slice(0, 16)}`) && !(approved && checked.key === key && checked.sha256 === sha256);
@@ -1261,7 +1267,7 @@ export function prepareArchiveForPublish(ledgerPath: string, options?: Parameter
       return { refusal: `'${prepared.name}' has a matching section frame not verified during selection; re-run --dry-run`, code: 4 };
     }
   }
-  return prepared;
+  return publication;
 }
 
 function prepareArchiveWith<T extends PublicationArchive>(
@@ -1431,7 +1437,7 @@ function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]
     if (appended) {
       present.add(identity);
       dates?.set(identity, frame.date);
-      fresh.push(serializeArchiveFrameIn(frame, prepared.vocabulary ?? ZH_VOCABULARY));
+      fresh.push(serializeArchiveFrame(frame, prepared.vocabulary));
     }
     if (frameDates) {
       const date = dates?.get(identity) ?? existingDates?.get(identity);
@@ -1445,8 +1451,6 @@ function planFrames(prepared: PreparedPublication, frames: readonly FrameInput[]
 
 type ArchiveAppend = { text: string; described: PublishedFrame[]; frameDates?: string[] | null };
 
-export function planArchiveAppend(prepared: PreparedArchive, frames: readonly FrameInput[], reviewDates?: boolean): ArchiveAppend;
-export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[], reviewDates?: boolean): ArchiveAppend;
 export function planArchiveAppend(prepared: PreparedPublication, frames: readonly FrameInput[], reviewDates = false): ArchiveAppend {
   const { fresh, ...facts } = planFrames(prepared, frames, reviewDates);
   if (fresh.length === 0) return { text: "", ...facts };
@@ -1468,16 +1472,16 @@ function appendArchiveBytes(prefix: Buffer | undefined, suffix: Buffer): Buffer 
 }
 
 /** Prove the virtual append using the validated prefix and the actual encoded tail. */
-export function framesAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): Frame[] {
-  return archiveAfterAppend(prepared, frames).frames;
+export function framesAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[], vocabulary: Vocabulary): Frame[] {
+  return archiveAfterAppend(prepared, frames, vocabulary).frames;
 }
 
-export function archiveAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[]): { frames: Frame[]; identities: FrameIdentities } {
+export function archiveAfterAppend(prepared: PreparedArchive, frames: readonly FrameInput[], vocabulary: Vocabulary): { frames: Frame[]; identities: FrameIdentities } {
   const project = (parsed?: ParsedArchive) => ({
     frames: parsed?.frames ?? [],
     get identities() { return parsed ? materializedFrameIdentities(parsed) : compatibilityFrameIdentities([]); },
   });
-  const { text } = planArchiveAppend(prepared, frames);
+  const { text } = planArchiveAppend({ ...prepared, vocabulary }, frames);
   const current = prepared.current;
   if (text === "") return project(current?.parsed);
   const suffix = Buffer.from(text);
@@ -1514,8 +1518,6 @@ export function archiveAfterAppend(prepared: PreparedArchive, frames: readonly F
 }
 
 /** The archive part of a `--dry-run`: only the lines this write adds. */
-export function archiveTailDiff(prepared: PreparedArchive, { text }: ArchiveAppend): string;
-export function archiveTailDiff(prepared: PreparedPublication, { text }: ArchiveAppend): string;
 export function archiveTailDiff(prepared: PreparedPublication, { text }: ArchiveAppend): string {
   if (text === "") return "";
   const start = prepared.current ? archiveLineCount(prepared.current.raw) : 0;
@@ -1530,7 +1532,7 @@ export function archiveTailDiff(prepared: PreparedPublication, { text }: Archive
   ].join("\n") + "\n";
 }
 
-function sameIdentity(prepared: PreparedPublication, stat: { dev: number; ino: number }): boolean {
+function sameIdentity(prepared: { current?: { dev: number; ino: number } }, stat: { dev: number; ino: number }): boolean {
   return prepared.current !== undefined && stat.dev === prepared.current.dev && stat.ino === prepared.current.ino;
 }
 
@@ -1670,21 +1672,6 @@ function scanPublishedBytes(prefix: Buffer, suffix: Buffer, damaged: boolean) {
  *   the frame only in the page cache (BL-1);
  * - read the file back and prove every frame is present exactly once.
  */
-export function publishFrames(
-  prepared: PreparedArchive,
-  frames: readonly FrameInput[],
-  /** Round 38: the writer still holds its ledger lock, checked right before the link or rename. */
-  stillOwned?: () => boolean,
-  /**
-   * Whether this write may create `<archive>.idx` (round 60): the ledger's
-   * marker and the environment, decided by the caller for this one call
-   * (round 74: no process-wide flag, so concurrent in-process runs cannot mix).
-   */
-  indexWrite?: boolean,
-  inputsCurrent?: () => boolean,
-  captureWitness?: { onReplace(): void },
-): PublishedArchive | ArchiveRefusal | { lockLost: true };
-export function publishFrames(prepared: PreparedPublication, frames: readonly FrameInput[], stillOwned?: () => boolean, indexWrite?: boolean, inputsCurrent?: () => boolean, captureWitness?: { onReplace(): void }): PublishedArchive | ArchiveRefusal | { lockLost: true };
 export function publishFrames(
   prepared: PreparedPublication,
   frames: readonly FrameInput[],

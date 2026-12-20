@@ -3,10 +3,11 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { inventoryCloseNotes, serializeCloseNote } from "../../src/close-notes.js";
+import { inventoryCloseNotes } from "../../src/close-notes.js";
 import { closeNotesPreserved } from "../../src/close-note-protection.js";
 import { parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, pinnedDate } from "../kit.js";
+import { serializeCloseNote } from "../zh.js";
 
 // Round 73: a pinned date lets the golden corpus replay these tests faithfully.
 pinnedDate("2026-12-08");

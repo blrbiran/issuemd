@@ -17,9 +17,10 @@ import { checkLedgerWithIndex } from "../../src/ledger-check.js";
 import { planEvidenceMove } from "../../src/compaction.js";
 import { planEvidenceCandidate } from "../../src/evidence-workflow.js";
 import { freedIdsWithArchiveFacts, movesFreeNothing } from "../../src/drop.js";
-import { archiveReservationFactsOf } from "../../src/ledger-search.js";
+
 import { idText } from "../../src/issue-id.js";
 import { canonical } from "../kit.js";
+import { archiveReservationFactsOf } from "../zh.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 

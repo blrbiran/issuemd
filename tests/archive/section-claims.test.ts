@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
-import { serializeCloseNote } from "../../src/close-notes.js";
+
 import { sectionPointers } from "../../src/compaction.js";
 import { locateSection } from "../../src/drop.js";
 import { APPENDIX_AUTO, archiveEnvelopeDiagnostics, archiveInventory, inPlaceMarkers, locateArchivePayload, parseLedger, structuralView } from "../../src/ledger.js";
-import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
+
 import { sectionClaimInventory as inventory } from "../../src/section-claims.js";
 import { canonical, tempDir, writerInDirs } from "../kit.js";
+import { serializeCloseNote, serializeKeptBodyV3 } from "../zh.js";
 
 const key = "s-0123456789ab";
 const sha256 = "a".repeat(64);

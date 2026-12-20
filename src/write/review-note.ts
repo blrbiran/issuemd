@@ -1,4 +1,4 @@
-import { EN_VOCABULARY, EXPLICIT_REVIEW_LABEL, isCanonicalCriteriaLabel, ZH_VOCABULARY, labelLine, ledgerVocabulary, qualified } from "../vocabulary.js";
+import { EXPLICIT_REVIEW_LABEL, isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, qualified, VOCABULARIES } from "../vocabulary.js";
 import { err } from "../cli-result.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";
@@ -15,7 +15,9 @@ const isReview = (label: string) => {
   return kind !== "stop" && kind !== "continue" && (explicitReview.test(label) ||
     kind === "round" && /^(?:第[\d零〇一二两三四五六七八九十百 ]+轮|\d{4}-\d{2}-\d{2})[ ：:·-]*(?:复核|复测|复跑)/u.test(label));
 };
-const reviewExample = `use plain text or a review heading such as **${qualified(ZH_VOCABULARY, ZH_VOCABULARY.review, "2026-12-15")}** or **${qualified(EN_VOCABULARY, EN_VOCABULARY.review, "2026-12-15")}**`;
+// Read before the ledger is: either spelling is a review label (round 12 §1).
+const eitherSpelling = (pick: (words: (typeof VOCABULARIES)[keyof typeof VOCABULARIES]) => string) => Object.values(VOCABULARIES).map((words) => `**${pick(words)}**`).join(" or ");
+const reviewExample = `use plain text or a review heading such as ${eitherSpelling((words) => qualified(words, words.review, "2026-12-15"))}`;
 
 /** Validate the paragraph without guessing at authored label boundaries. */
 export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNoteDraft | ReturnType<typeof err> {
@@ -36,7 +38,7 @@ export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNot
   }
   const first = draft.length > 0 ? labelBlocksIn([draft[0]!])[0] : undefined;
   if (first && isCriteriaLabel(first.label)) {
-    return err(`issuemd narrow: --note may not open with the criteria label **${first.label}**; use a review label such as **${ZH_VOCABULARY.review}** or **${EN_VOCABULARY.review}**\n`, 2);
+    return err(`issuemd narrow: --note may not open with the criteria label **${first.label}**; use a review label such as ${eitherSpelling((words) => words.review)}\n`, 2);
   }
   if (reviewOnly && first && !isReview(first.label)) {
     return err(`issuemd narrow: for a review without changing criteria, ${reviewExample}\n`, 2);

@@ -2,6 +2,7 @@ import { joinDocument, type Document } from "./io.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { ARCHIVE_HEADING, archiveInventory, parseLedger, type Diagnostic } from "./ledger.js";
 import { archiveHeading, replaceCell, unescapeCell } from "./ledger-edit.js";
+import { ledgerVocabulary } from "./vocabulary.js";
 import type { FoundRow } from "./ledger-read.js";
 
 /**
@@ -123,7 +124,7 @@ export function renameEdits({ loaded, ledger }: EditSource, found: FoundRow, id:
     const match = ARCHIVE_HEADING.exec(loaded.lines[line - 1]!);
     if (match) {
       const old = unescapeCell(match[2]!);
-      if (old !== next) add(line, archiveHeading(id, next), "archive title", old);
+      if (old !== next) add(line, archiveHeading(id, next, ledgerVocabulary(loaded.lines)), "archive title", old);
     }
   }
   return { edits, changes };

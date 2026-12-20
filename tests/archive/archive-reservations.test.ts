@@ -1,15 +1,16 @@
 import { expect, test } from "bun:test";
 import { renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { ARCHIVE_HEADER, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
-import { readArchiveReservationFacts } from "../../src/archive-reservations.js";
+import { type FrameInput } from "../../src/archive-file.js";
+
 import { run } from "../../src/cli.js";
 import { freedIds, freedIdsWithArchiveFacts } from "../../src/drop.js";
 import { parseLedger } from "../../src/ledger.js";
-import { archivedCitations, archivedCitationsOf, archiveReservationFactsOf } from "../../src/ledger-search.js";
+
 import { __setTestHook } from "../../src/io.js";
 import { canonicalLedger, round42Fixtures } from "../ledger-fixtures.js";
 import { archiveWrites } from "../kit.js";
+import { ARCHIVE_HEADER, archiveReservationFactsOf, archivedCitations, archivedCitationsOf, readArchiveReservationFacts, serializeArchiveFrame } from "../zh.js";
 
 const { fixture } = round42Fixtures("reservations");
 const date = "2026-12-05";

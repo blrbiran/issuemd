@@ -3,12 +3,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { __commitWithArchiveForTest } from "../commit-seam.js";
 import { inputDigest } from "../../src/cli-token.js";
-import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
+import { parseArchive, payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { __setTestHook } from "../../src/io.js";
 import { lockPath } from "../../src/lock.js";
 import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // Round 36 T3: commitWithArchive — the ledger gate, then archive and ledger
 // under one lock, the archive first (spec §4). No verb uses it yet.

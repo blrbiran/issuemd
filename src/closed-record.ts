@@ -16,7 +16,7 @@
  * Legacy code never sees a record pointer: callers expand before handing a
  * ledger to it.
  */
-import { ledgerVocabulary, ZH_VOCABULARY, type Vocabulary } from "./vocabulary.js";
+import { ledgerVocabulary, type Vocabulary } from "./vocabulary.js";
 import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
@@ -71,7 +71,7 @@ export function parseRecordPayload(payload: readonly string[], id: string): Reco
 }
 
 /** The legacy appendix lines the members stand for: body/criteria pointers and one labelled close-note block. */
-export function memberLines(id: string, members: readonly RecordMember[], vocabulary: Vocabulary = ZH_VOCABULARY): { pointers: RecordMember[]; noteBlock: string[] } {
+export function memberLines(id: string, members: readonly RecordMember[], vocabulary: Vocabulary): { pointers: RecordMember[]; noteBlock: string[] } {
   const notes = members.filter(({ kind }) => kind === "close-note").sort(memberOrder);
   return {
     pointers: members.filter(({ kind }) => kind !== "close-note"),

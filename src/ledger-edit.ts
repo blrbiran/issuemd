@@ -1,5 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { bodyVocabulary, bothSpellings, criteriaLabelName, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary, ZH_VOCABULARY } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, criteriaLabelName, criteriaVocabulary, PARSE_FRAME, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -187,10 +187,10 @@ export function trimBlank(lines: string[]): string[] {
  * `rename`, and reported by `check` (W250/W251/W252). It is deliberately not
  * an `Issue N:` heading: 附录 must not hold issue headings (E123).
  */
-export const archiveHeading = (id: string, summary: string, vocabulary: Vocabulary = ZH_VOCABULARY) => `### #${id} ${summary}${vocabulary.keptBodySuffix}`;
+export const archiveHeading = (id: string, summary: string, vocabulary: Vocabulary) => `### #${id} ${summary}${vocabulary.keptBodySuffix}`;
 
 /** Serialize a counted v3 payload; payload records may contain marker text verbatim. */
-export function serializeKeptBodyV3(id: string, summary: string, payloadLines: string[], vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+export function serializeKeptBodyV3(id: string, summary: string, payloadLines: string[], vocabulary: Vocabulary): string[] {
   return [
     archiveHeading(id, summary, vocabulary),
     KEPT_BODY_VERSION_V3,
@@ -475,7 +475,7 @@ function unreadableCriteriaLabelHint(
     if (blocks.some((block) => block.line === line ||
       (isCriteriaLabel(block.label) && line > block.line && line < block.line + block.lines.length))) continue;
     const at = line + offset;
-    return { line: at, message: `'${text.trim()}' is not read as a label; write ${labelLine(VOCABULARIES[opened[1] === ZH_VOCABULARY.criteria ? "zh" : "en"], opened[1]!)} and put the text after the colon` };
+    return { line: at, message: `'${text.trim()}' is not read as a label; write ${labelLine(criteriaVocabulary(opened[1]!) ?? ledgerVocabulary(lines), opened[1]!)} and put the text after the colon` };
   }
   return undefined;
 }
@@ -499,7 +499,7 @@ export function missingCriteriaHint(
   const repair = criteriaAliasRepair(lines, offset, fenced);
   let label = criteriaLabelHint(lines, offset, fenced, repair, target);
   if (repair?.qualified) {
-    label = { line: repair.qualified.line, message: `${relabelAdvice(target.id, repair.qualified.label, target.label)}` };
+    label = { line: repair.qualified.line, message: `${relabelAdvice(target.id, repair.qualified.label, target.label ?? ledgerVocabulary(lines).criteria)}` };
   }
   if (!unreadable) return label;
   if (label && (repair?.eligible || repair?.qualified)) {
@@ -515,11 +515,11 @@ export function criteriaLabelRepairCommand(id: string): string {
 
 /** `issuemd body FILE ID --relabel "LABEL" --to 验收判据`, quoted for a shell. */
 function relabelCommand(id: string, label: string, to: string): string {
-  return `issuemd body ${LEDGER} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${to === ZH_VOCABULARY.criteria ? to : shellQuote(to)}`;
+  return `issuemd body ${LEDGER} ${id} --relabel "${label.replace(/(["\\$`])/g, "\\$1")}" --to ${/^[\p{L}\p{N}_-]+$/u.test(to) ? to : shellQuote(to)}`;
 }
 
 /** The one sentence `check`, the write receipts and `sync --criteria-labels` share for a qualified criteria label. */
-export function relabelAdvice(id: string, label: string, to = ZH_VOCABULARY.criteria): string {
+export function relabelAdvice(id: string, label: string, to: string): string {
   const qualifier = label.slice(label.search(/[（(]/));
   return `preview with ${relabelCommand(id, label, to)} --dry-run, then run its next command (the qualifier ${qualifier} is dropped)`;
 }
@@ -1655,7 +1655,7 @@ export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutat
 
 // ---- controlled blocks -------------------------------------------------
 
-export function guideBlockLines(vocabulary: Vocabulary = ZH_VOCABULARY): string[] {
+export function guideBlockLines(vocabulary: Vocabulary): string[] {
   return [...vocabulary.guideRows];
 }
 
@@ -1863,7 +1863,7 @@ export function mergeNearbyCriteria(body: string[], offset = 0, blocks = labelBl
     if (fresh.length > 0) {
       append(fresh);
       for (const line of fresh) {
-        const item = criteriaItemsFromBlock([`**${ZH_VOCABULARY.criteria}**`, line])[0];
+        const item = criteriaItemsFromBlock([PARSE_FRAME.criteriaHead, line])[0];
         if (item != null) rememberItem(item);
       }
     }

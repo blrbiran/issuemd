@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { ARCHIVE_HEADER, payloadSha, serializeArchiveFrame, type FrameInput } from "../../src/archive-file.js";
+import { payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { freedIds } from "../../src/drop.js";
 import { parseLedger } from "../../src/ledger.js";
 import { reservedProseReferences } from "../../src/ledger-search.js";
 import { canonical, tempDir, skipOnWin32, WIN32 } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // Round 37 C, Task 5 (spec §15.2): a `#N` cited only inside an archived
 // evidence/section/criteria frame stays reserved, so `new` never reissues it.

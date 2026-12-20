@@ -358,7 +358,8 @@ test.skipIf(!archiveWrites)("review: a stale or unproven-split record refuses th
   // Unproven: a record matching the old splitter's cut inside code.
   const cell = "1. 用 `a；2. b` 测；2. 第二条";
   const g = fresh(base().replace(`| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`, `| 1 | 已修 | P3 | 登录页闪烁 | ${cell} |`));
-  const { serializeCriteriaItemsRecord, legacyCriteriaSplit } = await import("../../src/criteria-items-record.js");
+  const { legacyCriteriaSplit } = await import("../../src/criteria-items-record.js");
+  const { serializeCriteriaItemsRecord } = await import("../zh.js");
   const record = serializeCriteriaItemsRecord("1", "2026-11-30", cell, legacyCriteriaSplit(cell));
   writeFileSync(g.path, read(g.path).replace("## 附录\n", `## 附录\n\n${record.join("\n")}\n`));
   const unproven = await run(["close", g.path, "1", "--criteria-to-archive", "--dry-run"]);

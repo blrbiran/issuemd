@@ -3,16 +3,18 @@ import { writeFileSync } from "node:fs";
 import * as archive from "../../src/archive-file.js";
 import { planExpunge } from "../../src/expunge.js";
 import { parseLedger } from "../../src/ledger.js";
-import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
+
 import { canonical, tempDir, writerInDirs } from "../kit.js";
+import { serializeKeptBodyV3 } from "../zh.js";
+import * as zhw from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-expunge-v2-closure-"));
 const identity = { kind: "criteria", key: "1", sha256: archive.payloadSha(["Original criteria"]) };
-const wanted = archive.serializeArchiveFrame({ kind: "criteria", key: "1", date: "2026-12-15", payload: ["Original criteria"] }).map((line) => line === "~~~" ? "~~~~~~" : line);
-const other = archive.serializeArchiveFrame({ kind: "criteria", key: "5", date: "2026-12-15", payload: ["Unrelated payload"] });
+const wanted = zhw.serializeArchiveFrame({ kind: "criteria", key: "1", date: "2026-12-15", payload: ["Original criteria"] }).map((line) => line === "~~~" ? "~~~~~~" : line);
+const other = zhw.serializeArchiveFrame({ kind: "criteria", key: "5", date: "2026-12-15", payload: ["Unrelated payload"] });
 const withArchive = (frames: string[][]) => {
   const file = fixture(canonical);
-  writeFileSync(file.replace(/x\.md$/u, "x.archive.md"), [...archive.ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((lines) => [...lines, ""])].join("\n"));
+  writeFileSync(file.replace(/x\.md$/u, "x.archive.md"), [...zhw.ARCHIVE_HEADER("x.md"), "", ...frames.flatMap((lines) => [...lines, ""])].join("\n"));
   return file;
 };
 
@@ -33,8 +35,8 @@ test("the planner's closure includes owned criteria and evidence reachable only 
   const evidenceId = { kind: "evidence", key: "1", sha256: archive.payloadSha(evidence) };
   const body = ["### Issue 1: preserved body", "", "**外移记录**：原正文。", ptr(evidenceId), "", "~~~", "<!-- issuemd:archived malformed example -->", "~~~"];
   const bodyId = { kind: "body", key: "1", sha256: archive.payloadSha(body) };
-  const file = withArchive([other, wanted, archive.serializeArchiveFrame({ kind: "body", key: "1", date: "2026-12-15", payload: body }),
-    archive.serializeArchiveFrame({ kind: "evidence", key: "1", date: "2026-12-15", label: "复核记录", blocks: 1, payload: evidence })]);
+  const file = withArchive([other, wanted, zhw.serializeArchiveFrame({ kind: "body", key: "1", date: "2026-12-15", payload: body }),
+    zhw.serializeArchiveFrame({ kind: "evidence", key: "1", date: "2026-12-15", label: "复核记录", blocks: 1, payload: evidence })]);
   const result = planWithProof(file, `${canonical}\n${ptr(identity)}\n${ptr(bodyId)}\n`);
   expect("error" in result ? result : result.frameProofs?.get("1")).toEqual([identity, bodyId, evidenceId]);
 });
@@ -42,7 +44,7 @@ test("the planner's closure includes owned criteria and evidence reachable only 
 test("a visible required malformed pointer inside a kept body cannot be sealed", () => {
   const body = ["### Issue 1: preserved body", "", "**外移记录**：原正文。", "<!-- issuemd:archived kind=evidence key=1 sha256=oops -->"];
   const bodyId = { kind: "body", key: "1", sha256: archive.payloadSha(body) };
-  const file = withArchive([archive.serializeArchiveFrame({ kind: "body", key: "1", date: "2026-12-15", payload: body })]);
+  const file = withArchive([zhw.serializeArchiveFrame({ kind: "body", key: "1", date: "2026-12-15", payload: body })]);
   const result = planWithProof(file, `${canonical}\n${ptr(bodyId)}\n`);
   expect(result).toMatchObject({ code: 3, error: expect.stringContaining("malformed") });
 });
@@ -72,7 +74,7 @@ test("same-digest physical duplicates are ambiguous for a selected frame", () =>
 });
 
 test("an oversized unrelated physical line stops the envelope scan before copying any frames", () => {
-  const large = archive.serializeArchiveFrame({ kind: "criteria", key: "5", date: "2026-12-15", payload: ["x".repeat(1024 * 1024 + 1)] });
+  const large = zhw.serializeArchiveFrame({ kind: "criteria", key: "5", date: "2026-12-15", payload: ["x".repeat(1024 * 1024 + 1)] });
   const result = envelopes(withArchive([large, wanted]));
   expect("problem" in result ? result.problem : undefined).toContain("budget");
   expect("value" in result).toBe(false);
