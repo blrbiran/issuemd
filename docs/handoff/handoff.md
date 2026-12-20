@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-20（第十四轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
+最近更新：2026-12-21（第十五轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -16,14 +16,14 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-20 第十四轮修完测试者 #435、#436 与分析时查出的同根缺陷 N2–N5。根因是「附录有歧义（重复或被遮住）」被各处各自解读：有的读取方不认附录里的东西、把完好的帧判损坏（W273/W278/W279，有的下一步有害），有的写入方靠这种误判顺带挡住。收成三条规则：①**读照常认**：关闭复核帧、退休槽、附录 H3 章节在每个结构附录里都认（与保留正文块、指针一致）。②**写只拦一处**：`ledger.ts` 的 `appendixWriteRefusal` 在执行器提交处（`write/marker-provenance.ts` 的 `appendixWriteGuard`，与 `unprovenMarkers` 同一行）检查每个带门禁的写入，附录有歧义且计划改了附录行就以附录门的句子 exit 3（原地改正文块标题、写入自己解除歧义除外）；附录拒绝的退出码只写在 `cli-result.ts` 的 `appendixRefusal`（#435：`body --move-evidence` 2→3）。③**原因只说一次**：整帧被遮住的复核帧只记一个问题，标题已由 W262/W292 点名（`namedHiddenHeadings`）时不报 W273；写入方的 W273 拒绝共用 `closeNoteProblemText`。main 已推送；全局 `issuemd` 已按 main 重建。
+`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-21 第十五轮修完测试者 #441、#442 与分析时查出的 N6、N7。根因：第十四轮把附录写入的拦截收在提交处，但写入方在规划时读附录内容发现真问题（复核帧损坏、证据格式）会抢先拒绝，且有两处「恰好一个附录」漏改、展开的记录会落进遮挡块。收成：①**先结构后内容**：附录有歧义时内容拒绝让位给门的句子（`appendixContentRefusal`）；②**复核历史一条范围规则**（`closeNoteHistoryRefusal`：本号与无主问题，搬帧者再按提交门的保护区判位置）；③`sync --fix-hashes` 与提交门共用保护区（`damagedHistoryStart`），损坏历史只读、正文照修；④展开的已关闭记录落在遮挡之后，遮到附录末尾时如实报「读不出来」。main 已推送；全局 `issuemd` 已按 main 重建。
 
 ## 等人的事（当前）
 
-1. 测试者复测并自己更新台账状态（我们只读，不代改）：#435、#436 本轮已修待复测；N2–N5 不在测试者台账里，建议测试者补记为已修条目或直接复测（会话最终回复里有可转发的意见）。#432–#434 测试者已复测为已修。#285 仍「延后」。
-2. **审核本轮偏差**（见第十四轮一节 H1–H4）。第十三轮 G1–G4、第十二轮 F1–F4（原文已移到 history.md「第十三批」）、第十一轮 E1–E5（「第十二批」）：owner 尚未明确拍板；第十四轮的 H3 收紧了 G3。
+1. 测试者复测并自己更新台账状态（我们只读，不代改）：#441、#442 本轮已修待复测；N6、N7 不在测试者台账里，建议补记或直接复测（会话最终回复里有可转发的意见）。#435、#436 测试者已复测为已修。#285 仍「延后」。
+2. **审核本轮偏差**（见第十五轮一节 I1–I5）。第十四轮 H1–H4、第十三轮 G1–G4、第十二轮 F1–F4、第十一轮 E1–E5 仍待 owner 拍板；第十五轮会话里给过建议：全部保持（G2 接受、G3 已被 H3 取代），E1（中文台账的 adopt 报告与 list/show 说明句用英文）最主观，由 owner 定。
 3. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机三份真实台账都没有伴档，只能测试者跑；通过后才谈发版。
-4. 发 npm 版：owner 说「还要等等」。发版说明草稿在 `CHANGELOG.md`（第十三、十四轮在「Duplicate sections」各补了几条）；发版后把 README「Install the published CLI」一节改成 0.2.0。
+4. 发 npm 版：owner 说「还要等等」。发版说明草稿在 `CHANGELOG.md`（第十三至十五轮在「Duplicate sections」各补了几条）；发版后把 README「Install the published CLI」一节改成 0.2.0。
 5. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
 
 ## 权威资料在哪
@@ -43,9 +43,24 @@
 - 词从台账来、一个角色一个小节（第十二轮）：规格 `docs/superpowers/specs/2026-12-20-words-from-the-ledger-design.md`（§6 规格审阅修订、§7 代码审阅修订），`docs/spec.md` §3.7。生成函数的词表必填：`archive-file.ts` 的 `serializeArchiveFrame(frame, words)`，只做校验用 `assertArchiveFrame`，`prepareArchiveForPublish(path, words, …)` 返回带 `vocabulary` 的新对象；读路径的 `PreparedArchive` 不带词表，模拟追加的 `archiveAfterAppend`/`framesAfterAppend`/`reuseAfter` 显式收词表。`vocabulary.ts` 有 `LEGACY_LANG`（未声明即中文的唯一定义）、`MARKED_LANG`、`PARSE_FRAME`（解析用固定框架：`criteriaHead`、`skeleton`、`lang`）、`criteriaVocabulary(label)`、`sectionHeading(words, role)`；词表字段 `sectionTitles` 只用来写新标题，消息一律 `sectionName`。测试侧的中文默认值在 `tests/zh.ts`（旧签名包装，测试可以引用 `ZH_VOCABULARY`）。门禁 `tests/tools/vocabulary-literals.test.ts` 多两条：src 里点名单一语言词表为零；`sectionTitles` 按文件精确计数（adopt 6、foreign-spellings 2、ledger 7）。重复小节：`src/merge-sections.ts` 的 `mergeDuplicateSections`（`origin`/`kept`）；`adopt.ts` 的 `mergedInput`/`userLine`（报告里的 `source L` 都经它）；`AdoptResult.source` 是 planner 的不变量基准；`ledger.ts` 的 `duplicateAppendixProblem`/`MERGE_SECTIONS_NEXT`（所有重复附录拒写与 W266/E112 的 `next`）；`diagnostic-classes.ts` 的 `strictFailures`（`check --strict` 与 adopt 报告共用）。
 - 遮住的重复小节与附录写入门（第十三轮）：规格 `docs/superpowers/specs/2026-12-20-hidden-duplicates-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.8。`ledger.ts`：`unfenced`（原 `visible`，结构可见）、`contentHidden`（内容遮挡，全仓唯一写法）、`isAutoMarker`、`renderHiddenStructure`（按 sections+masks 缓存，`by` = 标题行 → 遮挡块）、`unhideStep`（解除遮挡的唯一说法，`named=false` 给 W262/W292 的短句）、`duplicateSectionsNext`（E112/W266 的 `next`）、`writableAppendix`/`requireWritableAppendix`/`AppendixRefusal`（附录写入门；`hiddenAppendixHeadings` 按 lines 缓存）。`write/policy.ts` 的 `planRefusingAppendix`（执行器调用 planner 时接住 `AppendixRefusal`）。`closed-record.ts` 的 `insertAtAppendixTop` 收目标附录参数：`expandRecords` 是内存展开（读路径也用），故意取第一个附录、不过门。回归 `tests/cli/hidden-duplicates.test.ts`。
 - 附录有歧义时读照常认、写只拦一处、原因只说一次（第十四轮）：规格 `docs/superpowers/specs/2026-12-20-appendix-one-reading-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.9。`ledger.ts` 的 `appendixWriteRefusal`（提交时守卫：source 无歧义时只查两个缓存；否则按 `source.finalNewline` 解析候选，比较全部结构附录行；原地改真实正文块标题放行）与 `namedHiddenHeadings`（W262/W292 点名的结构标题，E120 时为空，`checkAppendix` 共用）；`write/marker-provenance.ts` 的 `appendixWriteGuard`；`cli-result.ts` 的 `appendixRefusal`（附录拒绝 exit 3 的唯一写法）；`close-notes.ts` 的 `closeNoteProblemText`（写入方被复核历史挡住时的唯一说法）与 `wholeFrameHidden`。「恰好一个附录」的判断只剩写入落点（`appendixIntroEnd`、`reclaimEmptyAutoAppendix`、move-evidence 写后复核、W284）与门本身。回归 `tests/cli/appendix-ambiguity.test.ts`。
+- 先结构后内容（第十五轮）：规格 `docs/superpowers/specs/2026-12-21-appendix-content-refusals-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.10。`ledger.ts` 的 `appendixContentRefusal`（内容拒绝让位给门，调用方只有复核历史与 expunge 证据）、`AMBIGUOUS_APPENDIX_SEE`（短引用：`--fix-hashes` 跳过理由与 `mergeBlocker`）、`registerLedgerView`（展开视图 → 文件，`writableAppendix` 据此报文件行号）；`close-notes.ts` 的 `closeNoteHistoryRefusal`（六个调用点的唯一范围规则，`moves` 时按位置判）与 `damagedHistoryStart`（提交门 `closeNotesPreserved` 与 `--fix-hashes` 共用的保护区起点）；`closed-record.ts` 的 `recordLanding`（展开落点避开遮挡，遮到附录末尾抛 `AppendixRefusal`）；`commands/read.ts` 的 `Unreadable`（`archive` 区分 W278 与附录被遮住）。回归仍在 `tests/cli/appendix-ambiguity.test.ts`（第十五轮一节含写入方矩阵：4 种歧义 × 完好/损坏）。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## 附录有歧义时：读照常认，写只拦一处，原因只说一次（2026-12-20 第十四轮，最新）
+## 附录有歧义时先说结构，再说内容（2026-12-21 第十五轮，最新）
+
+- **接手入口。** 分支 `fix/round15-appendix-content` 已快进合入 `main`，按本轮授权推送（分支已删）。提交依次：`fix(archive)`（阶段 A，#442、N6，含回归测试）、`docs(spec)`（规格与规格审阅修订、计划）、`fix(archive)`（阶段 B，#441、N7）、`docs:`（spec §3.10、W273 参考、CHANGELOG）、`fix:`（代码审阅）、`test(golden)`（重录 3 例）、`docs(spec)`（代码审阅处理）、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者已复测 #435、#436 为已修；未决 #441（P3：附录有歧义、同时有真实损坏帧时，四个写入方先报 W273，`sync --fix-hashes` 被挡）、#442（P3：第十四轮规格要求删的两处「恰好一个附录」判断漏改：expunge 报证据损坏，`sync --appendix-strays` 以 `ambiguous-appendix` 跳过），均属实。分析时另查出 N6（附录标题被 `<pre>`/注释包住时，`show` 把伴档里完好的正文显示成「(closed, no body kept)」：展开的记录指针落进了遮挡块）、N7（expunge 会被别号的损坏帧挡住，其它写入方只看本号）。审阅又查出几处同类：搬帧时落在别号损坏之后报含糊的「conservation check failed」、`close-workflow.ts` 另有一句 W273、展开视图上的 W266 行号与 check 不一致、`show` 的 W278 标签与「从 git 恢复」建议用错了地方。
+- **设计要点（owner 要求「从头设计会怎样」）。** 第十四轮把附录写入的拦截收在提交处，前提是写入方要么规划成功、要么失败理由与附录无关；本轮的问题都是这个前提被打破。①**先结构后内容**（`ledger.ts` 的 `appendixContentRefusal`，一处）：附录有歧义时，读附录内容得出的写入拒绝（复核历史损坏、证据证明不了自己）让位给门的句子——门的下一步多半能自动完成（adopt），合并还会挪动内容拒绝要点名的行号。②**复核历史的范围只有一条规则**（`close-notes.ts` 的 `closeNoteHistoryRefusal`，六个调用点）：本号与无主的问题；搬/删帧的写入方再按位置判，与提交门同一条位置规则（`damagedHistoryStart`）。③**`--fix-hashes` 与门共用保护区**：损坏历史只读，之前的正文照修。④**读不出来就说读不出来**：展开的记录落在遮挡之后（`closed-record.ts` 的 `recordLanding`），遮挡延到附录末尾时按「读不出来」报。⑤展开视图登记来源文件（`registerLedgerView`），`writableAppendix` 在视图上被问时报文件行号。不做：把已关闭记录做成解析模型的一等数据（大重构，只换边角情况）；写入方各自声明会不会碰附录（取决于数据）。
+- **需要 owner 审核的偏差（已按推荐执行）。** I1：附录有歧义时，W273/证据损坏一律等合并或解除遮挡后才报（先结构后内容）。I2：`sync --fix-hashes` 遇附录里的损坏帧不再拒绝：从保护区起点（损坏前最近的完好边界）到文件末尾逐个跳过（理由 `close note history is damaged (W273 at Lx)`），之前的照常修；损坏在所有附录之外时仍拒绝。黄金 2 例 exit 3 → 0。I3：搬帧的写入方按「范围内的帧」判位置，不区分这次搬哪几条：例如 `--keep-latest 1` 留下的那条落在别号损坏之后，整条也拒绝（说法是那条损坏的 W273，不再是 conservation check failed）。I4：`show` 遇读不出来的已关闭记录，正文处改为「(closed; its closed record cannot be read; see the warning on stderr)」，伴档缺失的老情况同样（原来误显示「no body kept」）；测试者台账没有伴档，对已关闭项跑 `show` 会看到这一新占位。附录被遮住导致读不出来时警告不标 W278、不建议恢复伴档。I5：`sync --appendix-strays --json` 的跳过理由去掉 `ambiguous-appendix`（重复附录时 exit 3，与遮住的附录一致）。
+- **验证。** typecheck；全量 **3,890 过 / 5 跳过 / 0 失败**；win32 模拟 **3,135 / 750 / 0**；黄金 **9,346/9,346**（对 main 审计重录 3 例 × 2 平台：`--fix-hashes` 2 例 exit 3→0；`expunge 5` 1 例仍 exit 3、原因改为无主损坏；cases/inputs 逐字节不变；代码审阅修复前后两次审计逐字相同）；增长门禁 4 项 PASS（对 main 构建同机对照，close-dry 17,600 项约 4.5 s，本机此刻偏慢、基线同样）；`real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。审阅：规格独立审阅（1 阻断 4 重要 3 次要，全部处理，规格 §5）；代码独立审阅（0 阻断 3 重要 3 次要：重要全修并补「修复前失败」的测试，次要修 2 条、接受 1 条，规格 §6）。
+- **踩到的坑。** ①附录里任何托管块的 `<!-- … -->` 都会在第一个 `-->` 处关掉一个未闭合的注释：「注释遮到文件末尾」在真实台账里几乎不可能，能遮到末尾的是没闭合的 `<pre>`（CommonMark 第 1 类）。②`closed-record.ts` 的 `parse` 是 `parseLedger(lines.join("\n"))`，会丢掉文件末尾的空行，掩码按解析后的行索引：凡是拿掩码判断的地方都用 `ledger.lines`，不要用调用方的 `lines`（代码审阅重要 1）。③默认 close 的复核备注进伴档里的记录，附录里没有内联帧：要测内联备注，用 `close --keep-body` 之后再 `--note`（`base()` 的 #2）。④提交门 `closeNotesPreserved` 对 expunge 有自己的「被删号」过滤，规划器放宽范围时门也要同步（含 `reservedIds`）。⑤矩阵里 `close 1 --keep-body` 遇 `<div>` 会放行：遮挡块开在 #1 正文末尾，被关闭一起带走（第十三轮坑⑤）。⑥`section --retire` 要求伴档已存在：`base()` 没有伴档。⑦worktree 里的 `node_modules` 软链要先单独删（不带结尾斜杠）再 `git worktree remove`。
+- **推送后 CI。** 待补（推送后逐个 job 看）。
+
+### 交给测试者的意见（第十五轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#441、#442 已修待复测；N6、N7 建议补记。
+
+## 附录有歧义时：读照常认，写只拦一处，原因只说一次（2026-12-20 第十四轮，上一轮）
 
 - **接手入口。** 分支 `fix/round14-appendix-recognition` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`fix(body)`（阶段 C，#435）、`docs(spec)`（规格与审阅修订、计划）、`fix(archive)`（阶段 A + 守卫 + B，#436 与 N2–N5，含黄金重录）、`docs:`（spec §3.9、W273 参考、CHANGELOG）、`fix:`（代码审阅）、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
 - **分诊。** 开场时测试者已复测 #432–#434 为已修；未决 #435（P3：`body --move-evidence` 附录拒绝 exit 2）、#436（P3：备注外移遇重复/遮住附录报 W273），均属实。分析时另查出同根的 N2（`check` 在 W266 外把完好复核帧报 W273、`show` 说 incomplete）、N3（`close --note`、`sync --fix-hashes` 被 W273 挡）、N4（重复附录下退休槽报 W278「recover the matching ledger and archive」、伴档帧报无主 W279「put a pointer back」、附录 H3 下章节指针报「放错位置」、`read --archived`/`section --retire` 说找不到标题）、N5（重复附录 + 复核帧时 `rename` 已关闭项被备注保护拒绝，指引让人改完好的帧）。
@@ -58,20 +73,6 @@
 ### 交给测试者的意见（第十四轮）
 
 见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#435、#436 已修待复测；N2–N5 建议补记。
-
-## 遮住的重复小节；附录写入只有一道门（2026-12-20 第十三轮，上一轮）
-
-- **接手入口。** 分支 `fix/round13-hidden-duplicates` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`docs(spec)`（规格与审阅修订、计划）、`fix(adopt)`（阶段 1，#432）、`fix(check)`（阶段 2，#433，含黄金重录）、`fix(archive)`（阶段 3，N1，含黄金重录）、`docs:`、`fix:`（代码审阅）、`test:`、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
-- **分诊。** 开场时测试者已关闭 #426、#430、#431；未决只有 #432（P2，丢内容）、#433（P3，下一步不可执行），均属实。分析时另查出 N1：默认 close（无正文备份、走「删旧指针」）遇两个可见附录 exit 3 并报内部断言 `Archive pointers need exactly one visible ## Appendix`；同时各写入方对「遮住/重复」的检查顺序、措辞、退出码各不相同，`sync --archive-lost`/`--criteria-items` 完全不查（规格审阅 B1）。
-- **设计要点（owner 要求「从头设计会怎样」）。** 三个缺陷同根：同一事实多处各自判断。①可见性两种含义各起准确名字（`unfenced` 与 `contentHidden`），自动标记一个判定。②「哪些标题被遮住」一个来源，提示由它生成，adopt 合并读同一个判定；遮住的修复是「先解除遮挡、再合并」，解除说法一处（`unhideStep`：注释在标题前以 `-->` 关闭；`<div>` 型要空行；`<pre>` 型在标题前关闭）。③「写到哪」与「能不能写」合成一个函数 `writableAppendix`，拿到目标即已过门。模型 B 不变（遮住的标题仍是结构）。
-- **需要 owner 审核的偏差（已按推荐执行）。** G1：所有附录写入拒绝统一 exit 3（reopen、prune、`close --keep-body` 原为 2；compact 汇总「有 3 就 3」、`close --criteria-manifest` 汇总「有 2 就 2」照旧）。G2：拒绝句尾统一加 `, then retry`，因此 check/show/list 的 W250「cannot prune: …」也带这一截，prune 的拒绝是「…, then retry; nothing written」，略重复但每句正确（代码审阅 M3，接受）。G3：reopen 的口径——附录被遮住时总拒绝（遮住的帧查不到），只有可见重复附录时仅在 #N 有归档或指针才拒绝（原来一律拒绝）；`prune` 可修剪判定也过门，附录被遮住时 W250 的修剪提示、expunge 同样说不能修剪。G4：`sync --archive-lost`、`sync --criteria-items` 遇重复或遮住的附录由「写进第一个」改为拒绝。
-- **验证。** typecheck（src 与 tests）；全量 **3,825 过 / 5 跳过 / 0 失败**；win32 模拟 **3,097 / 723 / 0**；黄金 **9,346/9,346**（阶段 1 零差异；阶段 2 重录 1 例 ×2 平台：adopt 拒绝只遮一个标题时 `before them`→`before it`；阶段 3 重录 25 例 ×2 平台：`, then retry` 19 例、exit 2→3 共 7 例（与前者重叠）、遮住附录的拒绝点名块与步骤 5 例、重复行号取自原台账 1 例；均对 main 审计，cases/inputs 逐字节不变）；增长门禁 4 项 PASS，close-dry 与 main 交替测三轮一致（本机此刻 17,600 项约 3.6–4.0 s，基线同样慢，非回退）；`real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。审阅：规格独立审阅（1 阻断 5 重要 5 次要，全部处理，规格 §5）；代码独立审阅（0 阻断 3 重要 8 次要：重要全修，次要修 6 条、2 条接受，规格 §6）。
-- **踩到的坑。** ①`npm run golden`（`golden.mjs verify`）默认重放 `.dist-test`，不会自己重建：改完 src 先 `node scripts/build.mjs --out .dist-test`，否则验的是旧构建。②`build.mjs --out` 只收 `.dist-…` 名：基线在 main 的 worktree 里构建再 `mv` 到本仓库（worktree 需要 `node_modules` 软链）。③`cli.ts` 只减不增（layering 门禁），`write/executor.ts` 上限 600：兜底放在 `write/policy.ts`，执行器只改一行。④`expandRecords` 也调 `insertAtAppendixTop`：它是内存展开（`commands/read.ts` 也用），在那里过门会让读取失败，所以目标附录改由调用方传入。⑤夹具里把 `<!--` 放在最后一条正文末尾时，关闭会连同正文移走遮挡块（写入门按 planned 判断，放行是对的）；要测「遮住」得让遮挡块属于另一条 issue。⑥需要写伴档的用例在 win32 模拟下要 `test.skipIf(!archiveWrites)`。⑦本机 `/usr/bin/python3` 是 3.9：源码里有很长的中文行时，分词器会误报 `Non-UTF-8 code starting with '\xef'`（写成文件也一样，不只是 stdin）；把长文本放进单独的数据文件、脚本里读进来。
-- **推送后 CI。** 第一次推送（run 50596906321）原生 Windows 失败：新回归测试拼期望的 `next` 用了裸路径，Windows 上 CLI 会给含反斜杠的路径加引号；改用 `ledgerArgument` 后 run 50597690920 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。教训：测试里凡是比对 CLI 打印的路径，都用 `ledgerArgument`/`pathArgument` 生成期望。
-
-### 交给测试者的意见（第十三轮）
-
-见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#432、#433 已修待复测；N1 建议补记。
 
 ## 工作流约定（用户明确要求）
 

@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十四批，2026-12-21 第十五轮，逐字移自 handoff.md）
+
+### 遮住的重复小节；附录写入只有一道门（2026-12-20 第十三轮，上一轮）
+
+- **接手入口。** 分支 `fix/round13-hidden-duplicates` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`docs(spec)`（规格与审阅修订、计划）、`fix(adopt)`（阶段 1，#432）、`fix(check)`（阶段 2，#433，含黄金重录）、`fix(archive)`（阶段 3，N1，含黄金重录）、`docs:`、`fix:`（代码审阅）、`test:`、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者已关闭 #426、#430、#431；未决只有 #432（P2，丢内容）、#433（P3，下一步不可执行），均属实。分析时另查出 N1：默认 close（无正文备份、走「删旧指针」）遇两个可见附录 exit 3 并报内部断言 `Archive pointers need exactly one visible ## Appendix`；同时各写入方对「遮住/重复」的检查顺序、措辞、退出码各不相同，`sync --archive-lost`/`--criteria-items` 完全不查（规格审阅 B1）。
+- **设计要点（owner 要求「从头设计会怎样」）。** 三个缺陷同根：同一事实多处各自判断。①可见性两种含义各起准确名字（`unfenced` 与 `contentHidden`），自动标记一个判定。②「哪些标题被遮住」一个来源，提示由它生成，adopt 合并读同一个判定；遮住的修复是「先解除遮挡、再合并」，解除说法一处（`unhideStep`：注释在标题前以 `-->` 关闭；`<div>` 型要空行；`<pre>` 型在标题前关闭）。③「写到哪」与「能不能写」合成一个函数 `writableAppendix`，拿到目标即已过门。模型 B 不变（遮住的标题仍是结构）。
+- **需要 owner 审核的偏差（已按推荐执行）。** G1：所有附录写入拒绝统一 exit 3（reopen、prune、`close --keep-body` 原为 2；compact 汇总「有 3 就 3」、`close --criteria-manifest` 汇总「有 2 就 2」照旧）。G2：拒绝句尾统一加 `, then retry`，因此 check/show/list 的 W250「cannot prune: …」也带这一截，prune 的拒绝是「…, then retry; nothing written」，略重复但每句正确（代码审阅 M3，接受）。G3：reopen 的口径——附录被遮住时总拒绝（遮住的帧查不到），只有可见重复附录时仅在 #N 有归档或指针才拒绝（原来一律拒绝）；`prune` 可修剪判定也过门，附录被遮住时 W250 的修剪提示、expunge 同样说不能修剪。G4：`sync --archive-lost`、`sync --criteria-items` 遇重复或遮住的附录由「写进第一个」改为拒绝。
+- **验证。** typecheck（src 与 tests）；全量 **3,825 过 / 5 跳过 / 0 失败**；win32 模拟 **3,097 / 723 / 0**；黄金 **9,346/9,346**（阶段 1 零差异；阶段 2 重录 1 例 ×2 平台：adopt 拒绝只遮一个标题时 `before them`→`before it`；阶段 3 重录 25 例 ×2 平台：`, then retry` 19 例、exit 2→3 共 7 例（与前者重叠）、遮住附录的拒绝点名块与步骤 5 例、重复行号取自原台账 1 例；均对 main 审计，cases/inputs 逐字节不变）；增长门禁 4 项 PASS，close-dry 与 main 交替测三轮一致（本机此刻 17,600 项约 3.6–4.0 s，基线同样慢，非回退）；`real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。审阅：规格独立审阅（1 阻断 5 重要 5 次要，全部处理，规格 §5）；代码独立审阅（0 阻断 3 重要 8 次要：重要全修，次要修 6 条、2 条接受，规格 §6）。
+- **踩到的坑。** ①`npm run golden`（`golden.mjs verify`）默认重放 `.dist-test`，不会自己重建：改完 src 先 `node scripts/build.mjs --out .dist-test`，否则验的是旧构建。②`build.mjs --out` 只收 `.dist-…` 名：基线在 main 的 worktree 里构建再 `mv` 到本仓库（worktree 需要 `node_modules` 软链）。③`cli.ts` 只减不增（layering 门禁），`write/executor.ts` 上限 600：兜底放在 `write/policy.ts`，执行器只改一行。④`expandRecords` 也调 `insertAtAppendixTop`：它是内存展开（`commands/read.ts` 也用），在那里过门会让读取失败，所以目标附录改由调用方传入。⑤夹具里把 `<!--` 放在最后一条正文末尾时，关闭会连同正文移走遮挡块（写入门按 planned 判断，放行是对的）；要测「遮住」得让遮挡块属于另一条 issue。⑥需要写伴档的用例在 win32 模拟下要 `test.skipIf(!archiveWrites)`。⑦本机 `/usr/bin/python3` 是 3.9：源码里有很长的中文行时，分词器会误报 `Non-UTF-8 code starting with '\xef'`（写成文件也一样，不只是 stdin）；把长文本放进单独的数据文件、脚本里读进来。
+- **推送后 CI。** 第一次推送（run 50596906321）原生 Windows 失败：新回归测试拼期望的 `next` 用了裸路径，Windows 上 CLI 会给含反斜杠的路径加引号；改用 `ledgerArgument` 后 run 50597690920 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。教训：测试里凡是比对 CLI 打印的路径，都用 `ledgerArgument`/`pathArgument` 生成期望。
+
+#### 交给测试者的意见（第十三轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#432、#433 已修待复测；N1 建议补记。
+
 ## 交接正文旧稿（第十三批，2026-12-20 第十四轮，逐字移自 handoff.md）
 
 ### 词从台账来；一个角色一个小节（2026-12-20 第十二轮，上一轮）
