@@ -1,7 +1,7 @@
 import { findFrame, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
 import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, type Vocabulary } from "./vocabulary.js";
 import type { Loaded } from "./edit-plan.js";
-import { contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, namedHiddenHeadings, POINTER_LABEL_LINE, renderHiddenStructure, unhideStep, writableAppendix, type parseLedger } from "./ledger.js";
+import { appendixContentRefusal, contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, namedHiddenHeadings, POINTER_LABEL_LINE, renderHiddenStructure, unhideStep, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
@@ -450,19 +450,63 @@ export function damagedHistoryHint(ledger: ReturnType<typeof parseLedger>): stri
 }
 
 /**
+ * Where damaged close-note history begins (dogfood #202; round 15 §2.3): the
+ * last intact boundary before the first problem, from which to EOF no write
+ * may change a byte. Boundaries are the appendix heading and the end of a
+ * valid note frame or archive that does not contain the problem; one inside a
+ * fence/comment/raw HTML, or inside a frame that reaches the problem, is
+ * skipped. Undefined when the history is intact, or when the first problem
+ * lies outside every appendix (nothing then bounds what it may claim). The
+ * write gate and `sync --fix-hashes` read the same answer.
+ */
+export function damagedHistoryStart(ledger: ReturnType<typeof parseLedger>, inventory: Pick<CloseNoteInventory, "notes" | "problems">): number | undefined {
+  const first = inventory.problems[0]?.line;
+  if (first === undefined) return undefined;
+  const { appendices, archives, masks } = archiveInventory(ledger);
+  const appendix = appendices.find((section) => first > section.line_start && first <= section.line_end);
+  if (!appendix) return undefined;
+  const masked = (line: number) => contentHidden(masks, line - 1);
+  const containers = [
+    ...inventory.notes.map((note) => [note.start, note.end] as const),
+    ...archives.map(({ section }) => [section.line_start, section.line_end] as const),
+  ];
+  const candidates = [appendix.line_start, ...containers.map(([, end]) => end)]
+    .filter((line) => line >= appendix.line_start && line < first)
+    .sort((a, b) => b - a);
+  return candidates.find((line) => (line === appendix.line_start || !masked(line)) &&
+    !containers.some(([from, to]) => from <= line && to > line)) ?? appendix.line_start;
+}
+
+/**
  * Why a write cannot go past a close-note problem (round 14 §2.3), the one
- * wording every writer uses: a frame W262/W292 name is hidden, so the step is
- * to unhide it (the appendix gate's own sentence when the 附录 heading is the
- * hidden one); anything else is damage W273 reports.
+ * wording: a frame W262/W292 name is hidden, so the step is to unhide it;
+ * anything else is damage W273 reports.
  */
 export function closeNoteProblemText(ledger: ReturnType<typeof parseLedger>, problem: Problem): string {
   const { line } = problem;
   if (namedHiddenHeadings(ledger).has(line)) {
-    const gate = writableAppendix(ledger);
-    if ("problem" in gate) return gate.problem;
     const { masks } = archiveInventory(ledger);
     const block = renderHiddenStructure(ledger.lines, ledger.sections, masks).by.get(line)!;
     return `${ledger.lines[line - 1]!.trim()} at L${line} is hidden from rendering: ${unhideStep(masks, block, `L${line}`)}, then retry`;
   }
   return `W273 at L${line}${problem.id ? ` (#${problem.id})` : ""}: close note history is damaged (${problem.message}); repair it first (see 'issuemd check')`;
+}
+
+/**
+ * Why a writer of close-note history cannot write it (round 15 §2.2): the
+ * first problem that is unowned or `inScope`; and for a writer that moves or
+ * removes frames (`moves`), any damage before one of the frames in scope,
+ * since no write may change bytes after damaged history (the write gate's
+ * rule, `damagedHistoryStart`). While the appendix is ambiguous, the gate's
+ * sentence instead (structure before content). Undefined when the write may go on.
+ */
+export function closeNoteHistoryRefusal(
+  ledger: ReturnType<typeof parseLedger>, inventory: CloseNoteInventory, inScope: (id: string) => boolean, moves: boolean,
+): string | undefined {
+  let problem = inventory.problems.find(({ id }) => id === undefined || inScope(id));
+  if (!problem && moves && inventory.problems.length > 0) {
+    const start = damagedHistoryStart(ledger, inventory);
+    if (start !== undefined && inventory.notes.some((note) => inScope(note.id) && note.start >= start)) problem = inventory.problems[0];
+  }
+  return problem && appendixContentRefusal(ledger, closeNoteProblemText(ledger, problem));
 }

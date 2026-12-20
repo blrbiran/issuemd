@@ -10,7 +10,7 @@ import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
 import { collapseRecord, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
 import { idText } from "../issue-id.js";
-import { sectionName, parseLedger } from "../ledger.js";
+import { registerLedgerView, sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
 import type { WriteSnapshot } from "./snapshot.js";
 import type { WritePlan } from "./types.js";
@@ -45,6 +45,7 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   const lines = expandRecords(loaded.lines, members);
   const text = lines.join("\n") + (loaded.doc.finalNewline ? "\n" : "");
   const parsed = parseLedger(text);
+  registerLedgerView(parsed, ledger);
   const source: EditSource = { ...snap.source, loaded: { ...loaded, lines, doc: { ...loaded.doc, text } }, ledger: parsed };
   return { snap: { ...snap, source }, members };
 }

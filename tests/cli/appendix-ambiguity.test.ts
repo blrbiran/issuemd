@@ -7,11 +7,11 @@
  * appendix gate's sentence, exit 3 (#435, #436, N2–N5).
  */
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { payloadSha } from "../../src/archive-file.js";
-import { archiveWrites, canonical, tempDir } from "../kit.js";
+import { archiveWrites, canonical, printedToken, tempDir } from "../kit.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const BODY = ["**Symptom**: it breaks", "", "**Evidence**:", "", "- log line one", "- log line two", "", "**Acceptance criteria**: works"].join("\n");
@@ -277,8 +277,15 @@ test("D: with one visible appendix a damaged close note is still W273 in every c
 test.skipIf(!archiveWrites)("N7: expunge is not held up by another issue's damaged close note", async () => {
   const path = await contentFixture(undefined, true);
   expect((await run(["close", path, "1"])).code).toBe(0);
+  const before = readFileSync(path, "utf8");
   const result = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"]);
   expect(result.code, result.stderr).toBe(0);
+  // The write gate protects #2's damaged history, not #1's removal.
+  const applied = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--if-unchanged", printedToken(result.stdout + result.stderr)]);
+  expect(applied.code, applied.stderr).toBe(0);
+  const after = readFileSync(path, "utf8");
+  expect(after).not.toBe(before);
+  expect(after.slice(after.indexOf("## Appendix"))).toBe(before.slice(before.indexOf("## Appendix")));
 });
 
 /** #1 closed by default (its body in the companion) after its evidence moved to the appendix. */
@@ -363,4 +370,90 @@ test("§2.3: a damaged close note outside every appendix still refuses sync --fi
   const result = await run(["sync", path, "--fix-hashes", "--dry-run"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toMatch(/W273 at L\d+ \(#1\): close note history is damaged/u);
+});
+
+/** #3 closed with its body kept and two notes, below an appendix that opens with #2's damaged frame. */
+async function damageAbove(): Promise<string> {
+  const dir = tempDir("issuemd-appendix-ambiguity-above-");
+  const path = join(dir, "l.md");
+  const body = join(dir, "b.md");
+  writeFileSync(body, "Body.\n");
+  for (const title of ["A", "B", "C"]) expect((await run(["new", path, "--title", title, "--body-file", body, "--create"])).code).toBe(0);
+  for (const args of [["--keep-body"], ["--note", "one"], ["--note", "two"]]) expect((await run(["close", path, "3", ...args])).code).toBe(0);
+  writeFileSync(path, readFileSync(path, "utf8").replace("## Appendix\n", `## Appendix\n\n${DAMAGED_FRAME}`));
+  return path;
+}
+
+test.skipIf(!archiveWrites)("review 2: moving a note that lies after another id's damage names the damage (W273), never a bare conservation failure", async () => {
+  const path = await damageAbove();
+  for (const args of [["close", path, "3", "--notes-to-archive", "--keep-latest", "1"], ["compact", path, "--close-notes", "keep-latest=1"]]) {
+    const result = await run([...args, "--dry-run"]);
+    expect(result.code, args.join(" ")).toBe(3);
+    expect(result.stderr).toMatch(/W273 at L\d+ \(#2\): close note history is damaged/u);
+    expect(result.stderr).not.toContain("conservation check failed");
+  }
+  // Appending at the end stays allowed: it changes no byte after the damage.
+  expect((await run(["close", path, "3", "--note", "three", "--dry-run"])).code).toBe(0);
+  // Structure before content: ambiguous, the same move gives the gate's sentence.
+  writeFileSync(path, AMBIGUOUS.duplicate!.edit(readFileSync(path, "utf8")));
+  await refused(path, ["close", path, "3", "--notes-to-archive", "--keep-latest", "1", "--dry-run"], AMBIGUOUS.duplicate!.says);
+});
+
+test("review 3: closing an open issue with a note says the one W273 sentence, or the gate's while ambiguous", async () => {
+  const path = await base();
+  const damaged = `${readFileSync(path, "utf8").trimEnd()}\n\n### Close review #1 (2026-12-20)\n\nhand-written\n`;
+  writeFileSync(path, damaged);
+  const plain = await run(["close", path, "1", "--status", "Fixed", "--note", "hi", "--dry-run"]);
+  expect(plain.code).toBe(3);
+  expect(plain.stderr).toMatch(/W273 at L\d+ \(#1\): close note history is damaged \(.*\); repair it first \(see 'issuemd check'\)/u);
+  writeFileSync(path, AMBIGUOUS.duplicate!.edit(damaged));
+  await refused(path, ["close", path, "1", "--status", "Fixed", "--note", "hi", "--dry-run"], AMBIGUOUS.duplicate!.says);
+});
+
+test.skipIf(!archiveWrites)("review 6: planning on a closed record's expanded view still names the file's appendix lines", async () => {
+  const path = await base();
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  // Unowned damage holds up every writer of close-note history.
+  writeFileSync(path, AMBIGUOUS.duplicate!.edit(`${readFileSync(path, "utf8").trimEnd()}\n\n<!-- issuemd:close-note:v1 key=?.1 lines=1 -->\n`));
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  const lines = checked.warnings.filter(({ code }: { code: string }) => code === "W266").map(({ line }: { line: number }) => `L${line}`).join(", ");
+  for (const args of [["close", path, "1", "--note", "x"], ["reopen", path, "1"], ["expunge", path, "1", "--to", join(dirname(path), "out.md")]]) {
+    const result = await run([...args, "--dry-run"]);
+    expect(result.code, args.join(" ")).toBe(3);
+    expect(result.stderr).toContain(`W266 multiple ## Appendix sections (${lines})`);
+  }
+});
+
+test.skipIf(!archiveWrites)("review 5: an unreadable closed record is never shown as 'no body kept'", async () => {
+  const path = await base();
+  expect((await run(["close", path, "1"])).code).toBe(0);
+  writeFileSync(path, readFileSync(path, "utf8").replace(HEADING, "\n<pre>\n## Appendix\n"));
+  const hidden = await run(["show", path, "1"]);
+  expect(hidden.stdout).toContain("its closed record cannot be read");
+  expect(hidden.stdout).not.toContain("no body kept");
+  // The archive file is fine: no W278, no advice to restore it.
+  expect(hidden.stderr).not.toContain("W278");
+  expect(hidden.stderr).not.toContain("restore the archive file");
+  const missing = await base();
+  expect((await run(["close", missing, "1"])).code).toBe(0);
+  rmSync(missing.replace(/l\.md$/u, "l.archive.md"));
+  const lost = await run(["show", missing, "1"]);
+  expect(lost.stdout).toContain("its closed record cannot be read");
+  expect(lost.stderr).toContain("(W278)");
+  expect(lost.stderr).toContain("restore the archive file");
+});
+
+test.skipIf(!archiveWrites)("D: moved evidence that does not prove itself yields to the gate while the appendix is ambiguous", async () => {
+  const path = await movedEvidence();
+  const text = readFileSync(path, "utf8");
+  const fence = text.indexOf("~~~", text.indexOf("### Evidence from Issue #1"));
+  const close = text.indexOf("~~~\n", fence + 3) + 4;
+  const damaged = `${text.slice(0, close)}unowned text\n${text.slice(close)}`;
+  writeFileSync(path, damaged);
+  const out = join(dirname(path), "out.md");
+  const plain = await run(["expunge", path, "1", "--to", out, "--dry-run"]);
+  expect(plain.code).toBe(3);
+  expect(plain.stderr).toContain("there is unowned text after the evidence fence");
+  writeFileSync(path, AMBIGUOUS.duplicate!.edit(damaged));
+  await refused(path, ["expunge", path, "1", "--to", out, "--dry-run"], AMBIGUOUS.duplicate!.says);
 });

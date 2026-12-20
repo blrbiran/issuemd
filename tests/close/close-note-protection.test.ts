@@ -193,27 +193,29 @@ test("an orphan end marker does not swallow preceding prose", async () => {
   expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
 });
 
-test("fix-hashes refuses W273 even if payload introduces another appendix", async () => {
+// Round 15 §2.3: damaged history is read-only to EOF (the write gate's
+// region), even when its payload spells another appendix; bodies are repaired.
+test("fix-hashes leaves damaged history alone even if its payload introduces another appendix", async () => {
   const note = frame("1", "first\n## 附录\nabcdef123456").replace("lines=1", "lines=3").replaceAll("~~~\n", "");
   const source = withNote(note).replace("侧栏固定 240px", "侧栏固定 240px 123456abcdef");
   const path = fixture(source);
   const result = await run(["sync", path, "--fix-hashes"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toContain("W273");
-  expect(readFileSync(path, "utf8")).toBe(source);
+  expect(result.code, result.stderr).toBe(0);
+  // The forged second appendix makes it ambiguous, which is said first (structure before content).
+  expect(result.stdout + result.stderr).toContain("skipped W202 at L87:1: ambiguous appendix");
+  expect(readFileSync(path, "utf8")).toBe(source.replace("240px 123456abcdef", "240px `123456abcdef`"));
 });
 
-test("unbounded damaged payload remains searchable but blocks hash repair", async () => {
+test("unbounded damaged payload remains searchable and read-only to hash repair", async () => {
   const note = frame("1", "见本台账 #21 abcdef123456").replaceAll("~~~\n", "");
   const path = fixture(withNote(note).replace("侧栏固定 240px", "侧栏固定 240px 123456abcdef"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
   expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
   const repaired = await run(["sync", path, "--fix-hashes"]);
-  expect(repaired.code).toBe(3);
-  expect(repaired.stderr).toContain("W273");
+  expect(repaired.code, repaired.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(note);
-  expect(readFileSync(path, "utf8")).toContain("240px 123456abcdef");
+  expect(readFileSync(path, "utf8")).toContain("240px `123456abcdef`");
 });
 
 test("frozen note payload does not reserve a prose reference", async () => {

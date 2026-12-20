@@ -110,6 +110,7 @@ type Words = {
     readonly bodyUnreadable: (where: string) => string;
     readonly bodyUnlocated: string;
     readonly closedNoBody: string;
+    readonly recordUnreadable: string;
     readonly noBody: string;
   };
   /** adopt's notes in a converted body or cell (never read back). */
@@ -140,6 +141,7 @@ function display(criteria: string, closeNote: string): Words["display"] {
     bodyUnreadable: (where) => `(closed; the body is backed up in ${where} but cannot be read; see stderr and W277/W278 in issuemd check)`,
     bodyUnlocated: "(closed; the body is backed up to the archive file but cannot be located; see stderr and W278 in issuemd check)",
     closedNoBody: "(closed, no body kept)",
+    recordUnreadable: "(closed; its closed record cannot be read; see the warning on stderr)",
     noBody: "(no body block)",
   };
 }

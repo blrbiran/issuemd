@@ -7,7 +7,7 @@ import type { ApplyMode } from "./cli-preview.js";
 import { appendixRefusal, type CliResult } from "./cli-result.js";
 import { criteriaRecordLanded } from "./write/criteria-record.js";
 import type { MarkerAllowance } from "./marker-guard.js";
-import { inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
+import { closeNoteHistoryRefusal, inventoryCloseNotes, serializeCloseNote, type CloseNote } from "./close-notes.js";
 import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaItemsRecords, serializeCriteriaItemsRecord } from "./criteria-items-record.js";
 import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { bindWriteSource, finalizeCandidate, terminate, type EditSource, type Loaded } from "./edit-plan.js";
@@ -579,7 +579,8 @@ export function planOpenClose(input: {
   }
   if (note || itemsFrame) {
     const sourceNotes = inventoryCloseNotes(ledger);
-    if (sourceNotes.problems.some((problem) => !problem.id || problem.id === idText)) return err("issuemd close: W273 close note history is ambiguous for this ID; repair it first\n", 3);
+    const damaged = closeNoteHistoryRefusal(ledger, sourceNotes, (id) => id === idText, false);
+    if (damaged) return err(`issuemd close: ${damaged}\n`, 3);
     const ownNotes = snap.archive().noteHistory(ledger, sourceNotes, idText);
     if (note && supersedes != null) {
       const refused = supersedesRefusal(idText, supersedes, ownNotes);

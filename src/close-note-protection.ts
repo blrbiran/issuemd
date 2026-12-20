@@ -1,7 +1,7 @@
 import { payloadSha } from "./archive-file.js";
 import { anySpelling, escapeRegExp, spellingsOf, VOCABULARIES } from "./vocabulary.js";
-import { closeNotePointerLabel, inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
-import { contentHidden, archiveInventory, type parseLedger } from "./ledger.js";
+import { closeNotePointerLabel, damagedHistoryStart, inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
+import { archiveInventory, type parseLedger } from "./ledger.js";
 
 const CLOSE_NOTE_WORDS = [...spellingsOf((v) => v.closeNote)];
 const heading = anySpelling((v) => new RegExp(String.raw`^ {0,3}### ${escapeRegExp(v.closeNote)} #[1-9]\d*[a-z]?${escapeRegExp(v.open)}\d{4}-\d{2}-\d{2}${escapeRegExp(v.close)}$`));
@@ -55,11 +55,12 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
     : recorded;
   // Round 40 Task 2: `expunge` takes exactly the notes and note pointers of
   // the ids it expunges (an explicit allow-list); every other note must stay.
-  // Damaged history (W273) is refused by expunge before it gets here.
+  // Damage to their history (W273) is refused by expunge before it gets here
+  // (round 15 §2.2); another id's damage is protected as for any write below.
   const old = expunged && expunged.size > 0
     ? { ...all, notes: all.notes.filter((note) => !expunged.has(note.id)), pointers: all.pointers.filter((pointer) => !expunged.has(pointer.id)) }
     : all;
-  if (expunged && expunged.size > 0 && (all.problems.length > 0 || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
+  if (expunged && expunged.size > 0 && (all.problems.some(({ id }) => id === undefined || expunged.has(id)) || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
   if (!historyPreserved(before, old, after, next)) return false;
   if (!old.problems.length && !next.problems.length) return true;
   if (!old.problems.length || !next.problems.length || before.finalNewline !== after.finalNewline) return false;
@@ -70,28 +71,14 @@ export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: Re
 
   const left = archiveInventory(before);
   const right = archiveInventory(after);
-  const first = old.problems[0]!.line;
-  const appendix = left.appendices.find((section) => first > section.line_start && first <= section.line_end);
-  if (!appendix) return false;
-  // Protect the damaged history from the last intact boundary before it to
-  // EOF (dogfood #202). Earlier boundaries are the appendix heading and the end
-  // of a valid note frame or archive that does not contain the problem; a
-  // boundary inside a fence/comment/raw HTML, or inside a frame that reaches
-  // the problem, is skipped. A block inserted above that boundary (a new note,
-  // a kept-body archive, moved evidence) leaves every damaged byte and its
-  // masks where they were, so it is allowed; the caller already proved the
-  // inserted frames and the problem list. Anything at or after the boundary
-  // must be byte-identical, shifted by `delta`.
-  const masked = (line: number) => contentHidden(left.masks, line - 1);
-  const containers = [
-    ...old.notes.map((note) => [note.start, note.end] as const),
-    ...left.archives.map(({ section }) => [section.line_start, section.line_end] as const),
-  ];
-  const candidates = [appendix.line_start, ...containers.map(([, end]) => end)]
-    .filter((line) => line >= appendix.line_start && line < first)
-    .sort((a, b) => b - a);
-  const start = candidates.find((line) => (line === appendix.line_start || !masked(line)) &&
-    !containers.some(([from, to]) => from <= line && to > line)) ?? appendix.line_start;
+  const start = damagedHistoryStart(before, old);
+  if (start === undefined) return false;
+  const appendix = left.appendices.find((section) => start >= section.line_start && start <= section.line_end)!;
+  // A block inserted above the boundary (a new note, a kept-body archive,
+  // moved evidence) leaves every damaged byte and its masks where they were,
+  // so it is allowed; the caller already proved the inserted frames and the
+  // problem list. Anything at or after the boundary must be byte-identical,
+  // shifted by `delta`.
   const newStart = start + delta;
   if (newStart < 1 || before.lines[start - 1] !== after.lines[newStart - 1]) return false;
   if (!right.appendices.some((section) => section.line_start <= newStart && section.line_end >= newStart &&

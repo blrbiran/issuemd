@@ -1,7 +1,7 @@
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { reliedPointers } from "./archive-edit-plans.js";
-import { contentHidden, archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
+import { appendixContentRefusal, contentHidden, archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
 import { evidenceFenceEnd, generatedEvidenceDefinition as definition, ownerLinks } from "./expunge-closure.js";
 export { ownerLinks };
 
@@ -17,7 +17,10 @@ export type ExpungeArchive<F extends FrameIdentity> = {
   problem?: string;
 };
 
-const refuse = ({ id, heading }: Evidence, reason: string) => `#${id} has moved evidence at L${heading}; ${reason}. Keep the row and review its evidence`;
+// What the evidence shows is content: while the appendix is ambiguous, the
+// gate's sentence comes first (round 15 §2.1).
+const refuse = (ledger: Ledger, { id, heading }: Evidence, reason: string) =>
+  appendixContentRefusal(ledger, `#${id} has moved evidence at L${heading}; ${reason}. Keep the row and review its evidence`);
 
 /** Only the literal envelope written by move-evidence is eligible to move. */
 export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): Evidence[] | string {
@@ -42,11 +45,11 @@ export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): E
     if (heading - 2 <= appendix.line_start || match?.[2] !== id ||
         masks.fenced[at - 2] || masks.comments[at - 2] || lines[at - 1] !== "" ||
         lines[at] !== `### Evidence from Issue #${id}` || lines[at + 1] !== "" || !/^~{3,}$/.test(open)) {
-      return refuse(item, "the generated anchor, heading or fence does not match its owner");
+      return refuse(ledger, item, "the generated anchor, heading or fence does not match its owner");
     }
     const limit = Math.min(section.line_end, appendix.line_end);
     const close = evidenceFenceEnd(lines, at + 2, limit);
-    if (typeof close !== "number") return refuse(item, close.problem);
+    if (typeof close !== "number") return refuse(ledger, item, close.problem);
     for (let next = close + 1; next < limit; next++) {
       if (lines[next]!.trim() === "") continue;
       // The anchor introducing the next generated H3 precedes that heading,
@@ -54,7 +57,7 @@ export function evidenceRanges(ledger: Ledger, selected: ReadonlySet<string>): E
       const neighbour = definition.exec(lines[next]!);
       if (next + 2 === limit && neighbour && lines[next + 1] === "" &&
           lines[next + 2] === `### Evidence from Issue #${neighbour[2]}`) continue;
-      return refuse(item, "there is unowned text after the evidence fence");
+      return refuse(ledger, item, "there is unowned text after the evidence fence");
     }
     item.range.end = close + 1;
     out.push(item);
@@ -86,14 +89,14 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
   const evidence = evidenceRanges(ledger, selected);
   if (typeof evidence === "string" || evidence.length === 0) return evidence;
   const byAnchor = new Map(evidence.map((item) => [item.anchor, item]));
-  if (byAnchor.size !== evidence.length) return refuse(evidence[0]!, "an evidence anchor has more than one definition");
+  if (byAnchor.size !== evidence.length) return refuse(ledger, evidence[0]!, "an evidence anchor has more than one definition");
   const pointers = reliedPointers(ledger);
-  if (archive.problem) return refuse(evidence[0]!, "the archive cannot be verified");
+  if (archive.problem) return refuse(ledger, evidence[0]!, "the archive cannot be verified");
   const { frames, load } = archive;
   const lookup = indexFrameLookup({ frames });
   for (const pointer of pointers) {
     if (!("frame" in lookup(pointer.kind, pointer.id, pointer.sha16))) {
-      return refuse(evidence[0]!, `archive pointer ${pointer.kind} ${pointer.id} cannot be verified`);
+      return refuse(ledger, evidence[0]!, `archive pointer ${pointer.kind} ${pointer.id} cannot be verified`);
     }
   }
   const bodyClaims = new Map<string, number>();
@@ -105,7 +108,7 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
     if (pointer.kind !== "body" || !selected.has(pointer.id)) continue;
     const match = lookup(pointer.kind, pointer.id, pointer.sha16);
     if (!("frame" in match) || bodyClaims.get(pointer.id) !== 1) {
-      return refuse(evidence[0]!, `#${pointer.id} has ambiguous closed-body pointers`);
+      return refuse(ledger, evidence[0]!, `#${pointer.id} has ambiguous closed-body pointers`);
     }
     archivedBodies.set(pointer.id, match.frame);
   }
@@ -120,7 +123,7 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
     if (own.length > 0) {
       const range = locateArchivePayload(ledger, own[0]!.section).range;
       if (archived || own.length !== 1 || !range || prunableArchive(ledger, id).refusal) {
-        return refuse(evidence.find((item) => item.id === id)!, "the kept body could not be proved exclusive");
+        return refuse(ledger, evidence.find((item) => item.id === id)!, "the kept body could not be proved exclusive");
       }
       for (const { anchor, offset } of ownerLinks(ledger.lines.slice(range.start - 1, range.end))) {
         if (byAnchor.get(anchor)?.id !== id) continue;
@@ -138,13 +141,13 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
     }
   }
   for (const item of evidence) {
-    if (!found.has(item.anchor)) return refuse(item, "no verified owner-body link proves that it can move");
+    if (!found.has(item.anchor)) return refuse(ledger, item, "no verified owner-body link proves that it can move");
   }
   for (const [index, line] of ledger.lines.entries()) {
     for (const anchor of possibleAnchors(line)) {
       const item = byAnchor.get(anchor);
       if (item && index + 1 !== item.range.start && liveLinks.get(index) !== anchor) {
-        return refuse(item, `another definition or reference at L${index + 1} prevents an exclusive move`);
+        return refuse(ledger, item, `another definition or reference at L${index + 1} prevents an exclusive move`);
       }
     }
   }
@@ -155,7 +158,7 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
     for (const [index, line] of payload.entries()) {
       for (const anchor of possibleAnchors(line)) {
         const item = byAnchor.get(anchor);
-        if (item && links?.get(index) !== anchor) return refuse(item, `another reference in archive ${frame.kind} ${frame.key} prevents an exclusive move`);
+        if (item && links?.get(index) !== anchor) return refuse(ledger, item, `another reference in archive ${frame.kind} ${frame.key} prevents an exclusive move`);
       }
     }
   }

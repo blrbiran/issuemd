@@ -605,9 +605,8 @@ function cmdCounts(rest: string[], v: Values): CliResult {
  * expanded into 附录 pointers in memory, so every reader below stays as it is.
  * The bytes (and the snapshot) remain the file's.
  */
-/** Why a closed record cannot be read, and what to do about it when the reason does not say. */
-type Unreadable = { reason: string; next?: string };
-const RESTORE_ARCHIVE = "restore the archive file (for example from git)";
+/** Why a closed record cannot be read; `archive` when the archive file is at fault (W278: restore it). */
+type Unreadable = { reason: string; archive: boolean };
 
 function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?: Map<string, Unreadable>, mixed?: Map<string, string | undefined>): LedgerDocument {
   if (file === "-" || !hasRecords(document.parsed())) return document;
@@ -624,7 +623,7 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
   for (const row of ledger.rows.closed) {
     if (!row.record || members.has(row.record.id)) continue;
     const reason = read?.problem ?? (read?.parsed ? `its record frame ${row.record.sha16} is missing or damaged` : `'${archiveNameOf(file)}' is missing`);
-    unreadable?.set(row.record.id, { reason, next: RESTORE_ARCHIVE });
+    unreadable?.set(row.record.id, { reason, archive: true });
   }
   if (members.size === 0) return document;
   let lines: string[];
@@ -633,7 +632,7 @@ function withRecordsExpanded(document: LedgerDocument, file: string, unreadable?
   } catch (error) {
     // Rendering hides the appendix where the records would go (round 15 §2.4).
     if (!(error instanceof AppendixRefusal)) throw error;
-    for (const id of members.keys()) unreadable?.set(id, { reason: error.message });
+    for (const id of members.keys()) unreadable?.set(id, { reason: error.message, archive: false });
     return document;
   }
   return ledgerDocument(document.raw, lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
@@ -658,7 +657,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   // are all shown and only writes wait for the merge.
   const hidden = id !== undefined && notesHidden.has(id);
   const warning = why !== undefined
-    ? `warning: #${id}'s closed record cannot be read (W278): ${why.reason}; its body backup, criteria record and close notes are unavailable${why.next ? ` — ${why.next}` : ""}\n`
+    ? `warning: #${id}'s closed record cannot be read${why.archive ? " (W278)" : ""}: ${why.reason}; its body backup, criteria record and close notes are unavailable${why.archive ? " — restore the archive file (for example from git)" : ""}\n`
     : `warning: #${id} has a closed record and also close notes or pointers in ${named.appendix} that an older issuemd (or a hand edit) added (W278); ` +
       `${hidden ? "some of its close notes are not shown until they are merged" : "writes on it refuse until they are merged"} — ${mixedRecordAdvice(id!, mixedRecords.get(id!), LEDGER)}\n`;
   if (!v.json) return { ...result, stderr: warning + result.stderr };
@@ -949,7 +948,8 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, Unreadable
     const { archiveFile: where } = view.bodyUnavailable;
     lines.push(file === "-" ? words.display.bodyFromStdin : where ? words.display.bodyUnreadable(where) : words.display.bodyUnlocated);
   } else {
-    lines.push(view.table === "closed" ? words.display.closedNoBody : words.display.noBody);
+    // A record that cannot be read is never shown as "no body kept" (round 15).
+    lines.push(view.table !== "closed" ? words.display.noBody : unreadable.has(view.id) ? words.display.recordUnreadable : words.display.closedNoBody);
   }
   return withNote(ok(lines.join("\n")));
 }

@@ -2623,6 +2623,15 @@ export function hiddenArchiveNote(inventory: ArchiveInventory, id: string, ledge
 /** The next step for a role that is there twice: adopt merges it (round 12 §3.4). */
 export const MERGE_SECTIONS_NEXT = `preview the merge with issuemd adopt ${LEDGER} --dry-run`;
 
+const fileLedgers = new WeakMap<object, ReturnType<typeof parseLedger>>();
+/**
+ * `view` is an in-memory ledger made from `file` (closed records expanded,
+ * #385): a sentence about the file names the file's lines, not the view's.
+ */
+export function registerLedgerView(view: ReturnType<typeof parseLedger>, file: ReturnType<typeof parseLedger>): void {
+  fileLedgers.set(view, file);
+}
+
 /** A write that needs 附录 while `writableAppendix` refuses it; its message is the whole refusal. */
 export class AppendixRefusal extends Error {}
 
@@ -2632,14 +2641,17 @@ export class AppendixRefusal extends Error {}
  * takes its target from, so none can skip it. `planned` is the in-memory
  * ledger the write extends (moving a body out can remove the block that hid
  * the heading); line numbers come from `source`, the ledger as the user has
- * it, whenever it shows the same problem. `appendix` is undefined when there
+ * it, whenever it shows the same problem (the file's, when `source` is a view
+ * `registerLedgerView` names). `appendix` is undefined when there
  * is none (the writer creates one as before).
  *
  * Several structural appendices (W266): the headings as written and the
  * duplicate-section step (unhide, then merge). One hidden appendix: how to
  * unhide it, by its heading as written.
  */
-export function writableAppendix(source: ReturnType<typeof parseLedger>, planned: ReturnType<typeof parseLedger> = source): { appendix: Section | undefined } | { problem: string } {
+export function writableAppendix(view: ReturnType<typeof parseLedger>, planned: ReturnType<typeof parseLedger> = view): { appendix: Section | undefined } | { problem: string } {
+  // Planning on a view (closed records expanded) still names the file's lines.
+  const source = fileLedgers.get(view) ?? view;
   const inventory = archiveInventory(planned);
   if (inventory.appendices.length > 1) {
     const sourceInventory = planned === source ? inventory : archiveInventory(source);
@@ -2659,6 +2671,22 @@ export function writableAppendix(source: ReturnType<typeof parseLedger>, planned
     return { problem: `${hiddenAppendixReason(ledger, line)}; move it out or remove it, then retry` };
   }
   return { appendix: inventory.appendices[0] };
+}
+
+/** Where an ambiguous appendix is a short reason (a skipped line, advice), the diagnosis it points to. */
+export const AMBIGUOUS_APPENDIX_SEE = "ambiguous appendix (see W266/W262/W292 in 'issuemd check')";
+
+/**
+ * Structure before content (round 15 §2.1): a write refused for something it
+ * read in the appendix (damaged close-note history, moved evidence that does
+ * not prove itself) says the appendix gate's sentence instead while the
+ * appendix is ambiguous. Both are true, but the gate's step comes first: it
+ * is often automatic (adopt merges), and a merge moves the lines the content
+ * refusal would name.
+ */
+export function appendixContentRefusal(ledger: ReturnType<typeof parseLedger>, refusal: string): string {
+  const gate = writableAppendix(ledger);
+  return "problem" in gate ? gate.problem : refusal;
 }
 
 /** `writableAppendix`'s target, or an `AppendixRefusal` for a writer that has no refusal of its own to return. */

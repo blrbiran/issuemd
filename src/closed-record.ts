@@ -20,13 +20,13 @@ import { ledgerVocabulary, type Vocabulary, sectionHeading } from "./vocabulary.
 import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
-import { closeNoteProblemText, inventoryCloseNotes } from "./close-notes.js";
+import { closeNoteHistoryRefusal, inventoryCloseNotes } from "./close-notes.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { planCriteriaMove } from "./criteria-source.js";
 import { idText } from "./issue-id.js";
 import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
 import type { Section } from "./sections.js";
-import { APPENDIX_AUTO, AppendixRefusal, archiveInventory, archiveMasks, archivedPointers, lostRecordLines, parseLedger, sectionName, writableAppendix, type LedgerRow } from "./ledger.js";
+import { AMBIGUOUS_APPENDIX_SEE, APPENDIX_AUTO, AppendixRefusal, archiveInventory, archiveMasks, archivedPointers, lostRecordLines, parseLedger, sectionName, writableAppendix, type LedgerRow } from "./ledger.js";
 import { recordPointerText, withRecordPointer } from "./record-pointer.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 
@@ -128,8 +128,8 @@ export function collapseRecord(
   if (row.record) return { skip: `#${id} already has a record` };
   const frames: FrameInput[] = [];
   const notes = inventoryCloseNotes(ledger);
-  const damaged = notes.problems.find((problem) => !problem.id || problem.id === id);
-  if (damaged) return { skip: closeNoteProblemText(ledger, damaged) };
+  const damaged = closeNoteHistoryRefusal(ledger, notes, (owner) => owner === id, true);
+  if (damaged) return { skip: damaged };
   if (notes.pointers.some((pointer) => pointer.id === id && !pointer.labelled)) return { skip: `#${id} has an unlabelled close-note pointer (W278)` };
   if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
   if (notes.notes.some((note) => note.id === id)) {
@@ -314,6 +314,9 @@ export const mergeAdvice = (id: string, ledgerArgument: string) =>
  * merge itself, run dry, so the advice and the command never disagree (#411, #414).
  */
 export function mergeBlocker(source: readonly string[], id: string, members: readonly RecordMember[], archive?: () => ArchiveRead | undefined): string | undefined {
+  // Advice only; compact --closed-records itself asks the gate first. An
+  // ambiguous appendix is diagnosed once, at its root (round 15).
+  if ("problem" in writableAppendix(parse(source))) return AMBIGUOUS_APPENDIX_SEE;
   const merged = mergeRecord(source, id, members, "2000-01-01", "issuemd compact --closed-records", archive);
   return "skip" in merged ? merged.skip : undefined;
 }
@@ -351,8 +354,8 @@ export type Renumbered = { id: string; from: string; to: string };
 function renumberLaterNotes(source: readonly string[], id: string, members: readonly RecordMember[]): { lines: string[]; renumbered: Renumbered[] } | { skip: string } {
   const parsed = parse(source);
   const inventory = inventoryCloseNotes(parsed);
-  const damaged = inventory.problems.find((problem) => !problem.id || problem.id === id);
-  if (damaged) return { skip: closeNoteProblemText(parsed, damaged) };
+  const damaged = closeNoteHistoryRefusal(parsed, inventory, (owner) => owner === id, true);
+  if (damaged) return { skip: damaged };
   const inline = inventory.notes.filter((note) => note.id === id).sort((a, b) => a.line - b.line);
   const held = [
     ...members.filter(({ kind }) => kind === "close-note").map(({ key }) => key),
