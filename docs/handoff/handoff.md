@@ -78,6 +78,7 @@
   ② `bun test` 直接读 `src/*.ts`：全量测试在后台跑时不要改 src。
   ③ 写死日期的复核标题跨日后就会失败：写入复核记录的测试文件要用 `pinnedDate`。
   ④ nightly 只在 schedule/dispatch 时跑，推送后的核对要单独看它。
+- **推送后 CI。** 推送后用 `gh workflow run ci.yml --ref main` 手动触发，run 50717471160 五个 job 全部 success：test、windows、node-min、nightly（不再有 mutation check）、release。手动触发会按 concurrency 取消同一提交的 push run（50717458562 显示 cancelled，属正常）。合入后在 main 上：全量 3,841/5/0，win32 3,077/759/0，黄金 9,346/0；全局 `issuemd` 已按 main 重建。
 
 ### 交给测试者的意见（第十七轮）
 
