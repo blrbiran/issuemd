@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十六批，2026-12-21 第十七轮，逐字移自 handoff.md）
+
+### 附录有歧义时先说结构，再说内容（2026-12-21 第十五轮，上一轮）
+
+- **接手入口。** 分支 `fix/round15-appendix-content` 已快进合入 `main`，按本轮授权推送（分支已删）。提交依次：`fix(archive)`（阶段 A，#442、N6，含回归测试）、`docs(spec)`（规格与规格审阅修订、计划）、`fix(archive)`（阶段 B，#441、N7）、`docs:`（spec §3.10、W273 参考、CHANGELOG）、`fix:`（代码审阅）、`test(golden)`（重录 3 例）、`docs(spec)`（代码审阅处理）、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者已复测 #435、#436 为已修；未决 #441（P3：附录有歧义、同时有真实损坏帧时，四个写入方先报 W273，`sync --fix-hashes` 被挡）、#442（P3：第十四轮规格要求删的两处「恰好一个附录」判断漏改：expunge 报证据损坏，`sync --appendix-strays` 以 `ambiguous-appendix` 跳过），均属实。分析时另查出 N6（附录标题被 `<pre>`/注释包住时，`show` 把伴档里完好的正文显示成「(closed, no body kept)」：展开的记录指针落进了遮挡块）、N7（expunge 会被别号的损坏帧挡住，其它写入方只看本号）。审阅又查出几处同类：搬帧时落在别号损坏之后报含糊的「conservation check failed」、`close-workflow.ts` 另有一句 W273、展开视图上的 W266 行号与 check 不一致、`show` 的 W278 标签与「从 git 恢复」建议用错了地方。
+- **设计要点（owner 要求「从头设计会怎样」）。** 第十四轮把附录写入的拦截收在提交处，前提是写入方要么规划成功、要么失败理由与附录无关；本轮的问题都是这个前提被打破。①**先结构后内容**（`ledger.ts` 的 `appendixContentRefusal`，一处）：附录有歧义时，读附录内容得出的写入拒绝（复核历史损坏、证据证明不了自己）让位给门的句子——门的下一步多半能自动完成（adopt），合并还会挪动内容拒绝要点名的行号。②**复核历史的范围只有一条规则**（`close-notes.ts` 的 `closeNoteHistoryRefusal`，六个调用点）：本号与无主的问题；搬/删帧的写入方再按位置判，与提交门同一条位置规则（`damagedHistoryStart`）。③**`--fix-hashes` 与门共用保护区**：损坏历史只读，之前的正文照修。④**读不出来就说读不出来**：展开的记录落在遮挡之后（`closed-record.ts` 的 `recordLanding`），遮挡延到附录末尾时按「读不出来」报。⑤展开视图登记来源文件（`registerLedgerView`），`writableAppendix` 在视图上被问时报文件行号。不做：把已关闭记录做成解析模型的一等数据（大重构，只换边角情况）；写入方各自声明会不会碰附录（取决于数据）。
+- **需要 owner 审核的偏差（已按推荐执行）。** I1：附录有歧义时，W273/证据损坏一律等合并或解除遮挡后才报（先结构后内容）。I2：`sync --fix-hashes` 遇附录里的损坏帧不再拒绝：从保护区起点（损坏前最近的完好边界）到文件末尾逐个跳过（理由 `close note history is damaged (W273 at Lx)`），之前的照常修；损坏在所有附录之外时仍拒绝。黄金 2 例 exit 3 → 0。I3：搬帧的写入方按「范围内的帧」判位置，不区分这次搬哪几条：例如 `--keep-latest 1` 留下的那条落在别号损坏之后，整条也拒绝（说法是那条损坏的 W273，不再是 conservation check failed）。I4：`show` 遇读不出来的已关闭记录，正文处改为「(closed; its closed record cannot be read; see the warning on stderr)」，伴档缺失的老情况同样（原来误显示「no body kept」）；测试者台账没有伴档，对已关闭项跑 `show` 会看到这一新占位。附录被遮住导致读不出来时警告不标 W278、不建议恢复伴档。I5：`sync --appendix-strays --json` 的跳过理由去掉 `ambiguous-appendix`（重复附录时 exit 3，与遮住的附录一致）。
+- **验证。** typecheck；全量 **3,890 过 / 5 跳过 / 0 失败**；win32 模拟 **3,135 / 750 / 0**；黄金 **9,346/9,346**（对 main 审计重录 3 例 × 2 平台：`--fix-hashes` 2 例 exit 3→0；`expunge 5` 1 例仍 exit 3、原因改为无主损坏；cases/inputs 逐字节不变；代码审阅修复前后两次审计逐字相同）；增长门禁 4 项 PASS（对 main 构建同机对照，close-dry 17,600 项约 4.5 s，本机此刻偏慢、基线同样）；`real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。审阅：规格独立审阅（1 阻断 4 重要 3 次要，全部处理，规格 §5）；代码独立审阅（0 阻断 3 重要 3 次要：重要全修并补「修复前失败」的测试，次要修 2 条、接受 1 条，规格 §6）。
+- **踩到的坑。** ①附录里任何托管块的 `<!-- … -->` 都会在第一个 `-->` 处关掉一个未闭合的注释：「注释遮到文件末尾」在真实台账里几乎不可能，能遮到末尾的是没闭合的 `<pre>`（CommonMark 第 1 类）。②`closed-record.ts` 的 `parse` 是 `parseLedger(lines.join("\n"))`，会丢掉文件末尾的空行，掩码按解析后的行索引：凡是拿掩码判断的地方都用 `ledger.lines`，不要用调用方的 `lines`（代码审阅重要 1）。③默认 close 的复核备注进伴档里的记录，附录里没有内联帧：要测内联备注，用 `close --keep-body` 之后再 `--note`（`base()` 的 #2）。④提交门 `closeNotesPreserved` 对 expunge 有自己的「被删号」过滤，规划器放宽范围时门也要同步（含 `reservedIds`）。⑤矩阵里 `close 1 --keep-body` 遇 `<div>` 会放行：遮挡块开在 #1 正文末尾，被关闭一起带走（第十三轮坑⑤）。⑥`section --retire` 要求伴档已存在：`base()` 没有伴档。⑦worktree 里的 `node_modules` 软链要先单独删（不带结尾斜杠）再 `git worktree remove`。
+- **推送后 CI。** run 50653108384 一次通过：test、原生 Windows、node-min 全部 success（nightly/release 按设计跳过）。
+
+#### 交给测试者的意见（第十五轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#441、#442 已修待复测；N6、N7 建议补记。
+
 ## 交接正文旧稿（第十五批，2026-12-21 第十六轮，逐字移自 handoff.md）
 
 ### 附录有歧义时：读照常认，写只拦一处，原因只说一次（2026-12-20 第十四轮，上一轮）
