@@ -403,6 +403,7 @@ function strayRows(
   visibleStarts?: ReadonlySet<number>,
 ) {
   const comments = commentSpans(lines, unfenced, boundaries, fenced);
+  let hiddenStrayMax = 0;
   const { sectionTitles: names } = ledgerVocabulary(lines);
   const tablesText = `${names.index}/${names.closed}`;
   for (const line of comments.unclosedOpeners) {
@@ -465,6 +466,7 @@ function strayRows(
       const line = block.line + index;
       if (!visible) {
         cited.push({ line, table: "cited", reason: "historically reserved by a hidden issue-shaped table", ids });
+        for (const span of ids) hiddenStrayMax = Math.max(hiddenStrayMax, span.end);
         continue;
       }
       // Name the row: E124 is about one issue row, so a JSON consumer can
@@ -479,6 +481,7 @@ function strayRows(
       unreadable.push({ line, table: "stray", reason, ids });
     }
   }
+  return hiddenStrayMax;
 }
 
 type PipeBlock = { line: number; rows: string[][]; header: boolean; separator: boolean };
@@ -785,8 +788,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     }
   }
   const commentHides = renderHiddenStructure(lines, sections, masks!).comment;
-  strayRows(legacyBlocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides, hasMaskedRows ? new Set(blocks.map(({ line }) => line)) : undefined);
-  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings, legacyTableMax };
+  const hiddenStrayMax = strayRows(legacyBlocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides, hasMaskedRows ? new Set(blocks.map(({ line }) => line)) : undefined);
+  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings, legacyTableMax: Math.max(legacyTableMax, hiddenStrayMax) };
 }
 
 type HighWaterRecord = { line: number; value?: number };

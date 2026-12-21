@@ -115,6 +115,8 @@ test("#467 a hidden legacy table reserves a suffix without forcing adoption or c
   const allocation = await run(["new", path, "--id", "99a", "--title", "new", "--dry-run"]);
   expect(allocation.code).toBe(2);
   expect(allocation.stderr).toContain("reserved");
+  const next = await run(["new", path, "--title", "automatic", "--dry-run", "--json"]);
+  expect(JSON.parse(next.stdout).id).toBe("100");
 });
 
 test("hidden duplicate status headings do not make the live vocabulary unusable", async () => {
