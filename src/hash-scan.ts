@@ -3,6 +3,10 @@ import { testStage } from "./io.js";
 
 type HashSpan = { hash: string; start: number; end: number };
 
+// Diagnostics keep their public shape. The repair planner can use the source
+// span recorded by the same pass instead of interpreting the message.
+export const diagnosticHashSpans = new WeakMap<object, HashSpan>();
+
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 /**

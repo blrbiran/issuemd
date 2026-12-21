@@ -409,7 +409,7 @@ export function bodyView(lines: string[]): BodyView {
     let commentBlocks = false;
     const raw = lines.some((line) => {
       if (HTML_BLOCK_START.test(line) || line.includes("--!>")) return true;
-      if (line.includes("<!--") && (startsCommentBlock(line) || isIndentedCode(line, false))) commentBlocks = true;
+      if (line.includes("<!--") && (startsCommentBlock(line) || nestedCommentOpener.test(line))) commentBlocks = true;
       return false;
     });
     if (raw) {
@@ -822,6 +822,93 @@ const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 /** Independent indented code cannot interrupt a paragraph. */
 export const isIndentedCode = (line: string, paragraph: boolean): boolean => !paragraph && indentWidth(line) >= 4;
 
+const quotedPrefix = /^ {0,3}>[ \t]?/;
+const nestedCommentOpener = /^(?:[ \t]+| {0,3}>| {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]).*<!--/;
+type ContainerFacts = { comments: ReadonlySet<number>; relativelyUnindented: ReadonlySet<number> };
+const containerFactCache = new WeakMap<string[], WeakMap<boolean[], ContainerFacts>>();
+const emptyContainerFacts: ContainerFacts = { comments: new Set(), relativelyUnindented: new Set() };
+const absoluteCodeIndent = /^(?: {4}| {0,3}\t)/;
+
+/** Type-2 blocks and data needed to distinguish list continuation from independent code. */
+export function containerFacts(lines: string[], fenced: boolean[]): ContainerFacts {
+  let byFence = containerFactCache.get(lines);
+  const cached = byFence?.get(fenced);
+  if (cached) return cached;
+  if (!byFence) containerFactCache.set(lines, byFence = new WeakMap());
+  if (!lines.some((line, index) => !fenced[index] && (absoluteCodeIndent.test(line) || nestedCommentOpener.test(line)))) {
+    byFence.set(fenced, emptyContainerFacts);
+    return emptyContainerFacts;
+  }
+  const comments = new Set<number>();
+  const relativelyUnindented = new Set<number>();
+  const margins: number[] = [];
+  let activeQuotes = 0;
+  let literal: { fence: Fence; quotes: number; margin: number } | undefined;
+  let pending: { start: number; quotes: number; margin: number } | undefined;
+  for (const [index, line] of lines.entries()) {
+    if (fenced[index]) { pending = undefined; continue; }
+    let text = line;
+    let quotes = 0;
+    for (let prefix = quotedPrefix.exec(text); prefix; prefix = quotedPrefix.exec(text)) {
+      quotes++;
+      text = text.slice(prefix[0].length);
+    }
+    if (quotes !== activeQuotes) margins.length = 0;
+    activeQuotes = quotes;
+    const indent = indentWidth(text);
+    if (pending) {
+      if (quotes >= pending.quotes && (quotes > pending.quotes || indent >= pending.margin || text.trim() === "")) {
+        if (text.includes("-->")) {
+          for (let at = pending.start; at <= index; at++) comments.add(at);
+          pending = undefined;
+        }
+        continue;
+      }
+      pending = undefined;
+    }
+    if (literal) {
+      if (quotes >= literal.quotes && (quotes > literal.quotes || indent >= literal.margin || text.trim() === "")) {
+        if (quotes === literal.quotes && closesTopLevelFence(atContentColumn(text, literal.margin), literal.fence)) literal = undefined;
+        continue;
+      }
+      literal = undefined;
+    }
+    if (text.trim() === "") continue;
+    while (margins.length && margins.at(-1)! > indent) margins.pop();
+    let margin = margins.at(-1) ?? 0;
+    if (quotes === 0 && margin > 0 && indent >= 4 && indent - margin < 4) relativelyUnindented.add(index);
+    text = atContentColumn(text, margin);
+    const item = /^ {0,3}/.exec(text)![0].length;
+    const prefix = LIST_ITEM_PREFIX.exec(text.slice(item));
+    if (prefix) {
+      const width = item + prefix[0].length;
+      margin += width;
+      margins.push(margin);
+      text = text.slice(width);
+    }
+    if (quotes === 0 && margin === 0) continue;
+    const fence = openTopLevelFence(text);
+    if (fence) { literal = { fence, quotes, margin }; continue; }
+    if (!startsCommentBlock(text)) continue;
+    if (commentBlockEnd(text) === null) comments.add(index);
+    else pending = { start: index, quotes, margin };
+  }
+  const facts = { comments, relativelyUnindented };
+  byFence.set(fenced, facts);
+  return facts;
+}
+
+/** Strip a container margin; split a partially consumed tab at its display column. */
+function atContentColumn(text: string, margin: number): string {
+  let index = 0;
+  let column = 0;
+  while (column < margin && index < text.length) {
+    column += text[index] === "\t" ? 4 - (column % 4) : 1;
+    index++;
+  }
+  return " ".repeat(Math.max(0, column - margin)) + text.slice(index);
+}
+
 /** Paragraph candidates, after the caller has handled fences and HTML blocks. */
 export const paragraphText = (line: string, paragraph: boolean): boolean =>
   line.trim() !== "" && !ATX_HEADING.test(line) && !isThematicBreak(line) && !SETEXT_UNDERLINE.test(line) && !isIndentedCode(line, paragraph);
@@ -885,6 +972,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
     : new Map<number, [number, number][]>();
   // The body's fence rules (scanFences' walk); raw HTML lines skip it.
   const tracker = new FenceTracker(true);
+  const { comments: nestedComments } = containerFacts(lines, given ?? plainBodyFences(lines).fenced);
   let raw: { end: RegExp | "blank"; literal: boolean } | undefined;
   let inComment = false;
   // Whether the open comment is an HTML block (opened at a line start or in
@@ -955,6 +1043,11 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
           html[index] = hidden[index] = true;
         }
       }
+      continue;
+    }
+    if (nestedComments.has(index)) {
+      hidden[index] = true;
+      paragraph = false;
       continue;
     }
     if (isIndentedCode(line, paragraph)) continue;

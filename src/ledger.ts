@@ -406,7 +406,10 @@ function strayRows(
   let hiddenStrayMax = 0;
   const { sectionTitles: names } = ledgerVocabulary(lines);
   const tablesText = `${names.index}/${names.closed}`;
+  const closedContainerComments = archiveMasks(lines).nestedComments;
   for (const line of comments.unclosedOpeners) {
+    // Keep L1 reservations from the original scan; only the false unclosed warning goes away.
+    if (closedContainerComments.has(line - 1)) continue;
     const hides = commentHides.get(line - 1);
     const them = hides?.length === 1 ? "it" : "them";
     warnings.push({ code: "W262", line, message: hides

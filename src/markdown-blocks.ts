@@ -1,10 +1,11 @@
 import { noteProjection } from "./ledger-facts.js";
-import { fencedLines, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentCloseAt, commentEnd, htmlTagSpans, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, isIndentedCode, openerSkip, paragraphText, scanComments, startsCommentBlock } from "./scan.js";
+import { fencedLines, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentCloseAt, commentEnd, containerFacts, htmlTagSpans, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, isIndentedCode, openerSkip, paragraphText, scanComments, startsCommentBlock } from "./scan.js";
 
 /** Where a raw HTML block opens (0-based line): its tag as written, and whether a blank line ends it (types 6-7). */
 export type RawHtmlOpener = { tag: string; endsAtBlank: boolean };
 export type ArchiveMasks = {
-  fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlyMap<number, number>;
+  fenced: boolean[]; rawHtml: boolean[]; comments: boolean[];
+  indentedCode: ReadonlySet<number>; nestedComments: ReadonlySet<number>; commentOpeners: ReadonlyMap<number, number>;
   rawOpeners: ReadonlyMap<number, RawHtmlOpener>;
   /** Conservative whole-line protection for managed markers, not a Markdown block. */
   inlineTagLines: ReadonlySet<number>;
@@ -58,6 +59,8 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
   const rawOpeners = new Map<number, RawHtmlOpener>();
   const inlineTagLines = new Set<number>();
   const ownCommentStarts = new Set<number>();
+  const indentedCode = new Set<number>();
+  const { comments: nestedComments, relativelyUnindented } = containerFacts(lines, fenced);
   const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
     tag: /^ {0,3}(<!--|<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<!--", endsAtBlank,
   });
@@ -126,7 +129,14 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
       continue;
     }
 
-    if (isIndentedCode(line, paragraph)) continue;
+    if (nestedComments.has(index)) {
+      paragraph = false;
+      continue;
+    }
+    if (isIndentedCode(line, paragraph)) {
+      if (!relativelyUnindented.has(index)) indentedCode.add(index);
+      continue;
+    }
     const startsInCode = code?.through !== undefined && index <= code.through.line;
     if (line.includes("<!--") && !startsInCode && startsCommentBlock(line)) ownCommentStarts.add(index);
     const literal = startsInCode ? undefined : rawHtmlBlockEnd(line, true);
@@ -212,7 +222,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
     // open one took the comment branch above): raw HTML, not text (round 17).
     paragraph = html === undefined && paragraphText(line, paragraph) && (startsInCode || !startsCommentBlock(line));
   }
-  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts };
+  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments };
 }
 
 export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {

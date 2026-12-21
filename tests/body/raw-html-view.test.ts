@@ -120,6 +120,32 @@ test.each(["    ", "\t"])("#454: an independent indented code line cannot open a
   expect((await created(["Paragraph", `${indent}<!-- example`, "visible text"])).result.code).toBe(2);
 });
 
+test("#454: fix-hashes preserves an independent code line and repairs a paragraph continuation", async () => {
+  const { path, result } = await created(["**现象**：summary", "", "    deadbeef1 #2", "", "paragraph", "    cafebabe2", "", "- List", "", "    abdcef3", "", "**验收判据**：ok"]);
+  expect(result.code).toBe(0);
+  const preview = await run(["sync", path, "--fix-hashes", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).not.toContain("`deadbeef1`");
+  expect(preview.stdout).toContain("`cafebabe2`");
+  expect(preview.stdout).toContain("`abdcef3`");
+});
+
+test("#451: a list comment cannot supply criteria or authorize hash repair", async () => {
+  const { path, result } = await created(["- Notes", "", "    <!-- draft", "  **验收判据**：fake deadbeef1", "  -->"]);
+  expect(result.code).toBe(0);
+  expect((await showJson(path)).criteriaItems).toEqual([]);
+  expect((await run(["close", path, "1", "--criteria-from-body", "--dry-run"])).code).not.toBe(0);
+  const repair = await run(["sync", path, "--fix-hashes", "--dry-run"]);
+  expect(repair.code).toBe(0);
+  expect(repair.stdout).not.toContain("`deadbeef1`");
+});
+
+test("#451: a closed comment inside a quote leaves the next criteria readable", async () => {
+  const { path, result } = await created(["> <!-- quoted", "> -->", "", "**验收判据**：works"]);
+  expect(result.code).toBe(0);
+  expect((await showJson(path)).criteria).toBe("works");
+});
+
 test("#457: visible text next to inline tags is eligible for reservation and repair, attributes are not", async () => {
   const { path, result } = await created([
     "<b data-id='#3'>see #2</b> cafebabe1", "", "paragraph", "<span>", "cafebabe2", "", "**验收判据**：ok",

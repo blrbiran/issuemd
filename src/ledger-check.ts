@@ -23,7 +23,7 @@ import { compactSortedIdRanges, type GapScope } from "./ledger.js";
 import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
-import { hashInsideIdentifier, hashSpans } from "./hash-scan.js";
+import { diagnosticHashSpans, hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, archivedCitationsOf, missingProseReferences, suffixedFamilies, type ProseReference } from "./ledger-search.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
@@ -746,7 +746,6 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
     return [start + 1, end];
   };
   const verification = new Map<string, { line: number; pinned: boolean }>();
-  const w202: { line: number; column: number; id?: string; hash: string }[] = [];
   const fullFences = fencedLines(ledger.lines, true);
   const multilineCode = multilineInlineCodeRanges(ledger.lines, fullFences);
   const archivePayloadLines = closeNoteProtectedLines(ledger);
@@ -789,16 +788,12 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
       while (bodyOwnerIndex < bodyOwners.length && lineNo > bodyOwners[bodyOwnerIndex]!.end) bodyOwnerIndex++;
       const bodyOwner = bodyOwners[bodyOwnerIndex];
       const id = bodyOwner && lineNo > bodyOwner.start && lineNo <= bodyOwner.end ? bodyOwner.id : undefined;
-      w202.push({ line: lineNo, column, ...(id ? { id } : {}), hash: span.hash });
+      const warning: Diagnostic = { code: "W202", line: lineNo, column, ...(id ? { id } : {}),
+        message: `Possible pinned commit hash: ${span.hash}` };
+      diagnosticHashSpans.set(warning, span);
+      ledger.warnings.push(warning);
     }
   });
-  for (const occurrence of w202) {
-    ledger.warnings.push({
-      code: "W202", line: occurrence.line, column: occurrence.column,
-      ...(occurrence.id ? { id: occurrence.id } : {}),
-      message: `Possible pinned commit hash: ${occurrence.hash}`,
-    });
-  }
   if (!verify || verification.size === 0) return;
   const hashesToCheck = [...verification.keys()];
   const cwd = file === "-" ? process.cwd() : dirname(resolve(file));

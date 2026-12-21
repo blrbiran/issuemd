@@ -29,7 +29,7 @@ import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
 import { closeNoteProblemName, closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
-import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../../hash-scan.js";
+import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
 import { commentCloseAt, commentOpenAtLineStart } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
@@ -448,10 +448,8 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const skipped: { line: number; column?: number; reason: string }[] = [];
   for (const warning of hashWarnings) {
     const line = lines[warning.line - 1] ?? "";
-    const hash = /Possible pinned commit hash: ([0-9a-f]{7,40})/.exec(warning.message)?.[1];
-    const span = hashSpans(line).find((candidate) => candidate.hash === hash &&
-      Array.from(line.slice(0, candidate.start)).length + 1 === warning.column);
-    if (!span) {
+    const span = diagnosticHashSpans.get(warning);
+    if (!span || line.slice(span.start, span.end) !== span.hash) {
       skipped.push({ line: warning.line, column: warning.column, reason: "source span could not be resolved" });
       continue;
     }
@@ -464,6 +462,8 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else if (hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges) != null) {
       reason = hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges);
     }
+    else if (archiveIndex.masks.nestedComments.has(warning.line - 1)) reason = "HTML comment text";
+    else if (archiveIndex.masks.indentedCode.has(warning.line - 1)) reason = "indented code";
     else if (visibility.html[warning.line - 1]) reason = "raw HTML block";
     else if (fenced[warning.line - 1]) reason = "fenced code";
     else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1, continuesComment(warning.line - 1))) reason = "HTML comment text";
@@ -475,7 +475,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
       reason = hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges) ?? hashRepairSkipReason(line, span);
     }
     if (reason) skipped.push({ line: warning.line, column: warning.column, reason });
-    else edits.push({ line: warning.line, column: warning.column!, hash: span.hash, ...(warning.id ? { id: warning.id } : {}), start: span.start, end: span.end });
+    else edits.push({ line: warning.line, column: warning.column!, ...span, ...(warning.id ? { id: warning.id } : {}) });
   }
 
   const editsByLine = new Map<number, typeof edits>();
