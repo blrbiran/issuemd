@@ -40,6 +40,16 @@ test("required route lookup keeps the exact suffix separate from a live numeric 
   expect(JSON.parse(bare.stdout).expungedTo).toBeUndefined();
 });
 
+test.each([
+  "<div>\n<!-- issuemd:expunged: 8b -->\n</div>\n\n",
+  "- ~~~\n  <!-- issuemd:expunged: 8b -->\n\n",
+])("a visible retirement cannot authorize the route of a hidden exact ID (%j)", (hidden) => {
+  const source = "<!-- issuemd:expunged: 30 -->\n\n" + hidden + base.split("\n").slice(1).join("\n") + route();
+  const inventory = routes.inventoryExpungeTo(parseLedger(source + canonical));
+  expect(inventory.proofRoutes.has("8b")).toBe(false);
+  expect(inventory.proofErrors).toContainEqual(expect.objectContaining({ id: "8b", message: expect.stringContaining("unambiguous exact retired ID") }));
+});
+
 test("v2 proof metadata cannot claim a still-live exact id", async () => {
   const file = fixture((base + route()).replaceAll("8b", "8") + canonical);
   const result = await run(["check", file, "--json"]);

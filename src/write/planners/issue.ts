@@ -361,7 +361,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // same write; filing a skipped id with --id N takes it out.
   const proseSkipped = skippedIds.filter(({ line, archived }) => line != null && !archived).map(({ id, line }) => ({ id: Number(id), line: line! }));
   // The marker holds at most 100,000 ids (E133); past that the jump is not recorded.
-  const jumpOverflow = skippedMarked.size + proseSkipped.length + jumped.length > MAX_JUMPED_IDS;
+  const jumpOverflow = ownedSkips.size + proseSkipped.length + jumped.length > MAX_JUMPED_IDS;
   if (jumpOverflow) jumped = [];
   const wantSkipped = new Set([...ownedSkips, ...proseSkipped.map(({ id }) => id), ...jumped]);
   if (claimsSkipped) wantSkipped.delete(Number.parseInt(idText, 10));

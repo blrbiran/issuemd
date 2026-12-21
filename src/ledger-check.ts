@@ -749,7 +749,8 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   const fullFences = fencedLines(ledger.lines, true);
   const multilineCode = multilineInlineCodeRanges(ledger.lines, fullFences);
   const archivePayloadLines = closeNoteProtectedLines(ledger);
-  for (const { section } of archiveInventory(ledger).archives) {
+  const inventory = archiveInventory(ledger);
+  for (const { section } of inventory.archives) {
     const range = archivePayloadRange(ledger, section, fullFences);
     if (!range) continue;
     for (let line = range.start; line <= range.end; line++) archivePayloadLines.add(line);
@@ -783,7 +784,8 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
       const known = verification.get(span.hash);
       if (!known) verification.set(span.hash, { line: lineNo, pinned });
       else if (pinned && !known.pinned) verification.set(span.hash, { line: lineNo, pinned: true });
-      if (!pinned || fullFences[index] || archivePayloadLines.has(lineNo) || hashInsideIdentifier(line, span)) continue;
+      if (!pinned || fullFences[index] || inventory.masks.nestedFences.has(index) || inventory.masks.indentedCode.has(index) ||
+          archivePayloadLines.has(lineNo) || hashInsideIdentifier(line, span)) continue;
       const column = Array.from(line.slice(0, span.start)).length + 1;
       while (bodyOwnerIndex < bodyOwners.length && lineNo > bodyOwners[bodyOwnerIndex]!.end) bodyOwnerIndex++;
       const bodyOwner = bodyOwners[bodyOwnerIndex];

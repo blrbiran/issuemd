@@ -5,7 +5,7 @@ import { fencedLines, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentC
 export type RawHtmlOpener = { tag: string; endsAtBlank: boolean };
 export type ArchiveMasks = {
   fenced: boolean[]; rawHtml: boolean[]; comments: boolean[];
-  indentedCode: ReadonlySet<number>; nestedComments: ReadonlySet<number>; commentOpeners: ReadonlyMap<number, number>;
+  indentedCode: ReadonlySet<number>; nestedComments: ReadonlySet<number>; nestedFences: ReadonlySet<number>; commentOpeners: ReadonlyMap<number, number>;
   rawOpeners: ReadonlyMap<number, RawHtmlOpener>;
   /** Conservative whole-line protection for managed markers, not a Markdown block. */
   inlineTagLines: ReadonlySet<number>;
@@ -60,7 +60,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
   const inlineTagLines = new Set<number>();
   const ownCommentStarts = new Set<number>();
   const indentedCode = new Set<number>();
-  const { comments: nestedComments, relativelyUnindented } = containerFacts(lines, fenced);
+  const { comments: nestedComments, fences: nestedFences, relativelyUnindented } = containerFacts(lines, fenced);
   const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
     tag: /^ {0,3}(<!--|<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<!--", endsAtBlank,
   });
@@ -129,7 +129,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
       continue;
     }
 
-    if (nestedComments.has(index)) {
+    if (nestedComments.has(index) || nestedFences.has(index)) {
       paragraph = false;
       continue;
     }
@@ -222,7 +222,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
     // open one took the comment branch above): raw HTML, not text (round 17).
     paragraph = html === undefined && paragraphText(line, paragraph) && (startsInCode || !startsCommentBlock(line));
   }
-  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments };
+  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments, nestedFences };
 }
 
 export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {
@@ -240,7 +240,7 @@ export const ownsMetadataLine = (masks: ArchiveMasks, index: number): boolean =>
 
 /** Table operations recognize the same physical, visible pipe rows. */
 export const visiblePipeLine = (text: string, masks: ArchiveMasks, index: number): boolean =>
-  /^ {0,3}\|/.test(text) && !masks.fenced[index] && !masks.rawHtml[index] &&
+  /^ {0,3}\|/.test(text) && !masks.fenced[index] && !masks.nestedFences.has(index) && !masks.rawHtml[index] &&
   (!masks.comments[index] || masks.commentOpeners.has(index));
 
 /** Resolve a unique ordered marker pair, with zero-based source coordinates. */

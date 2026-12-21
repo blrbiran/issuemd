@@ -1045,7 +1045,9 @@ export function preambleInsertionLine(lines: readonly string[], ledger: ReturnTy
   const firstH2 = preambleEnd(lines, ledger.sections) + 1;
   if (!(firstH2 > 1 && lines[firstH2 - 2]?.trim() === "")) return firstH2;
   const masks = archiveMasks(lines as string[]);
-  return firstH2 > 2 && masks.rawHtml[firstH2 - 3] && !masks.comments[firstH2 - 3] ? firstH2 : firstH2 - 1;
+  const beforeBlank = firstH2 - 3;
+  return firstH2 > 2 && ((masks.rawHtml[beforeBlank] && !masks.comments[beforeBlank]) || masks.nestedFences.has(beforeBlank))
+    ? firstH2 : firstH2 - 1;
 }
 
 /**

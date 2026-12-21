@@ -134,8 +134,8 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   citations.add(citationSuffix, 2);
   citations.add(archive.facts.cited, 3);
   const titleKeys = new Set(ledger.rows.open.map(({ summary }) => summaryKey(summary)));
-  const { ids: skippedBefore, ownedIds: ownedSkips, hiddenIds: hiddenSkips } = skippedIds(ledger);
-  const skip = new Set(skippedBefore);
+  const { ids: skippedBefore, ownedIds: ownedSkips } = skippedIds(ledger);
+  const skip = new Set(ownedSkips);
   const note = new Set(notes.reservedIds);
   for (const { key } of archive.facts.notes) note.add(key.split(".")[0]!);
   const words = bodyVocabulary(statuses);
@@ -157,7 +157,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     // As with a single new, jumping a citation does not advance this ceiling.
     const ceiling = max + 1;
     const allocation = nextIssueAllocation(max, {
-      skipped: (n) => skip.has(n), cited: citations.at, note: (key) => note.has(key),
+      skipped: (n) => skippedBefore.has(n) || skip.has(n), cited: citations.at, note: (key) => note.has(key),
       prose: (key) => oldRefs.at(key, ceiling) ?? ownRefs.at(key, ceiling) ?? lastRefs.at(key, ceiling),
     });
     if (!Number.isSafeInteger(allocation.next)) return fail("no supported auto ID remains");
@@ -205,8 +205,8 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const rows = additions.map(({ id, status, priority, title }) => formatRow([id, status, priority, title]));
   const rowAt = table.end + 1;
   let lines = insertBlock(insertLines(loaded.lines, rowAt, rows), bodyAt + (rowAt <= bodyAt ? rows.length : 0), bodies);
-  const markerChanged = skip.size !== skippedBefore.size;
-  if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...skip].filter((id) => !hiddenSkips.has(id) || ownedSkips.has(id)));
+  const markerChanged = skip.size !== ownedSkips.size;
+  if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...skip]);
   lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, max);
   const ids = additions.map(({ id }) => id);
   const candidateIdentity = createHash("sha256").update(joinDocument(lines, loaded.doc)).digest("hex");

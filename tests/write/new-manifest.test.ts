@@ -37,6 +37,14 @@ test("#470: batch receipts describe escaped titles and body overages in manifest
   expect((await runJson(...batch(file, [{ title: "Normal" }]), "--dry-run")).view.itemDiagnostics).toBeUndefined();
 });
 
+test("#468: legacy skipped examples do not exhaust manifest marker capacity", async () => {
+  const examples = "<div>\n<!-- issuemd:skipped: 1000-100999 -->\n<!-- issuemd:skipped: 101000 -->\n</div>";
+  const file = fixture(starter.replace("## How to use", `${examples}\n\n## How to use`));
+  const preview = await runJson(...batch(file, [{ title: "first" }]), "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1"] } });
+  expect(preview.view.diff).not.toContain("-<!-- issuemd:skipped:");
+});
+
 test.skipIf(nativeWindows)("five reviewed issues commit atomically and return ordered IDs", async () => {
   const file = fixture();
   input(file, "body.md", "**Acceptance criteria**: proof\n");

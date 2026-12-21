@@ -53,6 +53,22 @@ test("#468: hidden high water protects the allocation floor without granting wri
   expect(readFileSync(file, "utf8")).toContain(example);
 });
 
+test("#468: an old marker in a list fence remains a reservation but cannot be rewritten", async () => {
+  const example = "- ~~~\n  <!-- issuemd:high-water: 900 -->\n\n";
+  const file = fixture(clean.replace("## 怎么用", `${example}## 怎么用`));
+  expect(await json("new", file, "--title", "after literal")).toMatchObject({ ok: true, id: "901" });
+  expect(readFileSync(file, "utf8")).toContain(example);
+  expect(readFileSync(file, "utf8")).toContain("<!-- issuemd:high-water: 901 -->");
+});
+
+test("#468: hidden skips do not count against the independent marker capacity", async () => {
+  const example = "<div>\n<!-- issuemd:skipped: 1000-100999 -->\n</div>";
+  const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
+  expect(await json("new", file, "--title", "jump", "--id", "22")).toMatchObject({ ok: true, id: "22" });
+  expect(readFileSync(file, "utf8")).toContain("<!-- issuemd:skipped: 21 -->");
+  expect(readFileSync(file, "utf8")).toContain(example);
+});
+
 test("#468: hidden high water does not warn about a new explicit row below the floor", async () => {
   const example = "<div>\n<!-- issuemd:high-water: 900 -->\n<!-- issuemd:expunged: 2 -->\n</div>";
   const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));

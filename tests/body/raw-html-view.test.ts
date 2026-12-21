@@ -140,6 +140,31 @@ test("#451: a list comment cannot supply criteria or authorize hash repair", asy
   expect(repair.stdout).not.toContain("`deadbeef1`");
 });
 
+test("#451: both list and quote fences protect their literal contents", async () => {
+  const { path } = await created(["**验收判据**：placeholder"]);
+  const input = ["- ~~~", "  **验收判据**：fake", "  ~~~", "", "> ~~~", "> deadbeef1", "> ~~~", "", "**验收判据**：real"];
+  writeFileSync(path, readFileSync(path, "utf8").replace("**验收判据**：placeholder", input.join("\n")));
+  expect((await showJson(path)).criteria).toBe("real");
+  const repair = await run(["sync", path, "--fix-hashes", "--require-complete", "--dry-run"]);
+  expect(repair.code).toBe(0);
+  expect(repair.stdout).not.toContain("`deadbeef1`");
+});
+
+test("#451: a raw HTML block cannot open a list comment which swallows later criteria", async () => {
+  const { path } = await created(["**验收判据**：placeholder"]);
+  const input = ["<textarea>", "- <!-- example", "  </textarea>", "", "  **验收判据**：first", "  <!-- ordinary comment -->", "", "**验收判据**：second"];
+  writeFileSync(path, readFileSync(path, "utf8").replace("**验收判据**：placeholder", input.join("\n")));
+  expect((await showJson(path)).criteriaItems).toEqual(["first", "second"]);
+});
+
+test("#454: a thematic break leaves the following indented code noneditable", async () => {
+  const { path, result } = await created(["- - -", "", "    deadbeef1", "", "**验收判据**：ok"]);
+  expect(result.code).toBe(0);
+  const repair = await run(["sync", path, "--fix-hashes", "--require-complete", "--dry-run"]);
+  expect(repair.code).toBe(0);
+  expect(repair.stdout).not.toContain("`deadbeef1`");
+});
+
 test("#451: a closed comment inside a quote leaves the next criteria readable", async () => {
   const { path, result } = await created(["> <!-- quoted", "> -->", "", "**验收判据**：works"]);
   expect(result.code).toBe(0);
