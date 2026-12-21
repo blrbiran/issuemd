@@ -305,9 +305,11 @@ test("#451: a closed comment inside a quote leaves the next criteria readable", 
 test.each([
   ["list then quote fence", ["- > ~~~text", "  > > deadbeef1", "  > ~~~"]],
   ["list then quote tab", ["- > ~~~text", "\t> deadbeef1", "\t> ~~~"]],
+  ["quote-relative tab at absolute column five", ["1. > \t~~~", "   > deadbeef1", "   > \t~~~"]],
   ["quote then list fence", ["> - ~~~text", ">   deadbeef1", ">   ~~~"]],
   ["list then quote raw HTML", ["- > <pre>", "  > deadbeef1", "  > </pre>"]],
   ["list then quote comment", ["- > <!-- draft", "  > deadbeef1", "  > -->"]],
+  ["mixed physical comment closed only for rendering", ["- > <!-- draft --!>", "  > deadbeef1"]],
   ["quoted indented code", [">     deadbeef1"]],
 ])("#451: repair protects %s and still repairs adjacent prose", async (_, literal) => {
   const { path, result } = await created([...literal, "", "visible cafebabe2", "", "**验收判据**：works"]);
@@ -330,6 +332,16 @@ test("#451: a closed pre protects literal fences but not an unclosed rendered co
   expect(bodyEndProblem(["<pre>", "literal"])).toBe("html");
   expect(bodyEndProblem(["> <!-- still open"])).toBe("html");
   expect(bodyEndProblem(["- > <pre>", "  > <!-- still open", "  > </pre>"])).toBe("html");
+  expect(bodyEndProblem(["- > <!-- closed --> <!-- still open", "", "**验收判据**：must stay hidden"])).toBe("html");
+});
+
+test("#451: an existing mixed comment with a second opener reports the hidden appendix", async () => {
+  const { path, result } = await created(["**验收判据**：placeholder"]);
+  expect(result.code).toBe(0);
+  const source = readFileSync(path, "utf8").replace("**验收判据**：placeholder", "- > <!-- closed --> <!-- still open\n\n**验收判据**：hidden");
+  writeFileSync(path, source);
+  expect((await checkJson(path)).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W266", message: expect.stringContaining("open comment") })]));
+  expect((await showJson(path)).criteriaItems).toEqual([]);
 });
 
 test("#457: visible text next to inline tags is eligible for reservation and repair, attributes are not", async () => {

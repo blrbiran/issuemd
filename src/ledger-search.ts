@@ -292,8 +292,13 @@ export function proseScan(ledger: Ledger): ProseScan {
     if (legacy) {
       const old = scanProse(ledger, sourceRanges(ledger, legacy), legacy.inventory.masks).references;
       const key = ({ line, start }: ProseReference) => `${line}:${start}`;
-      const seen = new Set(scan.references.filter(({ external }) => !external).map(key));
-      for (const ref of old) if (!ref.external && !seen.has(key(ref))) scan.references.push(ref);
+      const positions = new Map(scan.references.map((reference, at) => [key(reference), at]));
+      for (const ref of old) {
+        if (ref.external) continue;
+        const at = positions.get(key(ref));
+        if (at === undefined) scan.references.push(ref);
+        else if (scan.references[at]!.external || (ref.local && !scan.references[at]!.local)) scan.references[at] = ref;
+      }
       scan.references.sort((a, b) => a.line - b.line || a.start - b.start);
     }
     proseScans.set(ledger.lines, scan);

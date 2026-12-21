@@ -61,7 +61,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
   const inlineTagLines = new Set<number>();
   const ownCommentStarts = new Set<number>();
   const indentedCode = new Set<number>();
-  const { comments: nestedComments, fences: nestedFences, relativelyUnindented, rawHtml: nestedHtml, rawText, indented } =
+  const { comments: nestedComments, fences: nestedFences, relativelyUnindented, rawHtml: nestedHtml, rawText, indented, origins } =
     (round22 ? legacyContainerFacts : containerFacts)(lines);
   const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
     tag: /^ {0,3}(<!--|<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<!--", endsAtBlank,
@@ -76,9 +76,24 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
   // A raw HTML block whose line also left a comment open: it stays raw to the
   // next blank line while the comment runs on to its `-->`.
   let rawUntilBlank = false;
+  let nestedOrigin: number | undefined;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
     const blank = /^[ \t]*$/.test(line);
+    // Physical ownership and HTML comment lexing have separate end rules.
+    const nested = !round22 && (nestedHtml.has(index) || nestedComments.has(index)) ? origins.get(index) : undefined;
+    if (nested !== undefined && !rawUntilBlank && (!state || nestedOrigin === nested)) {
+      const continuing = state?.kind === "comment";
+      const open = rawText.has(index) ? -1 : scanComments(line, continuing);
+      if (nestedHtml.has(index)) rawHtml[index] = true;
+      if (continuing || open !== -1) comments[index] = true;
+      if (open >= 0) commentOpeners.set(index, open);
+      state = open === -1 ? undefined : { kind: "comment", block: true, starts: false };
+      nestedOrigin = state ? nested : undefined;
+      paragraph = false;
+      continue;
+    }
+    nestedOrigin = undefined;
     if (rawUntilBlank) {
       if (blank) rawUntilBlank = false;
       else rawHtml[index] = true;

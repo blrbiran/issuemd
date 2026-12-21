@@ -186,6 +186,14 @@ test("#451: a corrected pre fence cannot erase a reference in the old body scope
   expect(readFileSync(path, "utf8")).toBe(source);
 });
 
+test("#451: legacy explicitly local reference wins when a new scope forgets its source", async () => {
+  const excerpt = ["参见本台账", "<pre>", "```", "### Issue 31: example", "</pre>", "```", "```text", "```", "参见 #50。"].join("\n");
+  const source = canonical.replace("### Issue 3:", `${excerpt}\n\n### Issue 3:`);
+  const file = fixture(source);
+  const explicit = await run(["new", file, "--id", "50", "--title", "Claim deliberately", "--dry-run"]);
+  expect(explicit.stderr).toContain("registers #50 referenced");
+});
+
 test("hidden duplicate status headings do not make the live vocabulary unusable", async () => {
   const example = hidden("## 状态口径\n<!-- issuemd:statuses:begin english -->\n<!-- issuemd:statuses:end -->");
   const path = fixture(canonical.replace("## 索引", `${example}## 索引`));

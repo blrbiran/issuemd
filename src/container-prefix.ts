@@ -3,6 +3,7 @@ class PrefixCursor {
   private at = 0;
   private column = 0;
   private tab = 0;
+  private thematicTail?: { from: number; third: number; marker: string | undefined };
   constructor(private readonly line: string) {}
 
   private space(max: number): number {
@@ -56,7 +57,7 @@ class PrefixCursor {
     item.lastIndex = this.at;
     const marker = !this.tab ? item.exec(this.line)?.[0] : undefined;
     if (marker && (canInterrupt || !/^\d/.test(marker) || /^1[.)]$/.test(marker)) &&
-        !(marker.length === 1 && marker !== "+" && thematic(this.line, this.at, marker))) {
+        !(marker.length === 1 && marker !== "+" && this.thematic(marker))) {
       this.at += marker.length;
       this.column += marker.length;
       const afterMarkerAt = this.at;
@@ -77,19 +78,34 @@ class PrefixCursor {
     return undefined;
   }
 
-  text(): string { return " ".repeat(this.tab) + this.line.slice(this.at); }
+  private thematic(marker: string): boolean {
+    // A thematic break consumes the rest of the line. Determine its possible
+    // suffix once, even if the line opens many nested list items.
+    if (!this.thematicTail) {
+      let from = this.line.length - 1, third = -1, count = 0;
+      let actual: string | undefined;
+      for (; from >= 0; from--) {
+        const char = this.line[from]!;
+        if (char === " " || char === "\t") continue;
+        actual ??= char;
+        if (char !== actual) break;
+        if (++count === 3) third = from;
+      }
+      this.thematicTail = { from, third, marker: actual };
+    }
+    const tail = this.thematicTail;
+    return tail.marker === marker && this.at > tail.from && this.at <= tail.third;
+  }
+
+  text(): string {
+    // Leave subsequent literal characters at their original offset. Expand
+    // only the prefix needed to decide indentation at the absolute tab stop.
+    const indent = this.space(4);
+    return " ".repeat(indent + this.tab) + this.line.slice(this.at);
+  }
 }
 
 const item = /(?:[-*+]|\d{1,9}[.)])(?=[ \t])/y;
-function thematic(line: string, at: number, marker: string): boolean {
-  let count = 0;
-  for (let index = at; index < line.length; index++) {
-    const char = line[index];
-    if (char === marker) count++;
-    else if (char !== " " && char !== "\t") return false;
-  }
-  return count >= 3;
-}
 
 /** The actual order matters: list > quote is not quote > list. */
 export class OrderedContainers {
