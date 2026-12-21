@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, commentBlockStillOpen, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, htmlBlockStart, rawHtmlBlockEnd, commentBlockStillOpen, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -2290,82 +2290,29 @@ export function htmlBlockLines(
   comments = multilineCommentLines(lines, fenced),
   includeInlineTags = true,
 ): boolean[] {
+  // The block rules are rawHtmlBlockEnd's (round 19: this kept its own copy).
   const hidden = Array(lines.length).fill(false) as boolean[];
-  let endTag: RegExp | undefined;
-  let untilBlank = false;
-  const rawTextTags = new Set(["pre", "script", "style", "textarea"]);
+  let end: RegExp | "blank" | undefined;
   for (let index = 0; index < lines.length; index++) {
     if (fenced[index] || comments[index]) continue;
     const line = lines[index]!;
-    if (endTag) {
-      if (untilBlank && /^[ \t]*$/.test(line)) {
-        endTag = undefined;
-        untilBlank = false;
+    if (end !== undefined) {
+      if (end === "blank" && /^[ \t]*$/.test(line)) {
+        end = undefined;
         continue;
       }
       hidden[index] = true;
-      if (!untilBlank && endTag.test(line)) endTag = undefined;
+      if (end !== "blank" && end.test(line)) end = undefined;
       continue;
     }
-    if (/^ {0,3}<!\[CDATA\[/.test(line)) {
-      hidden[index] = true;
-      if (!line.includes("]]>")) {
-        endTag = /\]\]>/;
-        untilBlank = false;
-      }
-      continue;
-    }
-    if (/^ {0,3}<\?/.test(line)) {
-      hidden[index] = true;
-      if (!line.includes("?>")) {
-        endTag = /\?>/;
-        untilBlank = false;
-      }
-      continue;
-    }
-    if (/^ {0,3}<![A-Z]/.test(line)) {
-      hidden[index] = true;
-      if (!line.includes(">")) {
-        endTag = />/;
-        untilBlank = false;
-      }
-      continue;
-    }
-    const match = /^ {0,3}<(\/)?([a-z][a-z0-9-]*)(?=[ \t/>]|$)/i.exec(line);
-    if (!match) continue;
-    const closing = match[1] != null;
-    const tag = match[2]!.toLowerCase();
-    hidden[index] = includeInlineTags;
-    if (!HTML_BLOCK_TAGS.has(tag)) {
-      const standaloneTag = /^ {0,3}<\/?[a-z][a-z0-9:-]*(?:[ \t]+[^<>]*)?\/?>[ \t]*$/i.test(line);
-      if (tag.includes("-") || standaloneTag) {
-        hidden[index] = true;
-        // Unknown custom/standalone tags are treated conservatively as raw
-        // blocks so archive-shaped examples cannot become prune targets.
-        endTag = /$a/;
-        untilBlank = true;
-      }
+    const start = rawHtmlBlockEnd(line);
+    if (start === undefined) {
+      // An inline tag at a line start is masked too, unless asked not to.
+      if (includeInlineTags && /^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i.test(line)) hidden[index] = true;
       continue;
     }
     hidden[index] = true;
-    const closingTag = new RegExp(`</${tag}\\s*>`, "i");
-    if (closing) {
-      if (!rawTextTags.has(tag)) {
-        endTag = /$a/;
-        untilBlank = true;
-      }
-      continue;
-    }
-    // `<pre/>` is no raw-text opener (CommonMark type 1 needs space, tab,
-    // `>` or EOL); it is a block tag that runs to a blank line.
-    if (rawTextTags.has(tag) && line[match[0].length] !== "/") {
-      if (!closingTag.test(line)) endTag = closingTag;
-    } else {
-      // CommonMark's block-tag HTML forms end at a blank line, not merely at
-      // a matching closing tag. Void tags such as <hr> follow this same rule.
-      endTag = closingTag;
-      untilBlank = true;
-    }
+    if (start !== null) end = start;
   }
   return hidden;
 }
@@ -2400,16 +2347,18 @@ export function limitsRecords(ledger: { lines: string[]; sections: Section[] }):
   const fenced = fencedLines(lines, true);
   const rawHtml = htmlBlockLines(lines, fenced);
   const records: LimitsRecord[] = [];
-  let commentEnd: RegExp | undefined;
+  // A line-start comment left open hides what follows up to its close
+  // (scanComments: `<!-->` is complete, `--!>` ends one; round 19).
+  let inComment = false;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
-    if (commentEnd) {
-      if (commentEnd.test(line)) commentEnd = undefined;
+    if (inComment) {
+      inComment = scanComments(line, true) !== -1;
       continue;
     }
     if (fenced[index] || rawHtml[index]) continue;
     if (!/^ {0,3}<!-- issuemd:limits:/.test(line)) {
-      if (/^ {0,3}<!--(?:(?!-->).)*$/.test(line)) commentEnd = /-->/;
+      if (startsCommentBlock(line)) inComment = scanComments(line, false) !== -1;
       continue;
     }
     const match = /^ {0,3}<!-- issuemd:limits:((?:(?!<!--|-->).)*)-->[ \t]*$/.exec(line);

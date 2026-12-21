@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
-import { archiveMasks, parseLedger, preambleEnd } from "../../src/ledger.js";
+import { archiveMasks, htmlBlockLines, limitsRecords, parseLedger, preambleEnd } from "../../src/ledger.js";
 import { bodyVisibility, closesFence, commentEnd, FenceTracker, fenceOpener, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
 import { canonical, makeFixture, tempDir } from "../kit.js";
 
@@ -127,4 +127,17 @@ test("a line-start comment --!> ends leaves its HTML block open to the next -->,
   expect(archiveMasks(lines).rawHtml).toEqual([false, true, true, true, false]);
   const view = bodyVisibility(lines, plainBodyFences(lines).fenced);
   expect(view.html).toEqual([false, true, true, true, false]);
+});
+
+// Round 19: htmlBlockLines reads rawHtmlBlockEnd's rules (it kept a copy
+// that let a lone closing raw-text tag start no block).
+test("htmlBlockLines: a lone </pre> starts a block that runs to a blank line, as every reader says", () => {
+  expect(htmlBlockLines(["</pre>", "x", "", "y"], [false, false, false, false])).toEqual([true, true, false, false]);
+  expect(htmlBlockLines(["<pre>", "x", "</pre>", "y"], [false, false, false, false])).toEqual([true, true, true, false]);
+});
+
+test("limits markers: an empty comment above one does not hide it; a reopened one does", () => {
+  const records = (preamble: string) => limitsRecords(parseLedger(`# T\n${preamble}\n<!-- issuemd:limits: body-lines=10 -->\n\n## 索引\n`));
+  expect(records("<!--> note")).toHaveLength(1);
+  expect(records("<!-- a --> <!-- b")).toHaveLength(0);
 });
