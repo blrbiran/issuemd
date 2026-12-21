@@ -19,7 +19,8 @@ import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicat
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
-import { compactSortedIdRanges, type GapScope } from "./ledger.js";
+import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
+import { hiddenSkipRecovery } from "./issue-allocation.js";
 import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
@@ -1636,22 +1637,27 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: 
 }
 
 function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope) {
-// Round 40 §11 S3: say why a number is taken. Expunged ids are not
-// reported (missingProseReferences drops them); skipped ids and ids registered earlier (at or under the
-// allocation upper bound, no row) each get their own wording.
-const skippedHere = skippedIds(parsed).ids;
+// A citation alone can establish a collision, not a historical allocation or eligibility to reclaim.
+const { ownedIds, hiddenLines } = skippedIds(parsed);
 const proseReferences = missingProseReferences(parsed, framed);
 const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences, framed));
+let reclaimIncomplete: boolean | undefined;
+let noteHolders: Set<string> | undefined;
 for (const { id, line, start } of proseReferences) {
   const number = Number(id);
   const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
-  if (/^\d+$/.test(id) && skippedHere.has(number)) {
-    warnings.push({ code: "W271", id, line, column,
-      message: `#${id} was skipped by new but is cited here; if it is meant to be filed, use new --id ${id}`,
-    });
+  const hidden = hiddenLines.get(number);
+  if (hidden !== undefined || ownedIds.has(number)) {
+    noteHolders ??= new Set(inventoryCloseNotes(parsed).reservedIds);
+    const message = noteHolders.has(id) ? `#${id} has no row and is reserved by close note history; it cannot be reclaimed`
+      : hidden !== undefined ? `#${id} is held by ${hiddenSkipRecovery(hidden)}`
+      : (reclaimIncomplete ??= gapScope === "archive-incomplete" || warnings.some(({ code }) => code === "W277" || code === "W278") || lostRecordLines(parsed).length > 0)
+        ? `#${id} is marked skipped, but archive history is incomplete; restore it before attempting to reclaim the id`
+        : `#${id} is marked skipped; if this is the intended id, preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE; the preview verifies history)`;
+    warnings.push({ code: "W271", id, line, column, message });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
-      message: `#${id} was registered and its row was removed; if that was on purpose, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; ` +
+      message: `#${id} is within the allocated range but has no row; if you confirm it was used and deliberately removed, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; ` +
         `if it belongs to another ledger, add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples})`,
     });
   } else {
@@ -1829,6 +1835,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
 
   let closeNotes: CloseNoteInventory | undefined;
+  let referenceCheck: { framed: IdSpan[]; scope: GapScope } | undefined;
   if (full) {
     // errors-scope: skip
     closeNotes = readCloseNotes(parsed, checkSource, warnings);
@@ -1852,7 +1859,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       if (checkSource && !checkSource.foreign && !checkSource.problem) {
         for (const span of archiveCloseNoteSpans(checkSource.frames)) framed.push(span);
       }
-      checkProseReferences(parsed, framed, warnings, companion.scope);
+      referenceCheck = { framed, scope: companion.scope };
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
@@ -1965,6 +1972,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, recordCriteria)
     : undefined;
   if (full) checkUnrecordedCells(parsed, warnings, recordCriteria);
+  if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope);
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the

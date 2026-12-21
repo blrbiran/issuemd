@@ -125,11 +125,44 @@ test.skipIf(nativeWindows)("batch allocation tracks logical prefixes, skips rang
   for (const path of [file, sequential]) { input(path, "first.md", first); input(path, "second.md", second); }
   const args = batch(file, items);
   const preview = await runJson(...args, "--dry-run");
-  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "3"] } });
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "4"], avoided: [{ id: 3, beforeItem: 2, item: 1, line: 1 }] } });
   expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(0);
   for (const { title, file } of items) {
     expect((await runJson("new", sequential, "--title", title, "--body-file", join(dirname(sequential), file))).rc).toBe(0);
   }
+  expect(read(file)).toEqual(read(sequential));
+  expect(read(file).toString()).not.toContain("<!-- issuemd:skipped:");
+});
+
+test("auto new avoids exact unresolved collisions, not a distant or explicit external reference", async () => {
+  const file = fixture();
+  input(file, "first.md", "See #2 and #3.\n\nOther ledger #4.\n\nSee #90000.\n\n**Acceptance criteria**: done\n");
+  expect((await runJson("new", file, "--title", "First", "--body-file", join(dirname(file), "first.md"))).view.id).toBe("1");
+  const before = read(file);
+  const line = before.toString().split("\n").indexOf("See #2 and #3.") + 1;
+  const args = ["new", file, "--title", "Second"];
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { id: "4", avoided: [{ id: 3, line }] } });
+  expect(preview.view.diff).toContain("+<!-- issuemd:skipped: 2 -->");
+  expect(preview.view.report).toContain(`unqualified reference at source L${line}`);
+  expect(read(file)).toEqual(before);
+  expect(await runJson(...args)).toMatchObject({ rc: 0, view: { id: "4", avoided: [{ id: 3, line }] } });
+  const reclaim = await run(["new", file, "--id", "3", "--title", "Flag possible reuse", "--dry-run"]);
+  expect(reclaim.code).toBe(0);
+  expect(reclaim.stderr).toContain("W211");
+});
+
+test.skipIf(nativeWindows)("manifest has the same exact collision rule with an earlier item's original body line", async () => {
+  const file = fixture(), sequential = fixture();
+  const body = "\nSee #2 and #3.\n\nOther ledger #4.\n\nSee #90000.\n\n**Acceptance criteria**: done\n";
+  for (const path of [file, sequential]) input(path, "first.md", body);
+  const args = batch(file, [{ title: "First", file: "first.md" }, { title: "Second" }]);
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "4"], avoided: [{ id: 3, beforeItem: 2, item: 1, line: 2 }] } });
+  expect(preview.view.report).toContain("item 1 L2");
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).view.avoided).toEqual(preview.view.avoided);
+  expect((await runJson("new", sequential, "--title", "First", "--body-file", join(dirname(sequential), "first.md"))).view.id).toBe("1");
+  expect((await runJson("new", sequential, "--title", "Second")).view.id).toBe("4");
   expect(read(file)).toEqual(read(sequential));
 });
 

@@ -9,12 +9,12 @@ import { captureArchiveWitness, readSetDigest } from "../../cli-preview.js";
 import { err } from "../../cli-result.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { joinDocument } from "../../io.js";
-import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
+import { allocationReferences, avoidedCitation, avoidedCitationNotice, firstAllocationReference, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { IdSet, idText, parseId } from "../../issue-id.js";
 import { allocatedMax, bodyBlocks, effectiveLimits, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
 import { bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
-import { archiveReservationFactsOf, proseReferences, reservesProseAt, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
+import { archiveReservationFactsOf, proseReferences, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
 import type { NewManifest } from "../../new-manifest.js";
 import { reconcileStamps } from "../../round-stamps.js";
 import { hasRetirementSyntax } from "../../section-retirement-guard.js";
@@ -69,25 +69,6 @@ function archiveInputs(snap: WriteSnapshot) {
   return { facts, retirement: undefined, identity: `${place.path}:absent` };
 }
 
-/** Fast reusable lookup; for a jump beyond the frozen ceiling only explicit local mentions count. */
-function firstReferences() {
-  const anyLocal = new Map<string, ProseReference>();
-  const explicit = new Map<string, ProseReference>();
-  return {
-    add(references: readonly ProseReference[]) {
-      for (const ref of references) {
-        if (ref.external) continue;
-        if (!anyLocal.has(ref.id)) anyLocal.set(ref.id, ref);
-        if (ref.local && !explicit.has(ref.id)) explicit.set(ref.id, ref);
-      }
-    },
-    at(id: string, ceiling: number) {
-      const first = anyLocal.get(id);
-      return first && reservesProseAt(first, ceiling) ? first : explicit.get(id);
-    },
-  };
-}
-
 const referenceFacts = (refs: readonly ProseReference[]) => refs.map(({ id, local, external }) => [id, local ?? false, external ?? ""]);
 const citedFacts = (rows: readonly { ids?: readonly unknown[] }[]) => rows.map(({ ids }) => ids ?? []);
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -128,7 +109,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   if (unknown) return err(`${verb}: W273 at L${unknown.line} has an unknown close note owner; repair it before allocating IDs\n`, 3);
   const archive = archiveInputs(snap);
   if ("code" in archive) return archive;
-  const oldRefs = firstReferences(), ownRefs = firstReferences(), lastRefs = firstReferences();
+  const oldRefs = allocationReferences(), ownRefs = allocationReferences(), lastRefs = allocationReferences();
   oldRefs.add(prosePrefix);
   lastRefs.add([...proseSuffix, ...archive.facts.prose]);
   const citations = allocationCitations();
@@ -145,6 +126,8 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const bodies: string[] = [];
   const addedCites: ReturnType<typeof parseLedger>["cited"] = [];
   const addedRefs: ProseReference[] = [];
+  const avoided: ReturnType<typeof avoidedCitation>[] = [];
+  const prefix = ["# Batch body", ...PARSE_FRAME.skeleton(["index", "closed", "body"])];
   for (const [index, item] of manifest.items.entries()) {
     const fail = (reason: string, code = 2) => err(`${verb}: item ${index + 1}: ${reason.trim()}; nothing written\n`, code);
     const title = normalizeNewTitle(item.title);
@@ -160,7 +143,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     const ceiling = max + 1;
     const allocation = nextIssueAllocation(max, {
       skipped: (n) => skippedBefore.has(n) || skip.has(n), cited: citations.at, note: (key) => note.has(key),
-      prose: (key) => oldRefs.at(key, ceiling) ?? ownRefs.at(key, ceiling) ?? lastRefs.at(key, ceiling),
+      prose: (key) => firstAllocationReference(oldRefs.at(key, ceiling), ownRefs.at(key, ceiling), lastRefs.at(key, ceiling)),
     });
     if (!Number.isSafeInteger(allocation.next)) return fail("no supported auto ID remains");
     max = allocation.next;
@@ -174,11 +157,13 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
       if ("error" in edited) return fail(`criteria ${edited.error}`);
       body = edited.body;
     }
+    let firstInputLine = 1;
     if (item.body) {
       const normalized = inspectBodyInput(item.body.captured.bytes, false, "file");
       if ("problem" in normalized) return fail(normalized.problem === "empty"
         ? `file is empty (${normalized.bytes} bytes); supply non-blank Markdown or omit this item's file for a skeleton`
         : normalized.message);
+      firstInputLine = normalized.firstInputLine;
       body = [`### Issue ${id}: ${title}`, "", ...reconcileStamps([], normalized.lines).lines];
     }
     const block = trimBlank(body);
@@ -186,15 +171,18 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
       return fail("close the HTML block, comment or fence before adding another body", 3);
     }
     // A parsing device (PARSE_FRAME): the body read as if it sat in a ledger.
-    const fragment = parseLedger([`# Batch body`, ...PARSE_FRAME.skeleton(["index", "closed", "body"]), ...block, "", ...PARSE_FRAME.skeleton(["appendix"])].join("\n"), statuses.classOf, PARSE_FRAME.lang);
+    const fragment = parseLedger([...prefix, ...block, "", ...PARSE_FRAME.skeleton(["appendix"])].join("\n"), statuses.classOf, PARSE_FRAME.lang);
     if (bodyBlocks(fragment).length !== 1) return fail("body headings make ownership ambiguous", 3);
     if (new IdSet(fragment.cited.flatMap(({ ids }) => ids ?? [])).has(parsedId)) return fail(`#${id} is reserved by a table in this item`);
     const refs = proseReferences(fragment);
-    ownRefs.add(refs);
+    ownRefs.add(refs.map((ref) => ({ ...ref, item: index + 1, line: ref.line - prefix.length - 3 + firstInputLine })));
     addedRefs.push(...refs);
     citations.add(fragment.cited, 1);
     addedCites.push(...fragment.cited);
-    for (const step of allocation.skipped) if (step.line !== undefined && !step.archived) skip.add(Number(step.id));
+    for (const step of allocation.skipped) {
+      if (recordableProseSkip(step)) skip.add(Number(step.id));
+      else if (step.ambiguous) avoided.push(avoidedCitation(step, index + 1));
+    }
     if (skip.size > ID_MARKER_LIMIT) return fail("skipped IDs would exceed ledger capacity", 3);
     titleKeys.add(titleKey);
     additions.push({ id, title, status, priority, body: block });
@@ -261,7 +249,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     },
     finish(result) {
       if (result.code !== 0) return result;
-      const notices: string[] = [];
+      const notices = avoided.map((entry) => `${avoidedCitationNotice(entry)}\n`);
       const itemDiagnostics = additions.flatMap(({ id, title }) => {
         const titleEscaped = title.includes("|");
         const budget = budgets.get(id);
@@ -270,7 +258,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
         return titleEscaped || budget ? [{ id, ...(titleEscaped ? { titleEscaped: true } : {}), ...(budget ? { budget } : {}) }] : [];
       });
       const meta = { ...result.meta, ids };
-      if (itemDiagnostics.length) meta.extra = { ...meta.extra, itemDiagnostics };
+      if (avoided.length || itemDiagnostics.length) meta.extra = { ...meta.extra, ...(avoided.length ? { avoided } : {}), ...(itemDiagnostics.length ? { itemDiagnostics } : {}) };
       return { ...result, meta, stderr: result.stderr + notices.join(""), ...(!snap.dryRun ? { stdout: `${ids.join("\n")}\n` } : {}) };
     },
   };

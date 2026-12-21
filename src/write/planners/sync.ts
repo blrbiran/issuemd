@@ -551,7 +551,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   if (selected != null) {
     const outside = selected.filter((id) => !candidates.has(id));
     if (outside.length > 0) {
-      return err(`issuemd sync --expunged: ${formatIdRanges(outside)} ${outside.length === 1 ? "is" : "are"} not a known gap (no W282 or registered row removed); nothing written\n`, 2);
+      return err(`issuemd sync --expunged: ${formatIdRanges(outside)} ${outside.length === 1 ? "is" : "are"} not a known gap (no W282 or cited id within the allocation range); nothing written\n`, 2);
     }
   }
   const notes = missingIdsNotes(ledger).map((note) => `note: ${note}\n`).join("");
@@ -578,7 +578,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
       ...(snap.dryRun ? {
         extra: { retirement },
         report: `retire ${ids.length} id(s): ${formatIdRanges(ids)}\n` +
-          `sources: W282 ${formatIdRanges(missing) || "(none)"}; registered row removed ${formatIdRanges(registeredRemoved) || "(none)"}\n` +
+          `sources: W282 ${formatIdRanges(missing) || "(none)"}; cited ids within the allocation range ${formatIdRanges(registeredRemoved) || "(none)"}\n` +
           `expunged marker: ${retirement.before || "(none)"} → ${retirement.after}\n`,
       } : {}),
     },

@@ -1064,9 +1064,21 @@ export function expungedIds(ledger: Preamble): RetirementFacts {
   return facts;
 }
 
-/** Ids `new` stepped over because prose cited them (spec §11 S3). */
-export function skippedIds(ledger: Preamble): IdMarkerSet<number> {
-  return idMarkerSet(idMarkerRecords(ledger, "skipped"), "skipped");
+type SkippedFacts = IdMarkerSet<number> & { hiddenLines: ReadonlyMap<number, number> };
+const skippedCache = new WeakMap<readonly string[], SkippedFacts>();
+
+/** Ids `new` stepped over; only the standalone marker grants reclaim eligibility. */
+export function skippedIds(ledger: Preamble): SkippedFacts {
+  const cached = skippedCache.get(ledger.lines);
+  if (cached) return cached;
+  const records = idMarkerRecords(ledger, "skipped");
+  const hiddenLines = new Map<number, number>();
+  for (const { owned, ids, line } of records) {
+    if (!owned) for (const id of ids ?? []) if (!hiddenLines.has(id)) hiddenLines.set(id, line);
+  }
+  const facts = { ...idMarkerSet(records, "skipped"), hiddenLines };
+  skippedCache.set(ledger.lines, facts);
+  return facts;
 }
 
 /** The highest id allocation must stay above: table rows, high-water mark and expunged ids. */

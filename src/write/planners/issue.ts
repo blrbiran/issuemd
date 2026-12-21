@@ -27,9 +27,10 @@ import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { expungedDestination } from "../../expunge-to.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
-import { allocatedMax, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, idMarkerRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
-import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
-import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
+import { allocatedMax, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
+import { allocationProseReferences, archivedCitations, reservedProseReferences } from "../../ledger-search.js";
+import { allocationReferences, avoidedCitation, avoidedCitationNotice, hiddenSkipRecovery, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
+import { allocationCitations } from "../../allocation-citations.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, escapedTitleNotice, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
@@ -205,12 +206,29 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
-  const { ids: skippedMarked, ownedIds: ownedSkips, hiddenIds: hiddenSkips } = skippedMarker(ledger);
-  const explicit = wantedId === undefined || !/^[1-9]\d*$/.test(wantedId) ? undefined : Number(wantedId);
-  if (explicit !== undefined && hiddenSkips.has(explicit) && !findRow(ledger, String(explicit)) && !isExpunged(ledger, String(explicit))) {
-    const mark = idMarkerRecords(ledger, "skipped").find(({ owned, ids }) => !owned && ids?.includes(explicit));
-    return err(`issuemd new: cannot reclaim skipped id ${explicit} from a hidden preamble marker${mark ? ` at L${mark.line}` : ""}; ` +
-      "verify its history and resolve the hidden records before retrying (a valid skipped ID must be recorded only in the standalone marker)\n", 3);
+  const { ids: skippedMarked, ownedIds: ownedSkips, hiddenLines } = skippedMarker(ledger);
+  if (wantedId !== undefined) {
+    if (!/^[1-9]\d*[a-z]?$/.test(wantedId) || !parseId(wantedId)) {
+      return err(`issuemd new: --id expects a positive id like 42 or 393b, got '${wantedId}'\n`, 2);
+    }
+    if (findRow(ledger, wantedId)) return err(`issuemd new: id ${wantedId} already exists\n`, 2);
+    if (isExpunged(ledger, wantedId)) {
+      const { path, suffix, notes } = expungedDestination(ledger, wantedId);
+      return expungedRefusal(`issuemd new: id ${wantedId} was expunged${suffix}; expunged ids are never reused, pick another id`, 2, path, notes);
+    }
+    if (noteReservations.has(wantedId)) return err(`issuemd new: id ${wantedId} is reserved by close note history\n`, 2);
+    const bad = unreadableHolding(ledger, wantedId);
+    if (bad) return err(`issuemd new: id ${wantedId} already exists in an unreadable row (L${bad.line}: ${bad.reason})\n`, 2);
+    const cited = unreadableHolding(ledger, wantedId, ledger.cited);
+    if (cited) return err(
+      `issuemd new: id ${wantedId} is reserved: L${cited.line} is ${cited.reason}; ` +
+        "pick another id, or rename that table's '#' column if its numbers are not issues\n", 2,
+    );
+  }
+  const explicit = wantedId === undefined || !/^\d+$/.test(wantedId) ? undefined : Number(wantedId);
+  const hidden = explicit === undefined ? undefined : hiddenLines.get(explicit);
+  if (hidden !== undefined) {
+    return err(`issuemd new: cannot reclaim skipped id ${explicit} from ${hiddenSkipRecovery(hidden)}\n`, 3);
   }
   const reclaim = explicit !== undefined && ownedSkips.has(explicit) ? snap.archive().readForReclaim() : undefined;
   if (reclaim && explicit !== undefined) {
@@ -222,16 +240,22 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     ? { archive: reclaim.archive.parsed, warning: "" } : snap.archive().reservations(ledger);
   // Round 40 §11 S2: moved close-note frames keep their id reserved.
   for (const { kind, key } of reservingArchive?.frames ?? []) if (kind === "close-note") noteReservations.add(key.split(".")[0]!);
-  const proseReservations = new Map(reservedProseReferences(ledger, reservingArchive).reverse().map((reference) => [reference.id, reference]));
+  const prose = allocationReferences();
+  prose.add(allocationProseReferences(ledger, reservingArchive));
   const framedCitations = archivedCitations(reservingArchive, ledger.statuses.classOf);
+  const autoCitations = allocationCitations();
+  if (wantedId == null) {
+    autoCitations.add(ledger.cited, 0);
+    autoCitations.add(framedCitations, 1);
+  }
   const framedHolding = (id: string) => {
     const wanted = parseId(id);
     return wanted ? framedCitations.find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
   };
   const { next, skipped: skippedIds } = wantedId == null ? nextIssueAllocation(max, {
     skipped: (id) => skippedMarked.has(id),
-    cited: (id) => unreadableHolding(ledger, String(id), ledger.cited) ?? framedHolding(String(id)),
-    prose: (id) => proseReservations.get(id),
+    cited: autoCitations.at,
+    prose: (id) => prose.at(id, max + 1),
     note: (id) => noteReservations.has(id),
   }) : { next: max + 1, skipped: [] };
   let idText = String(next);
@@ -248,39 +272,21 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   let registersNote = "";
   let claimsSkipped = false;
   if (wantedId != null) {
-    // Ids are `\d+[a-z]?` (the real ledgers contain `393b`), not plain ints.
-    if (!/^[1-9]\d*[a-z]?$/.test(wantedId) || parseId(wantedId) == null) {
-      return err(`issuemd new: --id expects a positive id like 42 or 393b, got '${wantedId}'\n`, 2);
-    }
     idText = wantedId;
     // `2` and `2a` are distinct issues, so a suffixed id is always genuinely
     // new; only a bare number at or below the current max can be a reuse.
     claimsSkipped = reclaim !== undefined;
     reusedNumber = /^\d+$/.test(idText) && Number.parseInt(idText, 10) <= max && !claimsSkipped;
-    if (findRow(ledger, idText)) return err(`issuemd new: id ${idText} already exists\n`, 2);
-    if (isExpunged(ledger, idText)) {
-      const { path, suffix, notes } = expungedDestination(ledger, idText);
-      return expungedRefusal(`issuemd new: id ${idText} was expunged${suffix}; expunged ids are never reused, pick another id`, 2, path, notes);
-    }
     if (noteReservations.has(idText)) return err(`issuemd new: id ${idText} is reserved by close note history\n`, 2);
-    const bad = unreadableHolding(ledger, idText);
-    if (bad) return err(`issuemd new: id ${idText} already exists in an unreadable row (L${bad.line}: ${bad.reason})\n`, 2);
     // A number reserved only by prose (`见 #21`, W271) is what W271 asks the
     // user to register; an explicit --id does exactly that and says so
     // (dogfood #171). Rows, notes and cited tables still refuse.
-    const reference = proseReservations.get(idText);
+    const hold = prose.at(idText, max + 1);
+    const reference = hold?.ambiguous ? undefined : hold?.reference;
     if (reference?.archived) {
       registersNote = `note: registers #${idText} referenced in archived ${reference.archived.kind} frame ${reference.archived.key}\n`;
     } else if (reference) {
       registersNote = `note: registers #${idText} referenced at L${reference.line} ('${ledger.lines[reference.line - 1]!.trim()}')\n`;
-    }
-    const cited = unreadableHolding(ledger, idText, ledger.cited);
-    if (cited) {
-      return err(
-        `issuemd new: id ${idText} is reserved: L${cited.line} is ${cited.reason}; ` +
-          "pick another id, or rename that table's '#' column if its numbers are not issues\n",
-        2,
-      );
     }
     const framed = framedHolding(idText);
     if (framed) {
@@ -353,7 +359,8 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   lines = insertBlock(lines, bodyInsertAt(afterIndex, span, shiftedBody.line_end), body);
   // Ids stepped over for a prose reference go into the skipped marker in the
   // same write; filing a skipped id with --id N takes it out.
-  const proseSkipped = skippedIds.filter(({ line, archived }) => line != null && !archived).map(({ id, line }) => ({ id: Number(id), line: line! }));
+  const proseSkipped = skippedIds.filter(recordableProseSkip).map(({ id, line }) => ({ id: Number(id), line }));
+  const avoided = skippedIds.filter(({ ambiguous }) => ambiguous).map((step) => avoidedCitation(step));
   // The marker holds at most 100,000 ids (E133); past that the jump is not recorded.
   const jumpOverflow = ownedSkips.size + proseSkipped.length + jumped.length > MAX_JUMPED_IDS;
   if (jumpOverflow) jumped = [];
@@ -398,27 +405,23 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
       const skippedJson = [...cites.map(({ id, line }) => ({ id, cited: [{ line }] })), ...jumped.map((id) => ({ id, cited: [] }))].sort((a, b) => a.id - b.id);
       // Only a plan that previews or applies names its id (#423): a refusal
       // (a missing ledger without --create) allocated nothing.
-      if (result.meta && committed.code === 0) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: skippedJson } };
+      if (result.meta && committed.code === 0) result.meta = { ...result.meta, id: idText, extra: { ...result.meta.extra, skipped: skippedJson, ...(avoided.length ? { avoided } : {}) } };
       const warnings: string[] = archiveWarning ? [archiveWarning] : [];
       if (committed.code === 0) {
         // Ids that went into the marker get one note each (below); the summary
         // names only the ones reserved elsewhere (a cited table, an archive frame).
-        const parts = skippedIds.filter(({ line, archived }) => line == null || archived).map(({ id, cited, archived }) =>
+        const parts = skippedIds.filter(({ line, archived, ambiguous }) => !ambiguous && (line == null || archived)).map(({ id, cited, archived }) =>
           cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : `#${id}`);
         if (parts.length > 0) warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
-        for (const { id, line } of cites) {
-          const candidate = String(id);
+        for (const step of avoided) warnings.push(`${avoidedCitationNotice(step)}\n`);
+        for (const [index, { id, line }] of cites.entries()) {
           if (!dryRun) {
             warnings.push(`note: skipped #${id} (cited at L${line}); filed #${idText}\n`);
           } else {
-            const sourceLine = proseReservations.get(candidate)?.line ?? line;
-            const blocked = noteReservations.has(candidate) || isExpunged(ledger, candidate) ||
-              findRow(ledger, candidate) || unreadableHolding(ledger, candidate) ||
-              unreadableHolding(ledger, candidate, ledger.cited) || framedHolding(candidate);
-            const action = blocked ? "; it also has another reservation" : bodyFile === "-"
+            const action = bodyFile === "-"
               ? `; if this is the intended id, pipe the same body bytes into a fresh preview with --id ${id}`
               : `; if this is the intended id, re-run the preview: ${replayCommand(snap.context.argv, new Set(["--if-unchanged"]), `--id ${id}`)}`;
-            warnings.push(`note: would skip #${id} (cited at L${sourceLine}) and file #${idText}${action}\n`);
+            warnings.push(`note: would skip #${id} (cited at L${proseSkipped[index]!.line}) and file #${idText}${action}\n`);
           }
         }
         if (jumpsTooFar || jumpOverflow) warnings.push(`note: --id ${idText} jumps over too many ids for the skipped marker (at most ${MAX_JUMPED_IDS}); they are not recorded\n`);

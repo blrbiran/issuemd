@@ -428,7 +428,12 @@ export function reservedProseReferences(
   ceiling = referenceCeiling(ledger),
 ): ProseReference[] {
   const reserves = (reference: ProseReference) => reservesProseAt(reference, ceiling);
-  return [...proseReferences(ledger).filter(reserves), ...archivedReferences(archive, ledger.statuses.classOf).filter(reserves)];
+  return allocationProseReferences(ledger, archive).filter(reserves);
+}
+
+/** The ordered evidence, before a consumer chooses its cutoff or an exact candidate. */
+export function allocationProseReferences(ledger: Ledger, archive?: ArchivedFrames): ProseReference[] {
+  return [...proseScan(ledger).references, ...archivedReferences(archive, ledger.statuses.classOf)];
 }
 
 export function reservesProseAt(reference: ProseReference, ceiling: number): boolean {

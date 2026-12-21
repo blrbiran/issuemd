@@ -358,7 +358,7 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     const retirement = result.meta?.extra?.retirement ?? jsonOutput?.retirement;
     if (!retirement) return result;
     expect(retirement).toEqual({ ids: [5], missing: [5], registeredRemoved: [], before: "", after: "5" });
-    const report = "retire 1 id(s): 5\nsources: W282 5; registered row removed (none)\nexpunged marker: (none) → 5\n";
+    const report = "retire 1 id(s): 5\nsources: W282 5; cited ids within the allocation range (none)\nexpunged marker: (none) → 5\n";
     if (args.includes("--json")) {
       const { retirement: shown, ...json } = JSON.parse(result.stdout);
       expect(shown).toEqual(retirement);

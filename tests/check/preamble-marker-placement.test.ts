@@ -98,6 +98,37 @@ test("#468: hidden skips protect automatic allocation without granting backfill"
   expect(readFileSync(file, "utf8")).not.toContain("<!-- issuemd:skipped: 22 -->");
 });
 
+test.each([false, true])("#468: check and new explain the same hidden reclaim blocker (also standalone: %s)", async (both) => {
+  const marker = "<!-- issuemd:skipped: 21 -->";
+  const text = clean.replace("## 怎么用", `${both ? `${marker}\n\n` : ""}<div>\n${marker}\n</div>\n\n## 怎么用`)
+    .replace("## 附录", "## 附录\n\nSee #21.\n");
+  const file = fixture(text);
+  const line = text.split("\n").lastIndexOf(marker) + 1;
+  const warning = (await json("check", file)).warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21");
+  const refused = await json("new", file, "--id", "21", "--title", "Check history", "--dry-run");
+  expect(refused.code).toBe(3);
+  for (const message of [warning.message, refused.error]) {
+    expect(message).toContain(`hidden preamble marker at L${line}`);
+    expect(message).toContain("verify its history");
+    expect(message).not.toContain("use new --id");
+  }
+  expect(readFileSync(file, "utf8")).toBe(text);
+});
+
+test("#468: standalone skip advice is a preview, and known missing evidence takes priority", async () => {
+  const source = clean.replace("## 怎么用", "<!-- issuemd:skipped: 21 -->\n\n## 怎么用")
+    .replace("## 附录", "## 附录\n\nSee #21.\n");
+  const file = fixture(source);
+  const warning = async (path: string) => (await json("check", path)).warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21").message;
+  expect(await warning(file)).toContain("--dry-run");
+  expect(await json("new", file, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 0, id: "21" });
+  const incomplete = source.replace("## 附录", "## 附录\n\n### Issue 20: lost body\n\n<!-- issuemd:archived kind=body key=20 sha256=0123456789abcdef -->\n");
+  const missing = fixture(incomplete);
+  expect(await warning(missing)).toContain("archive history is incomplete");
+  expect(await json("new", missing, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 3 });
+  expect(readFileSync(missing, "utf8")).toBe(incomplete);
+});
+
 test("#468: a hidden retirement protects the exact ID while another issue is exported", async () => {
   const example = "<div>\n<!-- issuemd:expunged: 27b -->\n</div>";
   const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
