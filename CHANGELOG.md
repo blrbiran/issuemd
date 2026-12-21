@@ -227,6 +227,10 @@ notes** before you upgrade scripts or agents.
   follows (it was taken as paragraph text). A comment opened after paragraph
   text is inline: a lone tag after it stays paragraph text (it hid what
   followed).
+- `<!-->` and `<!--->` are complete (empty) comments: they no longer hide
+  everything after them. A line that closes a comment and opens another
+  (`b --> x <!-- c`) leaves the new one open, as any other line does. Every
+  reader decides this with one rule.
 
 ### Smaller companions
 
