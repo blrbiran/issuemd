@@ -31,6 +31,14 @@ test("a lone tag (type 7) cannot interrupt a paragraph; block tags (type 6) can"
   expect(view(["", "<span>", "续行"]).html).toEqual([false, true, true]);
 });
 
+test("a line that starts with <!-- is an HTML block, so a lone tag after it opens one (round 17)", () => {
+  expect(view(["", "<!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, true, true]);
+  expect(view(["", "<!-- c --> tail", "<span>", "**根因**：x"]).html).toEqual([false, false, true, true]);
+  expect(view(["", "x <!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false]);
+  expect(view(["", "<!-- a", "b --> tail", "<span>", "**根因**：x"]).html).toEqual([false, false, false, true, true]);
+  expect(view(["", "text <!-- a", "b -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false, false]);
+});
+
 test("inline tags inside prose are text", () => {
   const seen = view(["前文 <b>注意</b>：x", "**验收判据**：<i>y</i>"]);
   expect(seen.html).toEqual([false, false]);

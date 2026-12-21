@@ -592,6 +592,19 @@ const RCDATA_OPEN = /^ {0,3}<(?:script|style|textarea)(?=[ \t>]|$)/i;
 const HTML_TAG_NAME = /^ {0,3}<\/?([a-z][a-z0-9-]*)/i;
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 
+/**
+ * Whether the line starts a CommonMark type-2 HTML block (`<!--` after at
+ * most three spaces; block structure comes before code spans, so no code
+ * check). The block runs to the line holding its `-->`, and all of it is raw
+ * HTML, never paragraph text: a type-7 start may follow it directly. A
+ * comment opened after text on its line is inline: the paragraph goes on
+ * past its `-->`. Both walks that track paragraphs (`walkBody`,
+ * `markdownBlockMasks`) read it (round 17).
+ */
+export function startsCommentBlock(line: string): boolean {
+  return /^ {0,3}<!--/.test(line);
+}
+
 /** A CommonMark raw HTML block start (types 1, 3–7) on this line, if any. */
 export function htmlBlockStart(line: string): { end: RegExp | "blank" | null; literal: boolean; type7: boolean } | undefined {
   const end = rawHtmlBlockEnd(line);
@@ -634,6 +647,9 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
   let listMargin = 0;
   let raw: { end: RegExp | "blank"; literal: boolean } | undefined;
   let inComment = false;
+  // Whether the open comment is an HTML block (opened at a line start or in
+  // raw HTML) rather than inline in a paragraph (startsCommentBlock).
+  let commentBlock = false;
   let paragraph = false;
   for (let index = 0; index < count; index++) {
     const line = lines[index]!;
@@ -647,6 +663,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
         continue;
       }
       html[index] = hidden[index] = true;
+      if (!raw.literal && !inComment) commentBlock = true;
       if (!raw.literal) inComment = commentOpenAfter(line, inComment);
       if (raw.end !== "blank" && raw.end.test(line)) raw = undefined;
       continue;
@@ -695,8 +712,8 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
         inComment = false;
         text[index] = line.slice(closeAt + 3);
         hidden[index] = text[index]!.trim() === "";
+        paragraph = !commentBlock;
       }
-      paragraph = !hidden[index];
       continue;
     }
     const start = htmlBlockStart(line);
@@ -705,6 +722,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       html[index] = hidden[index] = true;
       if (start.end !== null) raw = { end: start.end, literal: start.literal };
       if (!start.literal) inComment = commentOpenAfter(line, false);
+      commentBlock = true;
       paragraph = false;
       continue;
     }
@@ -712,9 +730,10 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       const rendered = renderComments(line, inlineCodeRanges(line), multilineCode.get(index) ?? []);
       text[index] = rendered.text;
       inComment = rendered.open;
+      commentBlock = startsCommentBlock(line);
       hidden[index] = rendered.open || rendered.text.trim() === "";
     }
-    paragraph = !blank && !hidden[index] && !ATX_HEADING.test(line);
+    paragraph = !blank && !hidden[index] && !ATX_HEADING.test(line) && !startsCommentBlock(line);
   }
   return {
     fenced, ...(fence ? { unclosed: { line: fence.line } } : {}),

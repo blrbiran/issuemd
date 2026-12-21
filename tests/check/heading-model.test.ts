@@ -147,6 +147,25 @@ test("a type-7 block can start after a thematic break or a setext underline", ()
   expect(archiveMasks(["Title", "===", "<x-y>", "## 附录"]).rawHtml).toEqual([false, false, true, true]);
 });
 
+// Round 17: a line that starts with `<!--` is a type-2 HTML block, never
+// paragraph text, so a type-7 start may follow it directly.
+test("a type-7 block can start right after a one-line comment", () => {
+  expect(archiveMasks(["", "<!-- c -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, true]);
+  expect(archiveMasks(["", "<!-- c --> tail", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, true]);
+  // Text before the comment keeps the paragraph: the lone tag stays inline.
+  expect(archiveMasks(["", "x <!-- c -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, false]);
+  // A multi-line comment that opened at the line start is a block too...
+  expect(archiveMasks(["", "<!-- a", "b --> tail", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, false, true, true]);
+  // ...one that opened inside paragraph text is inline: the paragraph goes on.
+  expect(archiveMasks(["", "text <!-- a", "b -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, false, true, false]);
+});
+
+test("a structural heading a lone tag right after a one-line comment hides is W292", async () => {
+  const text = `${canonical.trimEnd()}\n\n<!-- c -->\n<foo-bar>\n### Kept notes\n`;
+  const codes = (await check(fixture(text))).warnings.map((warning: { code: string }) => warning.code);
+  expect(codes).toContain("W292");
+});
+
 test("a refused archive write always has a check line: a comment the W262 scan does not see is W266", async () => {
   const text = canonical.replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：重启后保持上次宽度。\n\n| x <!-- y | z |\n|---|---|");
   const path = fixture(text);

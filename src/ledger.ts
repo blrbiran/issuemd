@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, unclosedCommentOpener, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, startsCommentBlock, unclosedCommentOpener, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -1057,7 +1057,9 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
   // A type-7 start (a lone tag, a custom element) cannot interrupt a
   // paragraph (CommonMark): `text` / `<img src=x>` / `### H` renders the H.
   let paragraph = false;
-  let state: { kind: "comment" } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
+  // A comment's `block`: it is an HTML block (startsCommentBlock), so its
+  // closing line ends any paragraph; an inline one leaves the paragraph on.
+  let state: { kind: "comment"; block: boolean } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
   // A raw HTML block whose line also left a comment open: it stays raw to the
   // next blank line while the comment runs on to its `-->`.
   let rawUntilBlank = false;
@@ -1070,8 +1072,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
     }
     if (state?.kind === "comment") {
       comments[index] = true;
-      if (line.includes("-->")) state = undefined;
-      paragraph = false;
+      if (line.includes("-->")) {
+        paragraph = !state.block;
+        state = undefined;
+      }
       continue;
     }
     if (rawUntilBlank) continue;
@@ -1122,7 +1126,9 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         // the CommonMark AST: `<!-- a --> b <!--` is a type-2 block there).
         comments[index] = true;
         commentOpeners.set(index, open);
-        state = { kind: "comment" };
+        // Block: the line starts the comment or an HTML block that holds it.
+        const holder = startsInCode ? undefined : htmlBlockStart(line);
+        state = { kind: "comment", block: !startsInCode && (startsCommentBlock(line) || (holder !== undefined && !(holder.type7 && paragraph))) };
         // A later opener on a line that starts a raw HTML block (`<div><!--
         // a --> <!-- b`): the line and the block stay raw HTML as well.
         range = 0;
@@ -1149,8 +1155,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
     }
     // Paragraph text only: not a heading, thematic break, setext underline or
     // a line of indented code (which cannot start a paragraph).
+    // A line-start comment is a type-2 HTML block, closed on this line (an
+    // open one took the comment branch above): raw HTML, not text (round 17).
     paragraph = !blank && html === undefined && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) && !isThematicBreak(line) &&
-      !/^ {0,3}(?:=+|-+)[ \t]*$/.test(line) && (paragraph || !/^(?: {4}|\t)/.test(line));
+      !/^ {0,3}(?:=+|-+)[ \t]*$/.test(line) && (paragraph || !/^(?: {4}|\t)/.test(line)) && (startsInCode || !startsCommentBlock(line));
   }
   return { rawHtml, comments, commentOpeners, rawOpeners };
 }
