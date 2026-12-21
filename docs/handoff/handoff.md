@@ -20,11 +20,11 @@
 `issuemd` 开发线 `0.2.0`，npm 仍为 `0.1.0`。第二十二轮 [规格](../superpowers/specs/2026-12-22-round22-markdown-boundaries-design.md) · [计划](../superpowers/plans/2026-12-22-round22-markdown-boundaries.md)。
 
 - 第二十一轮后来已推送。CI run `50839102388` 的 Linux、Node 22 通过；原生 Windows 因 #470/#468 两条批量新建成功测试没有按已有平台契约跳过而失败。最近定时失败是移除退役变异检查前的旧提交；最近一次手动 nightly/release 同属更早提交，不代替当前验证。
-- 第二十二轮分支 `fix/round22-markdown-boundaries` 修复该测试契约，并处理 #451 正文接缝和原文修复、#469 指南引用、#468 编号诊断。合入与 CLI 版本用 `git status`、`issuemd --version` 现查；检查推送及 CI 时以本地、远端实际提交为准，不从本文推断绿色。
+- 第二十二轮已从 `fix/round22-markdown-boundaries` 快进合入本地 `main` 并重建全局 CLI。变更包括原生 Windows 测试契约、#451 正文接缝和原文修复、#469 指南引用、#468 编号诊断。按本轮授权尝试推送一次，自动模式拦截，未重试、未绕过。第二十二轮还没有远端 CI。
 
 ## 等人的事（当前）
 
-0. **远端验证**：现查 `git status --short --branch`、`git rev-list --left-right --count origin/main...main`。如果尚未推送则由用户手动推送，不绕过拦截。用当前提交对应的 run 逐项核对 Linux、原生 Windows、Node 22；定时 nightly 和手动 nightly/release 另查。
+0. **用户推送与 CI**：本轮自动模式已拦截；用户可手动 `git push origin main`。推送前以 `git status --short --branch` 与 `git rev-list --left-right --count origin/main...main` 核对。用当前提交对应的 run 逐项核对 Linux、原生 Windows、Node 22；定时 nightly 和手动 nightly/release 另查。
 1. **测试者**：在带原伴档与导出的完整副本上复测，并自行更新台账。本地反馈文件缺上述配套文件；#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移。N8–N12、#319 仍由测试者取舍。
 2. **测试者**：在完整副本跑 `issuemd compact FILE --closed-records --dry-run`，通过后再讨论 npm 0.2.0。第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
 3. **后续范围**：L1 的旧保号读法保留；完整 CommonMark 容器与原生 Windows 批量写入暂不扩。已有隐藏编号的文件由新版 CLI 独占写入；早期版本可能改写隐藏 marker 或按表最大值重新取号。
@@ -64,7 +64,7 @@
 
 - **原文边界。** `scan.ts` 的 `containerFacts` 记录列表／引用内围栏、注释及原始 HTML；`structuralFences` 更正已证明归属的分隔符，`plainBodyFences` 保留旧读法。`write/text.ts` 的 `bodyEndProblem` 校验输入末尾，`write/append-edit.ts` 的 `appendBoundaryRefusal` 校验实际插入。正文、清单、hash 修复共用位置事实，W240 仍独立。
 - **保号与提示。** `ledger.ts` 的 `legacyFenceReservations` 仅在围栏视图变动时保全旧表格编号，`numberedPreambleLines` 分开旧范围的保号与实际前言的写入权。`allocationMarkerRefusal` 给单条和清单同一个坏记录出处。W203 使用实际同行代码跨度，保持标题存在性判定。
-- **审阅与黄金。** 独立规格审阅 2 项高、4 项中；两份代码审阅发现的拼接吞块、历史保号、候选顺序、列表 tab 与扫描开销反例均有处置，见规格末节。黄金 9,346/9,346；只重录七例两策略输出，[审计](../superpowers/audits/2026-12-22-round22-summary.md)。三份台账的 39 项读取与三次迁移预演逐字一致；迁移预演一致不表示每份源文件都迁移成功，也不代替带原伴档的真实预演。
+- **审阅与黄金。** 独立规格审阅 2 项高、4 项中；两份代码审阅发现的拼接吞块、历史保号、候选顺序、列表 tab 与扫描开销反例均有处置，见规格末节。黄金在本地 Node 24、Node 22 各 9,346/9,346；只重录七例两策略输出，[审计](../superpowers/audits/2026-12-22-round22-summary.md)。三份台账的 39 项读取与三次迁移预演逐字一致；迁移预演一致不表示每份源文件都迁移成功，也不代替带原伴档的真实预演。
 - **本地门禁。** 类型检查通过。并发首跑默认与 win32 策略模拟都分别触发 `write-executor` 的测试钩子与 `write-planner-purity` 的默认超时；改为串行并只在本机用 Bun `--timeout=20000` 后，全量 3,952 过／6 跳过／0 失败，win32 策略模拟 3,187／761／0。未放宽 CI。
 - **性能。** `check`、`list`、`close-dry` 增长对照四档均过；`body-all-open` 的 17,600 档在两次分组墙钟对照为 1.59×、1.84×。用同一个冻结夹具做七对交错复测，8,800／17,600 项 CPU 中位 940→950／1,470→1,550 ms，墙钟 733→748／1,194→1,729 ms（最大档 1.45×）。容器密集 200／400／800 项五对交错 `check` 墙钟中位 359→561／478→816／818→872 ms；最大档峰值 RSS 约 100→113 MiB，`list --with-body` 最大档约 111→116 MiB。本机高负载，CI 门槛未变。
 - **测试范围。** 原生 Windows 不支持清单捕获是现有平台契约；补了预演拒绝和零写入用例。完整嵌套容器、L1 迁移、原生 Windows 清单能力和发布不在本轮范围。

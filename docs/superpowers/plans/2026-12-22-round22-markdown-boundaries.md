@@ -59,4 +59,5 @@ Execution was inline on the existing checkout's `fix/round22-markdown-boundaries
 - [x] Run three read-only ledger comparisons and adopt dry runs (39 reads and three previews, zero differences).
 - [x] Check ordinary and 200/400/800-container growth. Both highest-tier sequential ratios exceeded 1.5 under host load; the frozen-fixture seven-pair follow-up was 1.45 at 17,600, with CPU 1,470→1,550 ms. Record both in the handoff.
 - [x] Run the full local suite and the Windows strategy simulation sequentially (20 s local test timeout; no CI change). Move the old handoff round out verbatim.
-- [ ] Fast-forward the reviewed work to `main` and build the global CLI. Push once if ready and authorized; report the actual per-job and scheduled results, or note the blocker without bypassing it.
+- [x] Fast-forward locally to `main` and rebuild the global CLI. Verify the candidate golden replay on local Node 24 and Node 22 (9,346 each). The one authorized push attempt was denied by auto mode. No retry or alternative publication route.
+- [ ] After the user pushes, verify the actual CI run's Linux, native Windows and Node 22 jobs; check scheduled and manual runs separately.
