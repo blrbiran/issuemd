@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-21（第二十轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
+最近更新：2027-01-02（第二十一轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -17,19 +17,16 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（npm 仍 0.1.0）。第二十轮的规格与实施计划： [内容归属规格](../superpowers/specs/2026-12-21-ledger-content-authority-design.md) · [实施计划](../superpowers/plans/2026-12-21-ledger-content-authority.md)。
+`issuemd` 开发线 `0.2.0`，npm 仍为 `0.1.0`。第二十一轮 [规格](../superpowers/specs/2026-12-21-round21-source-ownership-design.md) · [计划](../superpowers/plans/2026-12-21-round21-source-ownership.md)。
 
-- 第十九轮 #455 的已审侧枝以新提交接入本轮分支，没有重写远端侧枝。
-- 第二十轮交付：注释闭合行与独立缩进代码、散文和 hash、隐藏表格、限额、指南与状态标记；正文归属、列表空判据、文件输入提示和标签口径。**已快进合入本地 `main`。** 用户当轮授权推送，但自动模式拦截 `git push origin main`，没有重试或绕行；本轮远端 CI 尚未触发。
-- 真正未闭合／旧表格保号是独立恢复规则。`high-water`、`expunged`、`skipped` 暂维持旧行为：尚不能安全区分历史声明与隐藏示例。
+- 第二十轮已推送，CI run `50827173738` 的 Linux、原生 Windows、Node 22 均通过。普通 push 的 nightly/release 跳过；最近定时失败仍是移除退役变异检查前的旧提交。
+- 第二十一轮分支 `fix/round21-source-ownership` 已通过本地验证，准备快进到 `main`。变更涉及 #468 前言编号、#451/#454 的容器注释和缩进代码保护、#470 批量回执、#466 `--open`、#452 关闭项默认文本。远端状态以 `git rev-list --left-right --count origin/main...main` 和实际 CI run 为准。
 
 ## 等人的事（当前）
 
-0. **本轮 push 被自动模式拦截**。在本仓库 `main` 上现查 `git status --short --branch` 与 `git rev-list --left-right --count origin/main...main`；用户可手动 `git push origin main`。有推送后逐项核对 Linux、原生 Windows、Node 22、nightly/release 条件；当前远端成功运行是上轮，不替代本轮验证。不要改权限、重试或改工具绕过。
-1. **测试者**：只在有原伴档及导出的完整副本上复测并更新台账。本地反馈文件只有台账，没有配套关闭档案和导出；#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移。N8–N12、#319 的建议仍由测试者自行取舍。
-2. **测试者**：在完整副本上跑 `issuemd compact FILE --closed-records --dry-run`。通过才谈 npm 0.2.0；第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
-3. **准备后续一轮**：#468 的编号标记先拆为「旧兼容保留事实」与「可改写的独立记录」。对照 `ledger.ts` 的 `allocatedMax`/`idMarkerRecords`、`issue.ts` 的 `writeHighWaterMark` 和显式回填、`expunge-to.ts` 的 `inventoryExpungeTo`/`exposeNewRetirement`。验证旧、新取号下界、精确退休号、显式回填和路线不降低保全。必须有缺档及孤立旧 marker 的判据；暂不让解析规则调整释放编号。L1 仍维持旧保号读法。
-4. 不追完整的列表/引用容器、极少见的 Markdown 容器优先级。#452（重复关闭判据的文本显示）、#466（显式 `--open`）、#470（批量预算回执）排在安全修复之后。
+1. **测试者**：在带原伴档与导出的完整副本上复测，并自行更新台账。本地反馈文件缺上述配套文件；#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移。N8–N12、#319 仍由测试者取舍。
+2. **测试者**：在完整副本跑 `issuemd compact FILE --closed-records --dry-run`，通过后再讨论 npm 0.2.0。第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
+3. **后续范围**：L1 的旧保号读法保留；完整 CommonMark 容器及 #469 的 W203 提示细节暂缓。已有隐藏编号的文件由新版 CLI 独占写入；早期版本可能改写隐藏 marker 或按表最大值重新取号。
 
 ## 权威资料在哪
 
@@ -62,7 +59,15 @@
 - 第十七轮：规格 `docs/superpowers/specs/2026-12-21-round17-nightly-and-comment-blocks-design.md`（§4 规格审阅、§5 已知的语料盲点、§6 代码审阅；改动小，计划并入规格，没有单独的 plan 文件）。`scan.ts` 的 `startsCommentBlock`：行首注释 = 第 2 类 HTML 块，两处遍历共用；`walkBody` 用 `commentBlock` 记住这一位，`markdownBlockMasks` 用 `state.block`。规则写在 spec.md W292 一行末尾。测试退役工具已删，要恢复就从删除提交（`chore(golden): remove the test-retirement pipeline`）的父提交取回；`golden.mjs` 全部子命令、`scripts/retirements.json`、`retirement-probe.mjs` 都保留。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## 内容归属与读写契约（2026-12-21 第二十轮，最新）
+## 原文边界与编号保留（第二十一轮，最新）
+
+- **编号。** `ledger.ts` 的 `highWaterRecords` / `idMarkerRecords` 给出原文位置和 `owned`，`allocatedMax` 继续考虑兼容值。隐藏的退休仍按精确号保留。隐藏跳号只保护自动取号；显式回填先核对并修成独立记录。v2 路线按精确独立退休号核对，v1 的旧路线读法继续适用。`adopt` 拒绝改变编号历史或既有路线的重建候选。
+- **Markdown。** `scan.ts` 的 `containerFacts` 提供完整列表/引用注释与容器围栏的原文行，`archiveMasks` 区分独立缩进代码与列表内容。`hash-scan.ts` 的 `diagnosticHashSpans` 向修复传真实区间。普通 W240 和旧散文保号照常。既有标题恢复及 L1 继续独立。部分列表项同行开围栏、raw HTML 中含注释形文本的 `--body-file` 接缝仍可能被旧判定保守拒绝，见规格 §5。
+- **CLI。** `itemDiagnostics` 只列有 W201/W205 的清单项。`list --open` 与其他表选择器互斥；默认 `show` 在本号已关闭正文确证判据相同时省掉重复的表格行。
+- **独立审阅与语料。** 规格评审的 3 项阻断、2 项高与 1 项中见规格 §4。代码评审 2 项高、2 项中已加回归并修复，见 §5。默认黄金 9,346/9,346；只重录 14 个案例的两平台输出，[审计](../superpowers/audits/2026-12-21-round21-summary.md)。三份真实台账 51 项读比较及 3 项 `adopt` 预演逐字一致。
+- **本地验证。** 类型检查通过；全量 3,917 过 / 5 跳过 / 0 失败，win32 策略模拟 3,152 / 760 / 0。与 `.dist-round21-base` 的五轮增长比较四命令全档通过；容器密集输入 200 / 400 / 800 项三次中位 138 / 162 / 212 ms（Node 24、macOS，非 CI 性能门槛）。
+
+## 内容归属与读写契约（2026-12-21 第二十轮，上一轮）
 
 - **入口。** 本轮分支 `fix/round20-ledger-boundaries`。现查 `git log --oneline -15`、`git status --short --branch`、`git rev-list --left-right --count origin/main...main`、`issuemd --version`。第十九轮侧枝保留远端原样，不需要合并两次。
 - **规格审阅。** 独立评审 4 项高、1 项中；规格 §6 记录分开写权限与旧保号、成套迁移、源区间授权及无声明/坏声明区别。
@@ -71,45 +76,6 @@
 - **仍留边界。** 不切换用于历史保号的前言 `high-water`、`expunged`、`skipped`；L1 的旧兼容路径留用；完整容器、显示与批量便利项等下一轮。真实迁移与正式发布未执行。
 - **独立审阅与黄金。** 规格 4 项高、1 项中；代码审阅 6 项高均有对应处置与回归（规格 §§6–7）。第十九轮 #455 单独重录 4 例 ×2；本轮另重录 29 例 ×2，[审计分类](../superpowers/audits/2026-12-21-round20-summary.md)。`cases.jsonl`、`inputs.jsonl` 逐字一致。三份真实台账 51 项读比较与三份 adopt 预演均无差异，台账未改。
 - **验证。** 最终定向、类型检查通过；默认全量 **3,897 过 / 5 跳过 / 0 失败**，win32 策略模拟 **3,132 / 760 / 0**（高负载期间本地将单测默认超时设为 20 秒），黄金 **9,346/9,346**。增长对照三轮时 `list` 两档受噪声越线，五轮单独复测全档通过，其余三个命令首轮均通过。早期全量的 8 KiB 和提示路径守卫均已修复；新增 legacy 保号回归经红绿验证。当前 CI 状态以实际提交和 `gh run view … --json jobs` 为准。
-
-## 围栏一处；`--!>`；代码跨度与 HTML 块（2026-12-21 第十九轮，上一轮）
-
-- **接手入口。** `fix/round19-fences-and-edges` 已快进合入 `main` 并按本轮授权推送（第十八轮的 9 个提交一起）。侧枝 `fix/round19-code-spans-html` 已推到 origin 同名分支，**未合入**，等 owner 批准语料改动。现查 `git log --oneline -15`、`git log --oneline main..fix/round19-code-spans-html`、`gh run list --workflow ci.yml --limit 5`。
-- **开场的 owner 选择（AskUserQuestion）。** 授权推送；L1 保持例外；围栏判定统一；边缘写法本轮都修。修的三条是：多行代码跨度里的行首 `<!--`、容器里的块、`--!>`。
-- **设计要点与范围变化。**
-  - 规格审阅（3 阻断 6 重要 5 次要）指出，容器支持需要一个按状态剥前缀的容器栈：
-    - 块里的 `>` 是内容；
-    - 列表内容列要随引用层重置；
-    - 引用里的空行与惰性续行要单独处理。
-
-    这远超开场描述，真实台账里也一处没有，所以按约定跳过、报 owner。其余四件照做：
-    - ① 围栏：零行为变化，新旧差分 6 万例 0 差异。
-    - ② `--!>`：按 HTML 分词器，`<!--!>` 不结束注释。
-    - ③ 跨行代码跨度停在 HTML 块：改了默认语料，放侧枝。
-    - ④ `htmlBlockLines` 去掉自写的一份规则：差分 5 万例，唯一差异是单独一行的 `</pre>` 等闭合标签，与其它读者一致。
-  - L2 不需要裁定，直接修了：`rewriteLabelSpan` 用 `commentOpenAtLineStart` 与 `scanComments`。顺带发现提升的判据块会插进标签行关闭的注释里，导致回退到旧路径，已修。
-- **需要 owner 审核的偏差（已按推荐执行）。**
-  - M1：容器支持推迟（开场选的是「都修」）。
-  - M2：跨行代码跨度一项放在侧枝、不合入 main，等 owner 批准语料改动。按约定，改默认语料须逐个文件批准。
-  - M3：`scan-equivalence.test.ts` 的「与第 67 轮实现等价」测试改为在关掉 HTML 块规则的前提下比较（该测试证明的是第 68 轮性能重写）；`scan-work.test.ts` 一条钉住旧读法的测试按 CommonMark 改写。这两处都在侧枝。
-- **验证（main 线分支，合入前）。**
-  - typecheck 通过。
-  - 全量 **3,860 过 / 5 跳过 / 0 失败**；win32 模拟 **3,092 / 760 / 0**（代码审阅修复前；修复后全量 3,860/5/0）。
-  - 黄金 **9,346/9,346，零差异**。
-  - 增长门禁对 main 构建 4 项 PASS。
-  - `real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。
-  - 侧枝：全量 3,862/5/0，win32 3,097/760/0，黄金在重录后 9,346/0。
-  - 审阅：规格独立审阅 3 阻断 6 重要 5 次要（规格 §4，范围修订）；代码独立审阅 0 阻断 4 重要 5 次要，重要全修，次要修 3 条、接受 2 条（规格 §5）。
-- **踩到的坑。**
-  - ① 交互式 `cp` 别名会卡在覆盖确认上：恢复文件用 `/bin/cp -f`（又踩一次，已停掉卡住的任务）。
-  - ② 改了报错文字就会改黄金：需要不动语料时，只改判断、不改文字。
-  - ③ rebase 冲突用脚本自动「ours + theirs」拼接，可能拼进一个测试的中间：拼完先跑 `tsc -p tsconfig.test.json`。
-  - ④ 侧枝基于中间提交，合入前要先 rebase 到最新的主线分支。
-- **推送后 CI。** 推送后手动触发，run 50757866530 五个 job（test、windows、node-min、nightly、release）全部 success。合入后在 main 上：全量 3,860/5/0，黄金 9,346/0。侧枝已推到 origin 的 `fix/round19-code-spans-html`。
-
-### 交给测试者的意见（第十九轮）
-
-见会话最终回复（纯文本、可直接转发）。
 
 ## 工作流约定（用户明确要求）
 
