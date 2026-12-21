@@ -31,7 +31,7 @@
 
 - [x] Earlier review and main/side controlled reproduction: `<pre>` and type 2 block break the span; true multiline span stays code.
 - [x] Replay side commits onto a new branch from main without rewriting the remote branch.
-- [ ] Run scanner tests, typecheck and default golden; commit with the four-case audit.
+- [x] Run scanner tests, typecheck and default golden; commit with the four-case audit.
 
 ### Task 2: Establish comment and literal block recognition (#453/#454; #457 when consumers can share it)
 
@@ -75,6 +75,8 @@
 - [ ] Only after the above, test and implement #452 safe display deduplication, #466 explicit CLI selector, #470 bounded per-item shared receipts if they can be independently verified. See §4 of spec for exact compatibility boundaries. No partial command path under a claimed fix.
 
 ### Task 7: Integrate and hand off
+
+Execution status: Tasks 2/3 and 5 shipped to the reviewed branch. Task 4 implements formal table eligibility and maintains legacy reservations; the ID marker transition and L1 remain open (spec R1/R2). Task 6 implements the label and note changes; #452/#466/#470 remain follow-up. Handoff records integration and command counts independently of the implementation checklists.
 
 - [ ] Independent TypeScript/code review of comparisons with base; reproduce any finding before acting.
 - [ ] Audit golden and exact bytes; run relevant gates, update `docs/spec.md` and changelog with shipped behavior only; update handoff and move old round verbatim into history.

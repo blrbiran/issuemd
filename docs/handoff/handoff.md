@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-21（第十九轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
+最近更新：2026-12-21（第二十轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -17,40 +17,18 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-21 第十九轮：
-- **按 owner 开场的选择推进**：推送（第十八、十九轮一起推）、L1 保持例外、围栏判定统一、边缘写法都修。
-- **main 已合入**：
-  - 围栏只有一处规则（`fenceOpener`/`closesFence`）和一处逐行状态（`FenceTracker`）；
-  - `--!>` 结束注释，被它结束的行首注释，其第 2 类块开到 `-->`（`commentBlockEnd` 一处）；
-  - `htmlBlockLines` 读 `rawHtmlBlockEnd`；
-  - L2：`reopen` 按正文视图的接续状态改写标签，提升的判据块放到注释之上。
-  - main 上黄金零差异。
-- **等 owner 批准、未合入**：侧枝 `fix/round19-code-spans-html`，内容是「跨行代码跨度不跨过 HTML 块」。它改了默认语料：4 例 × 2 平台，来自一个已退役测试。审计 diff 在侧枝的 `docs/superpowers/audits/`。
-- **审阅后推迟到 owner 裁定**：引用块与列表项里的块按容器内容列判断。规格审阅指出这需要一个按状态剥前缀的容器栈，接近一个 CommonMark 块解析器，规模远超开场时的描述，而真实台账里一处都没有。
+`issuemd` 开发线版本 `0.2.0`（npm 仍 0.1.0）。第二十轮的规格与实施计划： [内容归属规格](../superpowers/specs/2026-12-21-ledger-content-authority-design.md) · [实施计划](../superpowers/plans/2026-12-21-ledger-content-authority.md)。
 
-全局 `issuemd` 已按 main 重建。
+- 第十九轮 #455 的已审侧枝以新提交接入本轮分支，没有重写远端侧枝。
+- 第二十轮候选：注释闭合行与独立缩进代码、散文和 hash、隐藏表格、限额、指南与状态标记；正文归属、列表空判据、文件输入提示和标签口径。合入及验证见第二十轮一节。
+- 真正未闭合／旧表格保号是独立恢复规则。`high-water`、`expunged`、`skipped` 暂维持旧行为：尚不能安全区分历史声明与隐藏示例。
 
 ## 等人的事（当前）
 
-1. **owner：批准侧枝 `fix/round19-code-spans-html`**。它改默认语料 `golden/corpus/expectations.jsonl` 与 `meta.json`，审计与分类见侧枝的提交说明和 `docs/superpowers/audits/2026-12-21-round19-*`。
-   - 批准后：在 main 上 `git merge --ff-only` 不可行，侧枝基于 main 之前的提交，需要 rebase 或 merge。合入后重建，跑全量、win32、黄金，推送并触发 CI。
-   - 代码审阅次要 9：只合主线、不合侧枝时，`--!>` 落在跨行代码跨度里会两处读法不一致；合入侧枝即消除。
-2. **owner：裁定容器支持**，即引用块与列表项里的围栏、HTML 块、注释块按容器内容列判断。规格 §4 写了审阅结论与所需的容器栈。推荐：不做，等真实台账出现再说。
-3. 测试者复测并自己更新台账状态（我们只读，不代改）：
-   - #445、#447：第十六轮已修，待复测。
-   - #446：按设计关闭。
-   - N8–N12 建议补记。
-   - #319 建议改「撤回」或「范围外」。
-   - 会话最终回复里有可转发的意见。
-4. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：只能测试者跑，通过后才谈发版（owner 第十八轮确认）。
-5. 发 npm 版：等第 4 条。发版说明草稿在 `CHANGELOG.md`。
-6. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
-7. 已知未修（内部；真实台账都没有这些写法）：
-   - ① 容器支持（见第 2 条）。
-   - ② 表格可见性扫描只认独占一行的 `-->`/`--!>` 作接续关闭（L1，owner 第十九轮确认保持）。
-   - ③ 侧枝 `inlineCodeSpanEnds` 的「在段落里」判断偏粗：分隔线、setext 下划线、缩进代码之后的单独标签仍不开块。
-   - ④ 规格审阅次要 S2（五个 HTML 块函数合一）、S4（围栏扫描输出每行角色，代替 `ledger-edit.ts` 里 `fenced && /^```/` 的猜法）留作后续整理。
-8. 偏差：L1 已确认保持；第十九轮新增 M1–M3（见本轮一节），待审。
+1. **测试者**：只在有原伴档及导出的完整副本上复测并更新台账。本地反馈文件只有台账，没有配套关闭档案和导出；#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移。N8–N12、#319 的建议仍由测试者自行取舍。
+2. **测试者**：在完整副本上跑 `issuemd compact FILE --closed-records --dry-run`。通过才谈 npm 0.2.0；第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
+3. **准备后续一轮**：#468 的编号标记先拆为「旧兼容保留事实」与「可改写的独立记录」。对照 `ledger.ts` 的 `allocatedMax`/`idMarkerRecords`、`issue.ts` 的 `writeHighWaterMark` 和显式回填、`expunge-to.ts` 的 `inventoryExpungeTo`/`exposeNewRetirement`。验证旧、新取号下界、精确退休号、显式回填和路线不降低保全。必须有缺档及孤立旧 marker 的判据；暂不让解析规则调整释放编号。L1 仍维持旧保号读法。
+4. 不追完整的列表/引用容器、极少见的 Markdown 容器优先级。#452（重复关闭判据的文本显示）、#466（显式 `--open`）、#470（批量预算回执）排在安全修复之后。
 
 ## 权威资料在哪
 
@@ -63,7 +41,7 @@
 - 错表行的移动命令：`src/ledger-check.ts` 的 `misplacedRowMove`（E112 的 `next`：多号/区间先 split、合并状态带 `#N`、单号 close 时按 `bodyCriteria`——与 W261 同一判定——决定是否 `--no-criteria`、reopen）；`next` 由 `cli-format.ts` 的 `diagnosticText` 统一渲染，`--json` 读字段有 `next`，`diagnostic-key.ts` 不看它；`split` 的 `tolerate` 放过本行 id 的 E102/E112。adopt 改类提示 `reclassHint` 写入后只指向 `check`。无摘要列的 issue 表：`pipeBlocks` 的 `summaryless`（只在「有摘要列就会被读」的标题下收集），成功时出 `titleless-table` 决定，无行时与「没被读的表」两个原因一并报。
 - 散文引用：`src/ledger-search.ts` 的 `missingProseReferences`（「未登记引用」唯一判定，W271 与 `sync --expunged` 共用；含 expunged 跳过与 #320 子部分规则）、`suffixedFamilies`（「这一族有后缀编号」，`registeredRemovedIds` 也读它）；保留号是另一件事，走 `reservedProseReferences`（`new`/`drop`）。
 - 正文可见性：`src/scan.ts` 的 `walkBody`/`bodyView`/`bodyFences`/`bodyVisibility`（正文语义用 `bodyFences`，结构与整本台账用 `fencedLines`/`scanFences`）；诊断消息不写自身行号（守卫测试 `tests/check/diagnostic-message-location.test.ts`）。
-- 标题：`src/scan.ts` 的 `scanHeadings`（唯一标题来源，围栏 = `plainBodyFences`，按数组缓存）；渲染遮挡：`src/ledger.ts` 的 `archiveMasks`（含 `rawOpeners`、7 型不打断段落）、`renderHiddenStructure`/`namedHeadings`、`preambleEnd`；受管权威（退休槽、kept-body 帧）额外要求标题在渲染中可见。规格 `docs/superpowers/specs/2026-12-19-heading-model-design.md`（含两次审阅与黄金审计的修订）。
+- 标题：`src/scan.ts` 的 `scanHeadings`（唯一标题来源，围栏 = `plainBodyFences`，按数组缓存）；渲染遮挡：`src/markdown-blocks.ts` 的 `archiveMasks`（含 `rawOpeners`、7 型不打断段落），`src/ledger.ts` 的 `renderHiddenStructure`/`namedHeadings`、`preambleEnd`；受管权威（退休槽、kept-body 帧）额外要求标题在渲染中可见。规格 `docs/superpowers/specs/2026-12-19-heading-model-design.md`（含两次审阅与黄金审计的修订）。
 - 台账词表（第十轮）：`src/vocabulary.ts` 是格式词与生成文字的唯一拼写处（`ZH_VOCABULARY`/`EN_VOCABULARY`；`ledgerVocabulary(lines)` 按 WeakMap 缓存；`declareLanguage` 给合成片段；`bothSpellings`/`anySpelling`/`spellingsOf` 给读取；`display` 给 list/show 文字）。H2 角色在 `src/ledger.ts` 的 `withRoles`（英文台账缺英文小节时回退中文小节），代码比角色不比字面。W293 在 `ledger-check.ts` 的 `checkSpelling`，改结构拼写在 `src/respell.ts`，adopt 输出语言在 `adopt.ts` 的 `outputLanguage`。`tests/tools/vocabulary-literals.test.ts` 冻结其余源文件 CJK 字面量个数（只降不升，新中文词进词表）。伴档最小化：`close-workflow.ts`（`generatedSkeleton`、`cellStandsAlone`）、`reopen-workflow.ts`（`restoreArchivedBody`/`promoteTableCriteria`；`fixed` = 已修或 open 类错表行，#424）、`archive-index-config.ts` 的 `archiveIndexMinBytes`（测试接缝 `ISSUEMD_ARCHIVE_INDEX_MIN_BYTES`，测试用 `kit.ts` 的 `indexSmallArchives()`）；`ISSUEMD_TEST_CLOSED_RECORDS=off` 同时关掉本轮的最小化（冻结基线比对测试依赖它）。测试夹具：`kit.ts` 的 `zhStarter`（中文起始台账）、`starter1214`（12-14 起的英文状态 + 中文结构）。
 - 台账语言（第十一轮）：规格 `docs/superpowers/specs/2026-12-20-ledger-language-design.md`（§12 规格审阅、§13 代码审阅），`docs/spec.md` §3.6。`ledger.ts` 的 `sectionName`（消息里称呼小节的唯一入口）与 `withRoles`（`vocabulary.ts` 的 `sectionRoleOf`，两种拼写一张表）；`statuses.ts` 的 `closedCellIsCriteria`；`start-ledger.ts` 的 `inputLanguage(items)`；`foreign-spellings.ts`（W293 与 adopt 共用）；`vocabulary.ts` 的 `LEXICON`（只读同义词）、`display()`（list/show 英文叙述，只有列名/关闭复核记录随台账）。门禁 `tests/tools/vocabulary-literals.test.ts`：TypeScript AST 计数，含汉字的字符串字面量只在词表、`cli-help.ts` 与两个中文散文解析器（`compaction.ts`、`ledger-search.ts`）里且精确计数；含汉字的正则字面量按文件精确计数——新增中文词必须进词表，新增中文正则必须在这里改白名单。adopt 的报告比对：基线构建比较里 `write-executor.test.ts` 的 `maskAdoptReports` 遮掉报告（黄金钉住报告本身）。
 - 词从台账来、一个角色一个小节（第十二轮）：规格 `docs/superpowers/specs/2026-12-20-words-from-the-ledger-design.md`（§6 规格审阅修订、§7 代码审阅修订），`docs/spec.md` §3.7。生成函数的词表必填：`archive-file.ts` 的 `serializeArchiveFrame(frame, words)`，只做校验用 `assertArchiveFrame`，`prepareArchiveForPublish(path, words, …)` 返回带 `vocabulary` 的新对象；读路径的 `PreparedArchive` 不带词表，模拟追加的 `archiveAfterAppend`/`framesAfterAppend`/`reuseAfter` 显式收词表。`vocabulary.ts` 有 `LEGACY_LANG`（未声明即中文的唯一定义）、`MARKED_LANG`、`PARSE_FRAME`（解析用固定框架：`criteriaHead`、`skeleton`、`lang`）、`criteriaVocabulary(label)`、`sectionHeading(words, role)`；词表字段 `sectionTitles` 只用来写新标题，消息一律 `sectionName`。测试侧的中文默认值在 `tests/zh.ts`（旧签名包装，测试可以引用 `ZH_VOCABULARY`）。门禁 `tests/tools/vocabulary-literals.test.ts` 多两条：src 里点名单一语言词表为零；`sectionTitles` 按文件精确计数（adopt 6、foreign-spellings 2、ledger 7）。重复小节：`src/merge-sections.ts` 的 `mergeDuplicateSections`（`origin`/`kept`）；`adopt.ts` 的 `mergedInput`/`userLine`（报告里的 `source L` 都经它）；`AdoptResult.source` 是 planner 的不变量基准；`ledger.ts` 的 `duplicateAppendixProblem`/`MERGE_SECTIONS_NEXT`（所有重复附录拒写与 W266/E112 的 `next`）；`diagnostic-classes.ts` 的 `strictFailures`（`check --strict` 与 adopt 报告共用）。
@@ -83,7 +61,17 @@
 - 第十七轮：规格 `docs/superpowers/specs/2026-12-21-round17-nightly-and-comment-blocks-design.md`（§4 规格审阅、§5 已知的语料盲点、§6 代码审阅；改动小，计划并入规格，没有单独的 plan 文件）。`scan.ts` 的 `startsCommentBlock`：行首注释 = 第 2 类 HTML 块，两处遍历共用；`walkBody` 用 `commentBlock` 记住这一位，`markdownBlockMasks` 用 `state.block`。规则写在 spec.md W292 一行末尾。测试退役工具已删，要恢复就从删除提交（`chore(golden): remove the test-retirement pipeline`）的父提交取回；`golden.mjs` 全部子命令、`scripts/retirements.json`、`retirement-probe.mjs` 都保留。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## 围栏一处；`--!>`；代码跨度与 HTML 块（2026-12-21 第十九轮，最新）
+## 内容归属与读写契约（2026-12-21 第二十轮，最新）
+
+- **入口。** 本轮分支 `fix/round20-ledger-boundaries`。现查 `git log --oneline -15`、`git status --short --branch`、`git rev-list --left-right --count origin/main...main`、`issuemd --version`。第十九轮侧枝保留远端原样，不需要合并两次。
+- **规格审阅。** 独立评审 4 项高、1 项中；规格 §6 记录分开写权限与旧保号、成套迁移、源区间授权及无声明/坏声明区别。
+- **定位。** `src/markdown-blocks.ts` 算原文占位、`ownsMetadataLine`、`visiblePipeLine`；`src/scan.ts` 区分第 2 类结束行、独立缩进代码、跨行代码；`src/ledger.ts` 的旧自由表引用扫描只做保全，`guideMarkerPair` 给校验和同步；`src/adopt.ts` 用表块源位置而非标题赋予首迁权限。
+- **读写契约。** `ledger-read.ts` 的 `openCriteriaFields` 和 `body.id/inherited`；`bodyStatusLabels`、`relabelLine` 和 `parseLabelLine` 供多个写入方共用。关闭正文历史, 只有可确认的单行标签才原地更新；多行和附加注释保留。#450 保留 `narrow` 的单记录规则。
+- **仍留边界。** 不切换用于历史保号的前言 `high-water`、`expunged`、`skipped`；L1 的旧兼容路径留用；完整容器、显示与批量便利项等下一轮。真实迁移与正式发布未执行。
+- **独立审阅与黄金。** 规格 4 项高、1 项中；代码审阅 6 项高均有对应处置与回归（规格 §§6–7）。第十九轮 #455 单独重录 4 例 ×2；本轮另重录 29 例 ×2，[审计分类](../superpowers/audits/2026-12-21-round20-summary.md)。`cases.jsonl`、`inputs.jsonl` 逐字一致。三份真实台账 51 项读比较与三份 adopt 预演均无差异，台账未改。
+- **验证。** 定向核心 133 项通过，独立追加的 legacy 保号回归 14/14、类型检查通过。高负载下的早期全量有超时；使用较长本地超时的一次全量发现两个真实契约问题（skill 8 KiB 和命令路径），均已定向验证修复。之后的默认全量 3,896 通过、5 跳过、1 失败（新增 legacy 保号回归已变红，随后修正）；最后一次全量结果以本节收尾为准。
+
+## 围栏一处；`--!>`；代码跨度与 HTML 块（2026-12-21 第十九轮，上一轮）
 
 - **接手入口。** `fix/round19-fences-and-edges` 已快进合入 `main` 并按本轮授权推送（第十八轮的 9 个提交一起）。侧枝 `fix/round19-code-spans-html` 已推到 origin 同名分支，**未合入**，等 owner 批准语料改动。现查 `git log --oneline -15`、`git log --oneline main..fix/round19-code-spans-html`、`gh run list --workflow ci.yml --limit 5`。
 - **开场的 owner 选择（AskUserQuestion）。** 授权推送；L1 保持例外；围栏判定统一；边缘写法本轮都修。修的三条是：多行代码跨度里的行首 `<!--`、容器里的块、`--!>`。
@@ -119,46 +107,6 @@
 - **推送后 CI。** 推送后手动触发，run 50757866530 五个 job（test、windows、node-min、nightly、release）全部 success。合入后在 main 上：全量 3,860/5/0，黄金 9,346/0。侧枝已推到 origin 的 `fix/round19-code-spans-html`。
 
 ### 交给测试者的意见（第十九轮）
-
-见会话最终回复（纯文本、可直接转发）。
-
-## 一个注释词法（2026-12-21 第十八轮，上一轮）
-
-- **接手入口。** 分支 `fix/round18-comment-lexer` 已快进合入 `main`（分支已删），第十九轮按授权一并推送。提交依次为：
-  - `test(golden)`：剥 `retiredLive`
-  - `docs(spec)`：规格
-  - `docs(spec)`：规格审阅修订
-  - `docs(plan)`
-  - `fix(structure)`：词法与迁移
-  - `docs:`：spec.md、CHANGELOG
-  - `fix:`：代码审阅
-  - `docs(handoff)`
-
-  现查 `git log --oneline -12` 和 `gh run list --workflow ci.yml --limit 5`，逐个 job 看。
-- **开场的 owner 选择（AskUserQuestion）。** 注释扫描统一为一个词法；历史偏差全部按推荐保持；`meta.json` 的 `retiredLive` 本轮剥离（只批准这一个文件）；发版继续等迁移预演。
-- **设计要点。**
-  - 「注释在哪关」原来散在约 12 处，各写 `indexOf("-->", open + 4)`，于是 `<!-->`、`<!--->` 都被当成没闭合；「接续注释在本行关闭」的几处只找第一个 `-->`，不再看其后的 `<!--`。现在一个 `commentEnd` 定关闭位置，一个 `scanComments` 定一行的注释区间与行末状态，各调用方只通过 `skip` 说明「哪些 `<!--` 是文字」。
-  - 缺陷 2 的判据是仓库一直用的渲染近似：没闭合的 `<!--` 遮到下一个 `-->`。规格审阅指出，CommonMark 的语法树、pandoc、cmark 在这里各不相同，所以不拿它们当判据。
-  - 不做的部分：词法不认反引号（会改变 `` <!-- `a --> `<!--` `` 一类写法）；托管标记解析（`<!-- issuemd:… -->`）不动。
-- **需要 owner 审核的偏差（已按推荐执行）。**
-  - L1：表格可见性扫描保留「只认独占一行的 `-->` 作接续关闭」的例外，只把它的同行关闭位置换成 `commentEnd`。理由：别处顺带提到的 `-->` 不该改变前面表格的可见性。
-  - L2：`reopen-workflow.ts` 的标签改写只换关闭位置，接续状态的推断保持原状。真实台账里没有那种排列。
-- **验证。**
-  - typecheck（src 与 tests）通过。
-  - 全量 **3,849 过 / 5 跳过 / 0 失败**；win32 模拟 **3,085 / 759 / 0**。
-  - 黄金 **9,346/9,346，零差异**。剥 `retiredLive` 后与词法改动后各跑一次。
-  - 增长门禁对 main 构建 4 项 PASS。
-  - `real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。
-  - 日期平移全量（`ISSUEMD_TEST_DATE=2027-03-15`）只有 2 例失败，都是因为全局打开了 `ISSUEMD_TEST_HOOKS`，与日期无关。
-  - 审阅：
-    - 规格独立审阅：2 阻断 6 重要 5 次要，全部处理（规格 §5）。阻断是清单漏了 5 处：`expunge-to` 前言、`compaction`/`ledger-edit` 剥注释正则、`ledger-search` 两处、`ledger.ts` 第一个 opener 循环。
-    - 代码独立审阅（含新旧差分模糊测试 4 万例）：2 阻断 0 重要 2 次要，全修（规格 §6）。阻断是 `withoutComments` 吞掉未闭合注释，以及重开行被登记成 opener。
-- **踩到的坑。**
-  - ① 夹具 `canonical-clean.md` 末尾的 `### …` 不是结构标题，要测 W262/W292 就遮一个 `## H2`。
-  - ② 改「剥注释」一类函数时，未闭合的情形要按旧行为保留原文：有调用方靠它发现未闭合注释。
-  - ③ 下游用 `comments[i] && !commentOpeners.has(i)` 判断「从注释里开始」，所以不要随手往 `commentOpeners` 里加行。
-
-### 交给测试者的意见（第十八轮）
 
 见会话最终回复（纯文本、可直接转发）。
 
