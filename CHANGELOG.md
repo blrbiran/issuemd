@@ -231,6 +231,13 @@ notes** before you upgrade scripts or agents.
   everything after them. A line that closes a comment and opens another
   (`b --> x <!-- c`) leaves the new one open, as any other line does. Every
   reader decides this with one rule.
+- `--!>` ends a comment, as browsers end it. A line-start comment it ends on
+  a line without `-->` leaves its HTML block open up to the next `-->`.
+- A lone closing raw-text tag (`</pre>`, `</script>`, …) is read as the start
+  of an HTML block by every reader (one of them read it as text).
+- reopen: a criteria label on a line that closes an earlier comment is
+  promoted; the new criteria block goes above that comment (it fell back to
+  keeping both blocks).
 
 ### Smaller companions
 
