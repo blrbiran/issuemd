@@ -104,12 +104,13 @@ jobs:
       - run: node scripts/build.mjs --out .dist-test
       - run: npm run golden
 
-  # Exercise current retirement candidates, not the already-retired tests.
-  # Each mutant starts from this checkout, so no frozen build is needed.
+  # The full suite and a five-round growth gate on a quiet main (round 17:
+  # the test-retirement mutation check is gone; the curated corpus cannot
+  # authorize a retirement).
   nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -121,13 +122,6 @@ jobs:
           bun-version: 1.3.14
       - run: npm ci
       - run: npm test
-        env:
-          TZ: UTC
-      - name: mutation check for current retirement candidates
-        run: |
-          node scripts/golden-retire.mjs --all --list .retirable.json
-          # Candidate reachability is reported, not assumed; this job does not apply retirements.
-          node scripts/golden-mutation-check.mjs .retirable.json --auto --per-module 2
         env:
           TZ: UTC
       - run: node scripts/growth-gate.mjs .dist-test --rounds 5
