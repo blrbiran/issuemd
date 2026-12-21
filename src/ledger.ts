@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, htmlBlockStart, rawHtmlBlockEnd, commentBlockStillOpen, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -995,6 +995,8 @@ export function preambleEnd(lines: readonly string[], sections: readonly Section
     while (at > 0 && !commentOpeners.has(at)) at--;
   } else if (rawHtml[at]) {
     while (at > 0 && rawHtml[at - 1] && !rawOpeners.has(at)) at--;
+    // A type-2 block whose comment a `--!>` ended opens at that comment.
+    while (at > 0 && comments[at] && !commentOpeners.has(at)) at--;
   } else {
     return at;
   }
@@ -1053,7 +1055,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
   const commentOpeners = new Map<number, number>();
   const rawOpeners = new Map<number, RawHtmlOpener>();
   const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
-    tag: /^ {0,3}(<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<", endsAtBlank,
+    tag: /^ {0,3}(<!--|<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<!--", endsAtBlank,
   });
   // A type-7 start (a lone tag, a custom element) cannot interrupt a
   // paragraph (CommonMark): `text` / `<img src=x>` / `### H` renders the H.
@@ -1080,9 +1082,13 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
       if (commentCloseAt(line) >= 0 && scanComments(line, true, openerSkip(line)) === -1) {
         paragraph = !state.block;
         // A line-start comment's type-2 block runs on to a `-->` (round 19).
-        const still = state.starts ? commentBlockStillOpen(line) : undefined;
+        const still = state.starts ? commentBlockEnd(line) : null;
         state = still ? { kind: "raw", end: still } : undefined;
-        if (still) rawHtml[index] = true;
+        if (still) {
+          // The rest of the block hides from this line on (W292 names it).
+          rawHtml[index] = true;
+          opens(index, false);
+        }
       }
       continue;
     }
@@ -1141,7 +1147,8 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         commentOpeners.set(index, open);
         // Block: the line starts the comment or an HTML block that holds it.
         const holder = startsInCode ? undefined : htmlBlockStart(line);
-        const starts = !startsInCode && startsCommentBlock(line);
+        // A type-2 block that does not end on this line (no `-->` on it).
+        const starts = !startsInCode && startsCommentBlock(line) && commentBlockEnd(line) !== null;
         state = { kind: "comment", block: starts || (!startsInCode && holder !== undefined && !(holder.type7 && paragraph)), starts };
         // A later opener on a line that starts a raw HTML block (`<div><!--
         // a --> <!-- b`): the line and the block stay raw HTML as well.
@@ -1157,7 +1164,7 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
     }
 
     // `<!-- a --!> b` and no `-->`: the type-2 block is still open (round 19).
-    const still = !startsInCode && startsCommentBlock(line) ? commentBlockStillOpen(line) : undefined;
+    const still = !startsInCode && startsCommentBlock(line) ? commentBlockEnd(line) : null;
     if (still) {
       rawHtml[index] = true;
       opens(index, false);

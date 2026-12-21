@@ -27,6 +27,7 @@ import { indexPath } from "./archive-index.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
 import { LEDGER, pathArgument } from "./cli-text.js";
+import { commentCloseAt } from "./scan.js";
 
 // ---- names -------------------------------------------------------------
 
@@ -137,7 +138,7 @@ const HEADER_MARKER = /^<!-- issuemd:archive-file:v1 ledger=(.+) -->$/;
 export function ARCHIVE_HEADER(ledgerName: string, vocabulary: Vocabulary): [string, string] {
   // The value sits inside an HTML comment: `-->` would end it early, and a
   // line break or control character would split or hide the header.
-  if (ledgerName === "" || ledgerName.includes("-->") || /[\u0000-\u001f\u007f\u2028\u2029]/.test(ledgerName)) {
+  if (ledgerName === "" || commentCloseAt(ledgerName) >= 0 || /[\u0000-\u001f\u007f\u2028\u2029]/.test(ledgerName)) {
     throw new Error(`Ledger name cannot be recorded in an archive header: ${JSON.stringify(ledgerName)}`);
   }
   return [`# ${ledgerName} ${vocabulary.archiveTitleWord}`, `<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->`];
@@ -269,7 +270,7 @@ export const validFrameKey = (kind: string, key: string) => (FRAME_KINDS as read
 /** Heading text a person typed: one line, and never a comment terminator (round 36 spec §2). */
 function headingText(what: string, text: string | undefined): string {
   if (text === undefined || text.trim() === "") throw new Error(`Archive frame ${what} is required`);
-  if (/[\r\n]/.test(text) || text.includes("-->")) throw new Error(`Archive frame ${what} must be one line without '-->': ${JSON.stringify(text)}`);
+  if (/[\r\n]/.test(text) || commentCloseAt(text) >= 0) throw new Error(`Archive frame ${what} must be one line without '-->': ${JSON.stringify(text)}`);
   return text;
 }
 

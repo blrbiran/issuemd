@@ -9,6 +9,7 @@ import { countSuffix, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
+import { commentCloseAt } from "../scan.js";
 
 /** The title both single and batch intake render in the row and heading. */
 export const normalizeNewTitle = (title: string) => unescapeCell(title.trim().replace(/\s+/g, " "));
@@ -31,7 +32,7 @@ export function perIdRefusal(verb: string, idText: string, found: NonNullable<Re
 export function titleProblem(title: string): string | null {
   // Raw comment delimiters in a generated Markdown heading can hide the rest
   // of the document even though they look like ordinary title text.
-  if (title.includes("<!--") || title.includes("-->")) {
+  if (title.includes("<!--") || commentCloseAt(title) >= 0) {
     return "the title contains a raw HTML comment delimiter; write it as '< !--' or '&lt;!--' instead.";
   }
   // new/rename refuse an empty title up front; reopen of an empty summary

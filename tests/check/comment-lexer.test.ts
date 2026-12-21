@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
-import { archiveMasks, htmlBlockLines, limitsRecords, parseLedger, preambleEnd } from "../../src/ledger.js";
+import { archiveMasks, htmlBlockLines, limitsRecords, parseLedger, preambleEnd, renderHiddenStructure } from "../../src/ledger.js";
 import { bodyVisibility, closesFence, commentEnd, FenceTracker, fenceOpener, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
 import { canonical, makeFixture, tempDir } from "../kit.js";
 
@@ -140,4 +140,28 @@ test("limits markers: an empty comment above one does not hide it; a reopened on
   const records = (preamble: string) => limitsRecords(parseLedger(`# T\n${preamble}\n<!-- issuemd:limits: body-lines=10 -->\n\n## 索引\n`));
   expect(records("<!--> note")).toHaveLength(1);
   expect(records("<!-- a --> <!-- b")).toHaveLength(0);
+});
+
+// Code review of round 19: the type-2 block a `--!>` leaves open.
+test("a heading after a multi-line comment --!> ends is named (W292 at the close), and the preamble ends above the comment", () => {
+  const lines = ["# T", "", "## 状态总览", "", "x", "<!-- a", "b --!> c", "## 附录", "-->"];
+  const ledger = parseLedger(lines.join("\n"));
+  const hidden = renderHiddenStructure(ledger.lines, ledger.sections, archiveMasks(ledger.lines));
+  expect([...hidden.raw.entries()]).toEqual([[6, [8]]]);
+  expect(archiveMasks(ledger.lines).rawOpeners.get(6)?.tag).toBe("<!--");
+  const pre = ["# T", "intro", "<!-- a", "b --!> c", "## 索引", "-->", "", "## 正文"];
+  const parsed = parseLedger(pre.join("\n"));
+  expect(preambleEnd(parsed.lines, parsed.sections)).toBe(2);
+});
+
+test("a line-start comment whose block ended on its own line leaves nothing open after a later --!>", () => {
+  const lines = ["", "<!-- a --> b <!-- c", "c --!> d", "e", "", "f"];
+  expect(archiveMasks(lines).rawHtml).toEqual([false, false, false, false, false, false]);
+  const body = ["### Issue 1: t", ...lines];
+  expect(bodyVisibility(body, plainBodyFences(body).fenced).hidden).toEqual([false, false, true, false, false, false, false]);
+});
+
+test("a comment opened in raw HTML is no type-2 block when a --!> ends it", () => {
+  const body = ["### Issue 1: t", "<!-- a -->", "", "<div>", "<!-- b", "", "c --!> d", "e", "", "f"];
+  expect(bodyVisibility(body, plainBodyFences(body).fenced).hidden.slice(7)).toEqual([false, false, false]);
 });

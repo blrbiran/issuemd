@@ -456,12 +456,13 @@ export function commentCloseAt(text: string, from = 0): number {
 
 /**
  * A line-start comment (startsCommentBlock) is a CommonMark type-2 HTML
- * block, which runs to a line holding `-->`. When its comment ended at a
- * `--!>` and the line has no `-->`, the block is still open: the end to wait
- * for, else undefined.
+ * block, which ends on the first line holding `-->` (its own included): for
+ * a line of that block, null when the block ends on it, else the end to wait
+ * for. The comment itself may end earlier, at a `--!>`; the block runs on.
+ * The one type-2 end rule (round 19).
  */
-export function commentBlockStillOpen(line: string): RegExp | undefined {
-  return line.includes("-->") ? undefined : /-->/;
+export function commentBlockEnd(line: string): RegExp | null {
+  return line.includes("-->") ? null : /-->/;
 }
 
 /** scanComments: a comment continued from an earlier line is still open at the end. */
@@ -831,7 +832,10 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
         continue;
       }
       html[index] = hidden[index] = true;
-      if (!raw.literal && !inComment) commentBlock = true;
+      if (!raw.literal && !inComment) {
+        commentBlock = true;
+        commentStartsBlock = false;
+      }
       if (!raw.literal) inComment = commentOpenAfter(line, inComment);
       if (raw.end !== "blank" && raw.end.test(line)) raw = undefined;
       continue;
@@ -867,7 +871,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       inComment = rendered.state !== -1;
       if (!inComment) paragraph = !commentBlock;
       // A line-start comment's type-2 block runs on to a `-->` (round 19).
-      const still = !inComment && commentStartsBlock ? commentBlockStillOpen(line) : undefined;
+      const still = !inComment && commentStartsBlock ? commentBlockEnd(line) : null;
       if (still) {
         raw = { end: still, literal: false };
         html[index] = hidden[index] = true;
@@ -881,6 +885,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       if (start.end !== null) raw = { end: start.end, literal: start.literal };
       if (!start.literal) inComment = commentOpenAfter(line, false);
       commentBlock = true;
+      commentStartsBlock = false;
       paragraph = false;
       continue;
     }
@@ -888,8 +893,10 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       const rendered = renderComments(line, false, openerSkip(line, multilineCode.get(index)));
       text[index] = rendered.text;
       inComment = rendered.state !== -1;
-      commentBlock = commentStartsBlock = startsCommentBlock(line);
-      const still = !inComment && commentStartsBlock ? commentBlockStillOpen(line) : undefined;
+      commentBlock = startsCommentBlock(line);
+      // Its type-2 block is still open past this line (no `-->` on it).
+      commentStartsBlock = commentBlock && commentBlockEnd(line) !== null;
+      const still = !inComment && commentStartsBlock ? commentBlockEnd(line) : null;
       if (still) {
         // `<!-- a --!> b` and no `-->`: the type-2 block is still open.
         raw = { end: still, literal: false };

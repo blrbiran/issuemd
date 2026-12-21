@@ -6,7 +6,7 @@ import { encodeExportProofGroup, inventoryExportProofs, isExportProofLine, type 
 import { exactKey, IdSet, idText, parseExactId, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { boundedRetirementList, highWaterRecords, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
 import type { StatusClass } from "./statuses.js";
-import { closesTopLevelFence, commentEnd, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
+import { closesTopLevelFence, commentBlockEnd, commentEnd, startsCommentBlock, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -288,7 +288,7 @@ export function exportAttachmentOwner(line: string): string | undefined {
 }
 
 export const exportHtmlEnd = (line: string): RegExp | "blank" | null | undefined =>
-  /^ {0,3}<!--/.test(line) ? (line.includes("-->") ? null : /-->/) : rawHtmlBlockEnd(line);
+  startsCommentBlock(line) ? commentBlockEnd(line) : rawHtmlBlockEnd(line);
 
 type ExportChunk = { start: number; end: number; lines: string[] };
 type ExportAttachments = { chunks: ExportChunk[]; end: number };
