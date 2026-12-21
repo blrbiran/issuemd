@@ -55,3 +55,22 @@ export function lineComments(line: string, openAtStart: boolean, skip?: (at: num
 - 经 CLI：附录里 `<!--> x` 之后的结构 H3 不再被当作注释遮住（不报 W262），`b --> x <!-- c` 之后被遮的结构 H3 报 W262。
 - 黄金 9,346 例逐例审计；预期零差异或极少（真实台账没有这些写法）；三份真实台账 `real-ledger-probe` 不变。
 - 增长门禁：词法是每行一次线性扫描，与现状同阶，不得回退。
+
+## 5. 规格审阅（独立子代理）与修订（以本节为准）
+
+- **阻断 1、2：清单漏了 5 处。** 接受，全部并入：`expunge-to.ts` 的 `preambleVisibility`（按 `` `+|<!--|--> `` 切词：`<!--` 若是空注释 `<!-->`/`<!--->` 就当场结束、不改状态，判断用 `commentEnd`）；`compaction.ts` 的 `managedReason` 与 `ledger-edit.ts` 的 `blockHasVisibleContent`（`/<!--[\s\S]*?-->/g` 跨行剥注释 → `withoutComments(text)`，基于 `commentEnd`，在整段文字上跑，保持「不看转义与代码」的现状）；`ledger-search.ts` 两处 `/<!--(?:.*?-->|.*$)/g` 按行抹注释 → `blankComments(line)`；`ledger.ts` 约 L1127 自写的「第一个可用 `<!--`」循环 → `scanComments` 的第一个区间。
+- **重要 3、4：缺陷 2 的论证改为「沿用仓库的渲染近似」。** 仓库的规则一直是「一个没闭合的 `<!--` 遮到下一个 `-->`」（渲染后浏览器里就是这样；CommonMark 的语法树另有说法，pandoc 与 cmark 对第 2 类块的结束也不一致）。缺陷 2 是这条近似在「新开行」上成立、在「接续关闭行」上没做，两处不一致；修的是一致性，判据不引 pandoc。第 2 类块的结束以 cmark/GitHub 为准（从行首找 `-->`，`<!-->` 本行结束）。
+- **重要 5、6：接续行的代码跨度与 `skip` 约定。** 采用审阅的第二种：词法先找接续注释的结束，`skip(at, from)` 额外收「本次扫描从哪开始」，调用方只对 `from` 之后的文字算同行代码跨度（标准实现 `openerSkip(line, crossLine?)`：转义 + 同行代码 + 跨行代码，按 `from` 惰性计算、单调游标）。约定：`skip` 按位置严格递增调用，每个候选 `<!--` 至多一次。不采用「词法自己认反引号」（会改变 `` <!-- `a --> `<!--` `` 一类写法，超出本轮）。
+- **重要 7：`ledger.ts` 表格可见性扫描只认独占一行的 `-->` 作接续关闭**（「别处顺带提到的 `-->` 不改变前面表格的可见性」）。保留为有意的例外，并在代码注释里写明；它的「同行开注释在哪关」改用 `commentEnd`。
+- **重要 8：`reopen-workflow.ts` 的标签改写**靠「`-->` 在 `<!--` 之前」猜接续状态，且不跳转义与代码。本轮只把它的「开注释在哪关」换成 `commentEnd`（修 `<!-->`）；接续状态的推断保持原状，写为已知限制（标签改写只在 reopen 时对正文第一行附近生效，真实台账没有这种排列）。
+- **次要 9：性能。** 接口收成一个零分配的函数，替代 §2 的 `lineComments`：
+
+  ```ts
+  /** 扫描 text 里的注释（接续的先找 `-->`）；visit 收每个区间 [start, end)（行末仍开时 end = text.length）。返回行末状态：-1 都关了；-2 接续的注释本行没关；≥0 行末仍开着的那个 `<!--`。 */
+  export function scanComments(text: string, openAtStart: boolean, skip?: (at: number, from: number) => boolean, visit?: (start: number, end: number) => void): number
+  ```
+
+  在注释里的行：`indexOf("-->")` 找不到直接返回 -2，不分配。只要状态的调用方不传 `visit`。
+- **次要 10：写死的语义。** 接续且本行未关 → -2。闭合行上又开新注释：`markdownBlockMasks` 把新 opener 记进 `commentOpeners`（`issue-relations.ts` 读它），`block` 沿用原注释的值（这一行属于原来的块或段落）；`walkBody` 的 `commentBlock`、`paragraph` 同样沿用，等新注释关闭时再按 §第十七轮规则定。
+- **次要 11：不在范围（只检测分隔符、不做词法，或解析托管标记）**：`ledger-edit.ts` 的 L1455/1545/1605/1742/1786、`criteria-lines.ts`、`commands/criteria-item-input.ts`、`issue-relations.ts` 的 opener 位置、`close-notes.ts` 的标记键、`expunge-to.ts` 的 `exportHtmlEnd`、`scan.ts` 的 `startsCommentBlock`、`sync.ts` 的 `continuesComment` 前置判断、`round-stamp-syntax.ts` 的 `hasNonStampMarker`。
+- **次要 12、13：分层无问题；行为变化只在 `<!-->`、`<!--->`、闭合后同行再开三种写法。** 接受。
