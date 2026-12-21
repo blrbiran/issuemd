@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
 import { archiveMasks, parseLedger, preambleEnd } from "../../src/ledger.js";
-import { bodyVisibility, commentEnd, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
+import { bodyVisibility, closesFence, commentEnd, FenceTracker, fenceOpener, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
 import { canonical, makeFixture, tempDir } from "../kit.js";
 
 // Round 18 (docs/superpowers/specs/2026-12-21-comment-lexer-design.md): where
@@ -82,4 +82,25 @@ test("a reopening line is not a comment opener: the preamble ends before the com
 test("withoutComments keeps an unclosed comment's text", () => {
   expect(withoutComments("a <!-- x --> b <!-- open\nmore")).toBe("a  b <!-- open\nmore");
   expect(withoutComments("<!--> a")).toBe(" a");
+});
+
+// Round 19: one fence rule (fenceOpener / closesFence) and one walk (FenceTracker).
+test("a fence opens with three backticks or tildes (no backtick in a backtick info string) and closes with the same, no shorter", () => {
+  expect(fenceOpener("```js", 0)).toEqual({ char: "`", length: 3 });
+  expect(fenceOpener("~~~~ a`b", 0)).toEqual({ char: "~", length: 4 });
+  expect(fenceOpener("```a`b", 0)).toBeUndefined();
+  expect(fenceOpener("``", 0)).toBeUndefined();
+  expect(closesFence("````  ", 0, { char: "`", length: 3 })).toBe(true);
+  expect(closesFence("``` x", 0, { char: "`", length: 3 })).toBe(false);
+  expect(closesFence("~~", 0, { char: "~", length: 3 })).toBe(false);
+});
+
+test("FenceTracker follows a list item's content column in a body, and reports an unclosed fence", () => {
+  const walk = (lines: string[], inBody: boolean) => {
+    const tracker = new FenceTracker(inBody);
+    return { fenced: lines.map((line, index) => tracker.step(line, index)), unclosed: tracker.unclosed };
+  };
+  expect(walk(["1.  item", "    ```", "    code", "    ```", "x"], true).fenced).toEqual([false, true, true, true, false]);
+  expect(walk(["1.  item", "    ```", "x"], false).fenced).toEqual([false, false, false]);
+  expect(walk(["~~~", "a"], false)).toEqual({ fenced: [true, true], unclosed: { line: 1 } });
 });

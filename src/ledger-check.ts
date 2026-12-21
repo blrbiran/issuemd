@@ -34,7 +34,7 @@ import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-pr
 import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaAddPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { bodyBlocksFor } from "./document-index.js";
-import { bodyView, plainBodyFences, scanFences } from "./scan.js";
+import { bodyView, closesTopLevelFence, type Fence, openTopLevelFence, plainBodyFences, scanFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
@@ -175,21 +175,16 @@ function ignoredFenceLines(
   startLine: number,
   count: number,
 ): boolean[] {
-  let hiddenFence: { char: string; length: number } | undefined;
+  let hiddenFence: Fence | undefined;
   return Array.from({ length: count }, (_, index) => {
     const absoluteIndex = startLine + index - 1;
     const line = lines[absoluteIndex] ?? "";
-    const delimiter = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/.exec(line);
-    if (hiddenFence && delimiter && delimiter[1]![0] === hiddenFence.char &&
-        delimiter[1]!.length >= hiddenFence.length && /^[ \t]*$/.test(delimiter[2]!)) {
+    if (hiddenFence && closesTopLevelFence(line, hiddenFence)) {
       hiddenFence = undefined;
       return true;
     }
     const htmlHidden = masks.comments[absoluteIndex] || masks.rawHtml[absoluteIndex];
-    if (htmlHidden && masks.fenced[absoluteIndex] && delimiter &&
-        !(delimiter[1]!.startsWith("`") && delimiter[2]!.includes("`"))) {
-      hiddenFence = { char: delimiter[1]![0]!, length: delimiter[1]!.length };
-    }
+    if (htmlHidden && masks.fenced[absoluteIndex]) hiddenFence = openTopLevelFence(line) ?? hiddenFence;
     return !!htmlHidden;
   });
 }

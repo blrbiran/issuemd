@@ -225,18 +225,100 @@ export function matchHeading(line: string, lineNo: number): Heading | null {
  */
 export type FenceScan = { fenced: boolean[]; unclosed?: { line: number } };
 
-type TopLevelFence = { char: string; length: number };
+/** A code fence's delimiter: its character and run length. */
+export type Fence = { char: string; length: number };
 
-export function openTopLevelFence(line: string): TopLevelFence | undefined {
-  const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-  if (!open) return undefined;
-  const mark = open[1]!;
-  return mark.startsWith("`") && line.slice(open[0].length).includes("`") ? undefined : { char: mark[0]!, length: mark.length };
+/** The run of `char` in `line` from `at`. */
+function runEnd(line: string, at: number, char: string): number {
+  let end = at;
+  while (line[end] === char) end++;
+  return end;
 }
 
-export function closesTopLevelFence(line: string, fence: TopLevelFence): boolean {
-  const mark = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
-  return mark !== undefined && mark[0] === fence.char && mark.length >= fence.length;
+/**
+ * The fence a line opens with its delimiter at `at` (the caller has checked
+ * the indentation): three or more backticks or tildes; a backtick fence's
+ * info string holds no backtick. The one opening rule (round 19).
+ */
+export function fenceOpener(line: string, at: number): Fence | undefined {
+  const char = line[at];
+  if (char !== "`" && char !== "~") return undefined;
+  const end = runEnd(line, at, char);
+  if (end - at < 3 || (char === "`" && line.indexOf("`", end) >= 0)) return undefined;
+  return { char, length: end - at };
+}
+
+/** Whether the line closes `fence` with its delimiter at `at`: the same character, no shorter, then only blanks. The one closing rule. */
+export function closesFence(line: string, at: number, fence: Fence): boolean {
+  if (line[at] !== fence.char) return false;
+  let end = runEnd(line, at, fence.char);
+  if (end - at < fence.length) return false;
+  while (line[end] === " " || line[end] === "\t") end++;
+  return end === line.length;
+}
+
+/** Up to three leading spaces (no tab): where a top-level block may start, or -1. */
+function topLevelStart(line: string): number {
+  let at = 0;
+  while (at < 3 && line[at] === " ") at++;
+  return line[at] === " " ? -1 : at;
+}
+
+export function openTopLevelFence(line: string): Fence | undefined {
+  const at = topLevelStart(line);
+  return at < 0 ? undefined : fenceOpener(line, at);
+}
+
+export function closesTopLevelFence(line: string, fence: Fence): boolean {
+  const at = topLevelStart(line);
+  return at >= 0 && closesFence(line, at, fence);
+}
+
+const LIST_ITEM_PREFIX = /^(?:[-*+]|\d{1,9}[.)])( {1,4})(?=\S)/;
+
+/**
+ * Fence state line by line: the one walk `scanFences` and the body view
+ * share (round 19). A fence opens at up to three columns past the current
+ * margin (in a body, a list item's content column), ends at its closer or
+ * at a non-blank line indented less than its margin.
+ */
+export class FenceTracker {
+  private fence: (Fence & { margin: number; line: number }) | undefined;
+  private listMargin = 0;
+  constructor(private readonly inBody: boolean) {}
+  /** The opening line (1-based) of a fence still open. */
+  get unclosed(): { line: number } | undefined {
+    return this.fence ? { line: this.fence.line } : undefined;
+  }
+  /** Advance over line `index` (0-based); whether it is part of a fence (opener, content or closer). */
+  step(line: string, index: number): boolean {
+    let at = 0;
+    let indent = 0;
+    for (; at < line.length; at++) {
+      if (line[at] === " ") indent++;
+      else if (line[at] === "\t") indent += 4 - (indent % 4);
+      else break;
+    }
+    const text = at < line.length;
+    if (this.fence && this.fence.margin > indent && text) this.fence = undefined;
+    if (!this.fence && this.inBody && text && indent < this.listMargin) this.listMargin = 0;
+    const margin = this.fence?.margin ?? this.listMargin;
+    const delimiter = indent >= margin && indent - margin <= 3;
+    if (!this.fence) {
+      const opened = delimiter ? fenceOpener(line, at) : undefined;
+      if (opened) {
+        this.fence = { ...opened, margin, line: index + 1 };
+        return true;
+      }
+      if (this.inBody && indent - this.listMargin <= 3) {
+        const item = LIST_ITEM_PREFIX.exec(line.slice(at));
+        if (item) this.listMargin = indent + item[0].length;
+      }
+      return false;
+    }
+    if (delimiter && closesFence(line, at, this.fence)) this.fence = undefined;
+    return true;
+  }
 }
 
 const leadingFence = /^[ \t]*(?:```|~~~)/;
@@ -253,35 +335,12 @@ export function scanFences(lines: string[], inBody = false, ignored: boolean[] =
   // fence if every line lacks a delimiter.
   if (!mayContainFence(lines)) return { fenced };
   testStage("scan-fences");
-  let fence: { char: string; len: number; margin: number; line: number } | undefined;
-  let listMargin = 0;
+  const tracker = new FenceTracker(inBody);
   for (let index = 0; index < lines.length; index++) {
-    if (ignored[index]) continue;
-    const line = lines[index]!;
-    const leading = /^[ \t]*/.exec(line)![0];
-    const indent = indentWidth(leading);
-    const text = line.slice(leading.length);
-    if (fence && fence.margin > indent && text) fence = undefined;
-    if (!fence && inBody && text && indent < listMargin) listMargin = 0;
-    const margin = fence?.margin ?? listMargin;
-    const delimiter = indent >= margin && indent - margin <= 3 ? /^(`{3,}|~{3,})([\s\S]*)$/.exec(text) : null;
-    if (!fence) {
-      if (delimiter && !(delimiter[1]!.startsWith("`") && delimiter[2]!.includes("`"))) {
-        fence = { char: delimiter[1]![0]!, len: delimiter[1]!.length, margin, line: index + 1 };
-        fenced[index] = true;
-      } else if (inBody && indent - listMargin <= 3) {
-        const item = /^(?:[-*+]|\d{1,9}[.)])( {1,4})(?=\S)/.exec(text);
-        if (item) listMargin = indent + item[0].length;
-      }
-      continue;
-    }
-    fenced[index] = true;
-    if (delimiter && delimiter[1]![0] === fence.char &&
-        delimiter[1]!.length >= fence.len && /^[ \t]*$/.test(delimiter[2]!)) {
-      fence = undefined;
-    }
+    if (!ignored[index] && tracker.step(lines[index]!, index)) fenced[index] = true;
   }
-  return { fenced, ...(fence ? { unclosed: { line: fence.line } } : {}) };
+  const unclosed = tracker.unclosed;
+  return { fenced, ...(unclosed ? { unclosed } : {}) };
 }
 
 const fencedCache = new WeakMap<readonly string[], FenceScan>();
@@ -722,8 +781,8 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
   const multilineCode = lines.some((line) => line.includes("<!--"))
     ? multilineInlineCodeRanges(lines, given ?? plainBodyFences(lines).fenced)
     : new Map<number, [number, number][]>();
-  let fence: { char: string; len: number; margin: number; line: number } | undefined;
-  let listMargin = 0;
+  // The body's fence rules (scanFences' walk); raw HTML lines skip it.
+  const tracker = new FenceTracker(true);
   let raw: { end: RegExp | "blank"; literal: boolean } | undefined;
   let inComment = false;
   // Whether the open comment is an HTML block (opened at a line start or in
@@ -753,29 +812,10 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
         continue;
       }
     } else {
-      // scanFences' body rules, ported line for line.
-      const leading = /^[ \t]*/.exec(line)![0];
-      const indent = indentWidth(leading);
-      const rest = line.slice(leading.length);
-      if (fence && fence.margin > indent && rest) fence = undefined;
-      if (!fence && rest && indent < listMargin) listMargin = 0;
-      const margin = fence?.margin ?? listMargin;
-      const delimiter = indent >= margin && indent - margin <= 3 ? /^(`{3,}|~{3,})([\s\S]*)$/.exec(rest) : null;
-      if (fence) {
-        fenced[index] = true;
-        if (delimiter && delimiter[1]![0] === fence.char && delimiter[1]!.length >= fence.len && /^[ \t]*$/.test(delimiter[2]!)) fence = undefined;
-        paragraph = false;
-        continue;
-      }
-      if (delimiter && !(delimiter[1]!.startsWith("`") && delimiter[2]!.includes("`"))) {
-        fence = { char: delimiter[1]![0]!, len: delimiter[1]!.length, margin, line: index + 1 };
+      if (tracker.step(line, index)) {
         fenced[index] = true;
         paragraph = false;
         continue;
-      }
-      if (indent - listMargin <= 3) {
-        const item = /^(?:[-*+]|\d{1,9}[.)])( {1,4})(?=\S)/.exec(rest);
-        if (item) listMargin = indent + item[0].length;
       }
     }
     // The issue heading line never opens a comment (#100); pipe rows neither
@@ -820,7 +860,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
     paragraph = !blank && !ATX_HEADING.test(line) && !startsCommentBlock(line) && (!hidden[index] || (paragraph && !inComment));
   }
   return {
-    fenced, ...(fence ? { unclosed: { line: fence.line } } : {}),
+    fenced, ...(tracker.unclosed ? { unclosed: tracker.unclosed } : {}),
     visibility: { hidden, text, html }, openAtStart,
   };
 }
