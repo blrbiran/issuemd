@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
 import { archiveMasks, htmlBlockLines, limitsRecords, parseLedger, preambleEnd, renderHiddenStructure } from "../../src/ledger.js";
-import { bodyVisibility, closesFence, commentEnd, FenceTracker, fenceOpener, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
+import { bodyVisibility, closesFence, commentEnd, FenceTracker, fenceOpener, multilineInlineCodeRanges, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
 import { canonical, makeFixture, tempDir } from "../kit.js";
 
 // Round 18 (docs/superpowers/specs/2026-12-21-comment-lexer-design.md): where
@@ -164,4 +164,17 @@ test("a line-start comment whose block ended on its own line leaves nothing open
 test("a comment opened in raw HTML is no type-2 block when a --!> ends it", () => {
   const body = ["### Issue 1: t", "<!-- a -->", "", "<div>", "<!-- b", "", "c --!> d", "e", "", "f"];
   expect(bodyVisibility(body, plainBodyFences(body).fenced).hidden.slice(7)).toEqual([false, false, false]);
+});
+
+// Round 19: an HTML block (types 1–6 and a line-start comment) ends a
+// paragraph and holds no code spans, so a code span cannot cross it; a lone
+// tag (type 7) cannot interrupt the paragraph and the span goes on.
+test("a code span does not cross an HTML block start, but does cross a lone tag inside a paragraph", () => {
+  const spans = (lines: string[]) => [...multilineInlineCodeRanges(lines, lines.map(() => false)).keys()];
+  expect(spans(["a `b", "<!-- c --> d`"])).toEqual([]);
+  expect(spans(["a `b", "<div>", "`"])).toEqual([]);
+  expect(spans(["a `b", "<span>", "c`"])).toEqual([0, 1, 2]);
+  expect(spans(["a `b", "c`"])).toEqual([0, 1]);
+  // Inside an HTML block nothing pairs: the block runs to its blank line.
+  expect(spans(["<div>", "a `b", "c`", "", "d"])).toEqual([]);
 });

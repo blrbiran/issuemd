@@ -233,6 +233,10 @@ notes** before you upgrade scripts or agents.
   reader decides this with one rule.
 - `--!>` ends a comment, as browsers end it. A line-start comment it ends on
   a line without `-->` leaves its HTML block open up to the next `-->`.
+- A code span cannot cross an HTML block: a line that starts one (a `<div>`,
+  a line-start `<!--`, …) ends the paragraph, as CommonMark parses blocks
+  before inline code. A `<!--` line inside what looked like a multi-line code
+  span now opens a comment that hides what follows up to its `-->`.
 - A lone closing raw-text tag (`</pre>`, `</script>`, …) is read as the start
   of an HTML block by every reader (one of them read it as text).
 - reopen: a criteria label on a line that closes an earlier comment is

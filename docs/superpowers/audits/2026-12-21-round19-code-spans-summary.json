@@ -1,0 +1,112 @@
+{
+  "audited": 4,
+  "differing": [
+    {
+      "id": "47337cb79848ad9b",
+      "platform": "posix",
+      "argv": [
+        "show",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--json"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "3f8a55f89526f0cd",
+      "platform": "posix",
+      "argv": [
+        "body",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--body-file",
+        "$CASE/d0/comment-inside-multiline-code.body"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "47337cb79848ad9b",
+      "platform": "win32",
+      "argv": [
+        "show",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--json"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "4021d702550467ac",
+      "platform": "posix",
+      "argv": [
+        "show",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--json"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "3f8a55f89526f0cd",
+      "platform": "win32",
+      "argv": [
+        "body",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--body-file",
+        "$CASE/d0/comment-inside-multiline-code.body"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "8627d7b344213058",
+      "platform": "posix",
+      "argv": [
+        "close",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--keep-body"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "4021d702550467ac",
+      "platform": "win32",
+      "argv": [
+        "show",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--json"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    },
+    {
+      "id": "8627d7b344213058",
+      "platform": "win32",
+      "argv": [
+        "close",
+        "$CASE/d0/comment-inside-multiline-code.md",
+        "2",
+        "--keep-body"
+      ],
+      "sources": [
+        "src/review-regression.test.ts:57"
+      ]
+    }
+  ],
+  "missing": []
+}

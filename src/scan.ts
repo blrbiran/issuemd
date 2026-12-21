@@ -644,7 +644,7 @@ type CodeSpanEnd = { line: number; end: number };
  * comment or an HTML block never claim later lines as code.
  */
 export function inlineCodeSpanEnds(
-  lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean,
+  lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean, htmlBlocks = true,
 ): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: { line: number; start: number; length: number }[] = [];
@@ -663,8 +663,29 @@ export function inlineCodeSpanEnds(
     }
     paragraph = [];
   };
+  // Round 19: an HTML block (types 1–6, a line-start comment) ends the
+  // paragraph and holds no code spans; a lone tag (type 7) starts one only
+  // outside a paragraph. Lexical, from line starts (`htmlBlocks` off for
+  // callers that pass text with HTML already masked).
+  let block: RegExp | "blank" | undefined;
+  let inParagraph = false;
   for (let line = 0; line < lines.length; line++) {
     const text = lines[line]!;
+    if (htmlBlocks) {
+      if (block !== undefined) {
+        if (block === "blank" ? text.trim() === "" : block.test(text)) block = undefined;
+        if (block === undefined && text.trim() === "") inParagraph = false;
+        continue;
+      }
+      const end = !fenced[line] ? htmlBlockAt(text) : undefined;
+      if (end !== undefined && !(end.type7 && inParagraph)) {
+        flush();
+        inParagraph = false;
+        if (end.end !== null) block = end.end;
+        continue;
+      }
+      inParagraph = !fenced[line] && text.trim() !== "" && !/^ {0,3}#/.test(text);
+    }
     // With nothing pending, a line without a backtick can only flush an empty
     // paragraph: a no-op, so skip its three block tests (round 68).
     if (paragraph.length === 0 && !text.includes("`")) continue;
@@ -686,8 +707,8 @@ export function inlineCodeSpanEnds(
 }
 
 /** Source ranges covered by inline code spans that cross one or more lines. */
-export function multilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<number, [number, number][]> {
-  return documentCodeSpanRanges(lines, fenced, false);
+export function multilineInlineCodeRanges(lines: string[], fenced: boolean[], htmlBlocks = true): Map<number, [number, number][]> {
+  return documentCodeSpanRanges(lines, fenced, false, htmlBlocks);
 }
 
 /** All spans in paragraph order; a cross-line closer cannot open a same-line span. */
@@ -695,8 +716,9 @@ export function inlineCodeRangesInDocument(lines: string[], masked: boolean[]): 
   return documentCodeSpanRanges(lines, masked, true);
 }
 
-function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameLine: boolean): Map<number, [number, number][]> {
-  const candidates = inlineCodeSpanEnds(lines, masked, includeSameLine);
+function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameLine: boolean, htmlBlocks = !includeSameLine): Map<number, [number, number][]> {
+  // The document view's callers pass text whose HTML is already masked.
+  const candidates = inlineCodeSpanEnds(lines, masked, includeSameLine, undefined, htmlBlocks);
   const ranges = new Map<number, [number, number][]>();
   const add = (line: number, start: number, end: number) => {
     const current = ranges.get(line) ?? [];
@@ -776,6 +798,18 @@ const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
  */
 export function startsCommentBlock(line: string): boolean {
   return /^ {0,3}<!--/.test(line);
+}
+
+/**
+ * A CommonMark HTML block start on this line, types 1–7 (a line-start
+ * comment is type 2: it runs to a line holding `-->`, CommonMark's own end
+ * condition), with its end condition (null: ends on this line). Undefined
+ * when the line starts none. Cheap for lines not starting with `<`.
+ */
+function htmlBlockAt(line: string): { end: RegExp | "blank" | null; type7: boolean } | undefined {
+  if (line[topLevelStart(line)] !== "<") return undefined;
+  if (startsCommentBlock(line)) return { end: commentBlockEnd(line), type7: false };
+  return htmlBlockStart(line);
 }
 
 /** A CommonMark raw HTML block start (types 1, 3–7) on this line, if any. */

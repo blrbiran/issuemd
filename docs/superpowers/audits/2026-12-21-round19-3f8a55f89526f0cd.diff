@@ -1,0 +1,16 @@
+# body $CASE/d0/comment-inside-multiline-code.md 2 --body-file $CASE/d0/comment-inside-multiline-code.body
+# src/review-regression.test.ts:57
+--- old 3f8a55f89526f0cd
++++ new 3f8a55f89526f0cd
+@@ -1,9 +1,8 @@
+-exit 3
++exit 2
+ --- stdout
+ 
+ --- stderr
+-issuemd: refusing to write; the change would introduce 1 structural problem(s):
+-  L57 W262: Unclosed HTML comment hides L63 "### Issue 3: 导出 CSV 丢空行", L70 "### Issue 4: 长列表滚动掉帧", L77 "## 附录" and 1 more from rendering, but they are still structure to issuemd. Close the comment with a line starting with --> before them
++issuemd body: --body-file ends inside an unclosed HTML comment or block (<!--, <pre>, <script>, <style>, <textarea>, <![CDATA[, <?…); close it, or put the example in a code fence
+ 
+ --- meta
+ (none)

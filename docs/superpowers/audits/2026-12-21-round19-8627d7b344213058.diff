@@ -1,0 +1,27 @@
+# close $CASE/d0/comment-inside-multiline-code.md 2 --keep-body
+# src/review-regression.test.ts:57
+--- old 8627d7b344213058
++++ new 8627d7b344213058
+@@ -3,11 +3,11 @@
+ 
+ --- stderr
+ kept 8 body line(s), 76 bytes in 附录 at L76
+-wrote $CASE/d0/comment-inside-multiline-code.md #2 closed as 已修 (snapshot ca87ab024c19d9d5)
++wrote $CASE/d0/comment-inside-multiline-code.md #2 closed as 已修 (snapshot 2921d97d2009622f)
+ W250: kept the body of #2 in 附录
+ 
+ --- meta
+-{"dryRun":false,"snapshot":"ca87ab024c19d9d5","snapshotBefore":"aebf9e23bc44b16d","receipt":"#2 closed as 已修","report":"kept 8 body line(s), 76 bytes in 附录 at L76\n","warnings":[{"code":"W250","line":76,"id":"2","message":"Issue body kept in 附录 by close --keep-body (closed row L50)"}],"id":"2"}
++{"dryRun":false,"snapshot":"2921d97d2009622f","snapshotBefore":"aebf9e23bc44b16d","receipt":"#2 closed as 已修","report":"kept 8 body line(s), 76 bytes in 附录 at L76\n","warnings":[{"code":"W250","line":76,"id":"2","message":"Issue body kept in 附录 by close --keep-body (closed row L50)"}],"id":"2"}
+ --- file d0/comment-inside-multiline-code.md
+ # Demo Issue 台账
+ 
+@@ -58,7 +58,7 @@
+ | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+ | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+ | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
+-| 2 | 已修 | P1 | 侧栏宽度不可调 | works |
++| 2 | 已修 | P1 | 侧栏宽度不可调 |  |
+ 
+ ## 正文
+ 

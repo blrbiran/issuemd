@@ -1,0 +1,71 @@
+# show $CASE/d0/comment-inside-multiline-code.md 2 --json
+# src/review-regression.test.ts:57
+--- old 47337cb79848ad9b
++++ new 47337cb79848ad9b
+@@ -18,45 +18,46 @@
+     "id": "2"
+   },
+   "labels": {
+-    "现象": "Example `before <!-- d0adbee after`",
+-    "验收判据": "works"
++    "现象": "Example `before"
+   },
+   "labelBlocks": {
+     "现象": [
+       "**现象**：Example `before",
+       "<!--",
+       "d0adbee",
+-      "after`"
+-    ],
+-    "验收判据": [
++      "after`",
++      "",
+       "**验收判据**：works"
+     ]
+   },
+   "sentenceLabels": [],
+-  "criteriaBlocks": [
+-    {
+-      "line": 61,
+-      "label": "验收判据",
+-      "kind": "canonical",
+-      "lines": [
+-        "**验收判据**：works"
+-      ]
+-    }
+-  ],
+-  "criteria": "works",
+-  "criteriaSource": "body",
+-  "criteriaItems": [
+-    "works"
+-  ],
++  "criteriaBlocks": [],
++  "criteria": "",
++  "criteriaItems": [],
+   "snapshot": "aebf9e23bc44b16d",
+   "diagnostics": {
+     "errors": [],
+     "warnings": [
+       {
++        "code": "W261",
++        "line": 54,
++        "id": "2",
++        "message": "Open issue has no non-empty **验收判据**; `close --criteria-from-body` will refuse it. Preview adding them with issuemd criteria $CASE/d0/comment-inside-multiline-code.md 2 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')",
++        "advisory": false
++      },
++      {
+         "code": "W262",
+         "line": 57,
+         "message": "Unclosed HTML comment hides L63 \"### Issue 3: 导出 CSV 丢空行\", L70 \"### Issue 4: 长列表滚动掉帧\", L77 \"## 附录\" and 1 more from rendering, but they are still structure to issuemd. Close the comment with a line starting with --> before them",
+         "advisory": false
++      },
++      {
++        "code": "W202",
++        "line": 58,
++        "column": 1,
++        "id": "2",
++        "message": "Possible pinned commit hash: d0adbee",
++        "advisory": true
+       }
+     ]
+   }

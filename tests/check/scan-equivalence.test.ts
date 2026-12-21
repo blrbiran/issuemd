@@ -182,12 +182,14 @@ test("inlineCodeRanges matches the round-67 pairing on every line", () => {
   expect(mismatches.slice(0, 5)).toEqual([]);
 });
 
+// Round 19 added HTML blocks as paragraph boundaries (tests/check/comment-lexer.test.ts);
+// this proves the round-68 rewrite against round 67 with that rule off.
 test("inlineCodeSpanEnds and multilineInlineCodeRanges match round 67 with document and body fences", () => {
   const mismatches: string[] = [];
   for (const lines of all()) {
     for (const fenced of [scanFences(lines).fenced, fencedLines(lines, true), lines.map(() => false)]) {
-      if (JSON.stringify(plain(inlineCodeSpanEnds(lines, fenced))) !== JSON.stringify(plain(refInlineCodeSpanEnds(lines, fenced)))) mismatches.push(`spanEnds ${lines.join("⏎").slice(0, 80)}`);
-      if (JSON.stringify(plain(multilineInlineCodeRanges(lines, fenced))) !== JSON.stringify(plain(refMultilineInlineCodeRanges(lines, fenced)))) mismatches.push(`multiline ${lines.join("⏎").slice(0, 80)}`);
+      if (JSON.stringify(plain(inlineCodeSpanEnds(lines, fenced, false, undefined, false))) !== JSON.stringify(plain(refInlineCodeSpanEnds(lines, fenced)))) mismatches.push(`spanEnds ${lines.join("⏎").slice(0, 80)}`);
+      if (JSON.stringify(plain(multilineInlineCodeRanges(lines, fenced, false))) !== JSON.stringify(plain(refMultilineInlineCodeRanges(lines, fenced)))) mismatches.push(`multiline ${lines.join("⏎").slice(0, 80)}`);
     }
   }
   expect(mismatches.slice(0, 5)).toEqual([]);

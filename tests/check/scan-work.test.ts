@@ -68,9 +68,19 @@ test("a body without a comment opener keeps its text without reading fence state
   expect(reads).toBe(0);
 });
 
-test("literal comment openers in multiline code do not hide the next comment", () => {
+// Round 19: a line that starts with `<!--` starts an HTML block, which ends
+// the paragraph, so the backtick above cannot pair across it: the comment
+// opens there and runs to the next `-->` (it was read as code before).
+test("a line-start comment opener ends the paragraph a code span would cross", () => {
   const lines = ["`literal", "<!--`", "visible <!-- hidden --> text"];
   expect(bodyVisibility(lines, [false, false, false])).toEqual({
-    text: ["`literal", "<!--`", "visible  text"], hidden: [false, false, false], html: [false, false, false],
+    text: ["`literal", "", " text"], hidden: [false, true, false], html: [false, false, false],
+  });
+});
+
+test("a comment opener in a code span that stays in its paragraph hides nothing", () => {
+  const lines = ["a `literal", "x <!--`", "visible <!-- hidden --> text"];
+  expect(bodyVisibility(lines, [false, false, false])).toEqual({
+    text: ["a `literal", "x <!--`", "visible  text"], hidden: [false, false, false], html: [false, false, false],
   });
 });
