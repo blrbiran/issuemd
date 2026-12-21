@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十七批，2026-12-21 第十八轮，逐字移自 handoff.md）
+
+### 损坏历史的保护区：一处定义、一处执行、看结果（2026-12-21 第十六轮，上一轮）
+
+- **接手入口。** 分支 `fix/round16-damaged-region` 已快进合入 `main` 并按本轮授权推送（分支已删）。提交依次：`docs(spec)`（规格）、`docs(spec)`（规格审阅修订）、`docs(plan)`（计划，**也带上了先写的失败测试**）、`fix(archive)`（实现与黄金重录）、`docs:`（spec §3.11、W273 参考、CHANGELOG）、`fix:`（代码审阅）、`docs(spec)`（代码审阅处理）、`docs(handoff)`。现查 `git log --oneline -12`、`git rev-list --left-right --count origin/main...main`、`gh run list --workflow ci.yml --commit "$(git rev-parse origin/main)"`，逐个 job 看。
+- **分诊。** 开场时测试者已复测 #441–#444（含 N6、N7）为已修；未决 #445（P3：被遮住的完好帧在回执与 `--fix-hashes` 里被叫成 W273）、#446（P3：dry-run 回执的 W273 行号是写后行号）、#447（P2：损坏之后别号的备注指针被 `compact --closed-records` 搬走；损坏之前的搬动报含糊的 conservation 错误）。#445、#447 属实；#446 符合既有约定（spec「skipped #N (cited at Ln)」：写入输出指写后文件），不改。分析时另查出 N8（损坏之后的 **body** 指针同样被搬走——测试者建议的「把备注指针加进预测」覆盖不到）、N9（带 `--note` 的写入规范掉 EOF 多余空行，在损坏台账上被误拒；main 上就有）。
+- **设计要点（owner 要求「从头设计会怎样」）。** 根因是「保护区」一个定义、两处执行：提交门在 `judged`（记录折叠前）视图上判，`compact --closed-records` 传的 judged 是原文对原文，等于不查；写入方的位置预测只列了内联帧。改为：①`damagedRegionChange` 一个函数回答「这次写入改没改保护区」，返回划界的那条问题以便说出原因；②提交门**总是**拿磁盘原文对实际写出的文件跑它，`judged` 只留给历史并集；③写入方不再预测位置（`moves` 分支删除），只有要「该号跳过、其他照常」的 `compact --closed-records` 逐号自查；④起点改为边界之后第一个非空行（规格审阅：边界是附录标题时，附录顶部的插入原本只靠 strip 豁免），并要求区前后一行是空行（代码审阅：防 setext/惰性续行/type-7 改变区内读法）；⑤`reservedIds` 按集合比较（误拒的直接原因）；⑥末端证明不了的旧式归档不当边界（新起点下暴露的旧缺口）；⑦EOF 空行不算历史（N9）。不做：去掉 `judged` 让门展开记录（等于记录成为一等数据的大改）；W273 自动修复（真实台账 W273/W262/W292 均为 0）。
+- **需要 owner 审核的偏差（已按推荐执行）。** J1：#447 判据 1 改判——损坏**之前**的备注外移与记录折叠放行（测试者期望 W273 拒绝）。J2：门因保护区拒绝时统一说 `issuemd: refusing to write; W273 at Lx (#N): …; repair it first (see 'issuemd check')` + 原修复提示（原来是「close note history would change…」+ 问题列表）；expunge、prune 等经门拒绝的写入都变成这句。J3：**推翻第十五轮 I3**——正好结束在边界上的帧可以搬走/expunge（它在区前）。J4：保护区没被碰、只是历史并集变了的通用拒绝，只列这次写入**新增**的问题，不再附「先修 W273」提示。J5：损坏台账上带 `--note` 的默认关闭（备注进记录）、批量关闭由 exit 3 改为放行，且与健康台账一样走记录形态（原来退回旧形态把备注留在附录）。
+- **验证。** typecheck（src 与 tests）；全量 **3,901 过 / 5 跳过 / 0 失败**；win32 模拟 **3,137 / 758 / 0**；黄金 **9,346/9,346**（对 main 审计重录 8 例、11 处差异含 win32：门的说法 2×2、带备注关闭 exit 3→0 共 2、记录形态代替旧形态回退 2（含重复行号「L83, L83」消失）、回执行号取写出文件 2；cases/inputs 逐字节不变；代码审阅修复后黄金零差异）；增长门禁 4 项 PASS（与 main 同机对照）；`real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。审阅：规格独立审阅（2 阻断 4 重要 1 次要，全部处理，规格 §6；阻断由「新起点」一并解决）；代码独立审阅（1 阻断 2 重要 4 次要：阻断与重要全修，次要修 3 条、接受 1 条，规格 §7）。
+- **踩到的坑。** ①`git commit -- PATH` 会把已暂存的其他文件一并提交（rtk 输出里的「2 files changed」不是误报）：暂存失败测试后不要再用 pathspec 提交别的。②原型验证保护区规则很便宜：照抄函数到 scratch 脚本，从 `.dist-test/src/*.js` import，对「写前文件 / 写后文件」直接跑。③在 `.dist-test/chunks` 里插桩调试后必须从备份恢复或重建，否则后续黄金验的是插桩版。④损坏台账上 `close --note` 是否碰附录取决于是否折叠成记录：默认关闭的备注进伴档，要测附录内联帧用 `--keep-body`。⑤起始台账自带 `## Appendix`，夹具别再追加一个（会变成 W266）。⑥`tests/commit-seam.ts` 的 `__commitWithArchiveForTest` 走写伴档分支，用例要 `test.skipIf(!archiveWrites)`。⑦zsh 里变量不按空格拆，批量传测试文件用 `${=files}`；`q` 是本机别名。
+- **推送后 CI。** run 50666908441：test、node-min 一次 success；原生 Windows 第一次失败在与本轮无关的 `tests/tools/golden-tools.test.ts:1106`（「--only with an unknown id exits 2 before running anything」，Windows runner 上 7.4 s 超过 bun 默认 5 s 超时），`gh run rerun --failed` 后 success（nightly/release 按设计跳过）。这条若再超时，给它显式超时或减少它启动的子进程。
+
+#### 交给测试者的意见（第十六轮）
+
+见会话最终回复里的「给测试者的 issue 更新意见」（纯文本、可直接转发）：#445、#447 已修待复测（#447 判据 1 改判），#446 按设计关闭；N8、N9 建议补记。
+
 ## 交接正文旧稿（第十六批，2026-12-21 第十七轮，逐字移自 handoff.md）
 
 ### 附录有歧义时先说结构，再说内容（2026-12-21 第十五轮，上一轮）
