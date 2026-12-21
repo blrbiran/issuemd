@@ -102,7 +102,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const citationSuffix = ledger.cited.filter(({ line }) => line >= bodyAt);
   const baseProse = proseReferences(ledger);
   let refAt = 0;
-  while (refAt < baseProse.length && baseProse[refAt]!.line >= section.line_start && baseProse[refAt]!.line <= section.line_end) refAt++;
+  while (refAt < baseProse.length && baseProse[refAt]!.line < bodyAt) refAt++;
   const prosePrefix = baseProse.slice(0, refAt), proseSuffix = baseProse.slice(refAt);
   const notes = inventoryCloseNotes(ledger);
   const unknown = unknownCloseNoteOwner(notes);

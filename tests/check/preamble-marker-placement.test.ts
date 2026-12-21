@@ -2,7 +2,9 @@
 // reader sees them (dogfood #399): never inside a raw HTML block the blank
 // line before the first H2 closes. One rule: preambleInsertionLine.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 import { run } from "../../src/cli.js";
 import { tempDir, writerInDirs } from "../kit.js";
 
@@ -127,6 +129,19 @@ test("#468: standalone skip advice is a preview, and known missing evidence take
   expect(await warning(missing)).toContain("archive history is incomplete");
   expect(await json("new", missing, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 3 });
   expect(readFileSync(missing, "utf8")).toBe(incomplete);
+});
+
+test("#468: an owned skip cannot offer reclaim when an intact companion frame already owns the id", async () => {
+  const source = clean.replace("## 怎么用", "<!-- issuemd:skipped: 21 -->\n\n## 怎么用")
+    .replace("## 附录", "## 附录\n\nSee #21.\n");
+  const file = fixture(source);
+  const frame = serializeArchiveFrame({ kind: "body", key: "21", date: "2026-12-22", payload: ["### Issue 21: historical", "", "original"] });
+  writeFileSync(join(dirname(file), "l.archive.md"), `${ARCHIVE_HEADER("l.md").join("\n")}\n\n${frame.join("\n")}\n`);
+  const view = await json("check", file);
+  const entry = view.warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21");
+  expect(entry.message).toContain("reserved by archived history");
+  expect(entry.message).not.toContain("new --id");
+  expect(await json("new", file, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 2, error: expect.stringContaining("reserved by archived history") });
 });
 
 test("#468: a hidden retirement protects the exact ID while another issue is exported", async () => {

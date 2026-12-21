@@ -1,6 +1,16 @@
-import type { IdSpan } from "./issue-id.js";
+import { frameIssueId, type IdSpan } from "./issue-id.js";
 import { reservesProseAt, type ProseReference } from "./ledger-search.js";
 import type { CloseNoteInventory } from "./close-notes.js";
+
+/** The historical reclaim proof conservatively holds the base of a suffixed owner too. */
+export function archivedReclaimHolders(frames: Iterable<{ kind: string; key: string }>): Set<number> {
+  const owners = new Set<number>();
+  for (const { kind, key } of frames) {
+    const owner = frameIssueId(kind, key);
+    if (owner) owners.add(owner.base);
+  }
+  return owners;
+}
 
 export function hiddenSkipRecovery(line: number): string {
   return `a hidden preamble marker at L${line}; verify its history and resolve the hidden records before retrying (a valid skipped ID must be recorded only in the standalone marker)`;

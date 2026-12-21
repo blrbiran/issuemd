@@ -20,7 +20,7 @@ import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
-import { hiddenSkipRecovery } from "./issue-allocation.js";
+import { archivedReclaimHolders, hiddenSkipRecovery } from "./issue-allocation.js";
 import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
@@ -1636,13 +1636,14 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: 
   return { scope, keptBlocker, absentReservation };
 }
 
-function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope) {
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope, archive?: CheckFrameSource) {
 // A citation alone can establish a collision, not a historical allocation or eligibility to reclaim.
 const { ownedIds, hiddenLines } = skippedIds(parsed);
 const proseReferences = missingProseReferences(parsed, framed);
 const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences, framed));
 let reclaimIncomplete: boolean | undefined;
 let noteHolders: Set<string> | undefined;
+let archiveHolders: Set<number> | undefined;
 for (const { id, line, start } of proseReferences) {
   const number = Number(id);
   const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
@@ -1653,7 +1654,9 @@ for (const { id, line, start } of proseReferences) {
       : hidden !== undefined ? `#${id} is held by ${hiddenSkipRecovery(hidden)}`
       : (reclaimIncomplete ??= gapScope === "archive-incomplete" || warnings.some(({ code }) => code === "W277" || code === "W278") || lostRecordLines(parsed).length > 0)
         ? `#${id} is marked skipped, but archive history is incomplete; restore it before attempting to reclaim the id`
-        : `#${id} is marked skipped; if this is the intended id, preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE; the preview verifies history)`;
+        : (archiveHolders ??= archivedReclaimHolders(archive?.frames ?? [])).has(number)
+          ? `#${id} is marked skipped but is reserved by archived history; it cannot be reclaimed`
+          : `#${id} is marked skipped; if this is the intended id, preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE; the preview verifies history)`;
     warnings.push({ code: "W271", id, line, column, message });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
@@ -1972,7 +1975,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, recordCriteria)
     : undefined;
   if (full) checkUnrecordedCells(parsed, warnings, recordCriteria);
-  if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope);
+  if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, checkSource);
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the

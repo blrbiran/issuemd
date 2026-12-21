@@ -1,6 +1,7 @@
 import { archivedPointers, lostRecordLines, type parseLedger } from "./ledger.js";
 import { indexFrameLookup, type ArchiveRead } from "./archive-file.js";
-import { frameIssueId, IdSet, parseId } from "./issue-id.js";
+import { IdSet, parseId } from "./issue-id.js";
+import { archivedReclaimHolders } from "./issue-allocation.js";
 import { checkParsedLedger } from "./ledger-check.js";
 import { archiveReservationFactsOf, referenceCeiling, reservesProseAt } from "./ledger-search.js";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
@@ -31,11 +32,7 @@ export function checkGapArchive(ledger: Ledger, file: string, archive: ArchiveRe
     if ("problem" in checked) return { problem: checked.problem.replace(/; (?:restore the evidence before exporting|repair it before expunging)$/u, "") };
   }
   const facts = archiveReservationFactsOf(frames, ({ payload }) => payload, ledger.statuses.classOf);
-  const owners = new Set<number>();
-  for (const { kind, key } of frames) {
-    const owner = frameIssueId(kind, key);
-    if (owner) owners.add(owner.base);
-  }
+  const owners = archivedReclaimHolders(frames);
   const ceiling = referenceCeiling(ledger);
   const referenced = new Set(facts.prose.filter((ref) => reservesProseAt(ref, ceiling)).map(({ id }) => parseId(id)?.start));
   const cited = new IdSet(facts.cited.flatMap(({ ids }) => ids));

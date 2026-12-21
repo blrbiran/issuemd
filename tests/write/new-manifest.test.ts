@@ -166,6 +166,22 @@ test.skipIf(nativeWindows)("manifest has the same exact collision rule with an e
   expect(read(file)).toEqual(read(sequential));
 });
 
+test.skipIf(nativeWindows)("manifest provenance respects an appendix that comes before the issue bodies", async () => {
+  const source = starter.replace("## Details\n\n## Appendix", "## Appendix\n\nSee #3.\n\n| # | Description |\n|---|---|\n| 2 | held |\n\n## Details");
+  const file = fixture(source), sequential = fixture(source);
+  const first = "**Acceptance criteria**: See #3.\n";
+  const line = source.split("\n").indexOf("See #3.") + 1;
+  const args = batch(file, [{ title: "First", file: "first.md" }, { title: "Second" }]);
+  input(file, "first.md", first);
+  input(sequential, "first.md", first);
+  expect((await runJson("new", sequential, "--title", "First", "--body-file", join(dirname(sequential), "first.md"))).view.id).toBe("1");
+  const single = await runJson("new", sequential, "--title", "Second", "--dry-run");
+  expect(single).toMatchObject({ rc: 0, view: { id: "4", avoided: [{ id: 3, line: line + 2 }] } });
+  const preview = await runJson(...args, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "4"], avoided: [{ id: 3, beforeItem: 2, line }] } });
+  expect(preview.view.avoided[0].item).toBeUndefined();
+});
+
 test.skipIf(nativeWindows)("batch and sequential new preserve the same trailing blank bytes with a body section at EOF", async () => {
   const source = starter.slice(0, starter.indexOf("## 附录"));
   const file = fixture(source), sequential = fixture(source);
