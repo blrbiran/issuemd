@@ -23,7 +23,7 @@
 - **历史偏差 E1–K3 全部按推荐保持**：owner 已确认，清单清空。
 - **发版**：继续等迁移预演。
 
-另外用「日期整体平移」跑过一次全量，没有别的测试依赖当天日期。main 已推送；全局 `issuemd` 已按 main 重建。
+另外用「日期整体平移」跑过一次全量，没有别的测试依赖当天日期。已快进合入**本地** main，**未推送**（本轮没有推送授权；推送后照第十七轮的做法 `gh workflow run ci.yml --ref main` 触发一次，逐个 job 看）；全局 `issuemd` 已按 main 重建。
 
 ## 等人的事（当前）
 
@@ -33,16 +33,17 @@
    - N8、N9、N10（第十七轮行首注释）、N11（第十八轮注释词法）建议补记。
    - #319 建议改「撤回」或「范围外」。
    - 会话最终回复里有可转发的意见。
-2. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机三份真实台账都没有伴档，只能测试者跑；通过后才谈发版。owner 第十八轮确认「继续等迁移预演」。
-3. 发 npm 版：等第 2 条。发版说明草稿在 `CHANGELOG.md`；发版后把 README「Install the published CLI」一节改成 0.2.0。
-4. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
-5. 已知未修（内部，不在测试者台账；真实台账都没有这些写法）：
+2. **推送第十八轮**（owner 手动或授权）：推送后触发 `gh workflow run ci.yml --ref main`，五个 job（test、windows、node-min、nightly、release）都要 success，再把结果补进本节。
+3. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机三份真实台账都没有伴档，只能测试者跑；通过后才谈发版。owner 第十八轮确认「继续等迁移预演」。
+4. 发 npm 版：等第 3 条。发版说明草稿在 `CHANGELOG.md`；发版后把 README「Install the published CLI」一节改成 0.2.0。
+5. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
+6. 已知未修（内部，不在测试者台账；真实台账都没有这些写法）：
    - ① 多行代码跨度里的行首 `<!--`：块结构判对了，但该行可见性仍按代码算。
    - ② 缩进 ≤ 3 按绝对列数算，不处理列表相对缩进与 blockquote（与 `htmlBlockStart` 一致）。
    - ③ 表格可见性扫描只认独占一行的 `-->` 作接续关闭，是有意的例外。
    - ④ `reopen-workflow.ts` 的标签改写仍靠「`-->` 在 `<!--` 之前」猜接续状态。
    - ⑤ 不认 `--!>`（CommonMark 第 2 类块只认 `-->`）。
-6. 偏差清单：第十一至十七轮的 E1–E5、F1–F4、G1–G4、H1–H4、I1–I5、J1–J5、K1–K3 已由 owner 在第十八轮开场确认「全部按推荐保持」，不再待审。第十八轮新增 L1–L2（见本轮一节），待审。
+7. 偏差清单：第十一至十七轮的 E1–E5、F1–F4、G1–G4、H1–H4、I1–I5、J1–J5、K1–K3 已由 owner 在第十八轮开场确认「全部按推荐保持」，不再待审。第十八轮新增 L1–L2（见本轮一节），待审。
 
 ## 权威资料在哪
 
@@ -72,7 +73,7 @@
 
 ## 一个注释词法（2026-12-21 第十八轮，最新）
 
-- **接手入口。** 分支 `fix/round18-comment-lexer` 已快进合入 `main`，按本轮授权推送（分支已删）。提交依次为：
+- **接手入口。** 分支 `fix/round18-comment-lexer` 已快进合入本地 `main`（分支已删），**未推送**：`git rev-list --left-right --count origin/main...main` 应显示本地领先。提交依次为：
   - `test(golden)`：剥 `retiredLive`
   - `docs(spec)`：规格
   - `docs(spec)`：规格审阅修订
