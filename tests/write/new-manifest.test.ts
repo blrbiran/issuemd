@@ -22,7 +22,18 @@ const read = (file: string) => readFileSync(file);
 const input = (file: string, name: string, text: string) => writeFileSync(join(dirname(file), name), text);
 const nativeWindows = process.platform === "win32";
 
-test("#470: batch receipts describe escaped titles and body overages in manifest order", async () => {
+test.skipIf(!nativeWindows)("native Windows refuses a batch new preview without changing the ledger", async () => {
+  const file = fixture();
+  const before = read(file);
+  const { rc, view } = await runJson(...batch(file, [{ title: "First" }]), "--dry-run");
+  expect(rc).toBe(2);
+  expect(view.error).toContain("safe nonblocking, no-follow input reads are unavailable on this platform");
+  expect(view.nextCommand).toBeUndefined();
+  expect(read(file)).toEqual(before);
+  expect(existsSync(join(dirname(file), "batch ledger.archive.md"))).toBe(false);
+});
+
+test.skipIf(nativeWindows)("#470: batch receipts describe escaped titles and body overages in manifest order", async () => {
   const file = fixture(starter.replace("## How to use", "<!-- issuemd:limits: body-bytes=100 body-lines=300 -->\n\n## How to use"));
   input(file, "body.md", `**Symptom**: ${"x".repeat(180)}\n\n**Acceptance criteria**: proof\n`);
   const single = await runJson("new", file, "--title", "First | test", "--body-file", join(dirname(file), "body.md"), "--dry-run");
@@ -33,11 +44,11 @@ test("#470: batch receipts describe escaped titles and body overages in manifest
   expect(preview.view.report).toContain("W205: #3");
   expect(preview.view.report).toContain("W201: #1 Issue body exceeds limits: after");
   expect(preview.view.report).toContain("--body-file REVIEWED.md --dry-run");
-  if (!nativeWindows) expect((await runJson(...args, "--if-plan", preview.view.plan)).view.itemDiagnostics).toEqual(expected);
+  expect((await runJson(...args, "--if-plan", preview.view.plan)).view.itemDiagnostics).toEqual(expected);
   expect((await runJson(...batch(file, [{ title: "Normal" }]), "--dry-run")).view.itemDiagnostics).toBeUndefined();
 });
 
-test("#468: legacy skipped examples do not exhaust manifest marker capacity", async () => {
+test.skipIf(nativeWindows)("#468: legacy skipped examples do not exhaust manifest marker capacity", async () => {
   const examples = "<div>\n<!-- issuemd:skipped: 1000-100999 -->\n<!-- issuemd:skipped: 101000 -->\n</div>";
   const file = fixture(starter.replace("## How to use", `${examples}\n\n## How to use`));
   const preview = await runJson(...batch(file, [{ title: "first" }]), "--dry-run");
