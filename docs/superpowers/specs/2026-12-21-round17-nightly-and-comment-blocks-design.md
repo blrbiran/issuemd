@@ -26,7 +26,7 @@
 | `scripts/golden-mutants.mjs` | 变异的生成与定位（只被上两者与批准用） |
 | `scripts/golden-approval.mjs` | 批准文件的格式与判定 |
 | `scripts/build.mjs --from` | 只给 mutation-check 的逐变异构建用 |
-| `golden-lib.mjs` 的 `dateKeepers`/`dateReasons`/`staleToken` | 只被 `golden-retire` 读 |
+| `golden-lib.mjs` 的 `dateKeepers`/`dateReasons`；`test-ranges.mjs` 的 `describeRanges` | 只被 `golden-retire` 读（`staleToken` 保留，见 §4） |
 | `mergeHarvest` 产出的 `retiredLive`、`sourcesStale` | 只被 `golden-retire` 读（前者把已退役用例归给活测试，后者让它在部分采集后拒绝判定） |
 | `tests/tools/golden-approval.test.ts`、`tests/golden-retire-*.fixture.ts`、`golden-tools.test.ts` 中对应的 describe/test | 上述工具的测试 |
 | `ci.yml` nightly 的 mutation check 一步 | — |
@@ -68,3 +68,23 @@ CommonMark：以 `<!--` 开头（缩进 ≤ 3）的行开始一个第 2 类 HTML
 
 - 1：删除后 `npm test` 全绿；`golden verify` 9,346 全绿；`retirement-probe --self-test` 仍可运行；`ci.yml` nightly 去掉该步；`tsc -p tsconfig.test.json` 无悬空 import。
 - 2：先写失败测试（两处遍历各一：`archiveMasks` 与 `bodyVisibility`，以及经 CLI 的 `check` 一例：附录里 `<!-- c -->` 紧跟 `<foo-bar>` 遮住结构 H3 时报 W292/W262），再改。
+
+## 4. 规格审阅（独立子代理，2026-12-21）与处理
+
+前提核实为真（整理过的语料拒绝批准；已退役用例另由 `golden.mjs record` 的「退役用例仍在」检查、`every retired case is still recorded` 测试与 `golden verify` 持续守护，删工具不丢防护）。
+
+- **阻断 1：`staleToken` 不能删**（`chooseTokenMode` 在 record 里调用它）。接受：保留，只去掉对 golden-retire 的注释引用；对应测试保留。§1.2 表格中的 `staleToken` 作废。
+- **重要 2：多行行首注释的闭合行带尾巴文字**（`<!-- a` / `b --> tail` / `<foo-bar>`）同样漏遮；两处遍历不一致。接受：两处遍历都记「这段注释是不是块」（行首开、或在 HTML 块里开），闭合行上块级注释令段落结束。
+- **重要 3：反方向遮过头**（`text <!-- a` / `b -->` / `<foo-bar>`：段落延续，`<foo-bar>` 是段落文字，原来被当成原始 HTML）。接受：同一位状态，行内注释闭合后段落继续。§2.2「影响面限于一种排列」改为：限于「注释之后紧跟第 7 类开头」的两种方向。黄金零差异。
+- **重要 4：`retiredLive` 要靠 `mergeHarvest` 的解构剥离才会消失**；`skippedSources` 唯一读者是 golden-retire。接受前者：保留剥离并加测试（带旧字段的语料下一次 harvest 丢掉它们）。后者不删：它是 harvest 记录「哪些调用没录进来」的诊断数据，`golden.mjs` 自己产出，不是退役工具的状态。
+- **重要 5：测试按条删**。接受，按清单删；保留 test ranges、退役用例仍在、session replay（含 `staleToken`）、pinnedDate、audit。
+- **次要 6：过时注释**（`ci.yml` 头部、`test-ranges.mjs`、`golden-lib.mjs`）。接受，已改；`describeRanges` 随之无人用，一并删除。
+- **次要 7：跨本轮用 `test-inventory.mjs compare` 会把删掉的测试报成丢失**。接受为已知：那是一次性对账工具，不在 CI；跨本轮用时加 `--tolerate` 或忽略这几条。`scripts/retirements.json` 里一条 `move` 记录的目标是已删的测试：该文件是历史记录（其路径早已因测试搬家而过时），不改。
+- **次要 8：`<!-->`、`<!--->` 按 CommonMark 0.31 是完整注释，`unclosedCommentOpener` 当成未闭合**（已有问题）。不在本轮：真实台账里没有这种写法，改它影响所有注释遮挡，需单独黄金审计；记入交接的「已知未修」。
+- **次要 9：实现给 `startsCommentBlock` 传了跨行代码范围而 spec 说不查**。接受审阅的结论（块结构先于行内解析，行首 `<!--` 不受代码跨度影响）：参数去掉，两处同一调用。
+- **次要 10：缩进 ≤ 3 按绝对列数、不处理列表相对缩进与 blockquote**。接受为已知：与 `htmlBlockStart` 现状一致。
+- **次要 11：语料盲点的说明转进文档**。接受，见 §5。
+
+## 5. 已知的语料盲点（原 `golden-mutants.mjs` 的 BLIND_SPOTS，删除时转录）
+
+回放会把下列内容归一化，所以语料抓不到它们的变化，只能靠活测试：`ledgerIdentityDigest` 的输出；`localDate` 晚一天；expunge 回执 `--json` 的 `target.file` 改成相对路径；预览令牌的 operation 摘要输入；相对台账路径按 `$PWD` 而不是进程 cwd 解析；关闭备注的计划令牌少绑一个字段（`src/plan-token-pin.test.ts` 钉住令牌字节）。
