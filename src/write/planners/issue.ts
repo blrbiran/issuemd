@@ -140,7 +140,7 @@ const MAX_JUMPED_IDS = 100_000;
 
 export function writeHighWaterMark(lines: string[], ledger: ReturnType<typeof parseLedger>, value: number): string[] {
   const marker = `${HIGH_WATER_MARKER} ${value} -->`;
-  const records = highWaterRecords(ledger);
+  const records = highWaterRecords(ledger).filter(({ owned }) => owned);
   if (records.length > 0) {
     let updated = [...lines];
     updated[records[0]!.line - 1] = marker;
@@ -213,9 +213,12 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // Ids cited by W225 tables are reserved but not issues: skip them one by
   // one instead of jumping past the largest (an error-code table citing 500
   // must not move the next issue to 501).
-  const skippedMarked = skippedMarker(ledger).ids;
+  const { ids: skippedMarked, ownedIds: ownedSkips, hiddenIds: hiddenSkips } = skippedMarker(ledger);
   const explicit = wantedId === undefined || !/^[1-9]\d*$/.test(wantedId) ? undefined : Number(wantedId);
-  const reclaim = explicit !== undefined && skippedMarked.has(explicit) ? snap.archive().readForReclaim() : undefined;
+  if (explicit !== undefined && hiddenSkips.has(explicit) && !findRow(ledger, String(explicit)) && !isExpunged(ledger, String(explicit))) {
+    return err(`issuemd new: cannot reclaim skipped id ${explicit} from a hidden preamble marker; verify its history and repair the marker before reclaiming it\n`, 3);
+  }
+  const reclaim = explicit !== undefined && ownedSkips.has(explicit) ? snap.archive().readForReclaim() : undefined;
   if (reclaim && explicit !== undefined) {
     const proof = checkGapArchive(ledger, file, reclaim.archive);
     if ("problem" in proof) return err(`issuemd new: cannot reclaim skipped id ${explicit}: ${proof.problem}\n`, 3);
@@ -360,9 +363,9 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   // The marker holds at most 100,000 ids (E133); past that the jump is not recorded.
   const jumpOverflow = skippedMarked.size + proseSkipped.length + jumped.length > MAX_JUMPED_IDS;
   if (jumpOverflow) jumped = [];
-  const wantSkipped = new Set([...skippedMarked, ...proseSkipped.map(({ id }) => id), ...jumped]);
+  const wantSkipped = new Set([...ownedSkips, ...proseSkipped.map(({ id }) => id), ...jumped]);
   if (claimsSkipped) wantSkipped.delete(Number.parseInt(idText, 10));
-  const markerChanged = wantSkipped.size !== skippedMarked.size || [...wantSkipped].some((id) => !skippedMarked.has(id));
+  const markerChanged = wantSkipped.size !== ownedSkips.size || [...wantSkipped].some((id) => !ownedSkips.has(id));
   if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...wantSkipped]);
   lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, Math.max(max, span.start));
 

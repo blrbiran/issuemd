@@ -792,7 +792,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings, legacyTableMax: Math.max(legacyTableMax, hiddenStrayMax) };
 }
 
-type HighWaterRecord = { line: number; value?: number };
+type HighWaterRecord = { line: number; owned: boolean; value?: number };
 
 function preambleLines({ lines, sections }: { lines: string[]; sections: Section[] }): string[] {
   const firstH2 = sections.find((section) => section.level === 2);
@@ -809,7 +809,8 @@ export function highWaterRecords(ledger: { lines: string[]; sections: Section[] 
     if (fenced[index] || !/^ {0,3}<!-- issuemd:high-water:/.test(line)) continue;
     const match = /^ {0,3}<!-- issuemd:high-water: ([1-9]\d*) -->[ \t]*$/.exec(line);
     const value = match ? Number(match[1]) : undefined;
-    records.push({ line: index + 1, ...(value != null && Number.isSafeInteger(value) ? { value } : {}) });
+    records.push({ line: index + 1, owned: ownsMetadataLine(archiveMasks(ledger.lines), index),
+      ...(value != null && Number.isSafeInteger(value) ? { value } : {}) });
   }
   return records;
 }
@@ -908,8 +909,13 @@ export function boundedRetirementList(ids: readonly RetirementId[]): string | un
 }
 
 type IdMarkerKind = "expunged" | "skipped";
-type IdMarkerRecord<T> = { line: number; ids?: T[] };
-type IdMarkerSet<T> = { ids: ReadonlySet<T>; problems: { line: number; message: string }[] };
+type IdMarkerRecord<T> = { line: number; owned: boolean; ids?: T[] };
+type IdMarkerSet<T> = {
+  ids: ReadonlySet<T>;
+  ownedIds: ReadonlySet<T>;
+  hiddenIds: ReadonlySet<T>;
+  problems: { line: number; message: string }[];
+};
 type Preamble = { lines: string[]; sections: Section[] };
 type RetirementFacts = IdMarkerSet<RetirementId> & { max: number; suffixedBases: ReadonlySet<number> };
 const retirementCache = new WeakMap<readonly string[], RetirementFacts>();
@@ -935,7 +941,7 @@ export function idMarkerRecords(ledger: Preamble, kind: IdMarkerKind): IdMarkerR
     if (fenced[index] || !prefix.test(line)) continue;
     const match = full.exec(line);
     const ids = match ? parseMarkerIds(match[1]!, kind === "expunged") : undefined;
-    records.push({ line: index + 1, ...(ids ? { ids } : {}) });
+    records.push({ line: index + 1, owned: ownsMetadataLine(archiveMasks(ledger.lines), index), ...(ids ? { ids } : {}) });
   }
   if (kind === "expunged") retirementRecordCache.set(ledger.lines, records);
   return records;
@@ -943,16 +949,23 @@ export function idMarkerRecords(ledger: Preamble, kind: IdMarkerKind): IdMarkerR
 
 function idMarkerSet<T>(records: IdMarkerRecord<T>[], kind: IdMarkerKind): IdMarkerSet<T> {
   const ids = new Set<T>();
+  const ownedIds = new Set<T>();
+  const hiddenIds = new Set<T>();
   const problems: IdMarkerSet<T>["problems"] = [];
-  records.forEach((record, index) => {
-    for (const id of record.ids ?? []) ids.add(id);
+  let firstOwned: number | undefined;
+  for (const record of records) {
+    for (const id of record.ids ?? []) {
+      ids.add(id);
+      (record.owned ? ownedIds : hiddenIds).add(id);
+    }
     if (!record.ids) {
       problems.push({ line: record.line, message: `The ${kind} id marker is malformed; write ascending ids and runs such as '<!-- issuemd:${kind}: 3,5-9 -->'` });
-    } else if (index > 0) {
-      problems.push({ line: record.line, message: `The ${kind} id marker is duplicated (first at L${records[0]!.line}); merge them into one preamble marker` });
+    } else if (record.owned && firstOwned !== undefined) {
+      problems.push({ line: record.line, message: `The ${kind} id marker is duplicated (first at L${firstOwned}); merge them into one preamble marker` });
     }
-  });
-  return { ids, problems };
+    if (record.owned) firstOwned ??= record.line;
+  }
+  return { ids, ownedIds, hiddenIds, problems };
 }
 
 /** Ids removed from the tables by `expunge`: never allocated again (spec §11 B2). */
@@ -995,7 +1008,7 @@ export function allocatedMax(ledger: ReturnType<typeof parseLedger>): number {
 export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: "skipped", ids: number[]): string[];
 export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: "expunged", ids: RetirementId[]): string[];
 export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedger>, kind: IdMarkerKind, ids: RetirementId[]): string[] {
-  const records = idMarkerRecords(ledger, kind);
+  const records = idMarkerRecords(ledger, kind).filter(({ owned }) => owned);
   const marker = ids.length ? `<!-- issuemd:${kind}: ${formatRetirementIds(ids)} -->` : undefined;
   const out = [...lines];
   if (records.length > 0) {
@@ -1005,10 +1018,10 @@ export function setIdMarker(lines: string[], ledger: ReturnType<typeof parseLedg
     return out;
   }
   if (!marker) return out;
-  const highWater = highWaterRecords(ledger);
-  if (highWater.length > 0) {
-    let after = highWater[0]!.line;
-    if (kind === "skipped" && idMarkerRecords(ledger, "expunged")[0]?.line === after + 1) after++;
+  const highWater = highWaterRecords(ledger).find(({ owned }) => owned);
+  if (highWater) {
+    let after = highWater.line;
+    if (kind === "skipped" && idMarkerRecords(ledger, "expunged").find(({ owned }) => owned)?.line === after + 1) after++;
     out.splice(after, 0, marker);
     return out;
   }

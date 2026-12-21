@@ -109,7 +109,7 @@ function expungeRowsWithArchive(snap: WriteSnapshot, { ids, to, json, records }:
   const verified = proveExpungeOutput(prepared.next, owner, prepared.recordedPath, plan.header, selection, existing, legacy);
   if ("problem" in verified) return err(`${verb}: cannot verify --to '${to}': ${verified.problem}; nothing written\n`, 3);
   const retired = parseLedger(joinDocument(plan.lines, loaded.doc));
-  const visible = expungedIds(ledger).ids.size ? retired.lines : exposeNewRetirement(retired, !highWaterRecords(ledger).length);
+  const visible = expungedIds(ledger).ownedIds.size ? retired.lines : exposeNewRetirement(retired, !highWaterRecords(ledger).some(({ owned }) => owned));
   const destinations = inventoryExpungeTo(visible === retired.lines ? retired : parseLedger(joinDocument(visible, loaded.doc)));
   const delta = { owner, path: prepared.recordedPath, proofs: verified.proofs };
   const lines = setExportProofRoutes(visible, destinations, delta, true);

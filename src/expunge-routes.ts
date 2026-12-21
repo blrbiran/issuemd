@@ -78,7 +78,7 @@ type Source = Parameters<typeof expungedIds>[0] & {
 
 /** Verify the ledger-side bijection before any destination is opened. */
 export function inventoryExportProofs(
-  ledger: Source, entries: readonly { text: string; line: number }[], legacy: ReadonlySet<RetirementId>, retirementVisible: boolean,
+  ledger: Source, entries: readonly { text: string; line: number }[], legacy: ReadonlySet<RetirementId>, ownedRetirements: ReadonlySet<RetirementId>,
 ): ExportProofInventory {
   const proofRoutes = new Map<string, ExportProofRoute>();
   const proofErrors: ExportProofError[] = [];
@@ -126,7 +126,7 @@ export function inventoryExportProofs(
     }
     seen.add(id);
     if (!proofRequired.has(retiredId)) report(line, id, "v2 route has no matching required-proof record");
-    else if (unknownOwners || !retirementVisible || retirement.problems.length || !retirement.ids.has(retiredId) || live.has(singletonSpan(exact))) {
+    else if (unknownOwners || retirement.problems.length || !ownedRetirements.has(retiredId) || live.has(singletonSpan(exact))) {
       report(line, id, "v2 export route requires an unambiguous exact retired ID with no live row");
     } else if (legacy.has(retiredId)) report(line, id, "both v1 and v2 export routes are recorded");
     else proofRoutes.set(id, { id, sha256, owner, path, line });

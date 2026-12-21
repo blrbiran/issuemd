@@ -134,7 +134,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   citations.add(citationSuffix, 2);
   citations.add(archive.facts.cited, 3);
   const titleKeys = new Set(ledger.rows.open.map(({ summary }) => summaryKey(summary)));
-  const skippedBefore = skippedIds(ledger).ids;
+  const { ids: skippedBefore, ownedIds: ownedSkips, hiddenIds: hiddenSkips } = skippedIds(ledger);
   const skip = new Set(skippedBefore);
   const note = new Set(notes.reservedIds);
   for (const { key } of archive.facts.notes) note.add(key.split(".")[0]!);
@@ -206,7 +206,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const rowAt = table.end + 1;
   let lines = insertBlock(insertLines(loaded.lines, rowAt, rows), bodyAt + (rowAt <= bodyAt ? rows.length : 0), bodies);
   const markerChanged = skip.size !== skippedBefore.size;
-  if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...skip]);
+  if (markerChanged) lines = setIdMarker(lines, ledger, "skipped", [...skip].filter((id) => !hiddenSkips.has(id) || ownedSkips.has(id)));
   lines = writeHighWaterMark(lines, markerChanged ? parseLedger(lines.join("\n")) : ledger, max);
   const ids = additions.map(({ id }) => id);
   const candidateIdentity = createHash("sha256").update(joinDocument(lines, loaded.doc)).digest("hex");

@@ -26,9 +26,9 @@ export const planSyncSkipped: Planner<{ selected: readonly number[] }> = (snap, 
   const notGaps = ids.filter((id) => !proof.missing.has(id));
   if (notGaps.length) return err(`${verb}: ${formatIdRanges(notGaps)} not confirmed as a current W282 gap; nothing written\n`, 2);
 
-  const after = [...skipped.ids, ...ids];
+  const after = [...skipped.ownedIds, ...ids];
   if (after.length > ID_MARKER_LIMIT) return err(`${verb}: the skipped marker would exceed the ${ID_MARKER_LIMIT}-id limit\n`, 3);
-  const knownGaps = { ids, before: formatIdRanges([...skipped.ids]), after: formatIdRanges(after) };
+  const knownGaps = { ids, before: formatIdRanges([...skipped.ownedIds]), after: formatIdRanges(after) };
   return {
     change: { candidate: setIdMarker(loaded.lines, ledger, "skipped", after) },
     gate: { receipt: "sync --skipped", extra: { knownGaps }, beforeReplace: snap.archive().capturedGuard(),

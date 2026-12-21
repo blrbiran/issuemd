@@ -42,6 +42,15 @@ test("a table with # and 状态 columns is read under any heading, or none", asy
   }
 });
 
+test("#468: adoption cannot move numbered preamble history into an appendix", async () => {
+  const source = `<div>\n<!-- issuemd:high-water: 900 -->\n</div>\n\n<!-- issuemd:expunged: 27b -->\n\n## Bugs\n\n${table}`;
+  const path = file(source);
+  const result = await run(["adopt", path, "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("numbered preamble history");
+  expect(text(path)).toBe(source);
+});
+
 test("a header only authorizes its own table, not a citing table in the same section", async () => {
   const cite = "| # | 摘要 |\n|---|---|\n| 9 | 外部引用 |\n";
   const path = file(`# T\n\n## Notes\n\n${table}\n${cite}`);

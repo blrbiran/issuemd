@@ -102,11 +102,11 @@ const preambleEnd = (ledger: Ledger) => (ledger.sections.find((section) => secti
 
 /** Put newly emitted retirement metadata outside prose, code, and raw HTML examples. */
 export function exposeNewRetirement(ledger: Ledger, includesHighWater: boolean): string[] {
-  const marker = idMarkerRecords(ledger, "expunged")[0];
+  const marker = idMarkerRecords(ledger, "expunged").find(({ owned }) => owned);
   const end = preambleEnd(ledger);
   const { visible, insertable } = preambleVisibility(ledger, end);
   if (!marker || visible[marker.line - 1]) return ledger.lines;
-  const water = includesHighWater ? highWaterRecords(ledger)[0] : undefined;
+  const water = includesHighWater ? highWaterRecords(ledger).find(({ owned }) => owned) : undefined;
   const start = water?.line === marker.line - 1 ? water.line - 1 : marker.line - 1;
   let insertion = end;
   while (insertion > 0 && !insertable[insertion]) insertion--;
@@ -147,7 +147,7 @@ export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
     if (record) records.push({ ...record, line });
     else notes.push(`L${line}: expunged-to record is malformed (destination not recorded)`);
   }
-  const marker = idMarkerRecords(ledger, "expunged")[0];
+  const marker = idMarkerRecords(ledger, "expunged").find(({ owned }) => owned);
   let insertion = marker?.line ?? end;
   if (!insertable[insertion]) {
     // If the marker sits inside a literal block, move to a visible boundary.
@@ -166,7 +166,8 @@ export function inventoryExpungeTo(ledger: Ledger): ExpungeToInventory {
       legacy.add(id);
     }
   }
-  const proof = inventoryExportProofs(ledger, proofLines, legacy, marker !== undefined && visible[marker.line - 1] === true);
+  const ownedRetirements = new Set(marker && visible[marker.line - 1] ? marker.ids : undefined);
+  const proof = inventoryExportProofs(ledger, proofLines, legacy, ownedRetirements);
   const proofErrors = proof.proofErrors.concat(legacyConflicts);
   const inventory = { records, notes, insertion, ...proof, proofErrors };
   destinationCache.set(ledger.lines, inventory);
@@ -187,7 +188,7 @@ export function legacyExportRecords({ records, proofGroups, proofErrors, proofRe
 }
 
 export function historicExportRecords(ledger: Ledger, id: number): { target: string; paths: string[]; targetIds: Set<string> } | { problem: string } {
-  const markers = idMarkerRecords(ledger, "expunged");
+  const markers = idMarkerRecords(ledger, "expunged").filter(({ owned }) => owned);
   if (markers.length !== 1 || !markers[0]?.ids?.includes(id) ||
       !preambleVisibility(ledger, preambleEnd(ledger)).visible[markers[0].line - 1]) {
     return { problem: "no unique visible retirement record" };

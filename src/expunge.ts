@@ -221,8 +221,8 @@ export function planExpunge<F extends FrameIdentity>(
   const drop = deletionMask(ledger, removed);
   for (const { line } of ordered) drop[line - 1] = true;
   const lines = ledger.lines.filter((_, index) => !drop[index]);
-  const added = [...wanted.values()].map(retirementId).filter((id) => !marker.ids.has(id));
-  const retired = [...marker.ids, ...added];
+  const added = [...wanted.values()].map(retirementId).filter((id) => !marker.ownedIds.has(id));
+  const retired = [...marker.ownedIds, ...added];
   if (added.length > 0 && boundedRetirementList(retired) === undefined) {
     return { error: `the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit`, code: 3 };
   }

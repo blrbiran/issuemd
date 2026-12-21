@@ -1536,27 +1536,30 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
   for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
   if (!full) return;
   // errors-scope: skip
-  const maximum = Math.max(maxIssueId(ledger.rows, ledger.unreadable), expunged.max);
   const highWater = highWaterRecords(ledger);
-  if (highWater.length > 1 || highWater.some((record) => record.value == null)) {
+  const ownedWater = highWater.filter(({ owned }) => owned);
+  const hiddenFloor = highWater.reduce((max, record) => record.owned ? max : Math.max(max, record.value ?? 0), 0);
+  const maximum = Math.max(maxIssueId(ledger.rows, ledger.unreadable), expunged.max, hiddenFloor);
+  const highest = ownedWater[0];
+  if (ownedWater.length > 1 || highWater.some((record) => record.value == null)) {
     warnings.push({
       code: "W265",
       line: highWater[0]?.line ?? 1,
       message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
     });
-  } else if (highWater[0] && highWater[0].value! > maximum) {
+  } else if (highest?.value && highest.value > maximum) {
     warnings.push({
       code: "W265",
-      line: highWater[0].line,
-      id: String(highWater[0].value),
-      message: `Allocation high-water mark ${highWater[0].value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
+      line: highest.line,
+      id: String(highest.value),
+      message: `Allocation high-water mark ${highest.value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
     });
   }
   // Round 40 Task 2: an expunged id that still has a row is a half-finished
   // expunge (a crash between the target write and the ledger write) or a
   // hand edit. The row wins everywhere; rerunning expunge finishes the job.
-  if (expunged.ids.size > 0) {
-    const retired = new IdSet([...expunged.ids].map((id) => parseId(String(id))!));
+  if (expunged.ownedIds.size > 0) {
+    const retired = new IdSet([...expunged.ownedIds].map((id) => parseId(String(id))!));
     for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
       for (const span of row.ids) for (const overlap of retired.overlaps(span)) {
         for (let base = overlap.start; base <= overlap.end; base++) {

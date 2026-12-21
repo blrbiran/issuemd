@@ -44,6 +44,47 @@ test("#468: an apparent limits marker closing a previous comment is not a limit 
   expect((await json("check", file)).limits).toEqual({ bodyBytes: 1000, bodyLines: 300, source: "ledger" });
 });
 
+test("#468: hidden high water protects the allocation floor without granting write authority", async () => {
+  const example = "<div>\n<!-- issuemd:high-water: 900 -->\n</div>";
+  const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
+  expect(await json("new", file, "--title", "next entry")).toMatchObject({ ok: true, id: "901" });
+  expect(readFileSync(file, "utf8")).toContain(`${example}\n\n<!-- issuemd:high-water: 901 -->`);
+  expect(await json("new", file, "--title", "another entry")).toMatchObject({ ok: true, id: "902" });
+  expect(readFileSync(file, "utf8")).toContain(example);
+});
+
+test("#468: hidden high water does not warn about a new explicit row below the floor", async () => {
+  const example = "<div>\n<!-- issuemd:high-water: 900 -->\n<!-- issuemd:expunged: 2 -->\n</div>";
+  const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
+  const result = await json("new", file, "--title", "explicit entry", "--id", "21");
+  expect(result).toMatchObject({ ok: true, id: "21" });
+  expect(result.warnings.map(({ code }: { code: string }) => code)).not.toContain("W265");
+  expect((await json("new", file, "--title", "automatic entry")).id).toBe("901");
+});
+
+test("#468: hidden skips protect automatic allocation without granting backfill", async () => {
+  const example = "<div>\n<!-- issuemd:skipped: 21 -->\n</div>";
+  const file = fixture(clean.replace("## 怎么用", `<!-- issuemd:skipped: 22 -->\n\n${example}\n\n## 怎么用`));
+  expect((await run(["new", file, "--title", "claim", "--id", "21"])).stderr).toContain("hidden");
+  expect(await json("new", file, "--title", "next entry")).toMatchObject({ ok: true, id: "23" });
+  expect(await json("new", file, "--title", "known gap", "--id", "22")).toMatchObject({ ok: true, id: "22" });
+  expect(readFileSync(file, "utf8")).toContain(example);
+  expect(readFileSync(file, "utf8")).not.toContain("<!-- issuemd:skipped: 22 -->");
+});
+
+test("#468: a hidden retirement protects the exact ID while another issue is exported", async () => {
+  const example = "<div>\n<!-- issuemd:expunged: 27b -->\n</div>";
+  const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
+  expect((await run(["new", file, "--title", "claim", "--id", "27b"])).stderr).toContain("was expunged");
+  const { issues } = await json("list", file, "--closed");
+  const id = String(issues.find((issue: { id: string }) => /^[0-9]+$/.test(issue.id))?.id);
+  expect(id).not.toBe("undefined");
+  const result = await json("expunge", file, id, "--to", `${file}.export.md`, "--dry-run");
+  expect(result).toMatchObject({ ok: true });
+  expect(result.diff).toContain(`+<!-- issuemd:expunged: ${id} -->`);
+  expect(result.diff).not.toContain("-<!-- issuemd:expunged: 27b -->");
+});
+
 test("an ordinary preamble keeps the marker before the blank line, as before", async () => {
   const file = writerInDirs(tempDir("issuemd-preamble-plain-"), "l.md", clean)();
   expect((await run(["limits", file, "--body-bytes", "1000"])).code).toBe(0);

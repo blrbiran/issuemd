@@ -563,7 +563,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   }
   const refused = previewFirst(snap, "expunged");
   if (refused) return refused;
-  const before = [...marker.ids];
+  const before = [...marker.ownedIds];
   const after = [...before, ...ids];
   const formatted = boundedRetirementList(after);
   if (formatted === undefined) return err(`issuemd sync --expunged: the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit; nothing written\n`, 3);
