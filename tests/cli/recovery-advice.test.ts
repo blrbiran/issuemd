@@ -20,12 +20,15 @@ for (const typo of ["--with-bdoy", "--with-bdoy=true"]) {
   });
 }
 
-for (const extra of [[], ["--closed"], ["--all"], ["--status", "已修"]]) {
-  test(`--open explains the default without overriding selectors (${extra.join(" ") || "none"})`, async () => {
+for (const [extra, message] of [
+  [["--closed"], "--open cannot be combined with --closed"],
+  [["--all"], "--open cannot be combined with --all"],
+  [["--status", "已修"], "use --closed instead of --open"],
+] as const) {
+  test(`--open conflicts with a selector for a different table (${extra.join(" ")})`, async () => {
     const failure = await run(["list", file, "--open", ...extra]);
     expect(failure.code).toBe(2);
-    expect(failure.stderr).toContain("remove --open");
-    expect(failure.stderr).toContain("default when no table or status selector is present");
+    expect(failure.stderr).toContain(message);
     expect(failure.stderr).not.toContain("positional argument");
   });
 }
@@ -36,11 +39,16 @@ test("a consumed --open value is not an unsupported switch", async () => {
   expect(failure.stderr).not.toContain("remove --open");
 });
 
-test("an invalid list filter cannot turn post-delimiter --open into option advice", async () => {
+test("list treats a dash consumed by --status as a value", async () => {
   const failure = await run(["list", file, "--status", "--", "--open", "--json"]);
   expect(failure.code).toBe(2);
-  expect(failure.stdout).toBe("");
-  expect(failure.stderr).not.toContain("remove --open");
+  expect(JSON.parse(failure.stdout).error).toContain("unknown status '--'");
+});
+
+test("an explicit delimiter keeps --open positional", async () => {
+  const failure = await run(["list", file, "--json", "--", "--open"]);
+  expect(failure.code).toBe(2);
+  expect(JSON.parse(failure.stdout).error).toContain("usage: issuemd list");
 });
 
 test("an option belonging to another verb does not ask for a value it cannot accept", async () => {
