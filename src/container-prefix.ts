@@ -1,0 +1,142 @@
+/** Source cursor for Markdown container prefixes. A tab can be partly consumed by a quote or list. */
+class PrefixCursor {
+  private at = 0;
+  private column = 0;
+  private tab = 0;
+  constructor(private readonly line: string) {}
+
+  private space(max: number): number {
+    let count = 0;
+    while (count < max) {
+      if (this.tab === 0) {
+        const char = this.line[this.at];
+        if (char !== " " && char !== "\t") break;
+        this.at++;
+        this.tab = char === " " ? 1 : 4 - this.column % 4;
+      }
+      const take = Math.min(this.tab, max - count);
+      this.tab -= take;
+      count += take;
+      this.column += take;
+    }
+    return count;
+  }
+
+  blank(): boolean { return this.at === this.line.length; }
+
+  listIndent(width: number): boolean {
+    const { at, column, tab } = this;
+    if (this.space(width) === width) return true;
+    if (!this.blank()) {
+      this.at = at;
+      this.column = column;
+      this.tab = tab;
+    }
+    return false;
+  }
+
+  quote(): boolean {
+    const { at, column, tab } = this;
+    this.space(3);
+    if (!this.tab && this.line[this.at] === ">") {
+      this.at++;
+      this.column++;
+      this.space(1);
+      return true;
+    }
+    this.at = at;
+    this.column = column;
+    this.tab = tab;
+    return false;
+  }
+
+  list(canInterrupt: boolean): number | undefined {
+    const { at, column, tab } = this;
+    const indent = this.space(3);
+    item.lastIndex = this.at;
+    const marker = !this.tab ? item.exec(this.line)?.[0] : undefined;
+    if (marker && (canInterrupt || !/^\d/.test(marker) || /^1[.)]$/.test(marker)) &&
+        !(marker.length === 1 && marker !== "+" && thematic(this.line, this.at, marker))) {
+      this.at += marker.length;
+      this.column += marker.length;
+      const afterMarkerAt = this.at;
+      const afterMarkerCol = this.column;
+      const padding = this.space(5);
+      if (padding && !this.blank()) {
+        if (padding <= 4) return indent + marker.length + padding;
+        this.at = afterMarkerAt;
+        this.column = afterMarkerCol;
+        this.tab = 0;
+        this.space(1);
+        return indent + marker.length + 1;
+      }
+    }
+    this.at = at;
+    this.column = column;
+    this.tab = tab;
+    return undefined;
+  }
+
+  text(): string { return " ".repeat(this.tab) + this.line.slice(this.at); }
+}
+
+const item = /(?:[-*+]|\d{1,9}[.)])(?=[ \t])/y;
+function thematic(line: string, at: number, marker: string): boolean {
+  let count = 0;
+  for (let index = at; index < line.length; index++) {
+    const char = line[index];
+    if (char === marker) count++;
+    else if (char !== " " && char !== "\t") return false;
+  }
+  return count >= 3;
+}
+
+/** The actual order matters: list > quote is not quote > list. */
+export class OrderedContainers {
+  private readonly stack: (number | "quote")[] = [];
+  private readonly quotes: number[] = [];
+
+  read(line: string, paragraph: boolean, literalDepth: number | undefined) {
+    const cursor = new PrefixCursor(line);
+    let depth = 0;
+    let quoted = 0;
+    for (; depth < this.stack.length; depth++) {
+      // At EOF (including a short blank) jump the entire list suffix. Only
+      // a missing quote can end such a continuation.
+      if (cursor.blank()) { depth = this.quotes[quoted] ?? this.stack.length; break; }
+      const frame = this.stack[depth]!;
+      if (frame === "quote") {
+        if (!cursor.quote()) break;
+        quoted++;
+      } else {
+        // Mismatch must leave the cursor at the previous container's start.
+        if (!cursor.listIndent(frame)) {
+          if (cursor.blank()) { depth = this.quotes[quoted] ?? this.stack.length; break; }
+          return this.open(cursor, depth, quoted, false);
+        }
+      }
+    }
+    if (literalDepth !== undefined && depth >= literalDepth) {
+      return { text: cursor.text(), depth, continued: true, opened: false };
+    }
+    return this.open(cursor, depth, quoted, paragraph && depth === this.stack.length);
+  }
+
+  private open(cursor: PrefixCursor, depth: number, quoted: number, paragraph: boolean) {
+    let opened = false;
+    this.stack.length = depth;
+    this.quotes.length = quoted;
+    while (!cursor.blank()) {
+      if (cursor.quote()) {
+        this.quotes.push(this.stack.length);
+        this.stack.push("quote");
+      } else {
+        const width = cursor.list(!paragraph || opened);
+        if (width === undefined) break;
+        this.stack.push(width);
+      }
+      opened = true;
+    }
+    return { text: cursor.text(), depth: this.stack.length, continued: false, opened };
+  }
+}

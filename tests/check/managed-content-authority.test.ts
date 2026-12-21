@@ -177,6 +177,15 @@ test("#451: newly recognized quoted HTML does not release old prose reservations
   expect(JSON.parse(next.stdout).id).toBe("22");
 });
 
+test("#451: a corrected pre fence cannot erase a reference in the old body scope", async () => {
+  const source = canonical.replace("### Issue 3:", "<pre>\n```\n## Notes\n</pre>\n\n```\n### Issue 3:")
+    .replace("### Issue 4:", "See #21.\n\n```\n\n### Issue 4:");
+  const path = fixture(source);
+  const { warnings } = await codes(path);
+  expect(warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W271", id: "21" })]));
+  expect(readFileSync(path, "utf8")).toBe(source);
+});
+
 test("hidden duplicate status headings do not make the live vocabulary unusable", async () => {
   const example = hidden("## 状态口径\n<!-- issuemd:statuses:begin english -->\n<!-- issuemd:statuses:end -->");
   const path = fixture(canonical.replace("## 索引", `${example}## 索引`));

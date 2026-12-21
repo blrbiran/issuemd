@@ -55,8 +55,8 @@ test.skipIf(skipOnWin32(WIN32.manifest))("dry-run then if-plan applies the revie
 
 test.skipIf(skipOnWin32(WIN32.manifest))("#451: batch tail appends preserve their literal blocks", async () => {
   const path = fixture();
-  const fenced = "- ~~~text\n  ### Issue 99: literal\n  ~~~\n";
-  const raw = "<textarea>\n<!-- literal\n```\n</textarea>\n";
+  const fenced = "- > ~~~text\n  > ### Issue 99: literal\n  > ~~~\n";
+  const raw = "<pre>\n```\n</pre>\n";
   const inputs = manifest([{ id: "2", body: fenced }, { id: "4", body: raw }]);
   const argv = ["body", path, "--append", "--from-manifest", inputs];
   const before = readFileSync(path, "utf8");

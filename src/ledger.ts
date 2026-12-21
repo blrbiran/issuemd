@@ -1,4 +1,4 @@
-import { bodyVisibility, historicalFences, plainBodyFences, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, structuralFences, type Heading } from "./scan.js";
+import { bodyVisibility, historicalFences, legacyStructuralFences, plainBodyFences, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, structuralFences, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -691,9 +691,9 @@ function legacyFenceReservations(
   const plain = plainBodyFences(lines);
   const differs = (view: typeof plain) => masks.fenced !== view.fenced && lines.some((text, at) =>
     masks.fenced[at] !== view.fenced[at] && /^ {0,3}(?:\||##(?:[ \t]|$))/.test(text));
-  const stable = masks.fenced === plain.fenced ? plain : historicalFences(lines);
-  const views = stable !== plain ? [plain, stable] : [plain];
-  const affected = views.filter(differs);
+  const stable = historicalFences(lines);
+  const round22 = legacyStructuralFences(lines);
+  const affected = [...new Set([plain, stable, round22])].filter(differs);
   if (affected.length === 0) return 0;
   const key = ({ line, ids }: { line: number; ids?: IdSpan[] }) => `${line}:${JSON.stringify(ids)}`;
   const seen = new Set([...rows.open, ...rows.closed, ...unreadable, ...cited].map(key));
@@ -843,30 +843,29 @@ function preambleLines({ lines, sections }: { lines: string[]; sections: Section
   return firstH2 ? lines.slice(0, firstH2.line_start - 1) : lines;
 }
 
-const legacyPreambleEnds = new WeakMap<string[], number>();
+const legacyPreambleEnds = new WeakMap<boolean[], number>();
 
 /** A position can reserve old numbers without belonging to the current preamble. */
 function* numberedPreambleLines(ledger: Preamble, prefix: RegExp) {
   const { lines, sections } = ledger;
   const end = (sections.find(({ level }) => level === 2)?.line_start ?? lines.length + 1) - 1;
-  const oldFences = plainBodyFences(lines).fenced;
   const currentFences = structuralFences(lines).fenced;
-  let oldEnd = end;
-  if (oldFences !== currentFences) {
-    const cached = legacyPreambleEnds.get(lines);
-    if (cached !== undefined) oldEnd = cached;
-    else {
-      const first = lines.findIndex((line, at) => !oldFences[at] && matchHeading(line, at + 1)?.level === 2);
-      oldEnd = first === -1 ? lines.length : first;
-      legacyPreambleEnds.set(lines, oldEnd);
-    }
-  }
-  for (let index = 0; index < Math.max(end, oldEnd); index++) {
+  const prior = [...new Set([plainBodyFences(lines).fenced, legacyStructuralFences(lines).fenced])]
+    .filter((fenced) => fenced !== currentFences).map((fenced) => {
+      let oldEnd = legacyPreambleEnds.get(fenced);
+      if (oldEnd === undefined) {
+        const first = lines.findIndex((line, at) => !fenced[at] && matchHeading(line, at + 1)?.level === 2);
+        oldEnd = first === -1 ? lines.length : first;
+        legacyPreambleEnds.set(fenced, oldEnd);
+      }
+      return { fenced, end: oldEnd };
+    });
+  const bound = Math.max(end, ...prior.map(({ end }) => end));
+  for (let index = 0; index < bound; index++) {
     const line = lines[index]!;
     if (!prefix.test(line)) continue;
     const current = index < end && !currentFences[index];
-    const legacy = index < oldEnd && !oldFences[index];
-    if (!current && !legacy) continue;
+    if (!current && !prior.some(({ end, fenced }) => index < end && !fenced[index])) continue;
     yield { line, at: index + 1, owned: current && ownsMetadataLine(archiveMasks(lines), index) };
   }
 }
@@ -1348,6 +1347,7 @@ type PhysicalSectionLayout = {
   inlineCode: ReadonlyMap<number, [number, number][]>;
 };
 const physicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
+const legacyPhysicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
 
 function ledgerSections(lines: string[], finalNewline: boolean, unfenced: Set<number>): Section[] {
   // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
@@ -1370,15 +1370,19 @@ export function withRoles(sections: Section[]): Section[] {
 }
 
 /** Shared physical walk for appendix discovery, selectors and claim inventory. */
-export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout {
+export function physicalSectionLayout(ledger: LedgerText, round22 = false): PhysicalSectionLayout {
   const { lines } = ledger;
-  const cached = physicalLayouts.get(lines);
+  const cache = round22 ? legacyPhysicalLayouts : physicalLayouts;
+  const cached = cache.get(lines);
   if (cached) return cached;
-  const legacyMasks = archiveMasks(lines);
+  const fenceView = round22 ? legacyStructuralFences(lines) : undefined;
+  const legacyMasks = fenceView
+    ? { fenced: fenceView.fenced, ...markdownBlockMasks(lines, fenceView.fenced, undefined, false, true) }
+    : archiveMasks(lines);
   const { fenced } = legacyMasks;
   const inlineCode = new Map<number, [number, number][]>();
   const candidates = lines.some((text) => text.includes("`")) ? inlineCodeSpanEnds(lines, fenced, true, retirementShape) : undefined;
-  const masks = candidates?.size ? { fenced, ...markdownBlockMasks(lines, fenced, { candidates, ranges: inlineCode }) } : legacyMasks;
+  const masks = candidates?.size ? { fenced, ...markdownBlockMasks(lines, fenced, { candidates, ranges: inlineCode }, false, round22) } : legacyMasks;
   const provisional: Heading[] = [];
   const topLines: number[] = [];
   const cutLines: number[] = [];
@@ -1388,7 +1392,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
   // Headings are the main parse's (spec 2026-12-19 heading model D1): an ATX
   // heading outside a code fence. This walk only finds what rendering decides:
   // managed slots (authority, so they must be visible) and kept-body end markers.
-  const scanned = [...scanHeadings(lines).headings];
+  const scanned = [...scanHeadings(lines, undefined, fenceView).headings];
   const scannedLines = new Set(scanned.map(({ line }) => line));
   for (const [index, text] of lines.entries()) {
     const line = index + 1;
@@ -1473,7 +1477,7 @@ export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout
     }
   }
   const layout = { sections: withRoles(buildSections(headings, lines.length)), managedSlots, envelopes, uncertain, masks, inlineCode };
-  physicalLayouts.set(lines, layout);
+  cache.set(lines, layout);
   return layout;
 }
 
@@ -1735,10 +1739,13 @@ export function archiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
   return inventory;
 }
 
-function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): ArchiveInventory {
+function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>, round22 = false): ArchiveInventory {
   const { lines } = ledger;
-  const strict = lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
-  const masks = strict?.masks ?? archiveMasks(lines);
+  const strict = lines.some(retirementShape) ? physicalSectionLayout(ledger, round22) : undefined;
+  const prior = round22 ? legacyStructuralFences(lines) : undefined;
+  const masks = strict?.masks ?? (prior
+    ? { fenced: prior.fenced, ...markdownBlockMasks(lines, prior.fenced, undefined, false, true) }
+    : archiveMasks(lines));
   const sections = strict?.sections ?? ledger.sections;
   const appendices: Section[] = [];
   const archives: ArchiveSection[] = [];
@@ -1780,6 +1787,17 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
     }
   }
   return { appendices, archives, hiddenArchives, payloads, masks };
+}
+
+/** Earlier heading/range ownership can preserve, but never authorize changing, a reference. */
+export function round22ReferenceScope(ledger: ReturnType<typeof parseLedger>) {
+  const { lines } = ledger;
+  const before = legacyStructuralFences(lines), after = structuralFences(lines);
+  if (before === after || !lines.some((text, at) => before.fenced[at] !== after.fenced[at] && matchHeading(text, at + 1))) return;
+  const sections = withRoles(buildSections(scanHeadings(lines, undefined, before).headings, lines.length));
+  const legacy = { ...ledger, sections };
+  const inventory = computeArchiveInventory(legacy, true);
+  return { bodies: bodyBlocks(legacy), inventory };
 }
 
 /** A line shaped like the appendix heading, in either spelling (review B1: archive writers refuse a hidden one). */

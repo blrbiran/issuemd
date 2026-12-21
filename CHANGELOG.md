@@ -13,6 +13,7 @@ notes** before you upgrade scripts or agents.
 
 ### Markdown boundaries and read views
 
+- A list item can contain a quoted fence, comment or raw HTML block without making its payload a hash repair target. A closed `<pre>` containing a literal fence delimiter can be supplied as an issue body without hiding the following issue or appendix.
 - Body imports and appends recognize closed list-item fences and literal text in closed `textarea`, `script`, and `style` blocks. Hash repair preserves raw HTML in lists and quotes, and guide checks read real code spans. Allocation errors point to malformed hidden numbering records without releasing old IDs.
 
 - A line-start HTML comment remains an HTML block through its closing line. A label on that line does not become a criterion, and hash repair preserves it. Standalone indented code does not open comments. Text around inline tags still participates in reference reservation and hash repair, unlike tag attributes and real HTML blocks.

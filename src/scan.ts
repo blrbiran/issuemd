@@ -25,6 +25,7 @@
  */
 
 import { testStage } from "./io.js";
+import { OrderedContainers } from "./container-prefix.js";
 import { noteProjection } from "./ledger-facts.js";
 
 const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
@@ -410,21 +411,49 @@ export function structuralFences(lines: string[], ignored?: boolean[]): FenceSca
   const plain = plainBodyFences(lines);
   const { fences, closedRawTextFences } = containerFacts(lines);
   if (!fences.size && !closedRawTextFences.size) return ignored ? scanFences(lines, true, ignored) : plain;
-  const outside = lines.map((_line, at) => !!ignored?.[at] || fences.has(at) || closedRawTextFences.has(at));
-  const scan = scanFences(lines, true, outside);
-  for (const at of fences) if (!ignored?.[at]) scan.fenced[at] = true;
+  const scan = correctedFences(lines, fences, closedRawTextFences, ignored);
   const result = !ignored && scan.unclosed?.line === plain.unclosed?.line && scan.fenced.every((on, at) => on === plain.fenced[at]) ? plain : scan;
   if (!ignored) structuralFenceCache.set(lines, result);
   return result;
 }
 
+function correctedFences(lines: string[], nested: ReadonlySet<number>, literal: ReadonlySet<number>, ignored?: boolean[]): FenceScan {
+  const scan = scanFences(lines, true, lines.map((_, at) => !!ignored?.[at] || nested.has(at) || literal.has(at)));
+  for (const at of nested) if (!ignored?.[at]) scan.fenced[at] = true;
+  return scan;
+}
+
+const legacyFenceCache = new WeakMap<string[], FenceScan>();
+const historicalFenceCache = new WeakMap<string[], FenceScan>();
+
+/** Round-22 title positions are reservation evidence only. */
+export function legacyStructuralFences(lines: string[]): FenceScan {
+  const cached = legacyFenceCache.get(lines);
+  if (cached) return cached;
+  const current = containerFacts(lines);
+  if (current === emptyContainerFacts) return plainBodyFences(lines);
+  const { fences, closedRawTextFences } = legacyContainerFacts(lines);
+  const same = (a: ReadonlySet<number>, b: ReadonlySet<number>) => a.size === b.size && [...a].every((at) => b.has(at));
+  const scan = same(fences, current.fences) && same(closedRawTextFences, current.closedRawTextFences)
+    ? structuralFences(lines)
+    : !fences.size && !closedRawTextFences.size
+      ? plainBodyFences(lines)
+      : correctedFences(lines, fences, closedRawTextFences);
+  legacyFenceCache.set(lines, scan);
+  return scan;
+}
+
 export function historicalFences(lines: string[]): FenceScan {
-  const plain = plainBodyFences(lines);
-  const literal = containerFacts(lines).closedRawTextFences;
-  if (!literal.size) return plain;
+  if (containerFacts(lines) === emptyContainerFacts) return plainBodyFences(lines);
+  const literal = legacyContainerFacts(lines).closedRawTextFences;
+  if (!literal.size) return plainBodyFences(lines);
+  const cached = historicalFenceCache.get(lines);
+  if (cached) return cached;
   // A newly written raw-text block must not blank out legacy evidence in the
   // following bodies. Keep the original view as a separate compatibility read.
-  return scanFences(lines, true, lines.map((_, at) => literal.has(at)));
+  const scan = scanFences(lines, true, lines.map((_, at) => literal.has(at)));
+  historicalFenceCache.set(lines, scan);
+  return scan;
 }
 
 export function bodyView(lines: string[]): BodyView {
@@ -434,8 +463,8 @@ export function bodyView(lines: string[]): BodyView {
     // the walk reads raw HTML blocks (round 19).
     let commentBlocks = false;
     const raw = lines.some((line) => {
-      if (HTML_BLOCK_START.test(line) || line.includes("--!>") || nestedFenceOpener.test(line) ||
-          (line.includes("<") && nestedHtmlOpener.test(line))) return true;
+      if (HTML_BLOCK_START.test(line) || line.includes("--!>") || nestedFenceOpener.test(line) || quoteCodeStart.test(line) ||
+          (line.includes("<") && (nestedHtmlOpener.test(line) || (line.includes(">") && containerHtmlStart.test(line))))) return true;
       if (line.includes("<!--") && (startsCommentBlock(line) || nestedCommentOpener.test(line))) commentBlocks = true;
       return false;
     });
@@ -852,6 +881,7 @@ export function commentOpenAtLineStart(lines: string[], fenced: boolean[]): bool
 
 type BodyWalk = { fenced: boolean[]; unclosed?: { line: number }; visibility: BodyVisibility; openAtStart: boolean[] };
 const RCDATA_OPEN = /^ {0,3}<(?:script|style|textarea)(?=[ \t>]|$)/i;
+const RAW_FENCE_OPAQUE = /^ {0,3}<(?:pre|script|style|textarea)(?=[ \t>]|$)/i;
 const HTML_TAG_NAME = /^ {0,3}<\/?([a-z][a-z0-9-]*)/i;
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
@@ -867,6 +897,7 @@ const nestedHtmlOpener = /^(?:[ \t]+| {0,3}>[ \t>]*| {0,3}(?:[-*+]|\d{1,9}[.)])[
 type ContainerFacts = {
   comments: ReadonlySet<number>; fences: ReadonlySet<number>; relativelyUnindented: ReadonlySet<number>;
   rawHtml: ReadonlySet<number>; rawText: ReadonlySet<number>; closedRawTextFences: ReadonlySet<number>;
+  indented?: ReadonlySet<number>;
   origins: ReadonlyMap<number, number>;
 };
 const containerFactCache = new WeakMap<string[], ContainerFacts>();
@@ -876,13 +907,17 @@ const emptyContainerFacts: ContainerFacts = {
 };
 const absoluteCodeIndent = /^(?: {4}| {0,3}\t)/;
 
-/** Type-2 blocks and data needed to distinguish list continuation from independent code. */
-export function containerFacts(lines: string[]): ContainerFacts {
-  const cached = containerFactCache.get(lines);
+const containerHtmlStart = /^ {0,3}(?:>|(?:[-*+]|\d{1,9}[.)])[ \t])/;
+const quoteCodeStart = /^ {0,3}>[ \t>]*(?: {5}|\t)/;
+const legacyContainerFactCache = new WeakMap<string[], ContainerFacts>();
+
+/** Legacy numbering evidence uses the pre-round-23 prefix and literal rules. */
+export function legacyContainerFacts(lines: string[]): ContainerFacts {
+  const cached = legacyContainerFactCache.get(lines);
   if (cached) return cached;
   if (!lines.some((line) => absoluteCodeIndent.test(line) || nestedFenceOpener.test(line) ||
       (line.includes("<") && (nestedHtmlOpener.test(line) || RCDATA_OPEN.test(line))))) {
-    containerFactCache.set(lines, emptyContainerFacts);
+    legacyContainerFactCache.set(lines, emptyContainerFacts);
     return emptyContainerFacts;
   }
   const comments = new Set<number>();
@@ -996,6 +1031,105 @@ export function containerFacts(lines: string[]): ContainerFacts {
     paragraph = paragraphText(text, paragraph);
   }
   const facts = { comments, fences, relativelyUnindented, rawHtml, rawText, closedRawTextFences, origins };
+  legacyContainerFactCache.set(lines, facts);
+  return facts;
+}
+
+/** Detect an ordered-container or top-level block without allocating for ordinary paragraphs. */
+function needsBlockFacts(line: string): boolean {
+  return absoluteCodeIndent.test(line) || leadingFence.test(line) || nestedFenceOpener.test(line) || quoteCodeStart.test(line) ||
+    (line.includes("<") && (HTML_BLOCK_START.test(line) || nestedHtmlOpener.test(line) || (line.includes(">") && containerHtmlStart.test(line))));
+}
+
+/** Current literal ownership. Structural recovery uses only proven delimiters, not all HTML. */
+export function containerFacts(lines: string[]): ContainerFacts {
+  const cached = containerFactCache.get(lines);
+  if (cached) return cached;
+  if (!lines.some(needsBlockFacts)) {
+    containerFactCache.set(lines, emptyContainerFacts);
+    return emptyContainerFacts;
+  }
+  const comments = new Set<number>(), fences = new Set<number>(), relativelyUnindented = new Set<number>();
+  const rawHtml = new Set<number>(), rawText = new Set<number>(), closedRawTextFences = new Set<number>();
+  const indented = new Set<number>(), origins = new Map<number, number>();
+  type Block = { depth: number; start: number } & (
+    { kind: "fence"; fence: Fence } |
+    { kind: "comment" } |
+    { kind: "html"; end: RegExp | "blank"; rcdata: boolean; delimiters?: number[] }
+  );
+  const containers = new OrderedContainers();
+  let block: Block | undefined;
+  let paragraph = false;
+  const mark = (at: number, depth: number, start: number, nested: Set<number>) => {
+    if (depth > 0) nested.add(at);
+    origins.set(at, start);
+  };
+  for (const [index, line] of lines.entries()) {
+    const { text, depth, continued, opened } = containers.read(line, paragraph, block?.depth);
+    const blank = /^[ \t]*$/.test(text);
+    if (block && continued) {
+      const { kind, start } = block;
+      if (kind === "fence") {
+        mark(index, depth, start, fences);
+        if (closesTopLevelFence(text, block.fence)) block = undefined;
+        continue;
+      }
+      if (kind === "comment") {
+        if (text.includes("-->")) {
+          for (let at = start; at <= index; at++) mark(at, depth, start, comments);
+          block = undefined;
+        }
+        continue;
+      }
+      if (block.end !== "blank" || !blank) {
+        mark(index, depth, start, rawHtml);
+        if (block.rcdata && text.includes("<!--")) rawText.add(index);
+        if (block.delimiters && leadingFence.test(text)) block.delimiters.push(index);
+        if (block.end !== "blank" && block.end.test(text)) {
+          for (const at of block.delimiters ?? []) closedRawTextFences.add(at);
+          block = undefined;
+        }
+        continue;
+      }
+    }
+    if (block || opened) paragraph = false;
+    block = undefined;
+    if (blank) { paragraph = false; continue; }
+    const indent = indentWidth(text);
+    if (depth && absoluteCodeIndent.test(line) && indent < 4) relativelyUnindented.add(index);
+    if (depth && indent >= 4 && !paragraph) { indented.add(index); continue; }
+    const fence = openTopLevelFence(text);
+    if (fence) {
+      mark(index, depth, index, fences);
+      block = { kind: "fence", fence, depth, start: index };
+      paragraph = false;
+      continue;
+    }
+    const html = htmlBlockAt(text);
+    if (html && !(html.type7 && paragraph)) {
+      if (startsCommentBlock(text)) {
+        if (depth) {
+          if (html.end === null) mark(index, depth, index, comments);
+          else block = { kind: "comment", depth, start: index };
+        } else if (html.end !== null) {
+          // Keep physical ownership for splice comparisons; do not replace
+          // the independent rendered-comment state with the HTML block end.
+          origins.set(index, index);
+          block = { kind: "html", end: html.end, depth, start: index, rcdata: false };
+        }
+      } else {
+        const rcdata = RCDATA_OPEN.test(text);
+        mark(index, depth, index, rawHtml);
+        if (rcdata && text.includes("<!--")) rawText.add(index);
+        if (html.end !== null) block = { kind: "html", end: html.end, depth, start: index, rcdata,
+          delimiters: RAW_FENCE_OPAQUE.test(text) ? [] : undefined };
+      }
+      paragraph = false;
+      continue;
+    }
+    paragraph = paragraphText(text, paragraph);
+  }
+  const facts = { comments, fences, relativelyUnindented, rawHtml, rawText, closedRawTextFences, indented, origins };
   containerFactCache.set(lines, facts);
   return facts;
 }
@@ -1078,6 +1212,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
   const nestedComments = container.comments;
   let raw: { end: RegExp | "blank"; literal: boolean } | undefined;
   let inComment = false;
+  let nestedRawOrigin: number | undefined;
   // Whether the open comment is an HTML block (opened at a line start or in
   // raw HTML) rather than inline in a paragraph (startsCommentBlock).
   let commentBlock = false;
@@ -1104,11 +1239,17 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       if (raw.end !== "blank" && raw.end.test(line)) raw = undefined;
       continue;
     }
-    if (!inComment && container.rawHtml.has(index)) {
+    const nestedRaw = container.rawHtml.has(index) ? container.origins.get(index) : undefined;
+    if (nestedRaw !== undefined && (!inComment || nestedRawOrigin === nestedRaw)) {
       html[index] = hidden[index] = true;
+      if (!container.rawText.has(index)) inComment = commentOpenAfter(line, inComment);
+      nestedRawOrigin = inComment ? nestedRaw : undefined;
+      commentBlock = true;
+      commentStartsBlock = false;
       paragraph = false;
       continue;
     }
+    nestedRawOrigin = undefined;
     if (container.fences.has(index) && !inComment) {
       fenced[index] = true;
       paragraph = false;
@@ -1158,7 +1299,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       }
       continue;
     }
-    if (nestedComments.has(index)) {
+    if (nestedComments.has(index) || container.indented?.has(index)) {
       hidden[index] = true;
       paragraph = false;
       continue;

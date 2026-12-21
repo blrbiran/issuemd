@@ -5,7 +5,7 @@ import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, round22ReferenceScope, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { legacyProseMasks } from "./markdown-blocks.js";
 import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
@@ -61,12 +61,12 @@ function coverage(spans: IdSpan[]): (id: IdSpan) => number {
   };
 }
 
-function sourceRanges(ledger: Ledger): SourceRange[] {
+function sourceRanges(ledger: Ledger, legacy?: NonNullable<ReturnType<typeof round22ReferenceScope>>): SourceRange[] {
   const openIds = new IdSet(ledger.rows.open.flatMap(({ ids }) => ids));
-  const ranges: SourceRange[] = bodyBlocks(ledger).map(({ id, line, end }) => ({
+  const ranges: SourceRange[] = (legacy?.bodies ?? bodyBlocks(ledger)).map(({ id, line, end }) => ({
     start: line + 1, end, where: "body", ...(openIds.has(id) ? { id: idText(id), table: "open" } : {}),
   }));
-  const inventory = archiveInventory(ledger);
+  const inventory = legacy?.inventory ?? archiveInventory(ledger);
   const archiveCounts = new Map<string, number>();
   for (const { id } of inventory.archives) archiveCounts.set(id, (archiveCounts.get(id) ?? 0) + 1);
   const countClosed = coverage(ledger.rows.closed.flatMap(({ ids }) => ids));
@@ -288,6 +288,14 @@ export function proseScan(ledger: Ledger): ProseScan {
   if (!scan) {
     noteProjection("proseScan");
     scan = scanProse(ledger, sourceRanges(ledger));
+    const legacy = round22ReferenceScope(ledger);
+    if (legacy) {
+      const old = scanProse(ledger, sourceRanges(ledger, legacy), legacy.inventory.masks).references;
+      const key = ({ line, start }: ProseReference) => `${line}:${start}`;
+      const seen = new Set(scan.references.filter(({ external }) => !external).map(key));
+      for (const ref of old) if (!ref.external && !seen.has(key(ref))) scan.references.push(ref);
+      scan.references.sort((a, b) => a.line - b.line || a.start - b.start);
+    }
     proseScans.set(ledger.lines, scan);
   }
   return scan;
@@ -297,14 +305,14 @@ export function proseReferences(ledger: Ledger, ranges?: SourceRange[]): ProseRe
   return ranges ? scanProse(ledger, ranges).references : proseScan(ledger).references.slice();
 }
 
-function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
+function scanProse(ledger: Ledger, ranges: SourceRange[], inventoryMasks = archiveInventory(ledger).masks): ProseScan {
   const { lines } = ledger;
   const candidates: ProseReference[] = [];
   const noteLines = closeNoteProtectedLines(ledger);
   // A declaration only counts in visible prose: a heading, table row, fenced
   // code, HTML comment or archive text does not name the source of a later
   // sentence (and inheriting from one silently un-reserves ids, review B1).
-  const masks = legacyProseMasks(lines, archiveInventory(ledger).masks);
+  const masks = legacyProseMasks(lines, inventoryMasks);
   const literalHtml = masks.rawHtml.map((raw, index) => raw && !masks.inlineTagLines.has(index));
   // A damaged close-note header does not get to release a previously
   // reserved reference on its tail. Verified frame lines are excluded below.

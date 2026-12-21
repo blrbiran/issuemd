@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { fencesOf, visibilityOf } from "../../src/body-scope.js";
 import { tempDir } from "../kit.js";
+import { appendBoundaryRefusal } from "../../src/write/append-edit.js";
+import { bodyEndProblem } from "../../src/write/text.js";
 
 // Dogfood #401 (spec 2026-12-19): inside an issue body a raw HTML block is
 // read the way it renders: an opaque paragraph that holds no label, item,
@@ -177,6 +179,7 @@ test.each(["textarea", "script", "style"])("#451: comment syntax in a closed <%s
 test.each([
   ["list fence", ["- ~~~text", "  ### Issue 99: literal", "  ~~~"]],
   ["textarea", ["<textarea>", "<!-- literal", "```", "</textarea>"]],
+  ["pre", ["<pre>", "```", "</pre>"]],
 ])("#451: a closed %s survives the body splice with both following headings", async (_kind, literal) => {
   const path = ledger();
   expect((await run(["new", path, "--title", "first", "--criteria", "ok"])).code).toBe(0);
@@ -297,6 +300,36 @@ test("#451: a closed comment inside a quote leaves the next criteria readable", 
   const { path, result } = await created(["> <!-- quoted", "> -->", "", "**验收判据**：works"]);
   expect(result.code).toBe(0);
   expect((await showJson(path)).criteria).toBe("works");
+});
+
+test.each([
+  ["list then quote fence", ["- > ~~~text", "  > > deadbeef1", "  > ~~~"]],
+  ["list then quote tab", ["- > ~~~text", "\t> deadbeef1", "\t> ~~~"]],
+  ["quote then list fence", ["> - ~~~text", ">   deadbeef1", ">   ~~~"]],
+  ["list then quote raw HTML", ["- > <pre>", "  > deadbeef1", "  > </pre>"]],
+  ["list then quote comment", ["- > <!-- draft", "  > deadbeef1", "  > -->"]],
+  ["quoted indented code", [">     deadbeef1"]],
+])("#451: repair protects %s and still repairs adjacent prose", async (_, literal) => {
+  const { path, result } = await created([...literal, "", "visible cafebabe2", "", "**验收判据**：works"]);
+  expect(result.code, result.stderr).toBe(0);
+  expect((await showJson(path)).criteria).toBe("works");
+  const before = readFileSync(path, "utf8");
+  const fixed = await run(["sync", path, "--fix-hashes"]);
+  expect(fixed.code, fixed.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
+});
+
+test("#451: a same-kind top-level HTML splice cannot adopt the inserted block", () => {
+  const prefix = ["<pre>", "old"], incoming = ["<pre>", "new", "</pre>"], suffix = ["</pre>"];
+  expect(appendBoundaryRefusal([...prefix, ...suffix], [...prefix, ...incoming, ...suffix], 2, 3, "1")).toMatchObject({ code: 3 });
+});
+
+test("#451: a closed pre protects literal fences but not an unclosed rendered comment", () => {
+  expect(bodyEndProblem(["<pre>", "```", "</pre>"])).toBeUndefined();
+  expect(bodyEndProblem(["<pre>", "<!-- still open", "</pre>"])).toBe("html");
+  expect(bodyEndProblem(["<pre>", "literal"])).toBe("html");
+  expect(bodyEndProblem(["> <!-- still open"])).toBe("html");
+  expect(bodyEndProblem(["- > <pre>", "  > <!-- still open", "  > </pre>"])).toBe("html");
 });
 
 test("#457: visible text next to inline tags is eligible for reservation and repair, attributes are not", async () => {
