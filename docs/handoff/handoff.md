@@ -20,11 +20,12 @@
 `issuemd` 开发线版本 `0.2.0`（npm 仍 0.1.0）。第二十轮的规格与实施计划： [内容归属规格](../superpowers/specs/2026-12-21-ledger-content-authority-design.md) · [实施计划](../superpowers/plans/2026-12-21-ledger-content-authority.md)。
 
 - 第十九轮 #455 的已审侧枝以新提交接入本轮分支，没有重写远端侧枝。
-- 第二十轮交付：注释闭合行与独立缩进代码、散文和 hash、隐藏表格、限额、指南与状态标记；正文归属、列表空判据、文件输入提示和标签口径。工作已经快进合入本地 `main`，远端与各 CI job 现查。
+- 第二十轮交付：注释闭合行与独立缩进代码、散文和 hash、隐藏表格、限额、指南与状态标记；正文归属、列表空判据、文件输入提示和标签口径。**已快进合入本地 `main`。** 用户当轮授权推送，但自动模式拦截 `git push origin main`，没有重试或绕行；本轮远端 CI 尚未触发。
 - 真正未闭合／旧表格保号是独立恢复规则。`high-water`、`expunged`、`skipped` 暂维持旧行为：尚不能安全区分历史声明与隐藏示例。
 
 ## 等人的事（当前）
 
+0. **本轮 push 被自动模式拦截**。在本仓库 `main` 上现查 `git status --short --branch` 与 `git rev-list --left-right --count origin/main...main`；用户可手动 `git push origin main`。有推送后逐项核对 Linux、原生 Windows、Node 22、nightly/release 条件；当前远端成功运行是上轮，不替代本轮验证。不要改权限、重试或改工具绕过。
 1. **测试者**：只在有原伴档及导出的完整副本上复测并更新台账。本地反馈文件只有台账，没有配套关闭档案和导出；#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移。N8–N12、#319 的建议仍由测试者自行取舍。
 2. **测试者**：在完整副本上跑 `issuemd compact FILE --closed-records --dry-run`。通过才谈 npm 0.2.0；第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
 3. **准备后续一轮**：#468 的编号标记先拆为「旧兼容保留事实」与「可改写的独立记录」。对照 `ledger.ts` 的 `allocatedMax`/`idMarkerRecords`、`issue.ts` 的 `writeHighWaterMark` 和显式回填、`expunge-to.ts` 的 `inventoryExpungeTo`/`exposeNewRetirement`。验证旧、新取号下界、精确退休号、显式回填和路线不降低保全。必须有缺档及孤立旧 marker 的判据；暂不让解析规则调整释放编号。L1 仍维持旧保号读法。
