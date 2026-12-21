@@ -19,12 +19,12 @@
 
 `issuemd` 开发线 `0.2.0`，npm 发布仍等真实迁移。第二十三轮 [编号规格](../superpowers/specs/2026-12-22-round23-numbering-decisions-design.md) · [编号计划](../superpowers/plans/2026-12-22-round23-numbering-decisions.md) · [原文规格](../superpowers/specs/2026-12-22-round23-source-blocks-design.md) · [原文计划](../superpowers/plans/2026-12-22-round23-source-blocks.md)。
 
-- 第二十三轮从 `fix/round23-numbering-markdown` 快进合入本地 `main`，并重建全局 CLI。覆盖 #468 含历史证据的 W271 回填指引、#132/#121 的精确候选号避让与 #451 的混合容器和闭合 `<pre>`。未改测试者台账。推送与 CI 以当前提交对应 run 为准。
+- 第二十三轮从 `fix/round23-numbering-markdown` 快进合入本地 `main`，并重建全局 CLI。覆盖 #468 含历史证据的 W271 回填指引、#132/#121 的精确候选号避让与 #451 的混合容器和闭合 `<pre>`。未改测试者台账。按本轮授权尝试推送一次，自动模式拦截，未重试、未绕过；第二十三轮没有远端 CI。
 - 第二十二轮随后已推送，[CI 50863358075](https://github.com/blrbiran/issuemd/actions/runs/50863358075) 的 Linux、原生 Windows 和 Node 22 各自成功。最近定时失败仍是删除退役变异检查前的旧提交；最近手动 nightly/release 为更早提交，不代替当前验证。
 
 ## 等人的事（当前）
 
-0. **CI**：现查本地与远端分歧、当前构建来源及 CI。`git status --short --branch` 与 `git rev-list --left-right --count origin/main...main`；按当前 SHA 查看 Linux、原生 Windows、Node 22；定时 nightly 和手动 nightly/release 单另核对。
+0. **用户推送与 CI**：本轮推送被自动模式拦截。手动 `git push origin main` 前核对 `git status --short --branch`、`git rev-list --left-right --count origin/main...main`。推送后按当前 SHA 核对 Linux、原生 Windows、Node 22；定时 nightly 和手动 nightly/release 单另查。
 1. **测试者**：复测 #451 的 `- >` 混合容器、绝对列 tab、闭合 `<pre>` 及两种注释边界；复测 #468 回填指引和 #132/#121 的精确避让。不代改反馈文件。#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移；N8/N9 有回归，N10–N12 原反馈未核到。#285 的依赖核心已交付待复测，#319 对应旧退役流程已撤销。
 2. **测试者**：本地反馈副本仍缺原伴档和导出，按原名带齐后先 `issuemd check FILE`，再跑 `issuemd compact FILE --closed-records --dry-run` 并核对实际迁移与跳过项。通过后再讨论 npm 0.2.0。第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
 3. **后续范围**：L1 的旧保号读法保留；完整 CommonMark 容器与原生 Windows 批量写入暂不扩。已有隐藏编号的文件由新版 CLI 独占写入；早期版本可能改写隐藏 marker 或按表最大值重新取号。
