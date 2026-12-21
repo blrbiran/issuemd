@@ -17,6 +17,8 @@ notes** before you upgrade scripts or agents.
 - Hidden table examples are not index rows and are not repaired or converted by `adopt`. The legacy reservation read still protects IDs the older table scan reserved. Limits, guide boundaries and status declarations cannot be activated by a marker inside an enclosing literal block.
 - `list --json --with-body` reports empty criteria explicitly on readable open bodies. `show --body-only` refuses a closed sibling's borrowed body; a normal `show` identifies its owner. Invalid criteria-file contents name their actual option.
 - Status checks, conversion, dated review appends and reopening recognize the same supported label variants as the read views. `narrow` explains how to keep a review as one block or append several blocks separately.
+- Number markers inside examples keep their historical reservations without becoming write locations. If a skipped ID is recorded only in a hidden example, verify its history and repair the marker before reclaiming it. The newer CLI should own writes to ledgers using the new archive and numbering rules.
+- Standalone indented code is protected from hash repair. Closed HTML comments in supported list and quote forms cannot supply acceptance criteria. `list --open` selects the open table explicitly, `show` elides a proven duplicate criteria line on closed issues, and manifest receipts identify escaped titles and body overages per item.
 
 ### Upgrade notes (breaking)
 
