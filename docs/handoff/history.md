@@ -1,5 +1,36 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第十八批，2026-12-21 第十九轮，逐字移自 handoff.md）
+
+### nightly 重新有用；行首注释是 HTML 块（2026-12-21 第十七轮，上一轮）
+
+- **接手入口。** 分支 `fix/round17-nightly-and-masks` 已快进合入 `main`，按本轮授权推送（分支已删）。提交依次：`docs(spec)`、`ci(nightly)`（去掉 mutation check 一步）、`test:`（钉日期）、`fix(structure)`（注释块规则）、`chore(golden)`（删退役工具）、`docs(spec)`（规格审阅处理与语料盲点）、`docs:`（spec W292、CHANGELOG）、`fix:`（代码审阅）、`docs(spec)`（代码审阅处理）、`docs(handoff)`。现查 `git log --oneline -12` 和 `gh run list --workflow ci.yml --limit 5`（含 `workflow_dispatch` 触发的 nightly），逐个 job 看。
+- **分诊。** 测试者台账最后一次提交早于第十六轮开工，三条未决都在等复测。已关闭但不是「已修」的 26 条逐条重看，理由都还成立，不重开。本轮工作全部来自内部：一是 nightly 连红（交接没记，因为当时只看 push 触发的 run），二是交接「已知未修」里的遮挡缺口。分析时又查出 `tests/cli/appendix-ambiguity.test.ts` 有 3 条测试写死了 `(2026-12-20)` 的复核标题，从 12-21（UTC）起在 main 上就会失败。
+- **设计要点（owner 要求「从头设计会怎样」）。**
+  ① nightly 的问题不只是「空列表没处理」。整理过的语料（`curated: true`）让 `golden-mutation-check` 拒绝批准任何退役；候选按 `测试文件:行号` 匹配，语料冻结后只会衰减到 0；即使跑通，它也只会因「缺口」失败，而 0 个候选不可能有缺口。所以删掉整条判定/证明流水线。A 方案「空列表无操作」只是让一个空转的步骤变绿。已退役的用例仍有三处守着，不丢防护：`golden.mjs record` 的「退役用例仍在」检查、对应的测试、`golden verify`。
+  ② 行首 `<!--` 开一个第 2 类 HTML 块，闭合后不算段落；行内开的注释闭合后段落继续。原来两个方向都错：单行注释之后的 `<foo-bar>` 没有遮住后文；`text <!-- a` / `b -->` 之后的 `<foo-bar>` 遮过头。现在一个判断 `startsCommentBlock`，两处遍历各记一位「这段注释是不是块」。不换 CommonMark 库：项目零运行时依赖、需要按行映射，而这个缺口只是一位状态。
+- **需要 owner 审核的偏差（已按推荐执行）。**
+  K1：删除测试退役工具（`golden-retire`、`golden-mutation-check`、`golden-mutants`、`golden-approval`、`build.mjs --from` 等，约 3,000 行），而不是只修空列表。失去的是「用语料证明测试可删」的能力，而整理过的语料本来就禁止它；测试者台账 #319「退役常规流水线」随之不再有对象。
+  K2：nightly 改为全量测试 + 5 轮增长门禁，超时从 120 分钟降到 45 分钟。
+  K3：#446 第二次审视后仍维持「写后行号」。
+- **验证。**
+  - typecheck（src 与 tests）通过。
+  - 全量 **3,841 过 / 5 跳过 / 0 失败**，win32 模拟 **3,077 / 759 / 0**。这是代码审阅修复之前的结果；修复后 check/body/cli 1,078 例全绿，合入后在 main 上又跑了一次全量，见下面的「推送后 CI」。
+  - 黄金 **9,346/9,346，零差异**（每个阶段都跑）。
+  - 增长门禁对 main 构建 4 项 PASS。
+  - `real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同；`retirement-probe --self-test` ok。
+  - 审阅：规格独立审阅 1 阻断 4 重要 6 次要，全部处理（规格 §4）；阻断是 `staleToken` 仍被 record 使用，已保留。代码独立审阅 0 阻断 0 重要 5 次要：修 1 条、加注释 1 条、3 条记为已知（规格 §6）。
+- **踩到的坑。**
+  ① zsh 里 `L="a b c"; cmd $L` 不拆词，要用数组 `L=(a b c)`（又踩了一次）。
+  ② `bun test` 直接读 `src/*.ts`：全量测试在后台跑时不要改 src。
+  ③ 写死日期的复核标题跨日后就会失败：写入复核记录的测试文件要用 `pinnedDate`。
+  ④ nightly 只在 schedule/dispatch 时跑，推送后的核对要单独看它。
+- **推送后 CI。** 推送后用 `gh workflow run ci.yml --ref main` 手动触发，run 50717471160 五个 job 全部 success：test、windows、node-min、nightly（不再有 mutation check）、release。手动触发会按 concurrency 取消同一提交的 push run（50717458562 显示 cancelled，属正常）。合入后在 main 上：全量 3,841/5/0，win32 3,077/759/0，黄金 9,346/0；全局 `issuemd` 已按 main 重建。
+
+#### 交给测试者的意见（第十七轮）
+
+见会话最终回复（纯文本、可直接转发）。
+
 ## 交接正文旧稿（第十七批，2026-12-21 第十八轮，逐字移自 handoff.md）
 
 ### 损坏历史的保护区：一处定义、一处执行、看结果（2026-12-21 第十六轮，上一轮）

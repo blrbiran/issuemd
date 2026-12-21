@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-21（第十八轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
+最近更新：2026-12-21（第十九轮）。本文只留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧「等待用户决策」清单和旧参考章节（命令表面、架构要点、踩过的决定、已知的坑等）已逐字移到 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -17,33 +17,40 @@
 
 ## 一句话现状
 
-`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-21 第十八轮按 owner 的四个选择做完：
-- **一个注释词法**：`scan.ts` 的 `commentEnd`/`scanComments`/`openerSkip`，原来约 12 处手写扫描都改用它。修了 `<!-->`/`<!--->` 被当成没闭合、闭合行上又开的注释没被认出两个缺陷；黄金零差异。
-- **剥掉语料里没人读的 `retiredLive`**：只改 `golden/corpus/meta.json` 这一个文件。
-- **历史偏差 E1–K3 全部按推荐保持**：owner 已确认，清单清空。
-- **发版**：继续等迁移预演。
+`issuemd` 开发线版本 `0.2.0`（未发 npm）。2026-12-21 第十九轮：
+- **按 owner 开场的选择推进**：推送（第十八、十九轮一起推）、L1 保持例外、围栏判定统一、边缘写法都修。
+- **main 已合入**：
+  - 围栏只有一处规则（`fenceOpener`/`closesFence`）和一处逐行状态（`FenceTracker`）；
+  - `--!>` 结束注释，被它结束的行首注释，其第 2 类块开到 `-->`（`commentBlockEnd` 一处）；
+  - `htmlBlockLines` 读 `rawHtmlBlockEnd`；
+  - L2：`reopen` 按正文视图的接续状态改写标签，提升的判据块放到注释之上。
+  - main 上黄金零差异。
+- **等 owner 批准、未合入**：侧枝 `fix/round19-code-spans-html`，内容是「跨行代码跨度不跨过 HTML 块」。它改了默认语料：4 例 × 2 平台，来自一个已退役测试。审计 diff 在侧枝的 `docs/superpowers/audits/`。
+- **审阅后推迟到 owner 裁定**：引用块与列表项里的块按容器内容列判断。规格审阅指出这需要一个按状态剥前缀的容器栈，接近一个 CommonMark 块解析器，规模远超开场时的描述，而真实台账里一处都没有。
 
-另外用「日期整体平移」跑过一次全量，没有别的测试依赖当天日期。已快进合入**本地** main，**未推送**（本轮没有推送授权；推送后照第十七轮的做法 `gh workflow run ci.yml --ref main` 触发一次，逐个 job 看）；全局 `issuemd` 已按 main 重建。
+全局 `issuemd` 已按 main 重建。
 
 ## 等人的事（当前）
 
-1. 测试者复测并自己更新台账状态（我们只读，不代改）：
-   - #445、#447：第十六轮已修，待复测。#447 判据 1 改判：损坏之前的搬动应放行。
-   - #446：按设计关闭，行号指写后文件。
-   - N8、N9、N10（第十七轮行首注释）、N11（第十八轮注释词法）建议补记。
+1. **owner：批准侧枝 `fix/round19-code-spans-html`**。它改默认语料 `golden/corpus/expectations.jsonl` 与 `meta.json`，审计与分类见侧枝的提交说明和 `docs/superpowers/audits/2026-12-21-round19-*`。
+   - 批准后：在 main 上 `git merge --ff-only` 不可行，侧枝基于 main 之前的提交，需要 rebase 或 merge。合入后重建，跑全量、win32、黄金，推送并触发 CI。
+   - 代码审阅次要 9：只合主线、不合侧枝时，`--!>` 落在跨行代码跨度里会两处读法不一致；合入侧枝即消除。
+2. **owner：裁定容器支持**，即引用块与列表项里的围栏、HTML 块、注释块按容器内容列判断。规格 §4 写了审阅结论与所需的容器栈。推荐：不做，等真实台账出现再说。
+3. 测试者复测并自己更新台账状态（我们只读，不代改）：
+   - #445、#447：第十六轮已修，待复测。
+   - #446：按设计关闭。
+   - N8–N12 建议补记。
    - #319 建议改「撤回」或「范围外」。
    - 会话最终回复里有可转发的意见。
-2. **推送第十八轮**（owner 手动或授权）：推送后触发 `gh workflow run ci.yml --ref main`，五个 job（test、windows、node-min、nightly、release）都要 success，再把结果补进本节。
-3. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：本机三份真实台账都没有伴档，只能测试者跑；通过后才谈发版。owner 第十八轮确认「继续等迁移预演」。
-4. 发 npm 版：等第 3 条。发版说明草稿在 `CHANGELOG.md`；发版后把 README「Install the published CLI」一节改成 0.2.0。
-5. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
-6. 已知未修（内部，不在测试者台账；真实台账都没有这些写法）：
-   - ① 多行代码跨度里的行首 `<!--`：块结构判对了，但该行可见性仍按代码算。
-   - ② 缩进 ≤ 3 按绝对列数算，不处理列表相对缩进与 blockquote（与 `htmlBlockStart` 一致）。
-   - ③ 表格可见性扫描只认独占一行的 `-->` 作接续关闭，是有意的例外。
-   - ④ `reopen-workflow.ts` 的标签改写仍靠「`-->` 在 `<!--` 之前」猜接续状态。
-   - ⑤ 不认 `--!>`（CommonMark 第 2 类块只认 `-->`）。
-7. 偏差清单：第十一至十七轮的 E1–E5、F1–F4、G1–G4、H1–H4、I1–I5、J1–J5、K1–K3 已由 owner 在第十八轮开场确认「全部按推荐保持」，不再待审。第十八轮新增 L1–L2（见本轮一节），待审。
+4. 有伴档的真实台账上的迁移预演（`issuemd compact FILE --closed-records --dry-run`）：只能测试者跑，通过后才谈发版（owner 第十八轮确认）。
+5. 发 npm 版：等第 4 条。发版说明草稿在 `CHANGELOG.md`。
+6. 第二阶段：退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274，等真实台账迁移完成。
+7. 已知未修（内部；真实台账都没有这些写法）：
+   - ① 容器支持（见第 2 条）。
+   - ② 表格可见性扫描只认独占一行的 `-->`/`--!>` 作接续关闭（L1，owner 第十九轮确认保持）。
+   - ③ 侧枝 `inlineCodeSpanEnds` 的「在段落里」判断偏粗：分隔线、setext 下划线、缩进代码之后的单独标签仍不开块。
+   - ④ 规格审阅次要 S2（五个 HTML 块函数合一）、S4（围栏扫描输出每行角色，代替 `ledger-edit.ts` 里 `fenced && /^```/` 的猜法）留作后续整理。
+8. 偏差：L1 已确认保持；第十九轮新增 M1–M3（见本轮一节），待审。
 
 ## 权威资料在哪
 
@@ -64,6 +71,11 @@
 - 附录有歧义时读照常认、写只拦一处、原因只说一次（第十四轮）：规格 `docs/superpowers/specs/2026-12-20-appendix-one-reading-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.9。`ledger.ts` 的 `appendixWriteRefusal`（提交时守卫：source 无歧义时只查两个缓存；否则按 `source.finalNewline` 解析候选，比较全部结构附录行；原地改真实正文块标题放行）与 `namedHiddenHeadings`（W262/W292 点名的结构标题，E120 时为空，`checkAppendix` 共用）；`write/marker-provenance.ts` 的 `appendixWriteGuard`；`cli-result.ts` 的 `appendixRefusal`（附录拒绝 exit 3 的唯一写法）；`close-notes.ts` 的 `closeNoteProblemText`（写入方被复核历史挡住时的唯一说法）与 `wholeFrameHidden`。「恰好一个附录」的判断只剩写入落点（`appendixIntroEnd`、`reclaimEmptyAutoAppendix`、move-evidence 写后复核、W284）与门本身。回归 `tests/cli/appendix-ambiguity.test.ts`。
 - 先结构后内容（第十五轮）：规格 `docs/superpowers/specs/2026-12-21-appendix-content-refusals-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.10。`ledger.ts` 的 `appendixContentRefusal`（内容拒绝让位给门，调用方只有复核历史与 expunge 证据）、`AMBIGUOUS_APPENDIX_SEE`（短引用：`--fix-hashes` 跳过理由与 `mergeBlocker`）、`registerLedgerView`（展开视图 → 文件，`writableAppendix` 据此报文件行号）；`close-notes.ts` 的 `closeNoteHistoryRefusal`（六个调用点的唯一范围规则，`moves` 时按位置判）与 `damagedHistoryStart`（提交门 `closeNotesPreserved` 与 `--fix-hashes` 共用的保护区起点）；`closed-record.ts` 的 `recordLanding`（展开落点避开遮挡，遮到附录末尾抛 `AppendixRefusal`）；`commands/read.ts` 的 `Unreadable`（`archive` 区分 W278 与附录被遮住）。回归仍在 `tests/cli/appendix-ambiguity.test.ts`（第十五轮一节含写入方矩阵：4 种歧义 × 完好/损坏）。
 - 损坏历史的保护区（第十六轮）：规格 `docs/superpowers/specs/2026-12-21-damaged-region-design.md`（§6 规格审阅、§7 代码审阅，以 §6 为准），计划同名在 `plans/`；`docs/spec.md` §3.11。`close-notes.ts` 的 `damagedHistoryStart`（起点 = 最后一个完好边界之后的第一个非空行；末端证明不了的旧式归档 `uncertainEnds` 不当边界）、`closeNoteHistoryRefusal`（只剩本号/无主，三参数）、`closeNoteProblemName`（W273/W262/W292 与行号，回执与 `--fix-hashes` 用）；`close-note-protection.ts` 的 `damagedRegionChange`（返回划界问题；区随划界问题按「同号同消息同行文字」平移；区内逐字节 + 掩码 + 区前后空行）、`closeNoteHistoryKept`（并集、问题多重集合、`reservedIds` 集合）、`closeNotesPreserved`（二者之和，只剩 adopt 用）、`damagedRegionText`/`untouchedDamageNotes`/`introducedProblems`；`cli-commit.ts` 门：先 `damagedRegionChange(diskSource, writtenParsed)`，再在 `judged` 视图上 `closeNoteHistoryKept`；唯一的写入方自查在 `write/planners/closed-records.ts`（逐号跳过）。回归在 `tests/cli/appendix-ambiguity.test.ts` 第十六轮与「Code review of round 16」两节。
+- 第十九轮：规格 `docs/superpowers/specs/2026-12-21-blocks-in-containers-design.md`（§4 规格审阅与范围修订为准、§5 代码审阅），计划 `docs/superpowers/plans/2026-12-21-blocks-in-containers.md`。
+  - 围栏：`scan.ts` 的 `fenceOpener(line, at)`、`closesFence(line, at, fence)`、`FenceTracker`（`scanFences` 与 `walkBody` 共用）、`openTopLevelFence`/`closesTopLevelFence`。
+  - 注释结束：`commentEnd`（`-->` 从开头偏移 +2 找，`--!>` 从 +4 找），`commentCloseAt`（接续关闭，也是所有「本行有没有结束符」的预过滤）。
+  - 第 2 类块：`commentBlockEnd(line)`，行首注释的块到含 `-->` 的行。`--!>` 结束了注释而块仍开着时，两处遍历把余下部分当原始 HTML 块，开头记在结束行，W292 的块名是 `<!--`。
+  - 侧枝新增 `htmlBlockAt`（`inlineCodeSpanEnds` 的词法块状态）。
 - 第十八轮：规格 `docs/superpowers/specs/2026-12-21-comment-lexer-design.md`（§5 规格审阅修订为准、§6 代码审阅），计划 `docs/superpowers/plans/2026-12-21-comment-lexer.md`。
   - 注释在哪开、在哪关只看 `scan.ts`：`commentEnd(text, open)`（`-->` 从开头偏移 +2 找）、`scanComments(text, openAtStart, skip?, visit?)`（零分配；返回 -1、`CONTINUED_OPEN` 或行末仍开着的 `<!--`；`skip(at, from)` 按位置递增、每个候选只问一次）、`openerSkip(line, crossLine?)`（转义 + 同行代码按 `from` 之后算 + 跨行代码）、`withoutComments`（跨行剥已闭合注释，未闭合的保留）、`blankComments`（按行抹成空格）。
   - 「这一行从注释里开始」的判据是 `comments[i] && !commentOpeners.has(i)`：重开行不是 opener 行。
@@ -71,9 +83,47 @@
 - 第十七轮：规格 `docs/superpowers/specs/2026-12-21-round17-nightly-and-comment-blocks-design.md`（§4 规格审阅、§5 已知的语料盲点、§6 代码审阅；改动小，计划并入规格，没有单独的 plan 文件）。`scan.ts` 的 `startsCommentBlock`：行首注释 = 第 2 类 HTML 块，两处遍历共用；`walkBody` 用 `commentBlock` 记住这一位，`markdownBlockMasks` 用 `state.block`。规则写在 spec.md W292 一行末尾。测试退役工具已删，要恢复就从删除提交（`chore(golden): remove the test-retirement pipeline`）的父提交取回；`golden.mjs` 全部子命令、`scripts/retirements.json`、`retirement-probe.mjs` 都保留。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## 一个注释词法（2026-12-21 第十八轮，最新）
+## 围栏一处；`--!>`；代码跨度与 HTML 块（2026-12-21 第十九轮，最新）
 
-- **接手入口。** 分支 `fix/round18-comment-lexer` 已快进合入本地 `main`（分支已删），**未推送**：`git rev-list --left-right --count origin/main...main` 应显示本地领先。提交依次为：
+- **接手入口。** `fix/round19-fences-and-edges` 已快进合入 `main` 并按本轮授权推送（第十八轮的 9 个提交一起）。侧枝 `fix/round19-code-spans-html` 已推到 origin 同名分支，**未合入**，等 owner 批准语料改动。现查 `git log --oneline -15`、`git log --oneline main..fix/round19-code-spans-html`、`gh run list --workflow ci.yml --limit 5`。
+- **开场的 owner 选择（AskUserQuestion）。** 授权推送；L1 保持例外；围栏判定统一；边缘写法本轮都修。修的三条是：多行代码跨度里的行首 `<!--`、容器里的块、`--!>`。
+- **设计要点与范围变化。**
+  - 规格审阅（3 阻断 6 重要 5 次要）指出，容器支持需要一个按状态剥前缀的容器栈：
+    - 块里的 `>` 是内容；
+    - 列表内容列要随引用层重置；
+    - 引用里的空行与惰性续行要单独处理。
+
+    这远超开场描述，真实台账里也一处没有，所以按约定跳过、报 owner。其余四件照做：
+    - ① 围栏：零行为变化，新旧差分 6 万例 0 差异。
+    - ② `--!>`：按 HTML 分词器，`<!--!>` 不结束注释。
+    - ③ 跨行代码跨度停在 HTML 块：改了默认语料，放侧枝。
+    - ④ `htmlBlockLines` 去掉自写的一份规则：差分 5 万例，唯一差异是单独一行的 `</pre>` 等闭合标签，与其它读者一致。
+  - L2 不需要裁定，直接修了：`rewriteLabelSpan` 用 `commentOpenAtLineStart` 与 `scanComments`。顺带发现提升的判据块会插进标签行关闭的注释里，导致回退到旧路径，已修。
+- **需要 owner 审核的偏差（已按推荐执行）。**
+  - M1：容器支持推迟（开场选的是「都修」）。
+  - M2：跨行代码跨度一项放在侧枝、不合入 main，等 owner 批准语料改动。按约定，改默认语料须逐个文件批准。
+  - M3：`scan-equivalence.test.ts` 的「与第 67 轮实现等价」测试改为在关掉 HTML 块规则的前提下比较（该测试证明的是第 68 轮性能重写）；`scan-work.test.ts` 一条钉住旧读法的测试按 CommonMark 改写。这两处都在侧枝。
+- **验证（main 线分支，合入前）。**
+  - typecheck 通过。
+  - 全量 **3,860 过 / 5 跳过 / 0 失败**；win32 模拟 **3,092 / 760 / 0**（代码审阅修复前；修复后全量 3,860/5/0）。
+  - 黄金 **9,346/9,346，零差异**。
+  - 增长门禁对 main 构建 4 项 PASS。
+  - `real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同。
+  - 侧枝：全量 3,862/5/0，win32 3,097/760/0，黄金在重录后 9,346/0。
+  - 审阅：规格独立审阅 3 阻断 6 重要 5 次要（规格 §4，范围修订）；代码独立审阅 0 阻断 4 重要 5 次要，重要全修，次要修 3 条、接受 2 条（规格 §5）。
+- **踩到的坑。**
+  - ① 交互式 `cp` 别名会卡在覆盖确认上：恢复文件用 `/bin/cp -f`（又踩一次，已停掉卡住的任务）。
+  - ② 改了报错文字就会改黄金：需要不动语料时，只改判断、不改文字。
+  - ③ rebase 冲突用脚本自动「ours + theirs」拼接，可能拼进一个测试的中间：拼完先跑 `tsc -p tsconfig.test.json`。
+  - ④ 侧枝基于中间提交，合入前要先 rebase 到最新的主线分支。
+
+### 交给测试者的意见（第十九轮）
+
+见会话最终回复（纯文本、可直接转发）。
+
+## 一个注释词法（2026-12-21 第十八轮，上一轮）
+
+- **接手入口。** 分支 `fix/round18-comment-lexer` 已快进合入 `main`（分支已删），第十九轮按授权一并推送。提交依次为：
   - `test(golden)`：剥 `retiredLive`
   - `docs(spec)`：规格
   - `docs(spec)`：规格审阅修订
@@ -108,35 +158,6 @@
   - ③ 下游用 `comments[i] && !commentOpeners.has(i)` 判断「从注释里开始」，所以不要随手往 `commentOpeners` 里加行。
 
 ### 交给测试者的意见（第十八轮）
-
-见会话最终回复（纯文本、可直接转发）。
-
-## nightly 重新有用；行首注释是 HTML 块（2026-12-21 第十七轮，上一轮）
-
-- **接手入口。** 分支 `fix/round17-nightly-and-masks` 已快进合入 `main`，按本轮授权推送（分支已删）。提交依次：`docs(spec)`、`ci(nightly)`（去掉 mutation check 一步）、`test:`（钉日期）、`fix(structure)`（注释块规则）、`chore(golden)`（删退役工具）、`docs(spec)`（规格审阅处理与语料盲点）、`docs:`（spec W292、CHANGELOG）、`fix:`（代码审阅）、`docs(spec)`（代码审阅处理）、`docs(handoff)`。现查 `git log --oneline -12` 和 `gh run list --workflow ci.yml --limit 5`（含 `workflow_dispatch` 触发的 nightly），逐个 job 看。
-- **分诊。** 测试者台账最后一次提交早于第十六轮开工，三条未决都在等复测。已关闭但不是「已修」的 26 条逐条重看，理由都还成立，不重开。本轮工作全部来自内部：一是 nightly 连红（交接没记，因为当时只看 push 触发的 run），二是交接「已知未修」里的遮挡缺口。分析时又查出 `tests/cli/appendix-ambiguity.test.ts` 有 3 条测试写死了 `(2026-12-20)` 的复核标题，从 12-21（UTC）起在 main 上就会失败。
-- **设计要点（owner 要求「从头设计会怎样」）。**
-  ① nightly 的问题不只是「空列表没处理」。整理过的语料（`curated: true`）让 `golden-mutation-check` 拒绝批准任何退役；候选按 `测试文件:行号` 匹配，语料冻结后只会衰减到 0；即使跑通，它也只会因「缺口」失败，而 0 个候选不可能有缺口。所以删掉整条判定/证明流水线。A 方案「空列表无操作」只是让一个空转的步骤变绿。已退役的用例仍有三处守着，不丢防护：`golden.mjs record` 的「退役用例仍在」检查、对应的测试、`golden verify`。
-  ② 行首 `<!--` 开一个第 2 类 HTML 块，闭合后不算段落；行内开的注释闭合后段落继续。原来两个方向都错：单行注释之后的 `<foo-bar>` 没有遮住后文；`text <!-- a` / `b -->` 之后的 `<foo-bar>` 遮过头。现在一个判断 `startsCommentBlock`，两处遍历各记一位「这段注释是不是块」。不换 CommonMark 库：项目零运行时依赖、需要按行映射，而这个缺口只是一位状态。
-- **需要 owner 审核的偏差（已按推荐执行）。**
-  K1：删除测试退役工具（`golden-retire`、`golden-mutation-check`、`golden-mutants`、`golden-approval`、`build.mjs --from` 等，约 3,000 行），而不是只修空列表。失去的是「用语料证明测试可删」的能力，而整理过的语料本来就禁止它；测试者台账 #319「退役常规流水线」随之不再有对象。
-  K2：nightly 改为全量测试 + 5 轮增长门禁，超时从 120 分钟降到 45 分钟。
-  K3：#446 第二次审视后仍维持「写后行号」。
-- **验证。**
-  - typecheck（src 与 tests）通过。
-  - 全量 **3,841 过 / 5 跳过 / 0 失败**，win32 模拟 **3,077 / 759 / 0**。这是代码审阅修复之前的结果；修复后 check/body/cli 1,078 例全绿，合入后在 main 上又跑了一次全量，见下面的「推送后 CI」。
-  - 黄金 **9,346/9,346，零差异**（每个阶段都跑）。
-  - 增长门禁对 main 构建 4 项 PASS。
-  - `real-ledger-probe` 三份真实台账 48/48 逐字相同；三份 `adopt --dry-run` 逐字相同；`retirement-probe --self-test` ok。
-  - 审阅：规格独立审阅 1 阻断 4 重要 6 次要，全部处理（规格 §4）；阻断是 `staleToken` 仍被 record 使用，已保留。代码独立审阅 0 阻断 0 重要 5 次要：修 1 条、加注释 1 条、3 条记为已知（规格 §6）。
-- **踩到的坑。**
-  ① zsh 里 `L="a b c"; cmd $L` 不拆词，要用数组 `L=(a b c)`（又踩了一次）。
-  ② `bun test` 直接读 `src/*.ts`：全量测试在后台跑时不要改 src。
-  ③ 写死日期的复核标题跨日后就会失败：写入复核记录的测试文件要用 `pinnedDate`。
-  ④ nightly 只在 schedule/dispatch 时跑，推送后的核对要单独看它。
-- **推送后 CI。** 推送后用 `gh workflow run ci.yml --ref main` 手动触发，run 50717471160 五个 job 全部 success：test、windows、node-min、nightly（不再有 mutation check）、release。手动触发会按 concurrency 取消同一提交的 push run（50717458562 显示 cancelled，属正常）。合入后在 main 上：全量 3,841/5/0，win32 3,077/759/0，黄金 9,346/0；全局 `issuemd` 已按 main 重建。
-
-### 交给测试者的意见（第十七轮）
 
 见会话最终回复（纯文本、可直接转发）。
 
