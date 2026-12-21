@@ -104,3 +104,27 @@ test("FenceTracker follows a list item's content column in a body, and reports a
   expect(walk(["1.  item", "    ```", "x"], false).fenced).toEqual([false, false, false]);
   expect(walk(["~~~", "a"], false)).toEqual({ fenced: [true, true], unclosed: { line: 1 } });
 });
+
+// Round 19: `--!>` ends a comment as the HTML tokenizer ends it (from four
+// past the opener: `<!--!>` does not); a line-start comment it ends without
+// a `-->` leaves the type-2 HTML block open to the next `-->`.
+test("--!> ends a comment, but not right after the opener", () => {
+  expect(commentEnd("<!-- a --!> b", 0)).toBe(11);
+  expect(commentEnd("<!----!>", 0)).toBe(8);
+  expect(commentEnd("<!--!> x -->", 0)).toBe(12);
+  expect(commentEnd("<!---!>", 0)).toBe(-1);
+  expect(scanComments("a --!> b <!-- c", true)).toBe(9);
+});
+
+test("a comment --!> ends in prose hides nothing after it", () => {
+  const seen = both(["", "x <!-- a --!> y", "**根因**：z"]);
+  expect(seen.masks).toEqual([false, false, false]);
+  expect(seen.body).toEqual([false, false, false]);
+});
+
+test("a line-start comment --!> ends leaves its HTML block open to the next -->, in both walks", () => {
+  const lines = ["", "<!-- a --!> b", "## H", "c -->", "d"];
+  expect(archiveMasks(lines).rawHtml).toEqual([false, true, true, true, false]);
+  const view = bodyVisibility(lines, plainBodyFences(lines).fenced);
+  expect(view.html).toEqual([false, true, true, true, false]);
+});

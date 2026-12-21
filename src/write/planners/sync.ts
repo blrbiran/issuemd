@@ -31,7 +31,7 @@ import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-not
 import { closeNoteProblemName, closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason, hashSpans } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
-import { commentOpenAtLineStart } from "../../scan.js";
+import { commentCloseAt, commentOpenAtLineStart } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
@@ -397,7 +397,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   // Whether a comment opened above is still open where a line starts: only
   // then is text before a `-->` comment text. One pass, on first need.
   let openAtStart: boolean[] | undefined;
-  const continuesComment = (index: number) => lines[index]!.includes("-->") &&
+  const continuesComment = (index: number) => commentCloseAt(lines[index]!) >= 0 &&
     (openAtStart ??= commentOpenAtLineStart(lines, fenced))[index] === true;
   const repairRanges = hashRepairRanges(lines, fenced);
   const tableLines = new Set<number>();

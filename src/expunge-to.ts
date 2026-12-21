@@ -54,7 +54,7 @@ function preambleVisibility(ledger: Ledger, end: number): { visible: boolean[]; 
     // Preserve the local metadata scan's treatment of a same-line backticked
     // comment delimiter. A span that crosses lines can only start in prose.
     let quoted: [number, number][] | undefined;
-    for (const token of text.matchAll(/`+|<!--|-->/g)) {
+    for (const token of text.matchAll(/`+|<!--|--!?>/g)) {
       const at = token.index!;
       if (at < cursor || (code?.line === index && at < code.end) || (code && code.line > index)) continue;
       const delimiter = token[0];

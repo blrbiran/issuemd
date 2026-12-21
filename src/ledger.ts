@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, commentBlockStillOpen, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -325,7 +325,7 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
       // A standalone closer can end a multiline comment. Incidental mentions
       // elsewhere on a line cannot change the visibility of earlier tables
       // (a deliberate exception to scanComments' continued close, round 18).
-      const close = /^[ \t]*-->/.exec(text);
+      const close = /^[ \t]*--!?>/.exec(text);
       if (!close) continue;
       for (let covered = opener + 1; covered <= line; covered++) hidden.add(covered);
       opener = undefined;
@@ -1060,7 +1060,8 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
   let paragraph = false;
   // A comment's `block`: it is an HTML block (startsCommentBlock), so its
   // closing line ends any paragraph; an inline one leaves the paragraph on.
-  let state: { kind: "comment"; block: boolean } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
+  // `starts`: the comment opened a line, a type-2 HTML block (round 19).
+  let state: { kind: "comment"; block: boolean; starts: boolean } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
   // A raw HTML block whose line also left a comment open: it stays raw to the
   // next blank line while the comment runs on to its `-->`.
   let rawUntilBlank = false;
@@ -1076,9 +1077,12 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
       // The comment may close and another open on this line (round 18): the
       // line still starts inside a comment, so it is no opener line, and it
       // stays in the same block or paragraph until the new one closes.
-      if (line.includes("-->") && scanComments(line, true, openerSkip(line)) === -1) {
+      if (commentCloseAt(line) >= 0 && scanComments(line, true, openerSkip(line)) === -1) {
         paragraph = !state.block;
-        state = undefined;
+        // A line-start comment's type-2 block runs on to a `-->` (round 19).
+        const still = state.starts ? commentBlockStillOpen(line) : undefined;
+        state = still ? { kind: "raw", end: still } : undefined;
+        if (still) rawHtml[index] = true;
       }
       continue;
     }
@@ -1137,7 +1141,8 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         commentOpeners.set(index, open);
         // Block: the line starts the comment or an HTML block that holds it.
         const holder = startsInCode ? undefined : htmlBlockStart(line);
-        state = { kind: "comment", block: !startsInCode && (startsCommentBlock(line) || (holder !== undefined && !(holder.type7 && paragraph))) };
+        const starts = !startsInCode && startsCommentBlock(line);
+        state = { kind: "comment", block: starts || (!startsInCode && holder !== undefined && !(holder.type7 && paragraph)), starts };
         // A later opener on a line that starts a raw HTML block (`<div><!--
         // a --> <!-- b`): the line and the block stay raw HTML as well.
         const start = !startsInCode && open !== first ? htmlBlockStart(line) : undefined;
@@ -1151,6 +1156,15 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
       }
     }
 
+    // `<!-- a --!> b` and no `-->`: the type-2 block is still open (round 19).
+    const still = !startsInCode && startsCommentBlock(line) ? commentBlockStillOpen(line) : undefined;
+    if (still) {
+      rawHtml[index] = true;
+      opens(index, false);
+      state = { kind: "raw", end: still };
+      paragraph = false;
+      continue;
+    }
     const start = startsInCode ? undefined : htmlBlockStart(line);
     const html: RegExp | "blank" | null | undefined = start && !(start.type7 && paragraph) ? start.end : undefined;
     // The archive marker scan also masks inline tags at the start of a line.
@@ -2366,7 +2380,7 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
     const line = lines[index]!;
     if (!inComment && !line.includes("<!--")) continue;
     if (inComment) hidden[index] = true;
-    if (inComment && !line.includes("-->")) continue;
+    if (inComment && commentCloseAt(line) < 0) continue;
     inComment = scanComments(line, inComment, openerSkip(line, multilineCode.get(index))) !== -1;
     if (inComment) hidden[index] = true;
   }

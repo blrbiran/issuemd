@@ -390,7 +390,9 @@ export function plainBodyFences(lines: string[]): FenceScan {
 export function bodyView(lines: string[]): BodyView {
   let view = bodyViews.get(lines);
   if (!view) {
-    if (lines.some((line) => HTML_BLOCK_START.test(line))) {
+    // A `--!>` can leave a type-2 HTML block open past its comment: only
+    // the walk reads raw HTML blocks (round 19).
+    if (lines.some((line) => HTML_BLOCK_START.test(line) || line.includes("--!>"))) {
       const walked = walkBody(lines);
       view = { scan: { fenced: walked.fenced, ...(walked.unclosed ? { unclosed: walked.unclosed } : {}) }, walked: true };
     } else {
@@ -432,8 +434,34 @@ export function isEscapedMarkdownChar(text: string, at: number): boolean {
  * (round 18, docs/superpowers/specs/2026-12-21-comment-lexer-design.md).
  */
 export function commentEnd(text: string, open: number): number {
-  const close = text.indexOf("-->", open + 2);
-  return close < 0 ? -1 : close + 3;
+  return closerAt(text, open + 2, open + 4);
+}
+
+/** Past the first `-->` from `dash` or `--!>` from `bang`, whichever ends first; -1 if neither. */
+function closerAt(text: string, dash: number, bang: number): number {
+  const plain = text.indexOf("-->", dash);
+  const banged = text.indexOf("--!>", bang);
+  if (plain < 0) return banged < 0 ? -1 : banged + 4;
+  return banged >= 0 && banged + 4 < plain + 3 ? banged + 4 : plain + 3;
+}
+
+/**
+ * Where a comment already open at `from` (continued from an earlier line)
+ * ends: just past the first `-->` or `--!>` (the HTML tokenizer ends a
+ * comment at either), or -1. Also the quick test "does this line end one".
+ */
+export function commentCloseAt(text: string, from = 0): number {
+  return closerAt(text, from, from);
+}
+
+/**
+ * A line-start comment (startsCommentBlock) is a CommonMark type-2 HTML
+ * block, which runs to a line holding `-->`. When its comment ended at a
+ * `--!>` and the line has no `-->`, the block is still open: the end to wait
+ * for, else undefined.
+ */
+export function commentBlockStillOpen(line: string): RegExp | undefined {
+  return line.includes("-->") ? undefined : /-->/;
 }
 
 /** scanComments: a comment continued from an earlier line is still open at the end. */
@@ -455,12 +483,12 @@ export const CONTINUED_OPEN = -2;
 export function scanComments(text: string, openAtStart: boolean, skip?: (at: number, from: number) => boolean, visit?: (start: number, end: number) => void): number {
   let from = 0;
   if (openAtStart) {
-    const close = text.indexOf("-->");
+    const close = commentCloseAt(text);
     if (close < 0) {
       visit?.(0, text.length);
       return CONTINUED_OPEN;
     }
-    from = close + 3;
+    from = close;
     visit?.(0, from);
   }
   let open = text.indexOf("<!--", from);
@@ -788,6 +816,8 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
   // Whether the open comment is an HTML block (opened at a line start or in
   // raw HTML) rather than inline in a paragraph (startsCommentBlock).
   let commentBlock = false;
+  // Whether the open comment started a line: a type-2 HTML block (round 19).
+  let commentStartsBlock = false;
   let paragraph = false;
   for (let index = 0; index < count; index++) {
     const line = lines[index]!;
@@ -825,7 +855,7 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       continue;
     }
     if (inComment) {
-      if (!line.includes("-->")) {
+      if (commentCloseAt(line) < 0) {
         hidden[index] = true;
         continue;
       }
@@ -836,6 +866,12 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       hidden[index] = rendered.state !== -1 || rendered.text.trim() === "";
       inComment = rendered.state !== -1;
       if (!inComment) paragraph = !commentBlock;
+      // A line-start comment's type-2 block runs on to a `-->` (round 19).
+      const still = !inComment && commentStartsBlock ? commentBlockStillOpen(line) : undefined;
+      if (still) {
+        raw = { end: still, literal: false };
+        html[index] = hidden[index] = true;
+      }
       continue;
     }
     const start = htmlBlockStart(line);
@@ -852,7 +888,15 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       const rendered = renderComments(line, false, openerSkip(line, multilineCode.get(index)));
       text[index] = rendered.text;
       inComment = rendered.state !== -1;
-      commentBlock = startsCommentBlock(line);
+      commentBlock = commentStartsBlock = startsCommentBlock(line);
+      const still = !inComment && commentStartsBlock ? commentBlockStillOpen(line) : undefined;
+      if (still) {
+        // `<!-- a --!> b` and no `-->`: the type-2 block is still open.
+        raw = { end: still, literal: false };
+        html[index] = hidden[index] = true;
+        paragraph = false;
+        continue;
+      }
       hidden[index] = inComment || rendered.text.trim() === "";
     }
     // A line a closed inline comment hides keeps a paragraph going (an
@@ -891,7 +935,7 @@ function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolea
     if (index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(raw)) continue;
     if (fenced[index] || /^ {0,3}\|/.test(raw)) continue;
     if (!inComment && !raw.includes("<!--")) continue;
-    if (inComment && !raw.includes("-->")) {
+    if (inComment && commentCloseAt(raw) < 0) {
       hidden[index] = true;
       continue;
     }
