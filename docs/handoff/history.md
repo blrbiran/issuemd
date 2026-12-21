@@ -1,5 +1,17 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第二十一批，第二十二轮，逐字移自 handoff.md）
+
+## 内容归属与读写契约（2026-12-21 第二十轮，上一轮）
+
+- **入口。** 本轮分支 `fix/round20-ledger-boundaries`。现查 `git log --oneline -15`、`git status --short --branch`、`git rev-list --left-right --count origin/main...main`、`issuemd --version`。第十九轮侧枝保留远端原样，不需要合并两次。
+- **规格审阅。** 独立评审 4 项高、1 项中；规格 §6 记录分开写权限与旧保号、成套迁移、源区间授权及无声明/坏声明区别。
+- **定位。** `src/markdown-blocks.ts` 算原文占位、`ownsMetadataLine`、`visiblePipeLine`；`src/scan.ts` 区分第 2 类结束行、独立缩进代码、跨行代码；`src/ledger.ts` 的旧自由表引用扫描只做保全，`guideMarkerPair` 给校验和同步；`src/adopt.ts` 用表块源位置而非标题赋予首迁权限。
+- **读写契约。** `ledger-read.ts` 的 `openCriteriaFields` 和 `body.id/inherited`；`bodyStatusLabels`、`relabelLine` 和 `parseLabelLine` 供多个写入方共用。关闭正文历史, 只有可确认的单行标签才原地更新；多行和附加注释保留。#450 保留 `narrow` 的单记录规则。
+- **仍留边界。** 不切换用于历史保号的前言 `high-water`、`expunged`、`skipped`；L1 的旧兼容路径留用；完整容器、显示与批量便利项等下一轮。真实迁移与正式发布未执行。
+- **独立审阅与黄金。** 规格 4 项高、1 项中；代码审阅 6 项高均有对应处置与回归（规格 §§6–7）。第十九轮 #455 单独重录 4 例 ×2；本轮另重录 29 例 ×2，[审计分类](../superpowers/audits/2026-12-21-round20-summary.md)。`cases.jsonl`、`inputs.jsonl` 逐字一致。三份真实台账 51 项读比较与三份 adopt 预演均无差异，台账未改。
+- **验证。** 最终定向、类型检查通过；默认全量 **3,897 过 / 5 跳过 / 0 失败**，win32 策略模拟 **3,132 / 760 / 0**（高负载期间本地将单测默认超时设为 20 秒），黄金 **9,346/9,346**。增长对照三轮时 `list` 两档受噪声越线，五轮单独复测全档通过，其余三个命令首轮均通过。早期全量的 8 KiB 和提示路径守卫均已修复；新增 legacy 保号回归经红绿验证。当前 CI 状态以实际提交和 `gh run view … --json jobs` 为准。
+
 ## 交接正文旧稿（第二十批，第二十一轮，逐字移自 handoff.md）
 
 ## 围栏一处；`--!>`；代码跨度与 HTML 块（2026-12-21 第十九轮，上一轮）
