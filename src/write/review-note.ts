@@ -1,5 +1,6 @@
 import { EXPLICIT_REVIEW_LABEL, isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, qualified, VOCABULARIES } from "../vocabulary.js";
 import { err } from "../cli-result.js";
+import { LEDGER } from "../cli-text.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import { classifyLabel } from "../compaction.js";
 import { contentHidden, archiveMasks } from "../ledger.js";
@@ -33,7 +34,7 @@ export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNot
     const kind = label ? `a **${label}** label` : heading ? "a heading" : /<!--|-->/.test(line) ? "an HTML comment delimiter" : undefined;
     if (kind) {
       const snippet = line.trim().slice(0, 40);
-      const advice = label ? "; remove its bold markers to keep it inside this review, or use 'issuemd body FILE ID --append --before LABEL --body-file PATH --dry-run' for separate blocks (omit --before if there are no criteria)" : "";
+      const advice = label ? `; remove its bold markers to keep it inside this review, or use 'issuemd body ${LEDGER} ID --append --before LABEL --body-file PATH --dry-run' for separate blocks (omit --before if there are no criteria)` : "";
       return err(`issuemd narrow: --note has ${kind} at input L${index + 1}: '${snippet}'; only its first line may be a **label**${advice}\n`, 2);
     }
   }
