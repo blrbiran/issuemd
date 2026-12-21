@@ -1123,7 +1123,9 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
       if (open >= 0) {
         // The unclosed `<!--` reaches the rendered HTML and hides what
         // follows, whichever opener it is on the line (rendered view, not
-        // the CommonMark AST: `<!-- a --> b <!--` is a type-2 block there).
+        // the CommonMark AST: `<!-- a --> b <!--` is a type-2 block there,
+        // ended on this line, but the browser still sees `<!--` open: a
+        // later `-->` reaches it escaped, so what follows stays hidden).
         comments[index] = true;
         commentOpeners.set(index, open);
         // Block: the line starts the comment or an HTML block that holds it.

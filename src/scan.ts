@@ -733,7 +733,9 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       commentBlock = startsCommentBlock(line);
       hidden[index] = rendered.open || rendered.text.trim() === "";
     }
-    paragraph = !blank && !hidden[index] && !ATX_HEADING.test(line) && !startsCommentBlock(line);
+    // A line a closed inline comment hides keeps a paragraph going (an
+    // indented `    <!-- c -->` continues it); it starts none.
+    paragraph = !blank && !ATX_HEADING.test(line) && !startsCommentBlock(line) && (!hidden[index] || (paragraph && !inComment));
   }
   return {
     fenced, ...(fence ? { unclosed: { line: fence.line } } : {}),

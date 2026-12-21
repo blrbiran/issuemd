@@ -37,6 +37,8 @@ test("a line that starts with <!-- is an HTML block, so a lone tag after it open
   expect(view(["", "x <!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false]);
   expect(view(["", "<!-- a", "b --> tail", "<span>", "**根因**：x"]).html).toEqual([false, false, false, true, true]);
   expect(view(["", "text <!-- a", "b -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false, false]);
+  // Indented four, a comment line inside a paragraph is a continuation, not a block.
+  expect(view(["p", "    <!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false]);
 });
 
 test("inline tags inside prose are text", () => {

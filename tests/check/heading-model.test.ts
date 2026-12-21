@@ -158,6 +158,7 @@ test("a type-7 block can start right after a one-line comment", () => {
   expect(archiveMasks(["", "<!-- a", "b --> tail", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, false, true, true]);
   // ...one that opened inside paragraph text is inline: the paragraph goes on.
   expect(archiveMasks(["", "text <!-- a", "b -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, false, true, false]);
+  expect(archiveMasks(["p", "    <!-- c -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, false]);
 });
 
 test("a structural heading a lone tag right after a one-line comment hides is W292", async () => {
