@@ -366,6 +366,108 @@ export function isEscapedMarkdownChar(text: string, at: number): boolean {
 }
 
 /**
+ * Where the HTML comment that opens at `open` (a `<!--` in `text`) ends: the
+ * index just past its `-->`, or -1 when `text` does not close it. The search
+ * starts two past the opener, so `<!-->` and `<!--->` are complete (the HTML
+ * tokenizer and CommonMark's inline comments agree). The one closing rule
+ * (round 18, docs/superpowers/specs/2026-12-21-comment-lexer-design.md).
+ */
+export function commentEnd(text: string, open: number): number {
+  const close = text.indexOf("-->", open + 2);
+  return close < 0 ? -1 : close + 3;
+}
+
+/** scanComments: a comment continued from an earlier line is still open at the end. */
+export const CONTINUED_OPEN = -2;
+
+/**
+ * The comments of one line, in the rendered view (an unclosed `<!--` hides
+ * what follows up to the next `-->`, on any line). A comment `openAtStart`
+ * ends at the line's first `-->`; then, and on any other line, every usable
+ * `<!--` opens one, closing at `commentEnd`; text after a close is scanned
+ * again. `skip(at, from)` says a `<!--` is text (escaped, in code): it is
+ * asked once per opener, in increasing order, with `from` where this scan of
+ * openers started (after a continued comment's `-->`), so a caller computes
+ * code spans on that text only. `visit` gets each span [start, end) (end is
+ * the line length when it stays open). Returns -1 when nothing is open at the
+ * end, CONTINUED_OPEN when the continued comment did not close, else the
+ * `<!--` that stays open. Allocates nothing itself.
+ */
+export function scanComments(text: string, openAtStart: boolean, skip?: (at: number, from: number) => boolean, visit?: (start: number, end: number) => void): number {
+  let from = 0;
+  if (openAtStart) {
+    const close = text.indexOf("-->");
+    if (close < 0) {
+      visit?.(0, text.length);
+      return CONTINUED_OPEN;
+    }
+    from = close + 3;
+    visit?.(0, from);
+  }
+  let open = text.indexOf("<!--", from);
+  while (open >= 0) {
+    if (skip?.(open, from)) {
+      open = text.indexOf("<!--", open + 4);
+      continue;
+    }
+    const end = commentEnd(text, open);
+    visit?.(open, end < 0 ? text.length : end);
+    if (end < 0) return open;
+    open = text.indexOf("<!--", end);
+  }
+  return -1;
+}
+
+/**
+ * The usual `skip` for scanComments on a Markdown line: an escaped `<!--`, or
+ * one inside a code span of the scanned text (computed once per `from`, on
+ * the text after it) or of a span crossing in from an earlier line.
+ */
+export function openerSkip(line: string, crossLine: readonly (readonly [number, number])[] = []): (at: number, from: number) => boolean {
+  let codeFrom = -1;
+  let code: [number, number][] = [];
+  return (at, from) => {
+    if (isEscapedMarkdownChar(line, at)) return true;
+    if (crossLine.some(([start, end]) => start <= at && at < end)) return true;
+    if (!line.includes("`", from)) return false;
+    if (codeFrom !== from) {
+      codeFrom = from;
+      code = from === 0 ? inlineCodeRanges(line) : inlineCodeRanges(line.slice(from)).map(([start, end]) => [start + from, end + from]);
+    }
+    return code.some(([start, end]) => start <= at && at < end);
+  };
+}
+
+/**
+ * `text` (any number of lines) with every comment removed, an unclosed one
+ * to the end; no escape or code-span rules (callers that strip a block's
+ * comments to see what is left).
+ */
+export function withoutComments(text: string): string {
+  let out = "";
+  let cursor = 0;
+  for (let open = text.indexOf("<!--"); open >= 0; open = text.indexOf("<!--", cursor)) {
+    out += text.slice(cursor, open);
+    const end = commentEnd(text, open);
+    cursor = end < 0 ? text.length : end;
+    if (end < 0) break;
+  }
+  return out + text.slice(cursor);
+}
+
+/** One line with each comment (an unclosed one to the line end) blanked to spaces, columns kept; no escape or code rules. */
+export function blankComments(line: string): string {
+  if (!line.includes("<!--")) return line;
+  let out = "";
+  let cursor = 0;
+  scanComments(line, false, undefined, (start, end) => {
+    out += line.slice(cursor, start) + " ".repeat(end - start);
+    cursor = end;
+  });
+  return out + line.slice(cursor);
+}
+
+/**
  * The `<!--` on a line that stays open past the line end, or -1. Every usable
  * opener counts, not only the first: `<!-- a --> b <!--` leaves a comment
  * open in the rendered HTML (CommonMark's AST ends that type-2 block on its
@@ -373,17 +475,7 @@ export function isEscapedMarkdownChar(text: string, at: number): boolean {
  * `skip` rejects openers that are text (escaped, inside code).
  */
 export function unclosedCommentOpener(line: string, skip: (at: number) => boolean): number {
-  let open = line.indexOf("<!--");
-  while (open >= 0) {
-    if (skip(open)) {
-      open = line.indexOf("<!--", open + 4);
-      continue;
-    }
-    const close = line.indexOf("-->", open + 4);
-    if (close < 0) return open;
-    open = line.indexOf("<!--", close + 3);
-  }
-  return -1;
+  return scanComments(line, false, skip);
 }
 
 /** Same-line Markdown code spans delimited by equal backtick runs. */
@@ -615,13 +707,7 @@ export function htmlBlockStart(line: string): { end: RegExp | "blank" | null; li
 
 /** Whether `line` leaves a comment open, given whether one was open at its start (raw HTML: no code spans). */
 function commentOpenAfter(line: string, open: boolean): boolean {
-  let cursor = 0;
-  if (open) {
-    const close = line.indexOf("-->");
-    if (close < 0) return true;
-    cursor = close + 3;
-  }
-  return unclosedCommentOpener(line.slice(cursor), () => false) >= 0;
+  return scanComments(line, open) !== -1;
 }
 
 /**
@@ -706,14 +792,13 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       continue;
     }
     if (inComment) {
-      hidden[index] = true;
-      const closeAt = line.indexOf("-->");
-      if (closeAt >= 0) {
-        inComment = false;
-        text[index] = line.slice(closeAt + 3);
-        hidden[index] = text[index]!.trim() === "";
-        paragraph = !commentBlock;
-      }
+      // The continued comment may close and another open on this line: it
+      // stays the same block or paragraph until that one closes too.
+      const rendered = renderComments(line, true, openerSkip(line, multilineCode.get(index)));
+      if (rendered.state !== CONTINUED_OPEN) text[index] = rendered.text;
+      hidden[index] = rendered.state !== -1 || rendered.text.trim() === "";
+      inComment = rendered.state !== -1;
+      if (!inComment) paragraph = !commentBlock;
       continue;
     }
     const start = htmlBlockStart(line);
@@ -727,11 +812,11 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       continue;
     }
     if (line.includes("<!--")) {
-      const rendered = renderComments(line, inlineCodeRanges(line), multilineCode.get(index) ?? []);
+      const rendered = renderComments(line, false, openerSkip(line, multilineCode.get(index)));
       text[index] = rendered.text;
-      inComment = rendered.open;
+      inComment = rendered.state !== -1;
       commentBlock = startsCommentBlock(line);
-      hidden[index] = rendered.open || rendered.text.trim() === "";
+      hidden[index] = inComment || rendered.text.trim() === "";
     }
     // A line a closed inline comment hides keeps a paragraph going (an
     // indented `    <!-- c -->` continues it); it starts none.
@@ -744,33 +829,15 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
 }
 
 /** visibilityPass' handling of one line outside a comment: text without closed comments; whether one stays open. */
-function renderComments(raw: string, code: [number, number][], crossLineCode: [number, number][]): { text: string; open: boolean } {
+/** The text of `raw` with its comments removed (scanComments), and the state at its end. */
+function renderComments(raw: string, openAtStart: boolean, skip: (at: number, from: number) => boolean): { text: string; state: number } {
+  let text = "";
   let cursor = 0;
-  let rendered = "";
-  for (;;) {
-    const open = raw.indexOf("<!--", cursor);
-    if (open < 0) {
-      rendered += raw.slice(cursor);
-      break;
-    }
-    const codeRange = code.find(([start, end]) => start <= open && open < end) ??
-      crossLineCode.find(([start, end]) => start <= open && open < end);
-    if (codeRange) {
-      rendered += raw.slice(cursor, codeRange[1]);
-      cursor = codeRange[1];
-      continue;
-    }
-    if (isEscapedMarkdownChar(raw, open)) {
-      rendered += raw.slice(cursor, open + 4);
-      cursor = open + 4;
-      continue;
-    }
-    const close = raw.indexOf("-->", open + 4);
-    rendered += raw.slice(cursor, open);
-    if (close < 0) return { text: rendered, open: true };
-    cursor = close + 3;
-  }
-  return { text: rendered, open: false };
+  const state = scanComments(raw, openAtStart, skip, (start, end) => {
+    text += raw.slice(cursor, start);
+    cursor = end;
+  });
+  return { text: text + raw.slice(cursor), state };
 }
 
 function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolean[]): Omit<BodyVisibility, "html"> {
@@ -786,51 +853,12 @@ function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolea
     // HTML opener in its title must not hide the body's labels (dogfood #100).
     if (index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(raw)) continue;
     if (fenced[index] || /^ {0,3}\|/.test(raw)) continue;
-    if (inComment) {
-      hidden[index] = true;
-      const closeAt = raw.indexOf("-->");
-      if (closeAt >= 0) {
-        inComment = false;
-        text[index] = raw.slice(closeAt + 3);
-        hidden[index] = text[index]!.trim() === "";
-      }
-      continue;
-    }
-    if (!raw.includes("<!--")) continue;
-    const code = inlineCodeRanges(raw);
-    const crossLineCode = multilineCode.get(index) ?? [];
-    let cursor = 0;
-    let rendered = "";
-    for (;;) {
-      const open = raw.indexOf("<!--", cursor);
-      if (open < 0) {
-        rendered += raw.slice(cursor);
-        break;
-      }
-      const codeRange = code.find(([start, end]) => start <= open && open < end) ??
-        crossLineCode.find(([start, end]) => start <= open && open < end);
-      if (codeRange) {
-        rendered += raw.slice(cursor, codeRange[1]);
-        cursor = codeRange[1];
-        continue;
-      }
-      if (isEscapedMarkdownChar(raw, open)) {
-        rendered += raw.slice(cursor, open + 4);
-        cursor = open + 4;
-        continue;
-      }
-      const close = raw.indexOf("-->", open + 4);
-      rendered += raw.slice(cursor, open);
-      if (close < 0) {
-        inComment = true;
-        hidden[index] = true;
-        cursor = raw.length;
-        break;
-      }
-      cursor = close + 3;
-    }
-    text[index] = rendered;
-    if (raw.includes("<!--") && rendered.trim() === "") hidden[index] = true;
+    if (!inComment && !raw.includes("<!--")) continue;
+    const rendered = renderComments(raw, inComment, openerSkip(raw, multilineCode.get(index)));
+    inComment = rendered.state !== -1;
+    // A line wholly inside a continued comment keeps its raw text (hidden).
+    if (rendered.state !== CONTINUED_OPEN) text[index] = rendered.text;
+    hidden[index] = inComment || rendered.text.trim() === "";
   }
   return { hidden, text };
 }

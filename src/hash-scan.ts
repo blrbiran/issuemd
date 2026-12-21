@@ -1,4 +1,4 @@
-import { htmlTagSpans, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
+import { htmlTagSpans, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scanComments } from "./scan.js";
 import { testStage } from "./io.js";
 
 type HashSpan = { hash: string; start: number; end: number };
@@ -159,19 +159,10 @@ export type LineRepairFacts = string | {
 };
 
 function commentSpans(line: string, code: [number, number][]): Range[] {
-  const inCode = (at: number) => code.some(([start, end]) => start <= at && at < end);
   const spans: Range[] = [];
-  let cursor = 0;
-  for (;;) {
-    const open = line.indexOf("<!--", cursor);
-    if (open < 0) return spans;
-    if (inCode(open) || isEscapedMarkdownChar(line, open)) { cursor = open + 4; continue; }
-    const close = line.indexOf("-->", open + 4);
-    const end = close < 0 ? line.length : close + 3;
-    spans.push({ start: open, end });
-    if (close < 0) return spans;
-    cursor = end;
-  }
+  scanComments(line, false, (at) => isEscapedMarkdownChar(line, at) || code.some(([start, end]) => start <= at && at < end),
+    (start, end) => spans.push({ start, end }));
+  return spans;
 }
 
 /** Build one line's facts. Stages `hash-line-scan` so tests can pin the count. */

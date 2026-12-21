@@ -15,7 +15,7 @@ import { legacySectionPointers, resolveLiveSections, sectionClaimInventory } fro
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
-import { isThematicBreak, scanFences } from "./scan.js";
+import { isThematicBreak, scanFences, withoutComments } from "./scan.js";
 import { LEDGER } from "./cli-text.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds
@@ -236,7 +236,7 @@ function managedReason(lines: string[]): string | undefined {
   if (lines.some(hasNonStampMarker)) return "contains an issuemd marker";
   const fences = scanFences(lines, true);
   if (fences.unclosed) return "contains an unclosed fence";
-  const prose = lines.filter((_, at) => !fences.fenced[at]).join("\n").replace(/<!--[\s\S]*?-->/g, "");
+  const prose = withoutComments(lines.filter((_, at) => !fences.fenced[at]).join("\n"));
   if (prose.includes("<!--")) return "contains an unclosed HTML comment";
   return undefined;
 }

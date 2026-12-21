@@ -6,7 +6,7 @@ import { encodeExportProofGroup, inventoryExportProofs, isExportProofLine, type 
 import { exactKey, IdSet, idText, parseExactId, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { boundedRetirementList, highWaterRecords, idMarkerRecords, mappingFor, parseRetirementIds, retirementId, splitCells, type RetirementId, type parseLedger } from "./ledger.js";
 import type { StatusClass } from "./statuses.js";
-import { closesTopLevelFence, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
+import { closesTopLevelFence, commentEnd, fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, openTopLevelFence, rawHtmlBlockEnd } from "./scan.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -62,6 +62,9 @@ function preambleVisibility(ledger: Ledger, end: number): { visible: boolean[]; 
         if (!inComment) code = candidates.get(index)?.get(at);
       } else if (!isEscapedMarkdownChar(text, at)) {
         if (inComment && (quoted ??= inlineCodeRanges(text)).some(([start, stop]) => start <= at && at < stop)) continue;
+        // `<!-->` / `<!--->` close inside their own opener (commentEnd): the
+        // token scan never sees that `-->`, so they change nothing.
+        if (delimiter === "<!--" && !inComment && commentEnd(text, at) <= at + 6 && commentEnd(text, at) > 0) continue;
         inComment = delimiter === "<!--";
       }
     }

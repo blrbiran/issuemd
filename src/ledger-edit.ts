@@ -19,7 +19,7 @@ import { hashSpans } from "./hash-scan.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
 import { LEDGER, shellQuote } from "./cli-text.js";
-import { bodyFences, bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence } from "./scan.js";
+import { bodyFences, bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence, withoutComments } from "./scan.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
 export { bodyFences, endsInFence, fencedAfter, fencedLines } from "./scan.js";
 const CRITERIA_AT_CLOSE_SPELLINGS = [...spellingsOf((v) => v.criteriaAtClose)];
@@ -929,7 +929,7 @@ function blockHasVisibleContent(own: string[]): boolean {
     plain.push(raw);
   }
   if (fencedContent) return true;
-  return plain.join("\n").replace(/<!--[\s\S]*?-->/g, "").trim() !== "";
+  return withoutComments(plain.join("\n")).trim() !== "";
 }
 
 export function extractCriteria(

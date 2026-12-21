@@ -9,7 +9,7 @@ import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expun
 import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
-import { inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
+import { blankComments, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
 import { testStage } from "./io.js";
 import { resolve } from "node:path";
@@ -309,7 +309,7 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   // `masks.comments`, so blank every comment and inline-code span here once.
   const proseText = lines.map((text, index) => contentHidden(masks, index) || literalHtml[index]
     ? ""
-    : text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length)).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
+    : blankComments(text).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
   // Any heading line is a heading, in a ledger section or an issue body; only
   // ordinary prose can declare a source (review B1).
   const proseLine = (line: number) => proseText[line - 1]!.trim() !== "" && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[line - 1]!) &&
@@ -376,7 +376,7 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
     for (const [start, end] of [...inlineCodeRanges(text), ...(inline.get(index) ?? [])]) {
       text = `${text.slice(0, start)}${" ".repeat(end - start)}${text.slice(end)}`;
     }
-    return text.replace(/<!--(?:.*?-->|.*$)/g, (comment) => " ".repeat(comment.length));
+    return blankComments(text);
   });
   const context = hashRepairRanges(searchable, masks.fenced, tagOpen);
   // Sort before filtering so repeated references share only the current line's facts.

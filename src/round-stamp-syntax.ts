@@ -1,5 +1,5 @@
 /** Round-order stamp grammar, independent of ledger and label policy. */
-import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
+import { inlineCodeRanges, isEscapedMarkdownChar, scanComments } from "./scan.js";
 
 type Stamp = { seq: number; date: string };
 
@@ -58,18 +58,7 @@ function openSpan(line: string): string | undefined {
   for (const tick of line.matchAll(/`+/g)) {
     if (!inCode(tick.index!) && !isEscapedMarkdownChar(line, tick.index!)) return "has an unclosed code span";
   }
-  let cursor = 0;
-  for (;;) {
-    const open = line.indexOf("<!--", cursor);
-    if (open < 0) return undefined;
-    if (inCode(open) || isEscapedMarkdownChar(line, open)) {
-      cursor = open + 4;
-      continue;
-    }
-    const close = line.indexOf("-->", open + 4);
-    if (close < 0) return "has an unclosed HTML comment";
-    cursor = close + 3;
-  }
+  return scanComments(line, false, (at) => inCode(at) || isEscapedMarkdownChar(line, at)) >= 0 ? "has an unclosed HTML comment" : undefined;
 }
 
 /**

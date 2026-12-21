@@ -19,7 +19,7 @@ import {
 } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
 import { criteriaViewText, spanText, type FoundRow } from "./ledger-read.js";
-import { inlineCodeRanges } from "./scan.js";
+import { commentEnd, inlineCodeRanges } from "./scan.js";
 import { reopenSkeletonBody } from "./reopen-skeleton.js";
 
 type ReopenCandidateInput = {
@@ -164,8 +164,9 @@ function rewriteLabelSpan(
       inComment = false;
       at = end + 3;
     } else if (raw.startsWith("<!--", at)) {
-      inComment = true;
-      at += 4;
+      const end = commentEnd(raw, at);
+      if (end < 0) return undefined;
+      at = end;
     } else if (raw.startsWith(span, at)) {
       return raw.slice(0, at) + rewrite(match[2]!, match[3]!) + raw.slice(at + span.length);
     } else {

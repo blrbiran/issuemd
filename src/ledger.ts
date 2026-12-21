@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, startsCommentBlock, unclosedCommentOpener, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, commentEnd, scanComments, CONTINUED_OPEN, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -323,7 +323,8 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
     let cursor = 0;
     if (opener !== undefined) {
       // A standalone closer can end a multiline comment. Incidental mentions
-      // elsewhere on a line cannot change the visibility of earlier tables.
+      // elsewhere on a line cannot change the visibility of earlier tables
+      // (a deliberate exception to scanComments' continued close, round 18).
       const close = /^[ \t]*-->/.exec(text);
       if (!close) continue;
       for (let covered = opener + 1; covered <= line; covered++) hidden.add(covered);
@@ -344,12 +345,12 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
         cursor = open + 4;
         continue;
       }
-      const close = text.indexOf("-->", open + 4);
-      if (close < 0) {
+      const end = commentEnd(text, open);
+      if (end < 0) {
         opener = line;
         break;
       }
-      cursor = close + 3;
+      cursor = end;
     }
   }
   endScope(lines.length + 1);
@@ -1029,9 +1030,9 @@ function visibleCodeOnLine(text: string, index: number, code: BoundaryCodeScan):
       const at = token.index!;
       if (at < cursor || isEscapedMarkdownChar(text, at)) continue;
       if (token[0] === "<!--") {
-        const close = text.indexOf("-->", at + 4);
-        if (close < 0) break;
-        cursor = close + 3;
+        const end = commentEnd(text, at);
+        if (end < 0) break;
+        cursor = end;
         continue;
       }
       const end = candidates.get(at);
@@ -1072,10 +1073,13 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
     }
     if (state?.kind === "comment") {
       comments[index] = true;
-      if (line.includes("-->")) {
+      // The comment may close and another open on this line (round 18): the
+      // line stays in the same block or paragraph until that one closes.
+      const after = line.includes("-->") ? scanComments(line, true, openerSkip(line)) : CONTINUED_OPEN;
+      if (after === -1) {
         paragraph = !state.block;
         state = undefined;
-      }
+      } else if (after >= 0) commentOpeners.set(index, after);
       continue;
     }
     if (rawUntilBlank) continue;
@@ -1119,7 +1123,10 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         while (quoted[range] && quoted[range]![1] <= at) range++;
         return isEscapedMarkdownChar(line, at) || (quoted[range] !== undefined && quoted[range]![0] <= at);
       };
-      const open = unclosedCommentOpener(line, skip);
+      let first = -1;
+      const open = scanComments(line, false, skip, (start) => {
+        if (first < 0) first = start;
+      });
       if (open >= 0) {
         // The unclosed `<!--` reaches the rendered HTML and hides what
         // follows, whichever opener it is on the line (rendered view, not
@@ -1133,9 +1140,6 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
         state = { kind: "comment", block: !startsInCode && (startsCommentBlock(line) || (holder !== undefined && !(holder.type7 && paragraph))) };
         // A later opener on a line that starts a raw HTML block (`<div><!--
         // a --> <!-- b`): the line and the block stay raw HTML as well.
-        range = 0;
-        let first = line.indexOf("<!--");
-        while (first >= 0 && skip(first)) first = line.indexOf("<!--", first + 4);
         const start = !startsInCode && open !== first ? htmlBlockStart(line) : undefined;
         if (start?.end === "blank" && !(start.type7 && paragraph)) {
           rawHtml[index] = true;
@@ -2360,21 +2364,10 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
   for (let index = 0; index < lines.length; index++) {
     if (fenced[index]) continue;
     const line = lines[index]!;
-    if (inComment) {
-      hidden[index] = true;
-      if (line.includes("-->")) inComment = false;
-      continue;
-    }
-    const codeRanges = inlineCodeRanges(line);
-    const crossLineRanges = multilineCode.get(index) ?? [];
-    const skip = (open: number) =>
-      isEscapedMarkdownChar(line, open) ||
-      codeRanges.some(([start, end]) => open >= start && open < end) ||
-      crossLineRanges.some(([start, end]) => open >= start && open < end);
-    if (unclosedCommentOpener(line, skip) >= 0) {
-      hidden[index] = true;
-      inComment = true;
-    }
+    if (!inComment && !line.includes("<!--")) continue;
+    if (inComment) hidden[index] = true;
+    inComment = scanComments(line, inComment, openerSkip(line, multilineCode.get(index))) !== -1;
+    if (inComment) hidden[index] = true;
   }
   return hidden;
 }
