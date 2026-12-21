@@ -1873,14 +1873,19 @@ describe("review13: header rule, cited ranges, diffs, kept rows", () => {
     await applies(text(path).replaceAll("\n", "\r\n") + "\r\n", ["close", "1", "--drop-body"]);
   });
 
-  test("a header-less block under a header-shaped first row: check and adopt agree", async () => {
-    const path = before("## 待处理\n\n| 负责人2 | 甲 | 乙 |\n| 7 | 未决 | 七 |\n\n| 30 | 未决 | 三十 |\n|---|---|---|\n");
-    const hasE124At7 = (await errorsOf(path)).some((e) => e.code === "E124" && text(path).split("\n")[e.line - 1]!.startsWith("| 7 "));
-    const adopted = await run(["adopt", path]);
-    expect(adopted.code).toBe(0);
-    const migrated7 = text(path).includes("| 7 | 未决 |  | 七 |");
-    expect(migrated7).toBe(hasE124At7);
-    expect(text(path)).toContain("七");
+  test("a header-like narrative block cannot acquire missing separators through adopt", async () => {
+    const source = "## 待处理\n\n| 负责人2 | 甲 | 乙 |\n| 7 | 未决 | 七 |\n\n| 30 | 未决 | 三十 |\n|---|---|---|\n";
+    const path = before(source);
+    const original = text(path);
+    const refused = await run(["adopt", path]);
+    expect(refused.code).toBe(3);
+    expect(refused.stderr).toContain("E122");
+    expect(text(path)).toBe(original);
+    // Once the author confirms it really is a narrative table, keep it, not #7.
+    const repaired = before(source.replace("| 负责人2 | 甲 | 乙 |\n", "| 负责人2 | 甲 | 乙 |\n|---|---|---|\n"));
+    expect((await run(["adopt", repaired])).code).toBe(0);
+    expect(text(repaired)).not.toContain("### Issue 7");
+    expect(text(repaired)).toContain("| 7 | 未决 | 七 |");
   });
 
   test("a non-id row inside a migrated table is kept and reported, not dropped", async () => {

@@ -24,7 +24,7 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 6. `--body-file` is the text under the `### Issue N:` heading, never the heading; use `--body-file -` for stdin (`references/new-and-close.md`).
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
 8. Keep the ID printed by `new` or ordered `ids` from [batch new](references/writing.md#batch-new).
-9. Record a review with `narrow --note`. A note is one block; only its first line can be a label. For several blocks, see [writing](references/writing.md#narrow). Never edit `issuemd:seq` stamps.
+9. `narrow --note` records one block: only the first line can be a label. See [writing](references/writing.md#narrow). Never edit `issuemd:seq` stamps.
 
 ## Quick reference
 

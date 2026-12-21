@@ -74,14 +74,15 @@ test("sync --guide reports final candidate warnings with shifted line numbers", 
   }
 });
 
-test("sync --guide detects a reference newly orphaned by its own rewrite", async () => {
+test("sync --guide cannot orphan a reference by deleting a user heading", async () => {
   const input = template.replace("<!-- issuemd:guide:end -->", "### 临时说明\n<!-- issuemd:guide:end -->\n\n见 `### 临时说明`。");
   const path = ledger(input);
+  const before = readFileSync(path);
   expect((await run(["check", path])).stdout).not.toContain("W203");
   const preview = await run(["sync", path, "--guide", "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect(preview.stderr).toContain("W203");
-  expect(preview.stderr).toContain("临时说明");
+  expect(preview.code).toBe(3);
+  expect(preview.stderr).toContain("move it outside the marker pair");
+  expect(readFileSync(path)).toEqual(before);
 });
 
 test("sync --guide does not report success hints if its write is locked", async () => {
