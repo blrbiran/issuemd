@@ -52,3 +52,15 @@
 - 两处遍历对拍：引用块里的 `<!--`/`<div>`、列表内容列 4 的 `<div>`。
 - `reopen` 改写：接续注释行上的标签。
 - 黄金逐例（有差异则 `golden.mjs audit` 审计、分类）；全量与 win32；增长门禁对 main；三份真实台账 `real-ledger-probe` 与 `adopt --dry-run` 不变。
+
+## 4. 规格审阅（独立子代理）与范围修订（以本节为准）
+
+审阅 3 阻断 6 重要 5 次要。阻断 B1（块里的 `>` 是内容，按块的引用层剥前缀）、B2（`archiveMasks` 的围栏其实跟踪列表内容列，§1.3「非正文不跟踪列表」不对）、重要 I3（列表与引用的嵌套顺序要一个容器栈）、I4（引用里的空行）都说明：**容器支持（§0.2、§1.1、§1.3 的容器部分）需要一个按状态剥前缀的容器栈**，接近一个 CommonMark 块解析器，远大于开场时向 owner 描述的规模，而三份真实台账（及审阅者另查的一份）里一处都没有。按 owner 的约定（需要判断的先跳过、最后报给 owner），**容器支持本轮不做**，连同审阅结论一并报 owner 下一轮裁定。本轮只做边界清楚的部分：
+
+1. **围栏一处（§1.2，零行为变化）。** `fenceOpener(line, at)` / `closesFence(line, at, fence)` 直接在原行上从内容起点判断（不切片，次要 S5）；`FenceTracker` 由 `scanFences` 与 `walkBody` 共用（含列表内容列规则，次要 S3 的另一份 `orderedItemStarts` 不在本轮）；`openTopLevelFence`/`closesTopLevelFence` 与 `ledger-check.ts` 的 `ignoredFenceLines` 改用这两个函数。不认引用块（B1 的前提消失）。用新旧差分随机测试证明零变化。
+2. **`--!>`（§1.4，按审阅 B3 修订）。** `commentCloseAt(text, from)`：第一个 `-->`，或第一个 `--!>`；`commentEnd(text, open)` = 从 `open + 2` 找 `-->`、从 `open + 4` 找 `--!>`，取早者（`<!--!>`、`<!---!>` 不结束注释）。所有找关闭符的地方（含审阅 I1 列出的预过滤：`walkBody`、`visibilityPass`、`markdownBlockMasks`、`multilineCommentLines` 的「本行有没有关闭符」，`sync.ts` 的 `continuesComment`，`expunge-to.ts` 的切词）都用它；L1 的独占关闭改为 `^[ \t]*--!?>`。行首开的注释由 `--!>` 关掉而本行没有 `-->` 时，第 2 类 HTML 块仍开到含 `-->` 的行：两处遍历把它当一个以 `/-->/` 结束的原始 HTML 块（块里还能再开注释）。
+3. **跨行代码跨度停在 HTML 块（§1.5，按审阅 I5 修订）。** `inlineCodeSpanEnds` 自带一个词法的块状态（只看行首：第 1–6 类与注释块的开头和各自的结束条件），在 `fenced` 判断之前先看块状态；块开头行即使没有反引号也要看（首个非空字符为 `<` 时）。已经传入去掉注释/HTML 的文字的调用方（`inlineCodeRangesInDocument`）用参数关掉这层判断。`markdownBlockMasks` 里因此成为死逻辑的分支删掉。
+4. **`htmlBlockLines` 建在 `rawHtmlBlockEnd` 之上（审阅 I2）。** 它几乎逐字重写了 HTML 块的开始与结束条件；改为调用 `rawHtmlBlockEnd`，用新旧差分随机测试确认等价，差异逐条解释。`limitsRecords`、`preambleVisibility` 的注释状态改用 `commentCloseAt`。
+5. **L2 已在本轮单独提交**（`rewriteLabelSpan` 用正文视图的接续状态；提升的判据块放到注释之上）。审阅 I6 建议用「可见文字 → 原文」的位置映射代替回搜：现在的回搜只在注释区间之外找、取第一个，与解析器读到的标签一致（标签必在行首可见文字的开头）；写为接受的限制。
+
+**不做（报 owner）：** 引用块与列表项内的块按容器内容列判断（需容器栈：块内按块的引用层剥 `>`、列表内容列随引用层重置、引用里的空行与惰性续行）；次要 S2（合并五个 HTML 块函数为一个）、S4（围栏扫描输出每行角色）留作后续整理。
