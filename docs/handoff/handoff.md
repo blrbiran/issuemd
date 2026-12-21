@@ -19,7 +19,7 @@
 
 `issuemd` 开发线 `0.2.0`，npm 发布仍等真实迁移。第二十三轮 [编号规格](../superpowers/specs/2026-12-22-round23-numbering-decisions-design.md) · [编号计划](../superpowers/plans/2026-12-22-round23-numbering-decisions.md) · [原文规格](../superpowers/specs/2026-12-22-round23-source-blocks-design.md) · [原文计划](../superpowers/plans/2026-12-22-round23-source-blocks.md)。
 
-- 当前轮在 `fix/round23-numbering-markdown` 实现，覆盖 #468 含历史证据的 W271 回填指引、#132/#121 的精确候选号避让、#451 的混合容器与闭合 `<pre>`，未改测试者台账。推送与 CI 以当前提交对应 run 为准。
+- 第二十三轮从 `fix/round23-numbering-markdown` 快进合入本地 `main`，并重建全局 CLI。覆盖 #468 含历史证据的 W271 回填指引、#132/#121 的精确候选号避让与 #451 的混合容器和闭合 `<pre>`。未改测试者台账。推送与 CI 以当前提交对应 run 为准。
 - 第二十二轮随后已推送，[CI 50863358075](https://github.com/blrbiran/issuemd/actions/runs/50863358075) 的 Linux、原生 Windows 和 Node 22 各自成功。最近定时失败仍是删除退役变异检查前的旧提交；最近手动 nightly/release 为更早提交，不代替当前验证。
 
 ## 等人的事（当前）
@@ -65,7 +65,7 @@
 - **编号。** `issue-allocation.ts` 的 `allocationReferences` / `nextIssueAllocation` 给单条和清单共用候选号判定：先查结构证据，再按精确号查已有、非外部的引用。新的歧义 `avoided` 不记作可回填 `skipped`。`skippedIds` 缓存隐藏记录行，`hiddenSkipRecovery` 共用解释；`archivedReclaimHolders` 从现有伴档帧头核对回填历史。明确被占用或证据缺失时，W271 不再给无效的回填建议。
 - **Markdown。** `container-prefix.ts` 用按顺序的列表和引用栈及绝对 tab 列供 `scan.ts` 的 `containerFacts` 生成字面行、原文起点及闭合保护。原文归属与渲染注释状态分开。`legacyStructuralFences` / `round22ReferenceScope` 只保存适用的旧来源，不授予写权限。W240、L1 和渲染中被遮住的标题恢复继续独立。
 - **审阅和语料。** 两份规格各独立审阅一次；编号与 Markdown 各一轮代码审阅，反例验证及取舍见各规格末节。只重录 55 例、两种策略的预期；输入与清单不变，[审计](../superpowers/audits/2026-12-22-round23-summary.md)。Node 24/22 默认黄金各 9,346/9,346；三份真实副本 48 项读取及六次 `adopt`／`compact` 预演逐字相同，未改原文。三个 `compact` 都没有迁移项，这不是完整迁移验收。
-- **本轮验收入口。** 冻结构建 `.dist-round23-base` 与 `.dist-round23-final` 留本机作对照。定向测试覆盖正文、校验、批量新建与章节计量；黄金审计与交错性能测试分开运行。合主线后重建全局 CLI，以 `issuemd --version` 的 source 对上 `git log`。
+- **本地门禁。** 合主线后 `npm run build`、类型检查与全局 CLI 预演通过。串行全量 3,973 过／6 跳过／0 失败；win32 策略模拟 3,208／761／0（只在本地用 Bun `--timeout=20000`，CI 配置不变）。冻结构建 `.dist-round23-base` 与 `.dist-round23-final` 留本机作对照。
 - **性能。** 分组增长对照的 `list`/`body-all-open` 全档过，`check`/`close-dry` 的部分档位随负载超相对门槛。改用同夹具五对交错：`check` 墙钟比 1.01–1.30×、CPU 1.02–1.06×，`close-dry` 墙钟 1.02–1.24×、CPU 1.00–1.03×；大档 `close-dry` 高负载时两端都超过 9 秒，未降低 CI 门槛。800 项容器密集 `check` 对照：普通列表／引用墙钟 232→253 ms，CPU 430→500 ms，峰值 RSS 100→112 MiB；混合嵌套墙钟 253→308 ms，CPU 450→500 ms，峰值 RSS 98→101 MiB。不是零成本；普通增长与容器密集用不同夹具。不带基线的 CI 同款增长门禁随后四命令全部通过，最大档 `check`/`list`/`close-dry`/`body-all-open` 分别 1,076 / 1,157 / 3,803 / 1,088 ms。16,000 层列表加 1,024 短空行的扫描微基准相对审查前候选 661→1.87 ms（不与无同等解析能力的旧解析器比较）。
 - **仍不做。** 完整 CommonMark、旧台账无凭据时追溯已删除编号、无可验证来源时自动回填、原生 Windows 清单捕获、真实迁移及 npm 发布。
 
