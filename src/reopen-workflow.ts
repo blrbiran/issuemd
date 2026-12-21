@@ -19,7 +19,7 @@ import {
 } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
 import { criteriaViewText, spanText, type FoundRow } from "./ledger-read.js";
-import { commentEnd, inlineCodeRanges } from "./scan.js";
+import { commentOpenAtLineStart, inlineCodeRanges, openerSkip, scanComments } from "./scan.js";
 import { reopenSkeletonBody } from "./reopen-skeleton.js";
 
 type ReopenCandidateInput = {
@@ -142,35 +142,24 @@ const LABEL_QUALIFIERS = /(?:[ \t]*[（(][^（）()]*[）)])+$/u;
  * Rewrite the bold label span of one body line. The parser reads labels from
  * the rendered text (HTML comments removed), so the span is found there and
  * then located in the raw line outside any comment: `<!-- n -->**验收判据**`
- * renames the label, not the comment. Undefined when it cannot be located.
+ * renames the label, not the comment. `openAtStart`: a comment from an
+ * earlier line runs into this one (the body view's own state, round 19).
+ * Undefined when it cannot be located.
  */
 function rewriteLabelSpan(
   raw: string,
   visible: string,
+  openAtStart: boolean,
   rewrite: (name: string, colon: string) => string,
 ): string | undefined {
   const match = LEADING_BOLD_LABEL.exec(visible);
   if (!match) return undefined;
   const span = match[0].slice(match[1]!.length);
-  const opens = raw.indexOf("<!--");
-  const closes = raw.indexOf("-->");
-  // The line continues a comment opened earlier when the rendered text lost
-  // a prefix that ends in `-->` before any `<!--` of its own.
-  let inComment = visible !== raw && closes >= 0 && (opens < 0 || closes < opens);
-  for (let at = 0; at < raw.length;) {
-    if (inComment) {
-      const end = raw.indexOf("-->", at);
-      if (end < 0) return undefined;
-      inComment = false;
-      at = end + 3;
-    } else if (raw.startsWith("<!--", at)) {
-      const end = commentEnd(raw, at);
-      if (end < 0) return undefined;
-      at = end;
-    } else if (raw.startsWith(span, at)) {
+  const comments: [number, number][] = [];
+  scanComments(raw, openAtStart, openerSkip(raw), (start, end) => comments.push([start, end]));
+  for (let at = raw.indexOf(span); at >= 0; at = raw.indexOf(span, at + 1)) {
+    if (!comments.some(([start, end]) => start < at + span.length && at < end)) {
       return raw.slice(0, at) + rewrite(match[2]!, match[3]!) + raw.slice(at + span.length);
-    } else {
-      at++;
     }
   }
   return undefined;
@@ -190,6 +179,7 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
   const fenced = fencedLines(restored, true);
   const visibility = bodyVisibility(restored, fenced);
   const blocks = labelBlocksIn(restored, 1, restored.length, fenced, visibility).filter(({ label }) => isCriteriaLabel(label));
+  const openAtStart = commentOpenAtLineStart(restored, fenced);
   const first = blocks[0];
   if (items.length === 0) return undefined;
   const lines = [...restored];
@@ -210,12 +200,12 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
     spliceLines(lines, first.line - 1, 1, canonical);
     return filled(lines);
   }
-  const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, (name, colon) =>
+  const renamed = rewriteLabelSpan(restored[first.line - 1]!, visibility.text[first.line - 1]!, openAtStart[first.line - 1]!, (name, colon) =>
     `**${words.reopenHistory}${LABEL_QUALIFIERS.exec(name.trim())?.[0] ?? ""}${colon}**`);
   if (renamed === undefined) return undefined;
   const history = [renamed, ...first.lines.slice(1)];
   for (const block of blocks.slice(1)) {
-    const plain = rewriteLabelSpan(restored[block.line - 1]!, visibility.text[block.line - 1]!, (name, colon) => name + colon);
+    const plain = rewriteLabelSpan(restored[block.line - 1]!, visibility.text[block.line - 1]!, openAtStart[block.line - 1]!, (name, colon) => name + colon);
     if (plain === undefined) return undefined;
     // A bare `追加判据` above a list reads as a forgotten label; keep a colon.
     history.push("", /[:：]/.test(plain) ? plain : `${plain}：`, ...block.lines.slice(1));
@@ -226,7 +216,12 @@ function promoteTableCriteria(restored: string[], items: string[], words: Vocabu
     // Leave one blank where the block was, not two.
     if (at > 0 && lines[at - 1]!.trim() === "" && (at >= lines.length || lines[at]!.trim() === "")) lines.splice(at - 1, 1);
   }
-  spliceLines(lines, first.line - 1, first.lines.length, [...canonical, "", ...history]);
+  // The new block goes above the history, and above the comment the history
+  // label's line closes, if any: inside it the parser would not see it.
+  let above = first.line - 1;
+  while (above > 0 && openAtStart[above]) above--;
+  spliceLines(lines, first.line - 1, first.lines.length, history);
+  spliceLines(lines, above, 0, [...canonical, ""]);
   // Post-condition: the parser must see one criteria block with these items.
   const after = labelBlocksIn(lines).filter(({ label }) => isCriteriaLabel(label));
   const readBack = criteriaItemsFromOccurrences(criteriaOccurrences(lines)) ?? [];

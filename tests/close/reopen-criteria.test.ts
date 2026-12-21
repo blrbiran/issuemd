@@ -138,6 +138,16 @@ test.skipIf(!archiveWrites)("a label behind an HTML comment is renamed where the
   await assertOneCriteriaBlock(path);
 });
 
+// Round 19 (L2): the label's line closes a comment opened above it. The
+// label is found after the close (the body view's own comment state), and
+// the promoted block goes above that comment, where the parser sees it.
+test.skipIf(!archiveWrites)("a label on the line that closes an earlier comment is renamed, and the new block goes above the comment", async () => {
+  const { path, receipt } = await promoteFrom("<!-- a note\nb -->**验收判据**：\n1. old-a\n2. old-b");
+  expect(receipt.criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
+  expect(bodyOf(path)).toContain(`\n\n<!-- a note\nb -->**${HISTORY}**：\n1. old-a\n2. old-b`);
+  await assertOneCriteriaBlock(path);
+});
+
 test.skipIf(!archiveWrites)("an alias label behind an HTML comment is demoted where the parser sees it", async () => {
   const { path, receipt } = await promoteFrom("**验收判据**：\n1. old-a\n\n<!-- n -->**追加判据**：\n- old-b");
   expect(receipt.criteriaPromoted).toBeDefined();
