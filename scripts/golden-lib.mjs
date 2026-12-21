@@ -189,8 +189,7 @@ export function settleRecord(item, first, second, retired) {
  *  1. `unbound` when it is deterministic and faithful and its token is one
  *     the replay can rebind (not staleToken): the literal token wins;
  *  2. else `bound` when that is deterministic and faithful;
- *  3. else `unbound` when that is (kept for verify; staleToken still blocks
- *     retirement, spec §13 I2);
+ *  3. else `unbound` when that is (kept for verify);
  *  4. else `bound`, unfaithful.
  * `pair(mode)` replays the case twice in `mode`. Returns the mode and its
  * two replays. A case without `tokenFrom` is replayed once, as it is.
@@ -248,26 +247,11 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   const old = new Map(previous.cases.map((item) => [item.id, item]));
   const fresh = new Map();
   const blobs = { ...previous.blobs };
-  // Round 75 (Task 10): a retired case stays frozen, but a live test that
-  // makes the same call can still be judged against it: `retiredLive` maps
-  // the case to the live tests whose observation was a faithful replay of the
-  // frozen expectation. scripts/golden-retire.mjs reads it to attribute them.
-  const retiredLive = {};
   for (const entry of entries) {
     const id = entry.id ?? caseId(entry.normalized);
     // Round 74 (spec §10 M8): a retired case is frozen. Its test is gone; a
     // live call with the same inputs neither re-attributes nor re-observes it.
-    if (retired.has(id)) {
-      const before = old.get(id);
-      // Only a call whose observation matches what the frozen case expects is
-      // that case's scenario; anything else would retire against another.
-      if (before?.expected && entry.observed && faithfulTo(before, entry.observed) && !before.nondeterministic) {
-        const live = retiredLive[id] ??= { sources: [], sites: [] };
-        if (entry.source && !live.sources.includes(entry.source)) live.sources.push(entry.source);
-        if (entry.site && !live.sites.includes(entry.site)) live.sites.push(entry.site);
-      }
-      continue;
-    }
+    if (retired.has(id)) continue;
     for (const [key, value] of Object.entries(entry.blobs ?? {})) blobs[key] ??= value;
     let item = fresh.get(id);
     if (!item) {
@@ -321,17 +305,12 @@ export function mergeHarvest(previous, entries, retired, allLiveSources, { parti
   cases.sort((a, b) => a.id.localeCompare(b.id));
   const used = new Set(cases.flatMap((item) => Object.values(item.files)));
   for (const key of Object.keys(blobs)) if (!used.has(key)) delete blobs[key];
-  // Round 74 (Task 6 ruling): the tests a subset harvest did not run keep
-  // sources that may have moved; golden-retire refuses to judge by them
-  // until a full harvest makes them true again.
+  // Round 17: `sourcesStale` and `retiredLive` only served the test
+  // retirement tools, which are gone; a corpus that still carries them
+  // drops them here.
   const { sourcesStale: _stale, retiredLive: _retiredLive, ...rest } = previous;
-  const live = partial ? { ...(previous.retiredLive ?? {}), ...retiredLive } : retiredLive;
   return {
-    corpus: {
-      ...rest, blobs, cases,
-      ...(partial ? { sourcesStale: true } : {}),
-      ...(Object.keys(live).length ? { retiredLive: live } : {}),
-    },
+    corpus: { ...rest, blobs, cases },
     stats: { kept, pruned, unseen, reattributed },
   };
 }
@@ -456,8 +435,8 @@ export function normalizeEntry(entry, blobs) {
 
 /**
  * An apply call whose token the replay cannot rebind to its own directory
- * replays as a deterministic E132 refusal, not as the apply the test made
- * (scripts/golden-retire.mjs). A session replay (`tokenFrom`, round 73)
+ * replays as a deterministic E132 refusal, not as the apply the test made.
+ * A session replay (`tokenFrom`, round 73)
  * rebinds its token to the preview it reruns: whether that is what the test
  * saw is `faithful`'s to say. Without one, `--if-unchanged` tokens rebind
  * when their identity segment is a harvested ledger identity; `--if-plan`
@@ -484,35 +463,4 @@ function existsSafe(path) {
   } catch {
     return false;
   }
-}
-
-/**
- * Spec §13 I4: why a test's date-dependent cases keep it from retiring. A
- * case whose output changes with the date is a function of the date its test
- * pinned (`ISSUEMD_TEST_DATE` with `ISSUEMD_TEST_HOOKS=1`, both recorded in
- * its env); only then does the replay's pinned date reproduce what the test
- * saw. Any other date-dependent case blocks the test.
- */
-export function dateReasons(cases) {
-  const pinned = (item) => !!item.env?.ISSUEMD_TEST_DATE && item.env?.ISSUEMD_TEST_HOOKS === "1";
-  return cases.some((item) => item.dateDependent && !pinned(item)) ? ["date-dependent output"] : [];
-}
-
-/**
- * For each date-writing verb (argv[0] of a date-dependent case) the one test
- * kept unretired, so a date regression still has a live test: the first by
- * `key` (`file` + NUL + test name) in lexicographic order. Takes
- * `{ key, cases }` for every test; returns Map key -> verbs it is kept for.
- */
-export function dateKeepers(tests) {
-  const first = new Map();
-  for (const { key, cases, sortKey = key } of tests) {
-    for (const verb of new Set(cases.filter((item) => item.dateDependent).map((item) => item.argv[0]))) {
-      const prior = first.get(verb);
-      if (prior === undefined || sortKey < prior.sortKey) first.set(verb, { key, sortKey });
-    }
-  }
-  const kept = new Map();
-  for (const [verb, { key }] of first) kept.set(key, [...(kept.get(key) ?? []), verb].sort());
-  return kept;
 }

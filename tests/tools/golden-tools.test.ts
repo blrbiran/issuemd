@@ -4,24 +4,19 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 // @ts-ignore: a plain .mjs tooling module without declarations
 import { loadCorpus } from "../../scripts/golden-corpus.mjs";
-import ts from "typescript";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { caseId, chooseTokenMode, faithfulTo, harvestId, dateKeepers, dateReasons, laterDate, mergeHarvest, normalizeEntry, partialHarvest, settleRecord, staleToken } from "../../scripts/golden-lib.mjs";
+import { caseId, chooseTokenMode, faithfulTo, harvestId, laterDate, mergeHarvest, normalizeEntry, partialHarvest, settleRecord, staleToken } from "../../scripts/golden-lib.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { extractToken, maskedFiles, maskFileKeys, normalizeIdentityTokens } from "../../scripts/golden-normalize.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { applyMutant, BLIND_SPOTS, coveredModules, generateMutants, locateMutant, mutantSites, RETIRED_REACH } from "../../scripts/golden-mutants.mjs";
-// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { failingCaseIds, fastBuild, judgeMutant, junitFailures, junitUnrun, parseOnly, prepareFastBuild, runWorkers, selectMutants } from "../../scripts/golden-mutation-check.mjs";
-// @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
 import { createReplay } from "../../scripts/golden-replay.mjs";
 // @ts-ignore: a plain .mjs build script without declarations (tsc -p tsconfig.test.json needs this; the editor config does not)
-import { describeRanges, testRanges } from "../../scripts/test-ranges.mjs";
+import { testRanges } from "../../scripts/test-ranges.mjs";
 import { ledgerIdentityDigest } from "../../src/body-manifest.js";
 import { run } from "../../src/cli.js";
 import { __setRecordCallForTest, currentTestHook, harvestNextTest, harvestStart } from "../golden/harvest.js";
@@ -78,8 +73,6 @@ test("test ranges cover test, test.each, skipIf and describe nesting, ignoring b
     // A conditional name is not a literal: unknown, never a string from the body.
     { start: 29, end: 29, name: "", head: "test.skipIf(" },
   ]);
-  expect((describeRanges(file) as { start: number; end: number; name: string }[]).map(({ start, end, name }) => ({ start, end, name })))
-    .toEqual([{ start: 13, end: 20, name: "group" }]);
 });
 
 // Round 73 (spec §13 B1, I4): a harvest replaces the line numbers of the tests
@@ -134,30 +127,13 @@ describe("mergeHarvest", () => {
     }
   });
 
-  // Round 75 (Task 10): a retired case stays byte-identical, but a live test
-  // that makes exactly its call is recorded as covered by it, so a later test
-  // repeating a retired scenario can be judged instead of orphaned.
-  test("a live test whose observation matches a retired case is recorded against it", () => {
-    const again = [{ normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed }];
-    const merged = mergeHarvest(previous, again, new Set([caseId(inputs("retired"))]), live).corpus;
-    expect(merged.retiredLive[caseId(inputs("retired"))]).toEqual({ sources: ["src/a.test.ts:30"], sites: ["src/a.test.ts:31"] });
-    expect(merged.cases.find((item: { id: string }) => item.id === caseId(inputs("retired")))).toEqual(previous.cases[1]);
-  });
-
-  test("a live call that differs from the frozen expectation is not attributed to it", () => {
-    const other = { ...observed, stdout: "different" };
-    const merged = mergeHarvest(previous, [{ normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed: other }], new Set([caseId(inputs("retired"))]), live).corpus;
-    expect(merged.retiredLive).toBeUndefined();
-  });
-
-  test("a full harvest drops the attribution; a partial one keeps it", () => {
-    const again = [{ normalized: inputs("retired"), source: "src/a.test.ts:30", site: "src/a.test.ts:31", observed }];
-    const first = mergeHarvest(previous, again, new Set([caseId(inputs("retired"))]), live).corpus;
-    expect(first.retiredLive).toBeDefined();
-    const partial = mergeHarvest(first, [], new Set([caseId(inputs("retired"))]), live, { partial: true }).corpus;
-    expect(partial.retiredLive).toEqual(first.retiredLive);
-    const full = mergeHarvest(first, [], new Set([caseId(inputs("retired"))]), live).corpus;
-    expect(full.retiredLive).toBeUndefined();
+  // Round 17: the fields only the test retirement tools read are dropped.
+  test("a corpus that still carries retiredLive or sourcesStale loses them on the next harvest", () => {
+    const old = { ...previous, retiredLive: { x: { sources: [], sites: [] } }, sourcesStale: true };
+    for (const partial of [false, true]) {
+      const merged = mergeHarvest(old, entries, new Set([caseId(inputs("retired"))]), live, { partial }).corpus;
+      expect("retiredLive" in merged || "sourcesStale" in merged).toBe(false);
+    }
   });
 
   test("an unobserved case no retirement names is pruned, with its blobs", () => {
@@ -252,15 +228,6 @@ describe("mergeHarvest", () => {
       expect(partialHarvest(undefined)).toBe(false);
       expect(partialHarvest("tests")).toBe(false);
       for (const subset of ["src", "src tests", "src/write", "tests src", "src tests extra"]) expect(partialHarvest(subset), subset).toBe(true);
-    });
-
-    // Round 74 (Task 6 ruling): a subset harvest leaves the sources of the
-    // tests it did not run as they were; only a full harvest makes them true again.
-    test("a partial harvest marks the corpus sources stale; a full harvest clears the mark", () => {
-      expect(partial.sourcesStale).toBe(true);
-      expect(mergeHarvest(partial, seen, new Set(), liveBoth, { partial: true }).corpus.sourcesStale).toBe(true);
-      expect("sourcesStale" in mergeHarvest(partial, seen, new Set(), liveBoth).corpus).toBe(false);
-      expect("sourcesStale" in mergeHarvest(both, seen, new Set(), liveBoth).corpus).toBe(false);
     });
   });
 });
@@ -870,262 +837,6 @@ describe("session replay", () => {
   });
 });
 
-describe("date retirement (spec 13 I4)", () => {
-  const pinned = { ISSUEMD_TEST_DATE: "2026-12-04", ISSUEMD_TEST_HOOKS: "1" };
-  const item = (argv0: string, env: Record<string, string>, dateDependent = true) => ({ argv: [argv0, "x.md"], env, dateDependent });
-  test("date-dependent cases retire only when the test pinned DATE with HOOKS", () => {
-    expect(dateReasons([item("close", pinned)])).toEqual([]);
-    expect(dateReasons([item("close", { ISSUEMD_TEST_DATE: "2026-12-04" })])).toEqual(["date-dependent output"]);
-    expect(dateReasons([item("close", { ISSUEMD_TEST_HOOKS: "1" })])).toEqual(["date-dependent output"]);
-    expect(dateReasons([item("close", {})])).toEqual(["date-dependent output"]);
-    expect(dateReasons([item("close", pinned), item("close", {})])).toEqual(["date-dependent output"]);
-    expect(dateReasons([item("close", {}, false)])).toEqual([]);
-  });
-  test("one date-dependent test per verb is kept, the first by file and name", () => {
-    const tests = [
-      { key: "src/b.test.ts\u0000z", cases: [item("close", pinned), item("status", pinned)] },
-      { key: "src/a.test.ts\u0000y", cases: [item("close", pinned)] },
-      { key: "src/a.test.ts\u0000x", cases: [item("close", pinned, false)] },
-      { key: "src/c.test.ts\u0000w", cases: [item("status", pinned)] },
-    ];
-    const kept = dateKeepers(tests);
-    expect([...kept.entries()].sort()).toEqual([["src/a.test.ts\u0000y", ["close"]], ["src/b.test.ts\u0000z", ["status"]]].sort());
-  });
-});
-
-describe("generated mutants (spec 13 I11)", () => {
-  const sample = [
-    'import { err, ok } from "./cli-result.js";',
-    "export function f(a: string, lines: string[]) {",
-    '  if (a === "abcd") return err(`bad thing ${a} happened`, 2);',
-    '  if (a.includes("hello")) lines.push("some text");',
-    '  const key = "plain";',
-    '  switch (a) { case "case-label": return ok("done!"); }',
-    '  if (a < "zzzz") return "open";',
-    '  const message = "the " + a + " is wrong";',
-    '  if (key) return err("caf\\u00e9 \\n line", 0);',
-    '  return "a message here";',
-    "}",
-    "",
-  ].join("\n");
-  const files = [{ file: "src/b.ts", text: sample }, { file: "src/a.ts", text: sample }, { file: "src/c.ts", text: sample }];
-
-  test("the same seed gives the same mutants; the choice depends on the seed", () => {
-    const first = generateMutants(files, ["src/a.ts", "src/b.ts"], 2, 7);
-    expect(generateMutants([...files].reverse(), ["src/b.ts", "src/a.ts"], 2, 7)).toEqual(first);
-    expect(first.map((mutant: { file: string }) => mutant.file)).toEqual(["src/a.ts", "src/a.ts", "src/b.ts", "src/b.ts"]);
-    const seeds = new Set([1, 2, 3, 4, 5, 6].map((seed) => JSON.stringify(generateMutants(files, ["src/a.ts"], 2, seed))));
-    expect(seeds.size).toBeGreaterThan(1);
-  });
-
-  test("only covered modules, at most N per module", () => {
-    expect(generateMutants(files, ["src/c.ts"], 1, 7)).toHaveLength(1);
-    expect(generateMutants(files, [], 2, 7)).toEqual([]);
-    expect(generateMutants(files, ["src/a.ts"], 100, 7)).toHaveLength(mutantSites("src/a.ts", sample).length);
-  });
-
-  test("only literal inserts in output positions and exit codes ±1; no comparison flips", () => {
-    const sites = mutantSites("src/a.ts", sample);
-    const lines = sites.map((site: { operator: string; line: number }) => `${site.operator}:${site.line}`);
-    // L3 template parts (head, tail) and the exit code; L4 the push argument
-    // only; L6 ok("done!") only; L8 both concatenated parts; L9 the string
-    // and code 0 (+1 only); L10 the returned message. Not: comparisons,
-    // .includes(, the import, a const, a case label, a returned bare word.
-    expect(lines).toEqual(["literal-insert:3", "literal-insert:3", "exit-code:3", "literal-insert:4", "literal-insert:6", "literal-insert:8", "literal-insert:8", "literal-insert:9", "exit-code:9", "literal-insert:10"]);
-    const operators = new Set<string>();
-    for (const mutant of generateMutants(files, ["src/a.ts"], 100, 3)) {
-      operators.add(mutant.operator);
-      const mutated = applyMutant(sample, mutant);
-      for (const operator of ["===", "!==", "<", "<=", ">", ">=", "true", "false"]) expect(mutated.split(operator).length).toBe(sample.split(operator).length);
-      if (mutant.operator === "literal-insert") expect(mutated.length).toBe(sample.length + 1);
-      else expect([1, 3]).toContain(Number(mutant.text));
-    }
-    expect([...operators].sort()).toEqual(["exit-code", "literal-insert"]);
-    const exit0 = sites.find((site: { operator: string; line: number }) => site.operator === "exit-code" && site.line === 9);
-    expect(exit0.choices.map((choice: { text: string }) => choice.text)).toEqual(["1"]);
-  });
-
-  test("an insertion never splits an escape sequence", () => {
-    const site = mutantSites("src/a.ts", sample).find((entry: { operator: string; line: number }) => entry.operator === "literal-insert" && entry.line === 9);
-    const literals = site.choices.map((choice: { start: number; end: number; text: string }) => {
-      const mutated = sample.slice(0, choice.start) + choice.text + sample.slice(choice.end);
-      return /err\("([^"]*)"/.exec(mutated.split("\n")[8]!)![1];
-    });
-    // `caf\u00e9 \n line`: c a f \u00e9 space \n space l i n e = 11 units, 12 boundaries.
-    expect(literals).toHaveLength(12);
-    expect(literals[0]).toBe("~caf\\u00e9 \\n line");
-    expect(literals).toContain("caf\\u00e9~ \\n line");
-    expect(literals).toContain("caf\\u00e9 \\n~ line");
-    expect(literals.filter((text: string) => /\\~|\\u[0-9a-f]{0,3}~/.test(text))).toEqual([]);
-  });
-
-  test("every generated mutant of a real module still parses", () => {
-    const file = "src/cli-format.ts";
-    const text = readFileSync(join(import.meta.dir, "../..", file), "utf8");
-    const mutants = generateMutants([{ file, text }], [file], 1000, 1);
-    expect(mutants.length).toBeGreaterThan(10);
-    for (const mutant of mutants) {
-      const out = ts.transpileModule(applyMutant(text, mutant), { reportDiagnostics: true, fileName: file });
-      expect([mutant.name, out.diagnostics?.length ?? 0]).toEqual([mutant.name, 0]);
-    }
-  });
-
-  test("coveredModules keeps executed runtime modules only", () => {
-    const root = "/repo";
-    const lcov = [
-      "TN:", "SF:/repo/src/cli.ts", "DA:1,0", "DA:2,3", "end_of_record",
-      "SF:/repo/src/never.ts", "DA:1,0", "end_of_record",
-      "SF:src/round36-small.test.ts", "DA:1,1", "end_of_record",
-      "SF:src/write/plan.ts", "DA:5,1", "end_of_record",
-      "SF:tests/kit.ts", "DA:1,1", "end_of_record",
-    ].join("\n");
-    expect(coveredModules(lcov, root)).toEqual(["src/cli.ts", "src/write/plan.ts"]);
-  });
-
-  test("the six blind-spot mutants exist and apply to the current source", () => {
-    const sources = (readdirSync(join(import.meta.dir, "../../src"), { recursive: true }) as string[])
-      .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
-      .map((name) => ({ file: `src/${name}`, text: readFileSync(join(import.meta.dir, "../../src", name), "utf8") }));
-    expect(BLIND_SPOTS).toHaveLength(6);
-    for (const spot of BLIND_SPOTS) {
-      const mutant = locateMutant(spot, sources);
-      const text = sources.find((source) => source.file === mutant.file)!.text;
-      const mutated = applyMutant(text, mutant);
-      expect(mutated).not.toBe(text);
-      const out = ts.transpileModule(mutated, { reportDiagnostics: true, fileName: mutant.file });
-      expect(out.diagnostics ?? []).toEqual([]);
-    }
-    expect(() => locateMutant({ name: "x", edits: [{ find: "no such text anywhere \u0000", replace: "" }] }, sources)).toThrow("found in no source file");
-  });
-
-  test("a failing test inside a describe keeps the describe in its key (bun's junit gives the describe a file too)", () => {
-    // The shape bun 1.3 writes: the file's suite and each describe both carry file=.
-    const xml = [
-      '<testsuites name="bun test">',
-      '  <testsuite name="src/a.test.ts" file="src/a.test.ts" tests="3">',
-      '    <testsuite name="write &amp; receipts" file="src/a.test.ts" line="74" tests="2">',
-      '      <testcase name="ok" classname="write &amp; receipts" file="src/a.test.ts" line="76" />',
-      '      <testcase name="all &quot;report&quot;" classname="write &amp; receipts" file="src/a.test.ts" line="85">',
-      '        <failure type="AssertionError" />',
-      '      </testcase>',
-      '    </testsuite>',
-      '    <testcase name="top" file="src/a.test.ts" line="90">',
-      '      <failure type="AssertionError" />',
-      '    </testcase>',
-      '  </testsuite>',
-      '</testsuites>',
-    ].join("\n");
-    expect(junitFailures(xml)).toEqual([
-      { file: "src/a.test.ts", key: 'write & receipts > all "report"' },
-      { file: "src/a.test.ts", key: "top" },
-    ]);
-  });
-
-  test("a test file that ran no test case (it failed to load) is named, so the control can stop", () => {
-    const xml = [
-      '<testsuites name="bun test">',
-      '  <testsuite name="src/a.test.ts" file="src/a.test.ts" tests="1">',
-      '    <testcase name="ok" file="src/a.test.ts" line="3" />',
-      '  </testsuite>',
-      '  <testsuite name="src/b.test.ts" file="src/b.test.ts" tests="0">',
-      '  </testsuite>',
-      '</testsuites>',
-    ].join("\n");
-    expect(junitUnrun(xml, ["src/a.test.ts", "src/b.test.ts", "src/c.test.ts"])).toEqual(["src/b.test.ts", "src/c.test.ts"]);
-  });
-
-  test("the retired-reach mutants have unique names and apply to the current source", () => {
-    const sources = (readdirSync(join(import.meta.dir, "../../src"), { recursive: true }) as string[])
-      .filter((name) => name.endsWith(".ts") && !/\.(test|d)\.ts$/.test(name))
-      .map((name) => ({ file: `src/${name}`, text: readFileSync(join(import.meta.dir, "../../src", name), "utf8") }));
-    const names = RETIRED_REACH.map((mutant: { name: string }) => mutant.name);
-    expect(new Set(names).size).toBe(names.length);
-    expect(names.every((name: string) => name.startsWith("reach: "))).toBe(true);
-    for (const reach of RETIRED_REACH) {
-      const mutant = locateMutant(reach, sources);
-      const text = sources.find((source) => source.file === mutant.file)!.text;
-      const mutated = applyMutant(text, mutant);
-      expect(mutated).not.toBe(text);
-      const out = ts.transpileModule(mutated, { reportDiagnostics: true, fileName: mutant.file });
-      expect(out.diagnostics ?? []).toEqual([]);
-    }
-  });
-});
-
-describe("mutation check decision (spec 13 I11)", () => {
-  const retirable = [
-    { file: "src/round36-small.test.ts", source: "src/round36-small.test.ts:10", chain: ["group"], name: "prints %s for ${kind}", cases: ["c1", "c2"] },
-    { file: "src/round40-expunge.test.ts", source: "src/round40-expunge.test.ts:5", chain: [], name: "receipt", cases: ["c3"] },
-  ];
-  const failedFirst = [{ file: "/tmp/x/src/round36-small.test.ts", key: "group > prints text for open" }];
-
-  test("a test that fails while none of its cases does is a gap", () => {
-    expect(judgeMutant({ name: "m" }, retirable, failedFirst, failingCaseIds([{ id: "c3" }]))).toEqual({
-      caught: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
-      missed: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
-    });
-  });
-
-  test("a test whose own case also fails is covered, win32 twins included", () => {
-    expect(judgeMutant({ name: "m" }, retirable, failedFirst, failingCaseIds([{ id: "c2 (win32)" }]))).toEqual({
-      caught: ["src/round36-small.test.ts:10 prints %s for ${kind}"],
-      missed: [],
-    });
-    expect(judgeMutant({ name: "m" }, retirable, [], failingCaseIds([{ id: "c1" }, { id: "c3" }]))).toEqual({ caught: [], missed: [] });
-    // Same test name in another file is not this test.
-    expect(judgeMutant({ name: "m" }, retirable, [{ file: "src/other.test.ts", key: "receipt" }], failingCaseIds([]))).toEqual({ caught: [], missed: [] });
-    // With the snapshot root, a basename in another directory is not this test either.
-    expect(judgeMutant({ name: "m" }, retirable, [{ file: "/snap/tests/receipt.test.ts", key: "receipt" }], failingCaseIds([]), "/snap"))
-      .toEqual({ caught: [], missed: [] });
-    expect(judgeMutant({ name: "m" }, retirable, [{ file: "/snap/src/round40-expunge.test.ts", key: "receipt" }], failingCaseIds([{ id: "c3" }]), "/snap"))
-      .toEqual({ caught: ["src/round40-expunge.test.ts:5 receipt"], missed: [] });
-  });
-
-  test("a test that fails under the control is a gap even if its cases fail", () => {
-    expect(judgeMutant({ name: "control", control: true }, retirable, [{ file: "src/round40-expunge.test.ts", key: "receipt" }], failingCaseIds([{ id: "c3" }]))).toEqual({
-      caught: ["src/round40-expunge.test.ts:5 receipt"],
-      missed: ["src/round40-expunge.test.ts:5 receipt"],
-    });
-  });
-
-  test("--only selects named mutants (repeat or comma list) and reports unknown ids", () => {
-    const mutants = [{ name: "control (no mutation)", control: true }, ...BLIND_SPOTS.map((mutant: { name: string }) => ({ ...mutant, blindSpot: true }))];
-    const [a, b] = BLIND_SPOTS.map((mutant: { name: string }) => mutant.name);
-    const comma = "mutate-literal src/x.ts:3 f(a, b) -> f(a, c)";
-    expect(parseOnly([a, comma, " ", ""])).toEqual([a, comma]);
-    expect(selectMutants([{ name: comma }, { name: "other" }], [comma])).toEqual({ selected: [{ name: comma }], unknown: [] });
-    expect(selectMutants(mutants, []).selected).toBe(mutants);
-    expect(selectMutants(mutants, [b]).selected.map((mutant: { name: string }) => mutant.name)).toEqual([b]);
-    expect(selectMutants(mutants, [b, a]).selected.map((mutant: { name: string }) => mutant.name)).toEqual([a, b]);
-    // The control runs only when named.
-    expect(selectMutants(mutants, [a]).selected.some((mutant: { control?: boolean }) => mutant.control)).toBe(false);
-    expect(selectMutants(mutants, [a, "control (no mutation)"]).selected[0]).toMatchObject({ control: true });
-    expect(selectMutants(mutants, [a, "nope"])).toMatchObject({ unknown: ["nope"] });
-  });
-
-  test("--only with an unknown id exits 2 before running anything", () => {
-    const list = join(tempDir("issuemd-only-"), "retirable.json");
-    writeFileSync(list, "[]");
-    const result = spawnSync(process.execPath, ["scripts/golden-mutation-check.mjs", list, "--only", "no such mutant"], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain("nothing was run");
-    expect(result.stdout).toBe("");
-  });
-
-  test("a worker that throws lets its siblings finish before the error surfaces", async () => {
-    const finished: number[] = [];
-    const items = [1, 2, 3, 4, 5];
-    const outcome = runWorkers(items, 2, async (item: number) => {
-      await new Promise((done) => setTimeout(done, item === 1 ? 1 : 20));
-      if (item === 1) throw new Error("boom");
-      finished.push(item);
-    });
-    await expect(outcome).rejects.toThrow("boom");
-    // The sibling running when 1 threw (2) finished; nothing new started after the throw.
-    expect(finished).toEqual([2]);
-  });
-});
-
 describe("pinnedDate (spec 13 I4)", () => {
   const before = [process.env.ISSUEMD_TEST_HOOKS, process.env.ISSUEMD_TEST_DATE];
   describe("inside a pinned scope", () => {
@@ -1149,25 +860,6 @@ describe("pinnedDate (spec 13 I4)", () => {
   });
 });
 
-// Round 73 fix wave (Task 6 deferred): golden-retire wires dateKeepers in. Two
-// statically clean tests, both pinned and date-dependent for close: the first
-// by name is kept as the date witness, the other is retirable.
-test.skipIf(skipOnWin32(WIN32.golden))("golden-retire keeps the first pinned date-dependent test per verb as the date witness", async () => {
-  const { spawnSync } = await import("node:child_process");
-  const dir = tempDir("issuemd-golden-witness-");
-  const file = "tests/golden-retire-witness.fixture.ts";
-  const item = (id: string, start: number) => ({
-    id, argv: ["close", "x.md", "1"], dirs: 1, files: {}, identities: {}, env: { ISSUEMD_TEST_DATE: "2026-12-08", ISSUEMD_TEST_HOOKS: "1" },
-    sources: [`${file}:${start}`], sites: [`${file}:${start + 1}`], expected: { code: 0 }, faithful: true, dateDependent: true,
-  });
-  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [item("w1", 5), item("w2", 9)], skippedSources: {} })));
-  const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"),
-    "--files", "^tests/golden-retire-witness\\.fixture\\.ts$", "--list", join(dir, "list.json")], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
-  expect(out.status).toBe(0);
-  expect(JSON.parse(out.stdout.slice(0, out.stdout.lastIndexOf("}") + 1)).reasons).toEqual({ "kept as the date witness for close": 1 });
-  expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, cases }: { name: string; cases: string[] }) => [name, cases])).toEqual([["b closes", ["w2"]]]);
-});
-
 // 2026-12-19: audit replays two builds and writes only what differs; ids may
 // carry verify's " (win32)" suffix, an unknown id is listed as missing.
 test("golden audit compares two builds case by case and writes a summary", () => {
@@ -1183,107 +875,6 @@ test("golden audit compares two builds case by case and writes a summary", () =>
   expect(JSON.parse(out.stdout)).toEqual({ audited: 1, differing: 0, missing: 1 });
   expect(JSON.parse(readFileSync(join(dir, "audit", "summary.json"), "utf8"))).toEqual({ audited: 1, differing: [], missing: ["gone"] });
   expect(readdirSync(join(dir, "audit"))).toEqual(["summary.json"]);
-});
-
-// Round 74: --list gives names as the test runner prints them (escapes
-// resolved), the way golden-mutation-check matches them against JUnit.
-test.skipIf(skipOnWin32(WIN32.golden))("golden-retire --list names a test and its describe as the runner prints them", async () => {
-  const { spawnSync } = await import("node:child_process");
-  const dir = tempDir("issuemd-golden-escape-");
-  const file = "tests/golden-retire-escape.fixture.ts";
-  const item = { id: "e1", argv: ["show", "x.md", "1"], dirs: 1, files: {}, identities: {}, env: {},
-    sources: [`${file}:6`], sites: [`${file}:7`], expected: { code: 0 }, faithful: true };
-  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [item], skippedSources: {} })));
-  const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"),
-    "--files", "^tests/golden-retire-escape\\.fixture\\.ts$", "--list", join(dir, "list.json")], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
-  expect(out.status).toBe(0);
-  expect(JSON.parse(readFileSync(join(dir, "list.json"), "utf8")).map(({ name, chain }: { name: string; chain: string[] }) => [chain, name]))
-    .toEqual([[['a "quoted" group'], 'shows "(archived)"']]);
-});
-
-describe.skipIf(skipOnWin32(WIN32.golden))("per-mutant fast build (round 74)", () => {
-  // A scratch project with this checkout's build script and tsconfig: the fast
-  // build (one incremental tsc run per batch, then per mutant an incremental
-  // tsc and `build.mjs --from`) must emit what a full build emits, and fail
-  // where a full build fails.
-  const project = () => {
-    const work = tempDir("issuemd-fast-build-");
-    mkdirSync(join(work, "scripts"));
-    mkdirSync(join(work, "src"));
-    mkdirSync(join(work, "bin"));
-    const repo = join(import.meta.dir, "../..");
-    copyFileSync(join(repo, "scripts", "build.mjs"), join(work, "scripts", "build.mjs"));
-    copyFileSync(join(repo, "tsconfig.json"), join(work, "tsconfig.json"));
-    symlinkSync(join(repo, "node_modules"), join(work, "node_modules"));
-    writeFileSync(join(work, "src", "a.ts"), 'export type Kind = "a" | "b";\nexport const kind: Kind = "a";\nexport const greet = (n: number): string => "hello " + n;\n');
-    writeFileSync(join(work, "src", "b.ts"), 'import { greet, kind } from "./a.js";\nexport const line = (): string => `${greet(1)} ${kind}`;\n');
-    writeFileSync(join(work, "bin", "issuemd.ts"), 'import { line } from "../src/b.js";\nconsole.log(line());\n');
-    return work;
-  };
-  const tree = (root: string) => Object.fromEntries((readdirSync(root, { recursive: true }) as string[]).sort()
-    .filter((name) => statSync(join(root, name)).isFile()).map((name) => [name, readFileSync(join(root, name), "latin1")]));
-  const mutate = (work: string, find: string, replace: string) => {
-    const path = join(work, "src", "a.ts");
-    writeFileSync(path, readFileSync(path, "utf8").replace(find, replace));
-  };
-
-  test("emits the full build's tree for a mutated module, and fails on a type error", async () => {
-    const base = project();
-    await prepareFastBuild(base);
-    // The third mutant type-checks in a.ts and breaks only its dependent b.ts (`greet(1)`):
-    // the incremental tsc must re-check b.ts because a.ts's declaration shape changed.
-    for (const [find, replace, builds] of [['"hello "', '"hel~lo "', true], ['kind: Kind = "a"', 'kind: Kind = "a~"', false],
-      ["(n: number)", "(n: string)", false]] as const) {
-      const fast = tempDir("issuemd-fast-build-");
-      cpSync(base, fast, { recursive: true, verbatimSymlinks: true });
-      mutate(fast, find, replace);
-      const full = project();
-      mutate(full, find, replace);
-      const fullStatus = spawnSync(process.execPath, ["scripts/build.mjs", "--out", ".dist-test"], { cwd: full, encoding: "utf8" }).status;
-      expect([await fastBuild(fast), fullStatus === 0]).toEqual([builds, builds]);
-      if (builds) {
-        expect(tree(join(fast, ".dist-test"))).toEqual(tree(join(full, ".dist-test")));
-        expect(readFileSync(join(fast, ".dist-test", "src", "a.js"), "utf8")).toContain('"hel~lo "');
-      }
-    }
-  }, 60000);
-});
-
-// The default and --all include every domain; --files alone filters them.
-test("golden-retire --all enumerates nested test files, a --files filter does not", () => {
-  const { spawnSync } = require("node:child_process") as typeof import("node:child_process");
-  const run = (argv: string[]) => spawnSync("node", ["scripts/golden-retire.mjs", ...argv], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
-  const all = run(["--all"]);
-  expect(all.status).toBe(0);
-  const allFiles = JSON.parse(all.stdout.slice(0, all.stdout.lastIndexOf("}") + 1)).files;
-  expect(run([]).stdout).toBe(all.stdout);
-  const narrow = run(["--files", "^tests/close/"]);
-  const narrowFiles = JSON.parse(narrow.stdout.slice(0, narrow.stdout.lastIndexOf("}") + 1)).files;
-  // Every test suite under tests/, recursively.
-  const { readdirSync } = require("node:fs") as typeof import("node:fs");
-  const total = (readdirSync(join(import.meta.dir, ".."), { recursive: true }) as string[])
-    .filter((name) => /\.test\.[cm]?[tj]s$/.test(name)).length;
-  expect(allFiles).toBe(total);
-  expect(narrowFiles).toBeGreaterThan(0);
-  expect(narrowFiles).toBeLessThan(allFiles);
-});
-
-// Round 74 (Task 6 ruling): golden-retire does not judge tests by the
-// sources of a corpus a subset harvest left stale.
-test("golden-retire refuses --list while the corpus sources are stale", async () => {
-  const { spawnSync } = await import("node:child_process");
-  const dir = tempDir("issuemd-golden-stale-");
-  writeFileSync(join(dir, "corpus.json.gz"), gzipSync(JSON.stringify({ version: 2, blobs: {}, cases: [], skippedSources: {}, sourcesStale: true })));
-  for (const flags of [["--list", join(dir, "list.json")]]) {
-    const out = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"), "--files", "^none$", ...flags], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
-    expect(out.status, flags[0]).toBe(2);
-    expect(out.stderr).toContain("golden.mjs harvest");
-  }
-  // Round 78: --apply is gone (disabled before any corpus is read).
-  const apply = spawnSync("node", ["scripts/golden-retire.mjs", "--corpus", join(dir, "corpus.json.gz"), "--files", "^none$", "--apply"], { cwd: join(import.meta.dir, "../.."), encoding: "utf8" });
-  expect(apply.status).toBe(2);
-  expect(apply.stderr).toContain("--apply is disabled");
-  expect(existsSync(join(dir, "list.json"))).toBe(false);
 });
 
 // Round 74 (spec §6, §10 B1): a harvested call the test gave no date runs

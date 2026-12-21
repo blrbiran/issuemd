@@ -6,7 +6,7 @@
  * against a candidate build to verify them byte for byte.
  *
  *   node scripts/golden.mjs harvest --out DIR  run the suite and emit a candidate in a new directory. A curated input refreshes known cases and keeps
- *                                              unseen cases. Use --discover to include new calls for review. --tests marks partial harvests stale.
+ *                                              unseen cases. Use --discover to include new calls for review. --tests is a partial harvest: it prunes nothing it did not run.
  *   node scripts/golden.mjs record BUILD --out DIR --only ID[,ID…]
  *                                              replay affected cases with BUILD and emit candidate expectations; retired oracles are only checked.
  *                                              --source FILE:LINE,… and explicit --all are other selections. Neither command writes the input.

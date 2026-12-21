@@ -9,8 +9,8 @@
 #            since round 74);
 #   node-min every push/PR: the golden corpus on Node 22, the oldest version
 #            package.json `engines` promises;
-#   nightly  scheduled: the mutation check (the oracle for every retired
-#            test) and the growth gate with more rounds;
+#   nightly  scheduled: the full suite and the growth gate with more
+#            rounds;
 #   release  manual: the offline pack, its TypeScript consumer, and the
 #            skill's own examples.
 name: ci

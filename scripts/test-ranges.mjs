@@ -1,6 +1,6 @@
-// Static ranges of test()/it()/describe() statements in a bun test file
-// (round 72): shared by scripts/golden.mjs (which test a harvested call came
-// from) and scripts/golden-retire.mjs (what a test's body is).
+// Static ranges of test()/it() statements in a bun test file
+// (round 72): scripts/golden.mjs reads them to tell which test a harvested
+// call came from.
 import { readFileSync } from "node:fs";
 
 /** Index just past the statement that starts at `from` (brackets balanced, no further `(` or `.`). */
@@ -100,13 +100,7 @@ export function testRanges(file) {
     } catch {
       // A missing file has no tests.
     }
-    cache.set(file, { tests: rangesOf(text, "test|it"), describes: rangesOf(text, "describe") });
+    cache.set(file, rangesOf(text, "test|it"));
   }
-  return cache.get(file).tests;
-}
-
-/** describe() blocks in `file`, same shape. */
-export function describeRanges(file) {
-  testRanges(file);
-  return cache.get(file).describes;
+  return cache.get(file);
 }
