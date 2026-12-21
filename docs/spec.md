@@ -315,6 +315,8 @@ Ledger
 
 ### 4.4 编号
 
+前言独立的编号标记授予写入位置。旧版本已认可的隐藏数字只保留取号下界、精确退休号与自动跳号，原文不改。隐藏跳号不能直接回填；先核对历史并修成能够在写入时消耗的独立记录。W265 用独立标记诊断仍有表行的退休号。v2 外移路线需要同一个精确编号的独立退休记录。重建 `adopt` 不能丢失这些编号事实和旧外移路线。
+
 `^[0-9]+[a-z]?$`（实测有 `393b`）。为正，不回收；`new` 取 `max+1`（区间端点参与 max 计算）。每次 `new` 在 H1 前言写入或推进 `<!-- issuemd:high-water: N -->`，即使已关闭行后来被删，默认取号仍从已分配高水位继续。没有标记的旧台账以首次 `new` 时仍可见的最大编号为起点，无法追溯标记出现前已删除的历史。
 
 id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `<!-- issuemd:expunged: 3,5-9 -->`（`expunge` 从表里移除的号）与 `<!-- issuemd:skipped: … -->`（`new` 因正文引用跳过的号）。格式：升序、去重、连续号写成 `a-b`（两个连续号也写 `5-6`），逗号分隔、无空格；只认前言（第一个 H2 之前、围栏外），与高水位同规则。只有工具写：没有高水位 marker 时先补写一个（值为当前最大号，含 expunged）。expunged 号计入取号上限与裸 `#N` 本地上限：`new` 不再分配，`new --id N` exit 2，`reopen N` exit 2（`no such issue: N; #N was expunged …`），`show N` exit 1、stderr `#N was expunged (moved to PATH)` 或 `#N was expunged (destination not recorded)`（`--json` 为失败信封，包含 `expungedTo`（已有去向时））；W265 把 expunged 号视为仍在。marker 格式错或重复是 E133（error），`new` 遇到时 exit 3 不取号。
@@ -574,6 +576,8 @@ issuemd new FILE --id 77 --title "…"        # 显式给号（撞号报错）
 `new` 与 `body` 没有内联正文选项（第三十六轮，dogfood #226）：`--body`（以及 `--text`/`--body-text`/`--content`）和多余的位置参数一律 exit 2，提示改用 `--body-file PATH`，或用 `--body-file -` 从 stdin 读，并给出示例 `printf '%s\n' 'text' | issuemd body FILE ID --append --body-file -`。
 
 成功写入后 stdout 只有一行：分配到的编号（如 `16`、`393b`），调用方不必再 `list` 猜「最新一行」（多个写者时会猜错）。`--dry-run` 的 stdout 仍只有 diff。
+
+批量新建的 JSON 回执在出现 W205 或 W201 时附 `itemDiagnostics: [{id, titleEscaped?, budget?: {after, limit, over}}]`，按清单项顺序只列受影响的编号。正文调整命令在新增实际落地后使用。
 
 **原子批量登记（#388）**：`new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]` 接受 `{ "version": 1, "items": [{ "title": "…", "file": "body.md", "status": "Open", "priority": "P3" }] }`。只有 `title` 必填；省略正文用骨架，其他默认与单条一致。`file` 相对于清单目录或为绝对路径。使用可重放的正规非符号链接文件，不接受 stdin、显式编号、重复标题覆盖或非此模式的选项。限制 1–1,000 项、清单 1 MiB、正文合计 32 MiB；缺少安全捕获能力的平台（含原生 Windows）明确拒绝，单条不变。
 
@@ -999,7 +1003,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 ```text
   issuemd check   FILE [--json] [--strict] [--verify-commits]
-  issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--ids-only | [--relations] [--with-body [--fields LIST|all]]]]
+  issuemd list    FILE [--status S] [--priority P] [--open | --closed | --all] [--expand] [--json [--ids-only | [--relations] [--with-body [--fields LIST|all]]]]
   issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]
   issuemd find    FILE PATTERN [--json] [--positions] [--include-expunged]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')
   issuemd counts  FILE [--json | --markdown]
@@ -1070,6 +1074,8 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 **归档文件里的正文（第三十七轮 A1）**：默认 close 把正文备份进 `<stem>.archive.md`（§7.2a）后，`show`、`show --body-only`、`show --label`（含 `--archived`）与 `list --json --with-body` 都按附录指针读取那一帧，校验方式与 reopen 相同（唯一指针、kind/key/sha 前缀唯一匹配、载荷 sha256 与帧头一致）。`--body-only` 输出与同一正文以 `--keep-body` 保留时逐字节相同；文本 `show` 打印正文，stderr 加 `note: #N body read from <stem>.archive.md (frame L<a>, sha256 <前 16 位>)`；JSON 的 `body` 带 `source: "archive-file"`、`archiveFile`、`sha256` 与归档文件坐标 `frameLine`（帧标题行）、`payloadLine`/`payloadEnd`（载荷首末行），**不带** `body.line`/`body.end`——那两个字段只表示台账行号，混用会让消费者按归档文件行号切台账（kept-body 的 JSON 不变）。归档文件缺失、不可读、归属不符或帧缺失/被手改时不再说「无保留正文」：stderr 给 `warning: #N's body was backed up to '<name>' (pointer L<p>) but cannot be read: <原因>; see W277/W278 in: issuemd check FILE`，JSON 给 `bodyUnavailable: { source, id, archiveFile, pointerLine, problem }` 且无 `body`，文本 `show` 仍 exit 0，`--body-only` exit 1（与缺正文同码）。`list --with-body` 每次调用最多读一次归档文件。stdin（`-`）没有目录、读不到归档文件：指针仍报 `bodyUnavailable`，stderr 提示改传台账路径（不会指向 `issuemd check -`），文本 `show` 写「台账从 stdin 读取，无法定位它」。
 
 **正文归属（dogfood #69）**：`show` 先找本号自己的 `### Issue N:` 块；找不到时沿用「同一行只在首号写一段正文」的历史写法，借同一行其他号的正文——逗号行任一 id、区间行任一被覆盖的 id（`5–7` 的正文挂在 `6` 也算）——但某个 id 自己有独立行时（重复编号，E103）不借它的正文，`show` 与 `list --with-body` 同口径（第十四轮复审）；`--json` 的 `body` 带 `id`（正文真正属于哪个号）与 `inherited: true`，`criteria` 另带 `criteriaFrom`，文本模式在 stderr 写 `note: the body shown belongs to #N`、stdout 写明「正文属于 #N」。`check` 仍对没有自己正文的号报 E102。
+
+**已关闭项的默认文本（#452）**：归档正文是本号自己的、判据确实与显示的表格值相同时，只显示正文里的那份。不同判据、借来的正文、外移或丢失占位符仍保留表格信息。`--body-only`、`--archived`、JSON 和写入口径不变。
 
 **已关闭项的 `--label`（dogfood #157）**：已关闭行有两个判据视图——表格 `判据` 列（权威，等于 `show --json .criteria`）与附录里的关闭时正文快照。`show FILE ID --label 验收判据` 默认输出**表格判据**（与 `show --json .criteria`、`判据:` 行一致，去掉标签行后逐字节相等）；`--archived` 改为读归档正文并在 stderr 标注来源。其他标签（如 `--label 现象`）仍读归档，但 stderr 提示「归档快照，表格判据才权威」。开放项 `--label` 行为不变。`--archived` 只能配 `--label`，不能与 `--body-only` 同用。`--label` 接受 `**LABEL**` 与裸名两种写法（与 `--before` 同一规范化），未命中时标签列表逐行带 `**` 输出，可直接复制（dogfood #194/#192）；前缀或编辑距离 ≤ 2 的近似名另给 `did you mean **X**?`（与 `--before` 同一规则）。`--json` 下未命中、空标签或已关闭行无判据时 stdout 给错误信封 `{ok:false, code:1, command:"show", id, label, error, candidates?, suggestion?, line?, snapshot}`，人读文字仍在 stderr，exit 1（第三十七轮 #192；此前 stdout 为空）。标签在正文中出现多次时输出第一处，stderr 打印 `note: **X** occurs N times in #ID (Lx, Ly); showing the first (Lx)…` 并附改名往返命令，`--json` 增加 `labelOccurrences: [行号…]`（第三十六轮，dogfood #216）。`show` 文本视图把「关闭复核记录」排在判据之后、正文之前（dogfood #194）。`close --keep-body` 的回执点名归档标题的绝对行号 `… in 附录 at L<n>`（dogfood #194）。
 

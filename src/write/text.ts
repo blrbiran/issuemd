@@ -168,6 +168,27 @@ export const planBound = () =>
 /** Whether `body --to-archive` would take an oversized body (the W201 advisor in body-advice.ts, or a planner's snapshot). */
 type BodyAdvisor = (candidate: ReturnType<typeof parseLedger>, loadSource: () => ArchiveAdviceSource | undefined) => string | undefined;
 
+export function measuredBodyBudget(candidate: ReturnType<typeof parseLedger>, id: string, limit = effectiveLimits(candidate)) {
+  const block = bodyBlocksFor(candidate, id)[0];
+  if (!block) return undefined;
+  const after = measureBody(candidate.lines, block.line, block.end);
+  const { bodyBytes, bodyLines } = limit;
+  const over = bodyOverage(after, limit);
+  return over.bodyBytes || over.bodyLines ? { after, limit: { bodyBytes, bodyLines }, over } : undefined;
+}
+
+type MeasuredBodyBudget = NonNullable<ReturnType<typeof measuredBodyBudget>>;
+
+export function bodyBudgetNotice(id: string, { after, limit, over }: MeasuredBodyBudget, advice = trimmedBodyAdvice(id)): string {
+  const dimensions: string[] = [];
+  if (over.bodyBytes > 0) dimensions.push(`after ${after.bodyBytes} bytes / limit ${limit.bodyBytes}, over by ${over.bodyBytes}`);
+  if (over.bodyLines > 0) dimensions.push(`after ${after.bodyLines} lines / limit ${limit.bodyLines}, over by ${over.bodyLines}`);
+  return `W201: #${id} Issue body exceeds limits: ${dimensions.join("; ")}; ${advice}\n`;
+}
+
+export const escapedTitleNotice = (id?: string) =>
+  `W205: ${id === undefined ? "" : `#${id} `}the title contains a pipe; it was escaped in the table cell\n`;
+
 /** Add W201 and the over-limit JSON to a result; the archive is consulted only through `advise`. */
 export function withBodyBudget(
   result: CliResult, before: Loaded, id: string,
@@ -176,27 +197,18 @@ export function withBodyBudget(
 ): CliResult {
   if (result.code !== 0 || !budget || !result.meta) return result;
   const { ledger: candidate, errors } = budget;
-  const block = bodyBlocksFor(candidate, id)[0];
-  if (!block) return result;
-  const after = measureBody(candidate.lines, block.line, block.end);
-  const { bodyBytes, bodyLines } = effectiveLimits(candidate);
-  const limit = { bodyBytes, bodyLines };
-  const over = bodyOverage(after, limit);
-  const dimensions: string[] = [];
-  if (over.bodyBytes > 0) dimensions.push(`after ${after.bodyBytes} bytes / limit ${bodyBytes}, over by ${over.bodyBytes}`);
-  if (over.bodyLines > 0) dimensions.push(`after ${after.bodyLines} lines / limit ${bodyLines}, over by ${over.bodyLines}`);
-  if (dimensions.length === 0) return result;
+  const measured = measuredBodyBudget(candidate, id);
+  if (!measured) return result;
   const advice = advise(candidate, () => {
     const lines = candidate.lines;
     const text = lines.join("\n") + (candidate.finalNewline ? "\n" : "");
     const doc = { ...before.doc, text, finalNewline: candidate.finalNewline };
     return { loaded: { doc, lines, path: before.path }, errors };
-  }) ?? trimmedBodyAdvice(id);
-  const message = `Issue body exceeds limits: ${dimensions.join("; ")}; ${advice}`;
+  });
   return {
     ...result,
-    stderr: result.stderr + `W201: #${id} ${message}\n`,
-    meta: { ...result.meta, extra: { ...result.meta.extra, wouldExceed: true, after, limit, over } },
+    stderr: result.stderr + bodyBudgetNotice(id, measured, advice),
+    meta: { ...result.meta, extra: { ...result.meta.extra, wouldExceed: true, ...measured } },
   };
 }
 

@@ -9,6 +9,7 @@ The status filters below use the English starter. For an existing ledger, pass i
 
 ```bash
 issuemd list FILE               # open issues: id, status, priority, summary
+issuemd list FILE --open        # explicitly select the open table
 issuemd list FILE --status Open
 issuemd list FILE --closed      # the closed table; text output includes 判据
 issuemd list FILE --all         # both tables from one parse: `## 索引` + open section, a blank line, `## 已关闭` + closed section
@@ -64,6 +65,8 @@ An undeclared status that actually appears in the ledger is still filterable so 
 
 <a id="show"></a>
 ## Read one issue
+
+Default text `show` prints matching closed criteria once when the issue’s own displayed body already contains them. JSON and body-only reads keep both source views available.
 
 ### Two ways to read one issue
 

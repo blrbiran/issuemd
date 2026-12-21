@@ -118,6 +118,7 @@ export const OPTIONS = {
   // list
   status: { type: "string" },
   priority: { type: "string" },
+  open: { type: "boolean" },
   closed: { type: "boolean" },
   all: { type: "boolean" },
   // show

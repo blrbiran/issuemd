@@ -31,7 +31,7 @@ import { allocatedMax, expungedIds, formatIdRanges, HIGH_WATER_MARKER, highWater
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
-import { criteriaAliasWriteHint, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
+import { criteriaAliasWriteHint, escapedTitleNotice, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate } from "../../reopen-workflow.js";
@@ -435,7 +435,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
         warnings.push(`W211: id ${idText} is at or below the highest existing id ${max}; numbers are not recycled\n`);
       }
       if (title.includes("|")) {
-        warnings.push("W205: the title contains a pipe; it was escaped in the table cell\n");
+        warnings.push(escapedTitleNotice());
       }
       if (result.code === 0) {
         const aliasHint = criteriaAliasWriteHint(file, lines, idText, dryRun);

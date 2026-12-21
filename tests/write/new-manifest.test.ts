@@ -22,6 +22,21 @@ const read = (file: string) => readFileSync(file);
 const input = (file: string, name: string, text: string) => writeFileSync(join(dirname(file), name), text);
 const nativeWindows = process.platform === "win32";
 
+test("#470: batch receipts describe escaped titles and body overages in manifest order", async () => {
+  const file = fixture(starter.replace("## How to use", "<!-- issuemd:limits: body-bytes=100 body-lines=300 -->\n\n## How to use"));
+  input(file, "body.md", `**Symptom**: ${"x".repeat(180)}\n\n**Acceptance criteria**: proof\n`);
+  const single = await runJson("new", file, "--title", "First | test", "--body-file", join(dirname(file), "body.md"), "--dry-run");
+  const args = batch(file, [{ title: "First | test", file: "body.md" }, { title: "Quiet" }, { title: "Third | test" }]);
+  const preview = await runJson(...args, "--dry-run");
+  const expected = [{ id: "1", titleEscaped: true, budget: { after: single.view.after, limit: single.view.limit, over: single.view.over } }, { id: "3", titleEscaped: true }];
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "2", "3"], itemDiagnostics: expected } });
+  expect(preview.view.report).toContain("W205: #3");
+  expect(preview.view.report).toContain("W201: #1 Issue body exceeds limits: after");
+  expect(preview.view.report).toContain("--body-file REVIEWED.md --dry-run");
+  if (!nativeWindows) expect((await runJson(...args, "--if-plan", preview.view.plan)).view.itemDiagnostics).toEqual(expected);
+  expect((await runJson(...batch(file, [{ title: "Normal" }]), "--dry-run")).view.itemDiagnostics).toBeUndefined();
+});
+
 test.skipIf(nativeWindows)("five reviewed issues commit atomically and return ordered IDs", async () => {
   const file = fixture();
   input(file, "body.md", "**Acceptance criteria**: proof\n");

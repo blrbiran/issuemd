@@ -23,7 +23,7 @@ const CLOSE_PREVIEW = "[--dry-run [--archive-patch] | --if-unchanged S-I | --if-
 
 export const COMMANDS = {
   check: { mode: "read", usage: "issuemd check   FILE [--json] [--strict] [--verify-commits]", options: ["json", "strict", "verify-commits"] },
-  list: { mode: "read", usage: "issuemd list    FILE [--status S] [--priority P] [--closed | --all] [--expand] [--json [--ids-only | [--relations] [--with-body [--fields LIST|all]]]]", options: ["status", "priority", "closed", "all", "expand", "json", "ids-only", "relations", "with-body", "fields"] },
+  list: { mode: "read", usage: "issuemd list    FILE [--status S] [--priority P] [--open | --closed | --all] [--expand] [--json [--ids-only | [--relations] [--with-body [--fields LIST|all]]]]", options: ["status", "priority", "open", "closed", "all", "expand", "json", "ids-only", "relations", "with-body", "fields"] },
   show: { mode: "read", usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { mode: "read", usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
   find: { mode: "read", usage: "issuemd find    FILE PATTERN [--json] [--positions] [--include-expunged]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions", "include-expunged"] },
@@ -135,6 +135,7 @@ const OPTION_HELP: Record<string, string> = {
   "body-bytes": "--body-bytes <N>          limits: W201 byte limit for one issue body (UTF-8; default 20480)",
   "body-lines": "--body-lines <N>          limits: W201 line limit for one issue body (default 300)",
   clear: "--clear                   limits: remove the marker and use the defaults",
+  open: "--open                    list: explicitly select the open table; a closed status needs --closed or --all",
   closed: "--closed                  list: show the closed table instead of the index",
   all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table); a closed-category --status alone reads the closed table",
   markdown: "--markdown                counts: print one Markdown bullet with the same counts",
@@ -160,7 +161,7 @@ const OPTION_HELP: Record<string, string> = {
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",
   "note-file": "--note-file <path|->      close/narrow: read a nonblank review note; only one input may use '-'\n" +
-    "                            narrow: a copied review heading may carry one old seq stamp, which is regenerated",
+    "                            narrow: only the first line may be a bold label; one old seq stamp can be regenerated",
   "notes-manifest": "--notes-manifest <PATH>   batch close: optional per-ID notes from {\"version\":1,\"items\":[{\"id\":\"ID\",\"file\":\"PATH\"}]}\n" +
     "                            file paths are relative to the manifest directory; apply the preview’s S-I token",
   "notes-dir": "--notes-dir <DIR>         batch close: optional per-ID notes from <id>.md files; apply the preview’s S-I token",

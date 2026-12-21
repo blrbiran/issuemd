@@ -60,7 +60,7 @@ import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
   listedBodyScans, openStatusCounts, rowIds, SIZE_HINT_MIN_BYTES, SIZE_HINT_MIN_SHARE, spanText, splitFilter,
-  summaryLine, toListedIssue, viewIssue, withBody, withJsonBody,
+  summaryLine, toListedIssue, viewIssue, withBody, withJsonBody, displaysClosedCriteriaInBody,
   type ListedIssue,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
@@ -430,6 +430,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   if (v["with-body"] && !v.json) {
     return err("issuemd list: --with-body applies to --json output; add --json\n", 2);
   }
+  if (v.open && (v.all || v.closed)) return err(`issuemd list: --open cannot be combined with ${v.all ? "--all" : "--closed"}\n`, 2);
   if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
 
   // A typo'd filter used to look exactly like an empty result (dogfood #33).
@@ -465,6 +466,9 @@ function cmdList(rest: string[], v: Values): CliResult {
   // old union behaviour for a mix.
   const onlyClosed = declaredKinds.length === 1 && declaredKinds[0] === "closed" &&
     statuses.every((status) => statusCategory(status) === "closed");
+  if (v.open && declaredKinds.includes("closed")) {
+    return err(`issuemd list: --status '${statuses.join(",")}' includes a closed status; ${onlyClosed ? "use --closed" : "use --all"} instead of --open\n`, 2);
+  }
   if (!v.all && !v.closed && statuses.length > 1 && !onlyClosed && declaredKinds.includes("closed")) {
     return err(`issuemd list: --status '${statuses.join(",")}' spans the open and closed tables; add --all to list both\n`, 2);
   }
@@ -484,7 +488,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   const wrongPriority = table !== "all" && priorities.length > 0 &&
       !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
       ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
-    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? "add --closed" : v.closed ? "drop --closed" : "add --all"} to list it\n`
+    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? v.open ? "use --closed instead of --open" : "add --closed" : v.closed ? "drop --closed" : "add --all"} to list it\n`
     : "";
   const undeclared = statuses.filter((status) => statusCategory(status) == null && everyRow.some((row) => row.status === status));
   const undeclaredStatus = undeclared.length
@@ -937,7 +941,7 @@ function showIssue(rest: string[], v: Values, unreadable: Map<string, Unreadable
   if (view.body?.inherited) lines.push(words.display.inheritedBody(view.body.id));
   // An open issue's own body already displays its source criteria in full.
   const ownOpenBody = view.table === "open" && view.body?.id === view.id && !view.body.archived && !view.body.inherited;
-  if (view.criteria && !ownOpenBody) lines.push(`${words.display.criteria}: ${view.criteria}`);
+  if (view.criteria && !ownOpenBody && !displaysClosedCriteriaInBody(view)) lines.push(`${words.display.criteria}: ${view.criteria}`);
   // The close note explains why the row is closed; put it before the body so a
   // long archived payload cannot push it off-screen (dogfood #194).
   for (const note of view.closeNotes) lines.push("", words.display.closeNote(note.key, note.date, note.line, note), note.text);

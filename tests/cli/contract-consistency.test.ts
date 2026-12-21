@@ -12,6 +12,31 @@ import { tempDir, writerInDirs } from "../kit.js";
 const clean = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-contract-"), "l.md", clean);
 
+test("#466: --open locks the table selection even in the presence of status filters", async () => {
+  const path = fixture();
+  expect(await run(["list", path, "--open", "--json"])).toEqual(await run(["list", path, "--json"]));
+  for (const args of [["--closed"], ["--all"], ["--status", "已修"], ["--status", "已修,未决"]]) {
+    const result = await run(["list", path, "--open", ...args]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("--open");
+  }
+  expect((await run(["list", path, "--status", "已修"])).stdout).toContain("登录页闪烁");
+});
+
+test.each(["archive", "keep"] as const)("#452: the default closed display skips a duplicate criteria line (%s)", async (mode) => {
+  const path = fixture();
+  const criteria = "重启后保持上次宽度。";
+  const closed = await run(["close", path, "2", "--criteria-from-body", ...(mode === "keep" ? ["--keep-body"] : [])]);
+  expect(closed.code).toBe(0);
+  expect((await run(["show", path, "2"])).stdout.split(criteria)).toHaveLength(2);
+  expect((await run(["show", path, "2", "--body-only"])).stdout).toContain(criteria);
+  expect(JSON.parse((await run(["show", path, "2", "--json"])).stdout).criteria).toBe(criteria);
+  expect((await run(["close", path, "2", "--criteria", "新版关闭判据"])).code).toBe(0);
+  const different = (await run(["show", path, "2"])).stdout;
+  expect(different).toContain("新版关闭判据");
+  expect(different).toContain(criteria);
+});
+
 test("#456 a readable open body without criteria projects explicit empty fields", async () => {
   const file = fixture(clean.replace("**验收判据**：重启后保持上次宽度。", ""));
   for (const rest of [[], ["--fields", "all"]]) {

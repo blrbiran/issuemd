@@ -1098,6 +1098,9 @@ export function bodyForIssue(ledger: ReturnType<typeof parseLedger>, found: Foun
     found.row.ids.some((span) => covers(span, candidate.id)) && mayBorrow(ledger, found.row.line, candidate));
 }
 
+const repeatedClosedCriteria = new WeakSet<IssueView>();
+export const displaysClosedCriteriaInBody = (view: IssueView): boolean => repeatedClosedCriteria.has(view);
+
 /** The full view `show` renders: table row plus the body block when one exists. */
 export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile?: ArchiveBodyResolver): IssueView | undefined;
 export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile: ArchiveBodyResolver | undefined, index: ParseIndex): IssueView | undefined;
@@ -1179,7 +1182,13 @@ export function viewIssue(
       if (criteria && owner !== found.id) view.criteriaFrom = owner;
       if (criteriaItems) view.criteriaItems = criteriaItems;
     }
-    if (found.table === "closed" && archived) closedOccurrences = occurrences;
+    if (found.table === "closed" && archived) {
+      closedOccurrences = occurrences;
+      if (view.body.id === view.id && !view.body.inherited && view.criteria &&
+          !source?.archived && !source?.unavailable && !source?.lost && criteriaTextFromOccurrences(occurrences) === view.criteria) {
+        repeatedClosedCriteria.add(view);
+      }
+    }
   }
   if (external && "problem" in external) view.bodyUnavailable = bodyUnavailable(external);
   if (found.table === "closed" && view.criteria != null) {

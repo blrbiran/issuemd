@@ -11,7 +11,7 @@ import { inventoryCloseNotes } from "../../close-notes.js";
 import { joinDocument } from "../../io.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { IdSet, idText, parseId } from "../../issue-id.js";
-import { allocatedMax, bodyBlocks, expungedIds, highWaterRecords, htmlBlockLines, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
+import { allocatedMax, bodyBlocks, effectiveLimits, expungedIds, highWaterRecords, htmlBlockLines, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
 import { bodyInsertAt, bodySkeleton, editOpenCriteria, bodyVisibility, fencedLines, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
 import { archiveReservationFactsOf, proseReferences, reservesProseAt, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
@@ -22,7 +22,7 @@ import { malformedStatusMessage } from "../../statuses.js";
 import { statusCategory } from "../../cli-shared.js";
 import { normalizeNewTitle, titleProblem } from "../refusals.js";
 import { retirementDependencyOf } from "../retirement-dependency.js";
-import { inspectBodyInput } from "../text.js";
+import { bodyBudgetNotice, escapedTitleNotice, inspectBodyInput, measuredBodyBudget } from "../text.js";
 import type { Planner, WriteSnapshot } from "../types.js";
 import { writeHighWaterMark } from "./issue.js";
 
@@ -224,6 +224,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     return exact ? guard.verify() : guard.recheck();
   };
   const changedWhilePlanning = checkInput(false);
+  const budgets = new Map<string, NonNullable<ReturnType<typeof measuredBodyBudget>>>();
   if (changedWhilePlanning) return changedWhilePlanning;
   return {
     change: { candidate: lines },
@@ -233,6 +234,15 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
       report: additions.map(({ id, status, priority, title }) => `#${id} ${status}${priority ? ` ${priority}` : ""} ${title}\n`).join(""),
       ...(archive.retirement ? { retirementArchive: archive.retirement } : {}),
       beforeReplace: { verify: () => checkInput(true), recheck: () => checkInput(false) },
+      observeCheck(report, candidate) {
+        const additions = new Set(ids);
+        const limit = effectiveLimits(candidate);
+        for (const { code, id } of report.warnings) {
+          if (code !== "W201" || id === undefined || !additions.has(id) || budgets.has(id)) continue;
+          const value = measuredBodyBudget(candidate, id, limit);
+          if (value) budgets.set(id, value);
+        }
+      },
       validateCandidate(candidate) {
         const own = new Map(bodyBlocks(candidate).map((block) => [idText(block.id), block]));
         const newRows = new Map(candidate.rows.open.filter(({ ids }) => ids.length === 1).map((row) => [idText(row.ids[0]!), row]));
@@ -251,8 +261,17 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     },
     finish(result) {
       if (result.code !== 0) return result;
+      const notices: string[] = [];
+      const itemDiagnostics = additions.flatMap(({ id, title }) => {
+        const titleEscaped = title.includes("|");
+        const budget = budgets.get(id);
+        if (titleEscaped) notices.push(escapedTitleNotice(id));
+        if (budget) notices.push((snap.dryRun ? `After applying this preview, #${id} can be edited. ` : "") + bodyBudgetNotice(id, budget));
+        return titleEscaped || budget ? [{ id, ...(titleEscaped ? { titleEscaped: true } : {}), ...(budget ? { budget } : {}) }] : [];
+      });
       const meta = { ...result.meta, ids };
-      return { ...result, meta, ...(!snap.dryRun ? { stdout: `${ids.join("\n")}\n` } : {}) };
+      if (itemDiagnostics.length) meta.extra = { ...meta.extra, itemDiagnostics };
+      return { ...result, meta, stderr: result.stderr + notices.join(""), ...(!snap.dryRun ? { stdout: `${ids.join("\n")}\n` } : {}) };
     },
   };
 };

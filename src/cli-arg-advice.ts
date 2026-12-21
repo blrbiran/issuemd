@@ -85,10 +85,6 @@ export function parseErrorAdvice(argv: string[], rawArgv: string[], error: Error
   const [option] = bad;
   if (bad.length !== 1 || !option?.rawName.startsWith("--")) return findFallback;
   const problem = `issuemd ${command}: Unknown option '${option.rawName}'.`;
-  if (command === "list" && option.name === "open") {
-    return `${problem} Open rows are the default when no table or status selector is present; remove --open.\n` +
-      "Review --closed, --all or --status if present. Try 'issuemd list --help'.\n";
-  }
   const match = nearestMatch(option.name, allowed);
   if (!match) return findFallback;
   const valueHint = option.inlineValue && OPTIONS[match as keyof typeof OPTIONS]?.type === "boolean" ? " It takes no value." : "";
