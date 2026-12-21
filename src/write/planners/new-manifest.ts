@@ -11,18 +11,18 @@ import { inventoryCloseNotes } from "../../close-notes.js";
 import { joinDocument } from "../../io.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { IdSet, idText, parseId } from "../../issue-id.js";
-import { allocatedMax, bodyBlocks, effectiveLimits, expungedIds, highWaterRecords, htmlBlockLines, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
+import { allocatedMax, bodyBlocks, effectiveLimits, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
-import { bodyInsertAt, bodySkeleton, editOpenCriteria, bodyVisibility, fencedLines, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
+import { bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
 import { archiveReservationFactsOf, proseReferences, reservesProseAt, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
 import type { NewManifest } from "../../new-manifest.js";
 import { reconcileStamps } from "../../round-stamps.js";
 import { hasRetirementSyntax } from "../../section-retirement-guard.js";
 import { malformedStatusMessage } from "../../statuses.js";
 import { statusCategory } from "../../cli-shared.js";
-import { normalizeNewTitle, titleProblem } from "../refusals.js";
+import { allocationMarkerRefusal, normalizeNewTitle, titleProblem } from "../refusals.js";
 import { retirementDependencyOf } from "../retirement-dependency.js";
-import { bodyBudgetNotice, escapedTitleNotice, inspectBodyInput, measuredBodyBudget } from "../text.js";
+import { bodyBudgetNotice, bodyEndProblem, escapedTitleNotice, inspectBodyInput, measuredBodyBudget } from "../text.js";
 import type { Planner, WriteSnapshot } from "../types.js";
 import { writeHighWaterMark } from "./issue.js";
 
@@ -97,7 +97,9 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const { statuses } = ledger;
   const statusProblem = malformedStatusMessage(statuses);
   if (statusProblem) return err(`${verb}: ${statusProblem}\n`, 3);
-  if (errors.length || highWaterRecords(ledger).some(({ value }) => value == null) || expungedIds(ledger).problems.length || skippedIds(ledger).problems.length) {
+  const badMarker = allocationMarkerRefusal("new --from-manifest", ledger);
+  if (badMarker) return badMarker;
+  if (errors.length) {
     return err(`${verb}: fix the ledger's structural errors before allocating a batch\n`, 3);
   }
   for (const { captured } of manifest.inputs) if (captured.path === loaded.path ||
@@ -180,9 +182,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
       body = [`### Issue ${id}: ${title}`, "", ...reconcileStamps([], normalized.lines).lines];
     }
     const block = trimBlank(body);
-    const seam = [...block, "", "### next visible heading"];
-    const fenced = fencedLines(seam, true);
-    if (fenced.at(-1) || bodyVisibility(seam, fenced).hidden.at(-1) || htmlBlockLines(seam, fenced).at(-1)) {
+    if (bodyEndProblem(block)) {
       return fail("close the HTML block, comment or fence before adding another body", 3);
     }
     // A parsing device (PARSE_FRAME): the body read as if it sat in a ledger.

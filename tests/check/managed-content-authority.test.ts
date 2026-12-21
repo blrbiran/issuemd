@@ -72,6 +72,27 @@ test("#469 an extra hidden pair cannot invalidate a genuine guide or status decl
   expect(preview.stdout).not.toContain("+| Status | Class |");
 });
 
+test("#469 W203 names visible code references, not backticks in attributes or literal blocks", async () => {
+  const cases = [
+    '<b title="`## Attribute`">``## Outside``</b>', "",
+    "\\`## Escaped\\`", "", "``prefix `## Nested` suffix``", "",
+    "> <!-- draft", "> `## QuoteComment`", "> -->", "",
+    "- ~~~", "  `## ListFence`", "  ~~~", "",
+    "`## HiddenTarget`", "",
+  ];
+  const source = canonical.replace(guideEnd, `| Reference | \`## Inside\` |\n${guideEnd}\n\n${cases.join("\n")}`) +
+    "\n<pre>\n## HiddenTarget\n</pre>\n";
+  const path = fixture(source);
+  const result = JSON.parse((await run(["check", path, "--json"])).stdout);
+  const refs = result.warnings.filter(({ code }: { code: string }) => code === "W203");
+  expect(refs.map(({ message }: { message: string }) => message)).toEqual([
+    expect.stringContaining("## Inside. this row is inside"),
+    expect.stringContaining("## Outside. this line is outside"),
+  ]);
+  expect(result.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W292" })]));
+  expect(readFileSync(path, "utf8")).toBe(source);
+});
+
 test("#469 an active guide pair does not authorize deletion of a literal example within it", async () => {
   const text = canonical.replace(guideEnd, `${hidden("| example | example |")}${guideEnd}`);
   const path = fixture(text);
@@ -117,6 +138,43 @@ test("#467 a hidden legacy table reserves a suffix without forcing adoption or c
   expect(allocation.stderr).toContain("reserved");
   const next = await run(["new", path, "--title", "automatic", "--dry-run", "--json"]);
   expect(JSON.parse(next.stdout).id).toBe("100");
+});
+
+test.each([false, true])("#451: a newly recognized literal fence does not release a historical table ID (with heading: %s)", async (withHeading) => {
+  const literal = `- ~~~text\n${withHeading ? "  ## 索引\n" : ""}  | # | 状态 | P | 摘要 |\n  |---|---|---|---|\n  | 99 | 未决 | P2 | historical |\n  ~~~\n\n`;
+  const source = canonical.replace("## 已关闭", `${literal}## 已关闭`);
+  const path = fixture(source);
+  expect((await codes(path)).errors).toEqual([]);
+  const next = await run(["new", path, "--title", "automatic", "--dry-run", "--json"]);
+  expect(next.code, next.stderr).toBe(0);
+  expect(JSON.parse(next.stdout).id).toBe("100");
+  const reused = await run(["new", path, "--title", "explicit", "--id", "99", "--dry-run"]);
+  expect(reused.code).toBe(2);
+  expect(reused.stderr).toContain("reserved");
+  expect(readFileSync(path, "utf8")).toBe(source);
+});
+
+test("#451: a textarea inserted in another body cannot release a historical free-form ID", async () => {
+  const historical = "- ~~~text\n  | # | Description |\n  |---|---|\n  | 21 | historical |\n  ~~~\n\n";
+  const source = canonical.replace("### Issue 4:", `${historical}### Issue 4:`);
+  const path = fixture(source);
+  const draft = fixture("<textarea>\n```\n</textarea>\n");
+  const claim = () => run(["new", path, "--id", "21", "--title", "explicit", "--dry-run"]);
+  expect((await claim()).code).toBe(2);
+  const appended = await run(["body", path, "2", "--append", "--body-file", draft]);
+  expect(appended.code, appended.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(historical);
+  expect((await claim()).code).toBe(2);
+  const next = await run(["new", path, "--title", "automatic", "--dry-run", "--json"]);
+  expect(JSON.parse(next.stdout).id).toBe("22");
+});
+
+test("#451: newly recognized quoted HTML does not release old prose reservations", async () => {
+  const literal = "> <pre>\n> See #21\n> </pre>\n\n";
+  const path = fixture(canonical.replace("### Issue 4:", `${literal}### Issue 4:`));
+  const next = await run(["new", path, "--title", "automatic", "--dry-run", "--json"]);
+  expect(next.code, next.stderr).toBe(0);
+  expect(JSON.parse(next.stdout).id).toBe("22");
 });
 
 test("hidden duplicate status headings do not make the live vocabulary unusable", async () => {

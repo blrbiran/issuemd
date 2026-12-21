@@ -56,6 +56,49 @@ test.skipIf(nativeWindows)("#468: legacy skipped examples do not exhaust manifes
   expect(preview.view.diff).not.toContain("-<!-- issuemd:skipped:");
 });
 
+test.skipIf(nativeWindows)("#468: batch allocation points to the hidden malformed marker", async () => {
+  const marker = "<!-- issuemd:skipped: example -->";
+  const text = starter.replace("## How to use", `<div>\n${marker}\n</div>\n\n## How to use`);
+  const file = fixture(text);
+  const before = read(file);
+  const preview = await runJson(...batch(file, [{ title: "First" }]), "--dry-run");
+  expect(preview.rc).toBe(3);
+  expect(preview.view.error).toContain(`E133 at L${text.split("\n").indexOf(marker) + 1}`);
+  expect(preview.view.error).toContain("hidden skipped");
+  expect(read(file)).toEqual(before);
+});
+
+test.skipIf(nativeWindows)("#451: batch new preserves a list fence and a closed textarea verbatim", async () => {
+  const file = fixture();
+  const fenced = "- ~~~text\n  ### Issue 99: literal\n  ~~~\n\n**Acceptance criteria**: first\n";
+  const raw = "<textarea>\n<!-- literal\n```\n</textarea>\n\n**Acceptance criteria**: second\n";
+  input(file, "fenced.md", fenced);
+  input(file, "raw.md", raw);
+  const argv = batch(file, [{ title: "First", file: "fenced.md" }, { title: "Second", file: "raw.md" }, { title: "Following" }]);
+  const before = read(file);
+  const preview = await runJson(...argv, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1", "2", "3"] } });
+  expect(read(file)).toEqual(before);
+  expect((await runJson(...argv, "--if-plan", preview.view.plan)).rc).toBe(0);
+  const result = read(file).toString();
+  expect(result).toContain(fenced);
+  expect(result).toContain(raw);
+  expect((await runJson("show", file, "3")).rc).toBe(0);
+  const checked = (await runJson("check", file)).view;
+  expect(checked.errors).toEqual([]);
+  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
+});
+
+test.skipIf(nativeWindows)("#451: batch new compares source-ordered table reservations", async () => {
+  const source = starter + "\n| # | Description |\n|---|---|\n| 99 | appendix reserve |\n";
+  const file = fixture(source);
+  input(file, "literal.md", "- ~~~text\n  | # | Description |\n  |---|---|\n  | 98 | body reserve |\n  ~~~\n");
+  const argv = batch(file, [{ title: "First", file: "literal.md" }]);
+  const preview = await runJson(...argv, "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["1"] } });
+  expect((await runJson(...argv, "--if-plan", preview.view.plan)).rc).toBe(0);
+});
+
 test.skipIf(nativeWindows)("five reviewed issues commit atomically and return ordered IDs", async () => {
   const file = fixture();
   input(file, "body.md", "**Acceptance criteria**: proof\n");

@@ -17,7 +17,7 @@ import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
 import { AMBIGUOUS_APPENDIX_SEE, AppendixRefusal, parseLedger, type Diagnostic, GUIDE_BEGIN, GUIDE_END, guideMarkerPair, firstProtectedGuideLine, archiveMasks, contentHidden, archiveInventory, bodyBlocks, archivePayloadRange, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName, writableAppendix } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
-  applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
+  applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility,
 } from "../../ledger-edit.js";
 import { spliceLines } from "../../splice-lines.js";
 import { criteriaRepairOwners, planScopedNearbyMerge } from "../../criteria-repair.js";
@@ -31,7 +31,7 @@ import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-not
 import { closeNoteProblemName, closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
 import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
-import { commentCloseAt, commentOpenAtLineStart } from "../../scan.js";
+import { bodyFences, commentCloseAt, commentOpenAtLineStart, structuralFences } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
@@ -401,13 +401,14 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     `close note history is ${code === "W273" ? "damaged" : "hidden from rendering"} (${code} at L${line})`)(closeNoteProblemName(ledger, problem));
   const lines = [...loaded.lines];
   const hashWarnings = warnings.filter(({ code }) => code === "W202");
-  const fenced = fencedLines(lines, true);
-  const visibility = bodyVisibility(lines, fenced);
+  const fenced = structuralFences(lines).fenced;
+  const bodyMask = bodyFences(lines);
+  const visibility = bodyVisibility(lines, bodyMask);
   // Whether a comment opened above is still open where a line starts: only
   // then is text before a `-->` comment text. One pass, on first need.
   let openAtStart: boolean[] | undefined;
   const continuesComment = (index: number) => commentCloseAt(lines[index]!) >= 0 &&
-    (openAtStart ??= commentOpenAtLineStart(lines, fenced))[index] === true;
+    (openAtStart ??= commentOpenAtLineStart(lines, bodyMask))[index] === true;
   const repairRanges = hashRepairRanges(lines, fenced);
   const tableLines = new Set<number>();
   for (const block of ledger.blocks) {

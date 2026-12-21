@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
+import { bodyVisibility, historicalFences, plainBodyFences, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, structuralFences, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -406,10 +406,10 @@ function strayRows(
   let hiddenStrayMax = 0;
   const { sectionTitles: names } = ledgerVocabulary(lines);
   const tablesText = `${names.index}/${names.closed}`;
-  const closedContainerComments = archiveMasks(lines).nestedComments;
+  const { nestedComments, rawText } = archiveMasks(lines);
   for (const line of comments.unclosedOpeners) {
     // Keep L1 reservations from the original scan; only the false unclosed warning goes away.
-    if (closedContainerComments.has(line - 1)) continue;
+    if (nestedComments.has(line - 1) || rawText.has(line - 1)) continue;
     const hides = commentHides.get(line - 1);
     const them = hides?.length === 1 ? "it" : "them";
     warnings.push({ code: "W262", line, message: hides
@@ -671,6 +671,55 @@ export function isBlankLedger(lines: readonly string[]): boolean {
   return lines.every((line) => line.trim() === "");
 }
 
+function legacyCommentBoundaries(lines: string[], sections: readonly Section[]): Map<number, boolean> {
+  const boundaries = new Map<number, boolean>();
+  for (const section of sections) {
+    if (section.level <= 2 || (section.level === 3 && section.parent?.role === "body" && ISSUE_HEADING.test(section.title))) {
+      boundaries.set(section.line_start, false);
+    } else if (section.level === 3 && section.parent?.role === "appendix" && ARCHIVE_HEADING.test(lines[section.line_start - 1]!)) {
+      boundaries.set(section.line_start, true);
+    }
+  }
+  return boundaries;
+}
+
+/** Corrected fence ownership may hide an old table, but cannot release its IDs. */
+function legacyFenceReservations(
+  lines: string[], masks: ArchiveMasks, rows: Record<TableKind, LedgerRow[]>, unreadable: UnreadableRow[],
+  cited: UnreadableRow[], statuses: ReadonlyMap<string, StatusClass>, vocabulary: Vocabulary,
+): number {
+  const plain = plainBodyFences(lines);
+  const differs = (view: typeof plain) => masks.fenced !== view.fenced && lines.some((text, at) =>
+    masks.fenced[at] !== view.fenced[at] && /^ {0,3}(?:\||##(?:[ \t]|$))/.test(text));
+  const stable = masks.fenced === plain.fenced ? plain : historicalFences(lines);
+  const views = stable !== plain ? [plain, stable] : [plain];
+  const affected = views.filter(differs);
+  if (affected.length === 0) return 0;
+  const key = ({ line, ids }: { line: number; ids?: IdSpan[] }) => `${line}:${JSON.stringify(ids)}`;
+  const seen = new Set([...rows.open, ...rows.closed, ...unreadable, ...cited].map(key));
+  let maximum = 0;
+  for (const view of affected) {
+    const unfenced = new Set<number>();
+    const { headings } = scanHeadings(lines, (line) => unfenced.add(line), view);
+    const sections = withRoles(buildSections(headings, lines.length));
+    const h2s = sections.filter(({ level }) => level === 2);
+    const blocks = pipeBlocks(lines, (text, at) => unfenced.has(at + 1) && /^ {0,3}\|/.test(text));
+    const oldUnreadable: UnreadableRow[] = [];
+    const oldCited: UnreadableRow[] = [];
+    const oldRows = readLedgerTables(h2s, blocks, [], [], oldUnreadable, false, vocabulary);
+    const strayMax = strayRows(blocks, h2s, [], [], oldUnreadable, oldCited, lines, unfenced,
+      legacyCommentBoundaries(lines, sections), view.fenced, statuses, new Map());
+    maximum = Math.max(maximum, strayMax, maxIssueId(oldRows, oldUnreadable));
+    for (const row of [...oldRows.open, ...oldRows.closed, ...oldUnreadable, ...oldCited]) {
+      if (!row.ids?.length || seen.has(key(row))) continue;
+      seen.add(key(row));
+      cited.push({ line: row.line, ids: row.ids, table: "cited", reason: "historically reserved by a table in the legacy fence view" });
+    }
+  }
+  cited.sort((a, b) => a.line - b.line);
+  return maximum;
+}
+
 /** Parse the canonical layout into source-referenced sections and table rows. */
 export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, StatusClass>, language?: Lang) {
   noteParseLedger();
@@ -779,20 +828,12 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
       cited.push({ line: row.line, table: "cited", reason: "historically reserved by a hidden canonical table", ids: row.ids });
     }
   }
-  const commentBoundaries = new Map<number, boolean>();
-  for (const section of sections) {
-    if (section.level <= 2) commentBoundaries.set(section.line_start, false);
-    if (section.level !== 3) continue;
-    if (section.parent?.role === "body" && ISSUE_HEADING.test(section.title)) {
-      commentBoundaries.set(section.line_start, false);
-    }
-    if (section.parent?.role === "appendix" && ARCHIVE_HEADING.test(lines[section.line_start - 1]!)) {
-      commentBoundaries.set(section.line_start, true);
-    }
-  }
+  const commentBoundaries = legacyCommentBoundaries(lines, sections);
   const commentHides = renderHiddenStructure(lines, sections, masks!).comment;
-  const hiddenStrayMax = strayRows(legacyBlocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides, hasMaskedRows ? new Set(blocks.map(({ line }) => line)) : undefined);
-  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings, legacyTableMax: Math.max(legacyTableMax, hiddenStrayMax) };
+  const citedClasses = citedStatuses ?? statuses.classOf;
+  const hiddenStrayMax = strayRows(legacyBlocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedClasses, commentHides, hasMaskedRows ? new Set(blocks.map(({ line }) => line)) : undefined);
+  const legacyFenceMax = legacyFenceReservations(lines, masks!, rows, unreadable, cited, citedClasses, vocabulary);
+  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings, legacyTableMax: Math.max(legacyTableMax, hiddenStrayMax, legacyFenceMax) };
 }
 
 type HighWaterRecord = { line: number; owned: boolean; value?: number };
@@ -802,18 +843,41 @@ function preambleLines({ lines, sections }: { lines: string[]; sections: Section
   return firstH2 ? lines.slice(0, firstH2.line_start - 1) : lines;
 }
 
-/** Read the optional allocation high-water mark from the document preamble. */
-export function highWaterRecords(ledger: { lines: string[]; sections: Section[] }): HighWaterRecord[] {
-  const lines = preambleLines(ledger);
-  const fenced = fencedLines(lines, true);
-  const records: HighWaterRecord[] = [];
-  for (let index = 0; index < lines.length; index++) {
+const legacyPreambleEnds = new WeakMap<string[], number>();
+
+/** A position can reserve old numbers without belonging to the current preamble. */
+function* numberedPreambleLines(ledger: Preamble, prefix: RegExp) {
+  const { lines, sections } = ledger;
+  const end = (sections.find(({ level }) => level === 2)?.line_start ?? lines.length + 1) - 1;
+  const oldFences = plainBodyFences(lines).fenced;
+  const currentFences = structuralFences(lines).fenced;
+  let oldEnd = end;
+  if (oldFences !== currentFences) {
+    const cached = legacyPreambleEnds.get(lines);
+    if (cached !== undefined) oldEnd = cached;
+    else {
+      const first = lines.findIndex((line, at) => !oldFences[at] && matchHeading(line, at + 1)?.level === 2);
+      oldEnd = first === -1 ? lines.length : first;
+      legacyPreambleEnds.set(lines, oldEnd);
+    }
+  }
+  for (let index = 0; index < Math.max(end, oldEnd); index++) {
     const line = lines[index]!;
-    if (fenced[index] || !/^ {0,3}<!-- issuemd:high-water:/.test(line)) continue;
+    if (!prefix.test(line)) continue;
+    const current = index < end && !currentFences[index];
+    const legacy = index < oldEnd && !oldFences[index];
+    if (!current && !legacy) continue;
+    yield { line, at: index + 1, owned: current && ownsMetadataLine(archiveMasks(lines), index) };
+  }
+}
+
+/** Read the optional allocation high-water mark from the document preamble. */
+export function highWaterRecords(ledger: Preamble): HighWaterRecord[] {
+  const records: HighWaterRecord[] = [];
+  for (const { line, at, owned } of numberedPreambleLines(ledger, /^ {0,3}<!-- issuemd:high-water:/)) {
     const match = /^ {0,3}<!-- issuemd:high-water: ([1-9]\d*) -->[ \t]*$/.exec(line);
     const value = match ? Number(match[1]) : undefined;
-    records.push({ line: index + 1, owned: ownsMetadataLine(archiveMasks(ledger.lines), index),
-      ...(value != null && Number.isSafeInteger(value) ? { value } : {}) });
+    records.push({ line: at, owned, ...(value != null && Number.isSafeInteger(value) ? { value } : {}) });
   }
   return records;
 }
@@ -912,6 +976,20 @@ export function boundedRetirementList(ids: readonly RetirementId[]): string | un
 }
 
 type IdMarkerKind = "expunged" | "skipped";
+
+function hiddenNumberProblem(kind: IdMarkerKind | "high-water") {
+  return `A hidden ${kind} marker is malformed and may record historical numbering; verify its source, then fence a confirmed example or restore a verified standalone record`;
+}
+
+/** A malformed value, as distinct from a repeated valid high-water mark. */
+export function malformedHighWater(records: readonly HighWaterRecord[]): Diagnostic | undefined {
+  const bad = records.find(({ value }) => value === undefined);
+  if (!bad) return undefined;
+  return { code: "W265", line: bad.line, message: bad.owned
+    ? "Allocation high-water metadata is malformed or duplicated; repair the preamble marker"
+    : hiddenNumberProblem("high-water") };
+}
+
 type IdMarkerRecord<T> = { line: number; owned: boolean; ids?: T[] };
 type IdMarkerSet<T> = {
   ids: ReadonlySet<T>;
@@ -934,17 +1012,13 @@ export function idMarkerRecords(ledger: Preamble, kind: IdMarkerKind): IdMarkerR
 export function idMarkerRecords(ledger: Preamble, kind: IdMarkerKind): IdMarkerRecord<RetirementId>[] {
   const cached = kind === "expunged" ? retirementRecordCache.get(ledger.lines) : undefined;
   if (cached) return cached;
-  const lines = preambleLines(ledger);
-  const fenced = fencedLines(lines, true);
   const prefix = new RegExp(`^ {0,3}<!-- issuemd:${kind}:`);
   const full = new RegExp(`^ {0,3}<!-- issuemd:${kind}: (\\S+) -->[ \\t]*$`);
   const records: IdMarkerRecord<RetirementId>[] = [];
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
-    if (fenced[index] || !prefix.test(line)) continue;
+  for (const { line, at, owned } of numberedPreambleLines(ledger, prefix)) {
     const match = full.exec(line);
     const ids = match ? parseMarkerIds(match[1]!, kind === "expunged") : undefined;
-    records.push({ line: index + 1, owned: ownsMetadataLine(archiveMasks(ledger.lines), index), ...(ids ? { ids } : {}) });
+    records.push({ line: at, owned, ...(ids ? { ids } : {}) });
   }
   if (kind === "expunged") retirementRecordCache.set(ledger.lines, records);
   return records;
@@ -962,7 +1036,9 @@ function idMarkerSet<T>(records: IdMarkerRecord<T>[], kind: IdMarkerKind): IdMar
       (record.owned ? ownedIds : hiddenIds).add(id);
     }
     if (!record.ids) {
-      problems.push({ line: record.line, message: `The ${kind} id marker is malformed; write ascending ids and runs such as '<!-- issuemd:${kind}: 3,5-9 -->'` });
+      problems.push({ line: record.line, message: record.owned
+        ? `The ${kind} id marker is malformed; write ascending ids and runs such as '<!-- issuemd:${kind}: 3,5-9 -->'`
+        : hiddenNumberProblem(kind) });
     } else if (record.owned && firstOwned !== undefined) {
       problems.push({ line: record.line, message: `The ${kind} id marker is duplicated (first at L${firstOwned}); merge them into one preamble marker` });
     }

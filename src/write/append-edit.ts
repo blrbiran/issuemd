@@ -3,7 +3,8 @@ import { criteriaLabelName, labelLine, ledgerVocabulary, LEXICON, qualified, REV
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
 import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel, relabelLine } from "../ledger-edit.js";
-import { stampWrittenRound, unusedReviewLabel } from "./text.js";
+import { bodyEndProblem, stampWrittenRound, unusedReviewLabel } from "./text.js";
+import { bodyFences, bodyVisibility, containerFacts, structuralFences } from "../scan.js";
 import { LEDGER, shellWord } from "../cli-text.js";
 
 
@@ -116,6 +117,46 @@ export function prepareAppend(currentBody: string[], incoming: string[], idText:
   return { addition, boldOpen, opensWithLabel, relabeled, inputLine };
 }
 
+/** Check a local splice, not a second assessment of the whole ledger. */
+export function appendBoundaryRefusal(before: string[], after: string[], from: number, count: number, id: string) {
+  if (!after.some((line) => line.includes("<") || line.includes("```") || line.includes("~~~"))) return;
+  const regions = (lines: string[]) => {
+    const fenced = bodyFences(lines);
+    const structural = structuralFences(lines).fenced;
+    const visibility = bodyVisibility(lines, fenced);
+    return (at: number) => visibility.html[at] ? "raw HTML"
+      : visibility.hidden[at] ? "an HTML comment"
+      : fenced[at] || structural[at] ? "a code fence" : undefined;
+  };
+  const actual = regions(after);
+  const addition = after.slice(from, from + count);
+  const inserted = regions(addition);
+  const old = regions(before);
+  const origins = containerFacts(after).origins;
+  const insertedOrigins = containerFacts(addition).origins;
+  const oldOrigins = containerFacts(before).origins;
+  for (let at = from; at < after.length; at++) {
+    const inside = at < from + count;
+    if (after[at]!.trim() === "") continue;
+    const literal = actual(at);
+    const previous = inside ? inserted(at - from) : old(at - count);
+    const origin = origins.get(at);
+    const prior = inside ? insertedOrigins.get(at - from) : oldOrigins.get(at - count);
+    // Compare exact origins when both views know them. A block introduced in
+    // the prefix cannot claim independent literal syntax in the new text.
+    const expected = prior === undefined ? undefined : inside ? from + prior : prior < from ? prior : prior + count;
+    const absorbed = origin !== undefined && (expected !== undefined ? origin !== expected : inside && origin < from);
+    if (literal && (literal !== previous || absorbed)) {
+      const detail = inside ? "the new text" : "existing text after the insertion";
+      return err(`issuemd body: inserting in #${id} would place ${detail} inside ${literal}; close the block or choose a different insertion point\n`, 3);
+    }
+  }
+  const problem = bodyEndProblem(after);
+  if (problem && !bodyEndProblem(before)) {
+    return err(`issuemd body: inserting in #${id} would leave ${problem === "fence" ? "a code fence" : "an HTML block or comment"} open at the next heading\n`, 3);
+  }
+}
+
 /** Plan a tail insertion using one body slice; never copy the whole ledger. */
 export function planTailAppend(
   lines: string[], block: BodyBlock, idText: string, prepared: Exclude<ReturnType<typeof prepareAppend>, { code: number }>,
@@ -131,6 +172,8 @@ export function planTailAppend(
   const duplicate = appendedDuplicate(currentBody, body, idText, headingLine - 1, { at: local + 1, padded, inputLine: prepared.inputLine });
   if (duplicate) return duplicate;
   const stamped = stampWrittenRound(body, { from: 0, to: body.length }, { from: local, to: local + padded.length }, next, today);
+  const boundaryRefusal = appendBoundaryRefusal(currentBody, stamped.lines, local, padded.length, idText);
+  if (boundaryRefusal) return boundaryRefusal;
   const before = criteriaOccurrences(currentBody);
   const after = criteriaOccurrences(stamped.lines);
   const previousHints = new Set(criteriaBoundaryHints(currentBody).map(({ line, detail }) => `${line}:${detail}`));

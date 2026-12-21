@@ -140,6 +140,134 @@ test("#451: a list comment cannot supply criteria or authorize hash repair", asy
   expect(repair.stdout).not.toContain("`deadbeef1`");
 });
 
+test.each([
+  ["> <pre>", "> deadbeef1", "> </pre>"],
+  ["- <pre>", "  deadbeef1", "  </pre>"],
+])("#451: raw HTML inside a container is not an editable hash target (%s)", async (open, payload, close) => {
+  const { path, result } = await created([open, payload, close, "", "visible cafebabe2", "", "**验收判据**：ok"]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const repair = await run(["sync", path, "--fix-hashes"]);
+  expect(repair.code, repair.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
+});
+
+test("#451: hashes in a list comment do not prevent complete repair of visible prose", async () => {
+  const { path, result } = await created(["- item", "  <!-- draft", "  deadbeef1", "  -->", "", "prose <!-- c --> 😀 abcdef3", "", "**验收判据**：real"]);
+  expect(result.code, result.stderr).toBe(0);
+  const warnings = (await checkJson(path)).warnings as { code: string; message: string; column?: number }[];
+  expect(warnings.filter(({ code }) => code === "W202").map(({ message, column }) => [message, column])).toEqual([
+    ["Possible pinned commit hash: abcdef3", 20],
+  ]);
+  const before = readFileSync(path, "utf8");
+  const repair = await run(["sync", path, "--fix-hashes", "--require-complete"]);
+  expect(repair.code, repair.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("abcdef3", "`abcdef3`"));
+});
+
+test.each(["textarea", "script", "style"])("#451: comment syntax in a closed <%s> does not block input", async (tag) => {
+  const input = [`<${tag}>`, "<!-- example", `</${tag}>`, "", "**验收判据**：real"];
+  const { path, result } = await created(input);
+  expect(result.code, result.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(input.join("\n"));
+  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
+  expect((await showJson(path)).criteria).toBe("real");
+});
+
+test.each([
+  ["list fence", ["- ~~~text", "  ### Issue 99: literal", "  ~~~"]],
+  ["textarea", ["<textarea>", "<!-- literal", "```", "</textarea>"]],
+])("#451: a closed %s survives the body splice with both following headings", async (_kind, literal) => {
+  const path = ledger();
+  expect((await run(["new", path, "--title", "first", "--criteria", "ok"])).code).toBe(0);
+  expect((await run(["new", path, "--title", "following", "--criteria", "ok"])).code).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const input = body(literal.join("\n"));
+  const args = ["body", path, "1", "--append", "--body-file", input];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code, preview.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  const applied = await run(args);
+  expect(applied.code, applied.stderr).toBe(0);
+  const after = readFileSync(path, "utf8");
+  expect(after).toContain(literal.join("\n"));
+  expect(after).toContain("### Issue 2: following");
+  expect((await run(["show", path, "2"])).code).toBe(0);
+  const checked = await checkJson(path);
+  expect(checked.errors).toEqual([]);
+  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
+  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
+  const closed = await run(["close", path, "1", "--keep-body"]);
+  expect(closed.code, closed.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toContain(literal.join("\n"));
+  const reopen = await run(["reopen", path, "1", "--dry-run"]);
+  expect(reopen.code, reopen.stderr).toBe(0);
+});
+
+test("#451: a delimiter inside a closed textarea cannot hide a following prose hash", async () => {
+  const { path, result } = await created(["<textarea>", "```", "</textarea>", "", "visible abcdef3", "", "**验收判据**：ok"]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const repaired = await run(["sync", path, "--fix-hashes", "--require-complete"]);
+  expect(repaired.code, repaired.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("abcdef3", "`abcdef3`"));
+});
+
+test.each(["```text\nopen", "> ~~~\n> literal\n~~~", "<textarea>\n<!-- literal"])("#451: a real open top-level block cannot absorb following content (%j)", async (input) => {
+  const path = ledger();
+  const before = readFileSync(path, "utf8");
+  const result = await run(["new", path, "--title", "open block", "--body-file", body(input)]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("unclosed");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test.each([false, true])("#451: inserted text cannot enter a previous list's raw HTML (before label: %s)", async (beforeLabel) => {
+  const anchor = beforeLabel ? ["", "**Anchor**: visible"] : [];
+  const { path, result } = await created(["正文", "", "- <pre>", "  existing raw text", ...anchor]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const placement = beforeLabel ? ["--before", "Anchor"] : [];
+  const args = ["body", path, "1", "--append", ...placement, "--body-file", body("  **Review**: visible")];
+  for (const flags of [["--dry-run"], []]) {
+    const rejected = await run([...args, ...flags]);
+    expect(rejected.code).toBe(3);
+    expect(rejected.stderr).toMatch(/raw HTML/i);
+    expect(readFileSync(path, "utf8")).toBe(before);
+  }
+});
+
+test.each(["  ~~~text\n  new evidence\n  ~~~", "  <pre>\n  nested evidence\n  </pre>"])("#451: a new literal block cannot be swallowed by an existing block (%j)", async (incoming) => {
+  const { path, result } = await created(["- <textarea>", "  old payload"]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const insert = body(incoming);
+  const refused = await run(["body", path, "1", "--append", "--body-file", insert, "--dry-run"]);
+  expect(refused.code, refused.stderr).toBe(3);
+  expect(refused.stderr).toContain("inside raw HTML");
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test.each([false, true])("#451: leaving a list fence exposes the next paragraph regardless of later indentation (%s)", async (indented) => {
+  const tail = indented ? ["", "    unrelated code"] : [];
+  const { path, result } = await created(["- item", "  ~~~", "  example", "", "visible abcdef3", ...tail, "", "**验收判据**：ok"]);
+  expect(result.code, result.stderr).toBe(0);
+  const warnings = (await checkJson(path)).warnings as { code: string; message: string }[];
+  expect(warnings.filter(({ code }) => code === "W202").map(({ message }) => message)).toEqual(["Possible pinned commit hash: abcdef3"]);
+});
+
+test.each([
+  ["tab after list marker", ["-\t~~~text", "\tdeadbeef1", "\t~~~"], false],
+  ["non-1 does not interrupt a list paragraph", ["- parent paragraph", "  2. ~~~text", "     deadbeef1", "     ~~~"], true],
+])("#451: real code stays literal and ordinary text stays editable (%s)", async (_kind, input, editable) => {
+  const { path, result } = await created([...input, "", "visible cafebabe2", "", "**验收判据**：ok"]);
+  expect(result.code, result.stderr).toBe(0);
+  const preview = await run(["sync", path, "--fix-hashes", "--require-complete", "--dry-run"]);
+  expect(preview.code, preview.stderr).toBe(0);
+  expect(preview.stdout.includes("`deadbeef1`")).toBe(editable);
+  expect(preview.stdout).toContain("`cafebabe2`");
+});
+
 test("#451: both list and quote fences protect their literal contents", async () => {
   const { path } = await created(["**验收判据**：placeholder"]);
   const input = ["- ~~~", "  **验收判据**：fake", "  ~~~", "", "> ~~~", "> deadbeef1", "> ~~~", "", "**验收判据**：real"];

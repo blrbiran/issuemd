@@ -1,11 +1,12 @@
 import { noteProjection } from "./ledger-facts.js";
-import { fencedLines, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentCloseAt, commentEnd, containerFacts, htmlTagSpans, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, isIndentedCode, openerSkip, paragraphText, scanComments, startsCommentBlock } from "./scan.js";
+import { historicalFences, structuralFences, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentCloseAt, commentEnd, containerFacts, htmlTagSpans, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, isIndentedCode, openerSkip, paragraphText, scanComments, startsCommentBlock } from "./scan.js";
 
 /** Where a raw HTML block opens (0-based line): its tag as written, and whether a blank line ends it (types 6-7). */
 export type RawHtmlOpener = { tag: string; endsAtBlank: boolean };
 export type ArchiveMasks = {
   fenced: boolean[]; rawHtml: boolean[]; comments: boolean[];
   indentedCode: ReadonlySet<number>; nestedComments: ReadonlySet<number>; nestedFences: ReadonlySet<number>; commentOpeners: ReadonlyMap<number, number>;
+  rawText: ReadonlySet<number>;
   rawOpeners: ReadonlyMap<number, RawHtmlOpener>;
   /** Conservative whole-line protection for managed markers, not a Markdown block. */
   inlineTagLines: ReadonlySet<number>;
@@ -52,7 +53,7 @@ function visibleCodeOnLine(text: string, index: number, code: BoundaryCodeScan):
 }
 
 /** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
-export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryCodeScan): Omit<ArchiveMasks, "fenced"> {
+export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryCodeScan, legacyProse = false): Omit<ArchiveMasks, "fenced"> {
   const rawHtml = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
   const commentOpeners = new Map<number, number>();
@@ -60,7 +61,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
   const inlineTagLines = new Set<number>();
   const ownCommentStarts = new Set<number>();
   const indentedCode = new Set<number>();
-  const { comments: nestedComments, fences: nestedFences, relativelyUnindented } = containerFacts(lines, fenced);
+  const { comments: nestedComments, fences: nestedFences, relativelyUnindented, rawHtml: nestedHtml, rawText } = containerFacts(lines);
   const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
     tag: /^ {0,3}(<!--|<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<!--", endsAtBlank,
   });
@@ -129,6 +130,11 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
       continue;
     }
 
+    if (!legacyProse && nestedHtml.has(index)) {
+      rawHtml[index] = true;
+      paragraph = false;
+      continue;
+    }
     if (nestedComments.has(index) || nestedFences.has(index)) {
       paragraph = false;
       continue;
@@ -222,16 +228,29 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
     // open one took the comment branch above): raw HTML, not text (round 17).
     paragraph = html === undefined && paragraphText(line, paragraph) && (startsInCode || !startsCommentBlock(line));
   }
-  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments, nestedFences };
+  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments, nestedFences, rawText };
 }
 
 export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {
   const cached = archiveMaskCache.get(lines);
   if (cached) return cached;
   noteProjection("archiveMasks");
-  fenced ??= fencedLines(lines, true);
+  fenced ??= structuralFences(lines).fenced;
   const masks = { fenced, ...markdownBlockMasks(lines, fenced) };
   archiveMaskCache.set(lines, masks);
+  return masks;
+}
+
+const proseMaskCache = new WeakMap<string[], ArchiveMasks>();
+
+/** Keep compatibility reservations separate from the authority to edit content. */
+export function legacyProseMasks(lines: string[], current: ArchiveMasks): ArchiveMasks {
+  const fenced = historicalFences(lines).fenced;
+  if (fenced === current.fenced && containerFacts(lines).rawHtml.size === 0) return current;
+  const cached = proseMaskCache.get(lines);
+  if (cached) return cached;
+  const masks = { fenced, ...markdownBlockMasks(lines, fenced, undefined, true) };
+  proseMaskCache.set(lines, masks);
   return masks;
 }
 

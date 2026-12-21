@@ -50,7 +50,7 @@ import { compactPlanToken, parsePlanToken, planTokenFor } from "../../body-manif
 import type { WriteSnapshot } from "../snapshot.js";
 import { newestRoundChanges, type RemovedBlock } from "../newest-round.js";
 import { stripSeqStamp } from "../../round-stamps.js";
-import { appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
+import { appendBoundaryRefusal, appendedDuplicate, planTailAppend, prepareAppend } from "../append-edit.js";
 import { capturePreviewArchive, readSetDigest } from "../../cli-preview.js";
 import { isLocalReview } from "../../cli-token.js";
 import { firstReferenceDefinitions, referenceDefinitions, referenceLabelsIn } from "../reference-definitions.js";
@@ -403,6 +403,8 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
           { from: at - 1, to: at - 1 + candidate.length - lines.length }, () => snap.archive().nextStampSeq(ledger, idText), today);
         const stampedBody = stamped.lines.slice(candidateBlock.line - 1, candidateBlock.end);
+        const boundaryRefusal = appendBoundaryRefusal(currentBody, stampedBody, at - candidateBlock.line, padded.length, idText);
+        if (boundaryRefusal) return boundaryRefusal;
         const beforeOccurrences = criteriaOccurrences(currentBody);
         const afterOccurrences = criteriaOccurrences(stampedBody);
         const normalized = (occurrences: typeof beforeOccurrences) => occurrences.map(({ label, kind, lines }) => ({ label, kind, lines }));

@@ -6,6 +6,7 @@ import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdS
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { legacyProseMasks } from "./markdown-blocks.js";
 import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
@@ -303,7 +304,7 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   // A declaration only counts in visible prose: a heading, table row, fenced
   // code, HTML comment or archive text does not name the source of a later
   // sentence (and inheriting from one silently un-reserves ids, review B1).
-  const { masks } = archiveInventory(ledger);
+  const masks = legacyProseMasks(lines, archiveInventory(ledger).masks);
   const literalHtml = masks.rawHtml.map((raw, index) => raw && !masks.inlineTagLines.has(index));
   // A damaged close-note header does not get to release a previously
   // reserved reference on its tail. Verified frame lines are excluded below.

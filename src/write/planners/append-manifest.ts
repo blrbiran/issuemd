@@ -2,9 +2,9 @@ import { err } from "../../cli-result.js";
 import { ledgerVocabulary } from "../../vocabulary.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { spanText } from "../../ledger-read.js";
-import { trimBlank, fencedLines, bodyVisibility } from "../../ledger-edit.js";
+import { trimBlank } from "../../ledger-edit.js";
 import { IdSet, type IdSpan } from "../../issue-id.js";
-import { archiveFramingSnapshot, archivePayloadSnapshot, htmlBlockLines } from "../../ledger.js";
+import { archiveFramingSnapshot, archivePayloadSnapshot } from "../../ledger.js";
 import type { Planner } from "../types.js";
 import { planTailAppend, prepareAppend } from "../append-edit.js";
 import { noChanges } from "../noop.js";
@@ -47,11 +47,6 @@ export const planBodyAppendManifest: Planner<{ manifest: string }> = (snap, { ma
     if ("code" in input) return input;
     const incoming = trimBlank(input.lines);
     if (incoming.length === 0) continue;
-    const seam = [...incoming, "", "### next visible heading"];
-    const fenced = fencedLines(seam, true);
-    if (bodyVisibility(seam, fenced).hidden.at(-1) || htmlBlockLines(seam, fenced).at(-1)) {
-      return err(`${verb}: #${id}: close the HTML block or comment before appending; nothing written\n`, 3);
-    }
     const prepared = prepareAppend(lines.slice(block.line - 1, block.end), incoming, id, date, undefined, ledgerVocabulary(lines));
     if ("code" in prepared) return prepared;
     const edit = planTailAppend(lines, block, id, prepared, () => (sequences ??= snap.archive().stampSequences(ledger))(id), date);

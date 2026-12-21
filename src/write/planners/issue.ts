@@ -16,7 +16,7 @@ import { type LineEdit, renameEdits } from "../../edit-plan.js";
 import { replaceCell, bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, insertLines, removeLines, tableRange, extractCriteria } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { createParseIndex } from "../../parse-index.js";
-import { perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
+import { allocationMarkerRefusal, perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
 import type { CellReceiptFacts, Planner } from "../types.js";
 import { checkGapArchive } from "../../archive-gap-proof.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
@@ -27,7 +27,7 @@ import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { expungedDestination } from "../../expunge-to.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
-import { allocatedMax, expungedIds, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
+import { allocatedMax, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, idMarkerRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
 import { archivedCitations, reservedProseReferences } from "../../ledger-search.js";
 import { nextIssueAllocation, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
@@ -195,16 +195,8 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     };
   }
 
-  const records = highWaterRecords(ledger);
-  if (records.some((record) => record.value == null)) {
-    return err("issuemd new: the allocation high-water mark is malformed; repair its preamble marker before allocating another id\n", 3);
-  }
-  // Round 40 (spec §11 B2): expunged ids are never handed out again, so a
-  // marker this run cannot read stops allocation like a bad high-water mark.
-  const badMarker = [...expungedIds(ledger).problems, ...skippedMarker(ledger).problems][0];
-  if (badMarker) {
-    return err(`issuemd new: E133 at L${badMarker.line}: ${badMarker.message}; repair it before allocating another id\n`, 3);
-  }
+  const badMarker = allocationMarkerRefusal("new", ledger);
+  if (badMarker) return badMarker;
   const noteInventory = inventoryCloseNotes(ledger);
   const unknownNote = unknownCloseNoteOwner(noteInventory);
   if (unknownNote) return err(`issuemd new: W273 at L${unknownNote.line} has an unknown close note owner; repair it before allocating an id\n`, 3);
@@ -216,7 +208,9 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   const { ids: skippedMarked, ownedIds: ownedSkips, hiddenIds: hiddenSkips } = skippedMarker(ledger);
   const explicit = wantedId === undefined || !/^[1-9]\d*$/.test(wantedId) ? undefined : Number(wantedId);
   if (explicit !== undefined && hiddenSkips.has(explicit) && !findRow(ledger, String(explicit)) && !isExpunged(ledger, String(explicit))) {
-    return err(`issuemd new: cannot reclaim skipped id ${explicit} from a hidden preamble marker; verify its history and repair the marker before reclaiming it\n`, 3);
+    const mark = idMarkerRecords(ledger, "skipped").find(({ owned, ids }) => !owned && ids?.includes(explicit));
+    return err(`issuemd new: cannot reclaim skipped id ${explicit} from a hidden preamble marker${mark ? ` at L${mark.line}` : ""}; ` +
+      "verify its history and resolve the hidden records before retrying (a valid skipped ID must be recorded only in the standalone marker)\n", 3);
   }
   const reclaim = explicit !== undefined && ownedSkips.has(explicit) ? snap.archive().readForReclaim() : undefined;
   if (reclaim && explicit !== undefined) {

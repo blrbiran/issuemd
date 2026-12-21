@@ -53,6 +53,38 @@ test.skipIf(skipOnWin32(WIN32.manifest))("dry-run then if-plan applies the revie
   expect((await run(["show", path, "4", "--body-only"])).stdout).toContain("滚动 60fps");
 });
 
+test.skipIf(skipOnWin32(WIN32.manifest))("#451: batch tail appends preserve their literal blocks", async () => {
+  const path = fixture();
+  const fenced = "- ~~~text\n  ### Issue 99: literal\n  ~~~\n";
+  const raw = "<textarea>\n<!-- literal\n```\n</textarea>\n";
+  const inputs = manifest([{ id: "2", body: fenced }, { id: "4", body: raw }]);
+  const argv = ["body", path, "--append", "--from-manifest", inputs];
+  const before = readFileSync(path, "utf8");
+  const preview = await run([...argv, "--dry-run", "--json"]);
+  expect(preview.code, preview.stderr || preview.stdout).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  expect((await run([...argv, "--if-plan", JSON.parse(preview.stdout).plan])).code).toBe(0);
+  const bytes = readFileSync(path, "utf8");
+  expect(bytes).toContain(fenced);
+  expect(bytes).toContain(raw);
+  expect((await run(["show", path, "3"])).code).toBe(0);
+  const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
+  expect(checked.errors).toEqual([]);
+  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
+});
+
+test.skipIf(skipOnWin32(WIN32.manifest))("#451: a second append swallowed by an existing block refuses the whole plan", async () => {
+  const path = fixture(canonical.replace("## 附录", "**Review**: previous\n\n- <pre>\n  existing raw text\n\n## 附录"));
+  const inputs = manifest([{ id: "2", body: "**Review**: safe\n" }, { id: "4", body: "  **Added**: visible\n" }]);
+  const before = readFileSync(path, "utf8");
+  const rejected = await run(["body", path, "--append", "--from-manifest", inputs, "--dry-run", "--json"]);
+  expect(rejected.code).toBe(3);
+  const result = JSON.parse(rejected.stdout);
+  expect(result.error).toMatch(/#4.*raw HTML/);
+  expect(result.nextCommand).toBeUndefined();
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
 test.skipIf(skipOnWin32(WIN32.manifest))("an allowed batch deletion names the latest review and its removed blocks", async () => {
   const path = fixture();
   const older = "**复核记录（2026-12-01）**：早期观察。";

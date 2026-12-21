@@ -5,11 +5,19 @@
  * and reopen share.
  */
 import { err, missingIssue, type CliResult } from "../cli-result.js";
-import { countSuffix, type parseLedger } from "../ledger.js";
+import { countSuffix, expungedIds, highWaterRecords, malformedHighWater, skippedIds, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
 import { commentCloseAt } from "../scan.js";
+
+/** Allocation must not guess which history an unreadable marker protects. */
+export function allocationMarkerRefusal(verb: string, ledger: ReturnType<typeof parseLedger>): CliResult | undefined {
+  const water = malformedHighWater(highWaterRecords(ledger));
+  const ids = water ? undefined : expungedIds(ledger).problems[0] ?? skippedIds(ledger).problems[0];
+  const problem = water ?? (ids && { ...ids, code: "E133" });
+  if (problem) return err(`issuemd ${verb}: ${problem.code} at L${problem.line}: ${problem.message}; nothing written\n`, 3);
+}
 
 /** The title both single and batch intake render in the row and heading. */
 export const normalizeNewTitle = (title: string) => unescapeCell(title.trim().replace(/\s+/g, " "));

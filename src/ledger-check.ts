@@ -15,7 +15,7 @@ import { relationDiagnostics } from "./issue-relations.js";
 import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES, strictFailures } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
-import { archiveMasks, contentHidden, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings } from "./ledger.js";
+import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings, malformedHighWater } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
@@ -34,7 +34,7 @@ import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-pr
 import { bareLabelHint, bodyLabels, bodyStatusLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaAddPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { bodyBlocksFor } from "./document-index.js";
-import { bodyView, closesTopLevelFence, type Fence, openTopLevelFence, plainBodyFences, scanFences } from "./scan.js";
+import { bodyView, closesTopLevelFence, type Fence, openTopLevelFence, sameLineCodeRangesInDocument, scanFences, structuralFences } from "./scan.js";
 import { testStage } from "./io.js";
 import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
@@ -268,12 +268,9 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       // errors-scope: skip
       const local = scanBody?.(line, end);
       const bodyLines = local?.lines ?? lines.slice(line - 1, end);
-      // W270 is structural: the plain fence scan the heading scan agrees with.
+      // Report a fence left open under either structural or body semantics.
       const ignored = ignoredFenceLines(lines, markdownMasks, line, bodyLines.length);
-      // A fence delimiter inside raw HTML makes the body view (labels,
-      // criteria) and the plain scan disagree; whichever ends unclosed is
-      // reported, so the disagreement is never silent (2026-12-19 review).
-      const unclosedFence = (ignored.includes(true) ? scanFences(bodyLines, true, ignored) : local?.fences ?? plainBodyFences(bodyLines)).unclosed ??
+      const unclosedFence = structuralFences(bodyLines, ignored.includes(true) ? ignored : undefined).unclosed ??
         (bodyView(bodyLines).walked ? fencesOf(bodyLines).unclosed : undefined);
       if (unclosedFence) warnings.push({
         code: "W270", line: line + unclosedFence.line - 1, id,
@@ -577,7 +574,7 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
         ignored[line - appendix.line_start - 1] = true;
       }
     }
-    const unclosedFence = scanFences(appendixLines, true, ignored).unclosed;
+    const unclosedFence = structuralFences(appendixLines, ignored).unclosed;
     if (unclosedFence) warnings.push({
       code: "W270", line: appendix.line_start + unclosedFence.line,
       message: "Unclosed fenced code block; close the fence before modifying this appendix section",
@@ -670,10 +667,20 @@ function checkGuide(ledger: Ledger) {
   // sentence is user prose and only a hand edit can fix it (dogfood #160).
   const pair = guideMarkerPair(lines, guide);
   const masks = archiveMasks(lines);
-  for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
-    if (contentHidden(masks, line - 1)) continue;
-    for (const match of blankHtmlTags(blankComments(lines[line - 1], true)).matchAll(/`(#{1,6} [^`]+)`/g)) {
-      if (headings.has(match[1])) continue;
+  const from = guide.line_start;
+  const prose = lines.slice(from, guide.line_end);
+  const masked = prose.map((_, index) => {
+    const at = from + index;
+    // An inline tag can protect a metadata example without hiding adjacent prose.
+    return !!(masks.fenced[at] || masks.comments[at] || (masks.rawHtml[at] && !masks.inlineTagLines.has(at)) ||
+      masks.indentedCode.has(at) || masks.nestedComments.has(at) || masks.nestedFences.has(at));
+  });
+  const text = prose.map((line, index) => masked[index] ? "" : blankComments(blankHtmlTags(line), true));
+  for (const [index, spans] of sameLineCodeRangesInDocument(text, masked)) {
+    const line = from + index + 1;
+    for (const [start, end] of spans) {
+      const match = /^(`+)(#{1,6} [^`]+)\1$/.exec(text[index]!.slice(start, end));
+      if (!match || headings.has(match[2])) continue;
       // A whole-table rewrite replaces every controlled row, so a reference
       // there is removed by `sync --guide`; anything outside the markers is
       // user prose that only a hand edit can fix.
@@ -681,7 +688,7 @@ function checkGuide(ledger: Ledger) {
       const next = inside
         ? `this row is inside the controlled guide block; run 'issuemd sync ${LEDGER} --guide' to rewrite it`
         : "this line is outside the controlled guide block, so 'sync --guide' will not touch it; edit it by hand (correct the name or restore the section)";
-      warnings.push({ code: "W203", line, message: `Guide refers to missing heading: ${match[1]}. ${next}` });
+      warnings.push({ code: "W203", line, message: `Guide refers to missing heading: ${match[2]}. ${next}` });
     }
   }
 }
@@ -747,7 +754,9 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   };
   const verification = new Map<string, { line: number; pinned: boolean }>();
   const fullFences = fencedLines(ledger.lines, true);
-  const multilineCode = multilineInlineCodeRanges(ledger.lines, fullFences);
+  const sourceFences = structuralFences(ledger.lines).fenced;
+  const multilineCode = multilineInlineCodeRanges(ledger.lines, sourceFences);
+  const verificationCode = !verify || sourceFences === fullFences ? multilineCode : multilineInlineCodeRanges(ledger.lines, fullFences);
   const archivePayloadLines = closeNoteProtectedLines(ledger);
   const inventory = archiveInventory(ledger);
   for (const { section } of inventory.archives) {
@@ -769,7 +778,9 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   const topLevelFenced = scanFences(ledger.lines, false).fenced;
   ledger.lines.forEach((source, index) => {
     const lineNo = index + 1;
-    if (topLevelFenced[index]) return;
+    const verifyHere = verify && !topLevelFenced[index];
+    const reportHere = !sourceFences[index];
+    if (!verifyHere && !reportHere) return;
     // A closed row's record pointer digest is tool data, not a commit (#385).
     const line = closedLines.has(lineNo) ? maskRecordPointers(source) : source;
     // A lost-record line's sha prefix and section key are tool data (round 41 E3).
@@ -777,15 +788,17 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
     const codeRanges = inlineCodeRanges(line);
     const criteriaRange = closedLines.has(lineNo) ? lastCellRange(line) : undefined;
     for (const span of hashSpans(line)) {
-      const inCode = codeRanges.some(([start, end]) => span.start > start && span.start < end) ||
-        (multilineCode.get(index) ?? []).some(([start, end]) => span.start >= start && span.end <= end);
-      const inClosedCriteria = criteriaRange != null && span.start >= criteriaRange[0] && span.end <= criteriaRange[1];
-      const pinned = !inCode && !inClosedCriteria;
-      const known = verification.get(span.hash);
-      if (!known) verification.set(span.hash, { line: lineNo, pinned });
-      else if (pinned && !known.pinned) verification.set(span.hash, { line: lineNo, pinned: true });
-      if (!pinned || fullFences[index] || inventory.masks.nestedFences.has(index) || inventory.masks.indentedCode.has(index) ||
-          archivePayloadLines.has(lineNo) || hashInsideIdentifier(line, span)) continue;
+      const literal = codeRanges.some(([start, end]) => span.start > start && span.start < end) ||
+        (criteriaRange != null && span.start >= criteriaRange[0] && span.end <= criteriaRange[1]);
+      const inMultiline = (ranges: typeof multilineCode) =>
+        (ranges.get(index) ?? []).some(([start, end]) => span.start >= start && span.end <= end);
+      if (verifyHere) {
+        const pinned = !literal && !inMultiline(verificationCode);
+        const known = verification.get(span.hash);
+        if (!known || (pinned && !known.pinned)) verification.set(span.hash, { line: lineNo, pinned });
+      }
+      if (!reportHere || literal || inMultiline(multilineCode) || inventory.masks.nestedFences.has(index) || inventory.masks.indentedCode.has(index) ||
+          inventory.masks.nestedComments.has(index) || archivePayloadLines.has(lineNo) || hashInsideIdentifier(line, span)) continue;
       const column = Array.from(line.slice(0, span.start)).length + 1;
       while (bodyOwnerIndex < bodyOwners.length && lineNo > bodyOwners[bodyOwnerIndex]!.end) bodyOwnerIndex++;
       const bodyOwner = bodyOwners[bodyOwnerIndex];
@@ -1538,10 +1551,12 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
   const hiddenFloor = highWater.reduce((max, record) => record.owned ? max : Math.max(max, record.value ?? 0), 0);
   const maximum = Math.max(maxIssueId(ledger.rows, ledger.unreadable), expunged.max, hiddenFloor);
   const highest = ownedWater[0];
-  if (ownedWater.length > 1 || highWater.some((record) => record.value == null)) {
+  const malformed = malformedHighWater(highWater);
+  if (malformed) warnings.push(malformed);
+  else if (ownedWater.length > 1) {
     warnings.push({
       code: "W265",
-      line: highWater[0]?.line ?? 1,
+      line: ownedWater[0]!.line,
       message: "Allocation high-water metadata is malformed or duplicated; repair the preamble marker",
     });
   } else if (highest?.value && highest.value > maximum) {

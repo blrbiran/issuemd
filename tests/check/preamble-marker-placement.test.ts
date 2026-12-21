@@ -61,6 +61,16 @@ test("#468: an old marker in a list fence remains a reservation but cannot be re
   expect(readFileSync(file, "utf8")).toContain("<!-- issuemd:high-water: 901 -->");
 });
 
+test("#468: corrected structure cannot release the old preamble's high-water mark", async () => {
+  const example = "<textarea>\n````\n</textarea>\n\n## Earlier heading\n\n````\n<!-- issuemd:high-water: 900 -->\n```\n````";
+  const source = clean.replace("## 怎么用", `${example}\n\n## 怎么用`);
+  const file = fixture(source);
+  const preview = await json("new", file, "--title", "next", "--dry-run");
+  expect(preview).toMatchObject({ ok: true, id: "901" });
+  expect(preview.diff).not.toContain("-<!-- issuemd:high-water: 900 -->");
+  expect(readFileSync(file, "utf8")).toBe(source);
+});
+
 test("#468: hidden skips do not count against the independent marker capacity", async () => {
   const example = "<div>\n<!-- issuemd:skipped: 1000-100999 -->\n</div>";
   const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
@@ -99,6 +109,33 @@ test("#468: a hidden retirement protects the exact ID while another issue is exp
   expect(result).toMatchObject({ ok: true });
   expect(result.diff).toContain(`+<!-- issuemd:expunged: ${id} -->`);
   expect(result.diff).not.toContain("-<!-- issuemd:expunged: 27b -->");
+});
+
+test.each([
+  ["high-water", "W265"], ["skipped", "E133"], ["expunged", "E133"],
+])("#468: a malformed hidden %s points to its source and explains the historical check", async (kind, code) => {
+  const malformed = `<!-- issuemd:${kind}: example -->`;
+  const source = clean.replace("## 怎么用", `<!-- issuemd:high-water: 20 -->\n\n<div>\n${malformed}\n</div>\n\n## 怎么用`);
+  const file = fixture(source);
+  const result = await json("check", file);
+  const problems = [...result.errors, ...result.warnings].filter((entry) => entry.code === code);
+  const line = source.split("\n").indexOf(malformed) + 1;
+  expect(problems).toEqual(expect.arrayContaining([expect.objectContaining({
+    line, message: expect.stringContaining(`hidden ${kind}`),
+  })]));
+  const refused = await run(["new", file, "--title", "do not allocate", "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain(`L${line}`);
+  expect(refused.stderr).toContain("fence a confirmed example");
+  expect(readFileSync(file, "utf8")).toBe(source);
+});
+
+test("#468: a standalone malformed skipped marker still gives format recovery", async () => {
+  const file = fixture(clean.replace("## 怎么用", "<!-- issuemd:skipped: example -->\n\n## 怎么用"));
+  const result = await run(["new", file, "--title", "do not allocate", "--dry-run"]);
+  expect(result.code).toBe(3);
+  expect(result.stderr).toContain("write ascending ids and runs");
+  expect(result.stderr).not.toContain("fence a confirmed example");
 });
 
 test("an ordinary preamble keeps the marker before the blank line, as before", async () => {

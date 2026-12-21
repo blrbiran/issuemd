@@ -13,6 +13,8 @@ notes** before you upgrade scripts or agents.
 
 ### Markdown boundaries and read views
 
+- Body imports and appends recognize closed list-item fences and literal text in closed `textarea`, `script`, and `style` blocks. Hash repair preserves raw HTML in lists and quotes, and guide checks read real code spans. Allocation errors point to malformed hidden numbering records without releasing old IDs.
+
 - A line-start HTML comment remains an HTML block through its closing line. A label on that line does not become a criterion, and hash repair preserves it. Standalone indented code does not open comments. Text around inline tags still participates in reference reservation and hash repair, unlike tag attributes and real HTML blocks.
 - Hidden table examples are not index rows and are not repaired or converted by `adopt`. The legacy reservation read still protects IDs the older table scan reserved. Limits, guide boundaries and status declarations cannot be activated by a marker inside an enclosing literal block.
 - `list --json --with-body` reports empty criteria explicitly on readable open bodies. `show --body-only` refuses a closed sibling's borrowed body; a normal `show` identifies its owner. Invalid criteria-file contents name their actual option.

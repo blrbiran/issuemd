@@ -148,8 +148,7 @@ export function scanDocument(src: string, outsideFence?: (line: number) => void)
  * CommonMark fence, one indented into a list item included). The fence scan
  * is the cached one every whole-ledger view shares.
  */
-export function scanHeadings(lines: string[], outsideFence?: (line: number) => void): { headings: Heading[]; unclosedFence?: number } {
-  const fences = plainBodyFences(lines);
+export function scanHeadings(lines: string[], outsideFence?: (line: number) => void, fences = structuralFences(lines)): { headings: Heading[]; unclosedFence?: number } {
   const out: Heading[] = [];
   for (let index = 0; index < lines.length; index++) {
     if (fences.fenced[index]) continue;
@@ -401,6 +400,33 @@ export function plainBodyFences(lines: string[]): FenceScan {
   return scan;
 }
 
+const structuralFenceCache = new WeakMap<readonly string[], FenceScan>();
+
+/** Real fences, without an orphan delimiter from a proven literal block. The
+ * legacy scan remains available for historical reservations and W240. */
+export function structuralFences(lines: string[], ignored?: boolean[]): FenceScan {
+  const cached = !ignored && structuralFenceCache.get(lines);
+  if (cached) return cached;
+  const plain = plainBodyFences(lines);
+  const { fences, closedRawTextFences } = containerFacts(lines);
+  if (!fences.size && !closedRawTextFences.size) return ignored ? scanFences(lines, true, ignored) : plain;
+  const outside = lines.map((_line, at) => !!ignored?.[at] || fences.has(at) || closedRawTextFences.has(at));
+  const scan = scanFences(lines, true, outside);
+  for (const at of fences) if (!ignored?.[at]) scan.fenced[at] = true;
+  const result = !ignored && scan.unclosed?.line === plain.unclosed?.line && scan.fenced.every((on, at) => on === plain.fenced[at]) ? plain : scan;
+  if (!ignored) structuralFenceCache.set(lines, result);
+  return result;
+}
+
+export function historicalFences(lines: string[]): FenceScan {
+  const plain = plainBodyFences(lines);
+  const literal = containerFacts(lines).closedRawTextFences;
+  if (!literal.size) return plain;
+  // A newly written raw-text block must not blank out legacy evidence in the
+  // following bodies. Keep the original view as a separate compatibility read.
+  return scanFences(lines, true, lines.map((_, at) => literal.has(at)));
+}
+
 export function bodyView(lines: string[]): BodyView {
   let view = bodyViews.get(lines);
   if (!view) {
@@ -408,7 +434,8 @@ export function bodyView(lines: string[]): BodyView {
     // the walk reads raw HTML blocks (round 19).
     let commentBlocks = false;
     const raw = lines.some((line) => {
-      if (HTML_BLOCK_START.test(line) || line.includes("--!>") || nestedFenceOpener.test(line)) return true;
+      if (HTML_BLOCK_START.test(line) || line.includes("--!>") || nestedFenceOpener.test(line) ||
+          (line.includes("<") && nestedHtmlOpener.test(line))) return true;
       if (line.includes("<!--") && (startsCommentBlock(line) || nestedCommentOpener.test(line))) commentBlocks = true;
       return false;
     });
@@ -426,7 +453,7 @@ export function bodyView(lines: string[]): BodyView {
 /** True when the last line leaves a code fence open in the given context. */
 export function endsInFence(lines: string[], inBody = false): boolean {
   testStage("ends-in-fence");
-  return scanFences(lines, inBody).unclosed !== undefined;
+  return (inBody ? structuralFences(lines) : scanFences(lines)).unclosed !== undefined;
 }
 
 /**
@@ -436,8 +463,12 @@ export function endsInFence(lines: string[], inBody = false): boolean {
  * fence that the outdented line itself closes does not swallow it.
  */
 export function fencedAfter(head: string[], line: string): boolean {
-  const probe = [...head, "", line];
-  return scanFences(probe, false).fenced.at(-1) === true || scanFences(probe, true).fenced.at(-1) === true;
+  return fencedBoundary([...head, "", line]);
+}
+
+export function fencedBoundary(probe: string[], bodyMask = bodyFences(probe)): boolean {
+  const structure = structuralFences(probe);
+  return structure.fenced.at(-1) === true || bodyMask.at(-1) === true;
 }
 
 export function isEscapedMarkdownChar(text: string, at: number): boolean {
@@ -745,7 +776,12 @@ export function inlineCodeRangesInDocument(lines: string[], masked: boolean[]): 
   return documentCodeSpanRanges(lines, masked, true);
 }
 
-function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameLine: boolean, htmlBlocks = !includeSameLine): Map<number, [number, number][]> {
+/** Whole same-line spans only, without mistaking a multiline span's text for a new opener. */
+export function sameLineCodeRangesInDocument(lines: string[], masked: boolean[]): Map<number, [number, number][]> {
+  return documentCodeSpanRanges(lines, masked, true, false, false);
+}
+
+function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameLine: boolean, htmlBlocks = !includeSameLine, includeMultiline = true): Map<number, [number, number][]> {
   // The document view's callers pass text whose HTML is already masked.
   const candidates = inlineCodeSpanEnds(lines, masked, includeSameLine, undefined, htmlBlocks);
   const ranges = new Map<number, [number, number][]>();
@@ -775,6 +811,7 @@ function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameL
         if (includeSameLine) add(line, start, end.end);
         continue;
       }
+      if (!includeMultiline) continue;
       add(line, start, text.length);
       for (let inner = line + 1; inner < end.line; inner++) add(inner, 0, lines[inner]!.length);
       add(end.line, 0, end.end);
@@ -824,33 +861,50 @@ export const isIndentedCode = (line: string, paragraph: boolean): boolean => !pa
 
 const quotedPrefix = /^ {0,3}>[ \t]?/;
 const nestedCommentOpener = /^(?:[ \t]+| {0,3}>| {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]).*<!--/;
-const nestedFenceOpener = /^ {0,3}(?:>|(?:[-*+]|\d{1,9}[.)])[ \t]).*(?:```|~~~)/;
-type ContainerFacts = { comments: ReadonlySet<number>; fences: ReadonlySet<number>; relativelyUnindented: ReadonlySet<number> };
-const containerFactCache = new WeakMap<string[], WeakMap<boolean[], ContainerFacts>>();
-const emptyContainerFacts: ContainerFacts = { comments: new Set(), fences: new Set(), relativelyUnindented: new Set() };
+const nestedFenceOpener = /^(?: {1,3}(?=```|~~~)| {0,3}(?:>|(?:[-*+]|\d{1,9}[.)])[ \t]).*)(?:```|~~~)/;
+const containerItemPrefix = /^([-*+]|\d{1,9}[.)])([ \t]+)(?=\S)/;
+const nestedHtmlOpener = /^(?:[ \t]+| {0,3}>[ \t>]*| {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?</;
+type ContainerFacts = {
+  comments: ReadonlySet<number>; fences: ReadonlySet<number>; relativelyUnindented: ReadonlySet<number>;
+  rawHtml: ReadonlySet<number>; rawText: ReadonlySet<number>; closedRawTextFences: ReadonlySet<number>;
+  origins: ReadonlyMap<number, number>;
+};
+const containerFactCache = new WeakMap<string[], ContainerFacts>();
+const noLines: ReadonlySet<number> = new Set();
+const emptyContainerFacts: ContainerFacts = {
+  comments: noLines, fences: noLines, relativelyUnindented: noLines, rawHtml: noLines, rawText: noLines, closedRawTextFences: noLines, origins: new Map(),
+};
 const absoluteCodeIndent = /^(?: {4}| {0,3}\t)/;
 
 /** Type-2 blocks and data needed to distinguish list continuation from independent code. */
-export function containerFacts(lines: string[], fenced: boolean[]): ContainerFacts {
-  let byFence = containerFactCache.get(lines);
-  const cached = byFence?.get(fenced);
+export function containerFacts(lines: string[]): ContainerFacts {
+  const cached = containerFactCache.get(lines);
   if (cached) return cached;
-  if (!byFence) containerFactCache.set(lines, byFence = new WeakMap());
-  if (!lines.some((line, index) => !fenced[index] && (absoluteCodeIndent.test(line) || nestedCommentOpener.test(line) || nestedFenceOpener.test(line)))) {
-    byFence.set(fenced, emptyContainerFacts);
+  if (!lines.some((line) => absoluteCodeIndent.test(line) || nestedFenceOpener.test(line) ||
+      (line.includes("<") && (nestedHtmlOpener.test(line) || RCDATA_OPEN.test(line))))) {
+    containerFactCache.set(lines, emptyContainerFacts);
     return emptyContainerFacts;
   }
   const comments = new Set<number>();
   const fences = new Set<number>();
   const relativelyUnindented = new Set<number>();
+  const rawHtml = new Set<number>();
+  const rawText = new Set<number>();
+  const closedRawTextFences = new Set<number>();
+  const origins = new Map<number, number>();
+  const mark = (set: Set<number>, at: number, start: number) => { set.add(at); origins.set(at, start); };
   const margins: number[] = [];
   let activeQuotes = 0;
-  let literal: { fence: Fence; quotes: number; margin: number } | undefined;
+  let topFence: Fence | undefined;
+  let literal: { fence: Fence; quotes: number; margin: number; start: number } | undefined;
   let pending: { start: number; quotes: number; margin: number } | undefined;
-  let raw: { end: RegExp | "blank"; quotes: number; margin: number } | undefined;
+  let raw: { end: RegExp | "blank"; quotes: number; margin: number; start: number; nested: boolean; delimiters?: number[] } | undefined;
   let paragraph = false;
   for (const [index, line] of lines.entries()) {
-    if (fenced[index] && !literal && !raw) { pending = undefined; paragraph = false; continue; }
+    if (topFence) {
+      if (closesTopLevelFence(line, topFence)) topFence = undefined;
+      continue;
+    }
     let text = line;
     let quotes = 0;
     for (let prefix = quotedPrefix.exec(text); prefix; prefix = quotedPrefix.exec(text)) {
@@ -862,8 +916,18 @@ export function containerFacts(lines: string[], fenced: boolean[]): ContainerFac
     const indent = indentWidth(text);
     if (raw) {
       if (quotes >= raw.quotes && (quotes > raw.quotes || indent >= raw.margin || text.trim() === "")) {
-        if (raw.end !== "blank" && raw.end.test(text)) raw = undefined;
-        else if (raw.end === "blank" && text.trim() === "") raw = undefined;
+        if (raw.end === "blank" && text.trim() === "") raw = undefined;
+        else {
+          if (raw.nested) mark(rawHtml, index, raw.start);
+          if (raw.delimiters) {
+            if (text.includes("<!--")) rawText.add(index);
+            if (leadingFence.test(text)) raw.delimiters.push(index);
+          }
+          if (raw.end !== "blank" && raw.end.test(text)) {
+            for (const at of raw.delimiters ?? []) closedRawTextFences.add(at);
+            raw = undefined;
+          }
+        }
         continue;
       }
       raw = undefined;
@@ -871,7 +935,7 @@ export function containerFacts(lines: string[], fenced: boolean[]): ContainerFac
     if (pending) {
       if (quotes >= pending.quotes && (quotes > pending.quotes || indent >= pending.margin || text.trim() === "")) {
         if (text.includes("-->")) {
-          for (let at = pending.start; at <= index; at++) comments.add(at);
+          for (let at = pending.start; at <= index; at++) mark(comments, at, pending.start);
           pending = undefined;
         }
         continue;
@@ -880,46 +944,59 @@ export function containerFacts(lines: string[], fenced: boolean[]): ContainerFac
     }
     if (literal) {
       if (quotes >= literal.quotes && (quotes > literal.quotes || indent >= literal.margin || text.trim() === "")) {
-        fences.add(index);
+        mark(fences, index, literal.start);
         if (quotes === literal.quotes && closesTopLevelFence(atContentColumn(text, literal.margin), literal.fence)) literal = undefined;
         continue;
       }
       literal = undefined;
     }
     if (text.trim() === "") { paragraph = false; continue; }
-    while (margins.length && margins.at(-1)! > indent) margins.pop();
+    let sibling = false;
+    while (margins.length && margins.at(-1)! > indent) {
+      margins.pop();
+      sibling = true;
+    }
     let margin = margins.at(-1) ?? 0;
     if (quotes === 0 && margin > 0 && indent >= 4 && indent - margin < 4) relativelyUnindented.add(index);
     text = atContentColumn(text, margin);
     const item = /^ {0,3}/.exec(text)![0].length;
-    const prefix = isThematicBreak(text) ? null : LIST_ITEM_PREFIX.exec(text.slice(item));
-    if (prefix) {
-      const width = item + prefix[0].length;
-      margin += width;
+    const prefix = isThematicBreak(text) ? null : containerItemPrefix.exec(text.slice(item));
+    if (prefix && (!paragraph || sibling || !/^\d/.test(prefix[1]!) || /^1[.)]$/.test(prefix[1]!))) {
+      const start = margin + item + prefix[1]!.length;
+      let end = start;
+      for (const char of prefix[2]!) end += char === "\t" ? 4 - (end % 4) : 1;
+      margin = end - start <= 4 ? end : start + 1;
       margins.push(margin);
-      text = text.slice(width);
+      text = " ".repeat(end - margin) + text.slice(item + prefix[0].length);
     }
     const inContainer = quotes > 0 || margin > 0;
-    const fence = inContainer ? openTopLevelFence(text) : undefined;
+    const fence = openTopLevelFence(text);
     if (fence) {
-      fences.add(index);
-      literal = { fence, quotes, margin };
+      if (inContainer) {
+        mark(fences, index, index);
+        literal = { fence, quotes, margin, start: index };
+      } else topFence = fence;
       paragraph = false;
       continue;
     }
     const block = htmlBlockAt(text);
     if (block && !(block.type7 && paragraph)) {
       if (inContainer && startsCommentBlock(text)) {
-        if (block.end === null) comments.add(index);
+        if (block.end === null) mark(comments, index, index);
         else pending = { start: index, quotes, margin };
-      } else if (block.end !== null) raw = { end: block.end, quotes, margin };
+      } else {
+        const literal = RCDATA_OPEN.test(text);
+        if (inContainer) mark(rawHtml, index, index);
+        if (literal && text.includes("<!--")) rawText.add(index);
+        if (block.end !== null) raw = { end: block.end, quotes, margin, start: index, nested: inContainer, delimiters: literal ? [] : undefined };
+      }
       paragraph = false;
       continue;
     }
     paragraph = paragraphText(text, paragraph);
   }
-  const facts = { comments, fences, relativelyUnindented };
-  byFence.set(fenced, facts);
+  const facts = { comments, fences, relativelyUnindented, rawHtml, rawText, closedRawTextFences, origins };
+  containerFactCache.set(lines, facts);
   return facts;
 }
 
@@ -987,7 +1064,7 @@ function commentOpenAfter(line: string, open: boolean): boolean {
  */
 function walkBody(lines: string[], given?: boolean[]): BodyWalk {
   const count = lines.length;
-  const container = containerFacts(lines, plainBodyFences(lines).fenced);
+  const container = containerFacts(lines);
   const fenced = given ? (container.fences.size ? given.slice() : given) : Array(count).fill(false) as boolean[];
   const hidden = Array(count).fill(false) as boolean[];
   const html = Array(count).fill(false) as boolean[];
@@ -1025,6 +1102,11 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       }
       if (!raw.literal) inComment = commentOpenAfter(line, inComment);
       if (raw.end !== "blank" && raw.end.test(line)) raw = undefined;
+      continue;
+    }
+    if (!inComment && container.rawHtml.has(index)) {
+      html[index] = hidden[index] = true;
+      paragraph = false;
       continue;
     }
     if (container.fences.has(index) && !inComment) {

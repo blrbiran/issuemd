@@ -11,9 +11,10 @@ import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleSt
 import { clip, LEDGER, shortenNote } from "../cli-text.js";
 import { bodyVocabulary, criteriaLabelName, vocabularyOf } from "../vocabulary.js";
 import { classifyLabel, roundOrder } from "../compaction.js";
-import { effectiveLimits, htmlBlockLines, parseLedger, type Diagnostic } from "../ledger.js";
+import { effectiveLimits, parseLedger, type Diagnostic } from "../ledger.js";
+import { bodyFences, fencedBoundary, structuralFences } from "../scan.js";
 import { bodyOverage, measureBody } from "../ledger-check.js";
-import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedAfter, fencedLines } from "../ledger-edit.js";
+import { bodyVisibility, missingCriteriaHint, bareLabelHint, criteriaAliasRepair, criteriaLabelRepairCommand, criteriaOccurrences, criteriaTextFromOccurrences, labelBlock, blockHasListItems, bodyLabels, criteriaItemsFromOccurrences, criteriaOccurrencesFromLabelBlocks, labelBlocksIn, fencedLines } from "../ledger-edit.js";
 import type { Loaded } from "../edit-plan.js";
 import { err, type CliResult } from "../cli-result.js";
 import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
@@ -48,11 +49,12 @@ export function normaliseBody(raw: string, verb: string, where = "--body-file"):
   return "problem" in body ? err(`issuemd ${verb}: ${body.message}\n`, 2) : body;
 }
 
-/** Would a heading written after `lines` be hidden by a comment or raw HTML block still open at their end? */
-export function endsInsideHtml(lines: readonly string[]): boolean {
-  const seam = [...lines, "", "### next visible heading"];
-  const fenced = fencedLines(seam, true);
-  return bodyVisibility(seam, fenced).hidden.at(-1) === true || htmlBlockLines(seam, fenced).at(-1) === true;
+/** The next heading must survive both structure recovery and rendered Markdown. */
+export function bodyEndProblem(lines: readonly string[]): "fence" | "html" | undefined {
+  const seam = [...lines, "", "## heading"];
+  const fenced = bodyFences(seam);
+  if (fencedBoundary(seam, fenced)) return "fence";
+  if (bodyVisibility(seam, fenced).hidden.at(-1)) return "html";
 }
 
 function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyntaxProblem {
@@ -69,13 +71,14 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
   // An unclosed fence would swallow every heading after the body — including
   // `## 附录` — and `check` would still pass, so refuse it up front when a
   // heading written after the body would be fenced (either fence reading).
-  if (fencedAfter(lines, "## heading")) {
+  const endProblem = bodyEndProblem(lines);
+  if (endProblem === "fence") {
     return invalid(`${where} ends inside an unclosed code fence`);
   }
   // The same for an HTML comment or raw HTML block (#400): `<pre>`,
   // `<script>`, `<!--`, `<![CDATA[`, `<?…` left open hide every heading after
   // the body, `## 附录` included. The manifest seams use the same reading.
-  if (endsInsideHtml(lines)) {
+  if (endProblem === "html") {
     return invalid(`${where} ends inside an unclosed HTML comment or block (<!--, <pre>, <script>, <style>, <textarea>, <![CDATA[, <?…); close it, or put the example in a code fence`);
   }
   // The most common slip: piping `show --json` body.text (which includes the
@@ -91,8 +94,8 @@ function normaliseBodyText(raw: string, where: string): NormalisedBody | BodySyn
   // Every heading scan reads a heading inside raw HTML or a comment as a
   // heading (only a code fence hides one), so the input check does too; the
   // message says where the example belongs (#401).
-  const fenced = fencedLines(lines, true);
-  const visibility = bodyVisibility(lines, fenced);
+  const fenced = structuralFences(lines).fenced;
+  const visibility = bodyVisibility(lines, bodyFences(lines));
   const wrapped = (index: number) => visibility.hidden[index]
     ? `; it is inside ${visibility.html[index] ? "a raw HTML block" : "an HTML comment"}, which does not hide a heading from issuemd — put the example in a code fence (\`\`\`)`
     : "";
