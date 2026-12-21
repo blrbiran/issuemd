@@ -50,4 +50,6 @@ Files `src/write/text.ts`, `src/write/planners/new-manifest.ts`, `src/cli-help.t
 ### Task 4: Integration
 
 - [x] Independent code review and verify all confirmed findings. Run typecheck, default full suite, Windows simulation, golden differential on both platforms, real-ledger read comparison and growth against `.dist-round21-base`. Keep the approved corpus inputs and case list. Record audit classifications and any pending corpus approval.
-- [ ] Update `docs/handoff/handoff.md` and move its older round section to `docs/handoff/history.md`. Show diff, commit, fast-forward verified changes, and build on main. Attempt the authorized main push once and inspect all applicable jobs and the latest scheduled result. Return the Chinese summary, plain-text tester handoff, and numbered executive summary in chat only.
+- [x] Update `docs/handoff/handoff.md`, archive the older section verbatim, fast-forward verified changes, and build on `main`.
+- [x] Attempt the authorized main push once. Auto mode denied it; do not retry or route around it.
+- [ ] After the user pushes, verify the corresponding CI jobs. The previous round's push CI and the latest schedule were checked; they do not certify this round.

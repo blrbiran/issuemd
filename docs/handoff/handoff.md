@@ -20,10 +20,11 @@
 `issuemd` 开发线 `0.2.0`，npm 仍为 `0.1.0`。第二十一轮 [规格](../superpowers/specs/2026-12-21-round21-source-ownership-design.md) · [计划](../superpowers/plans/2026-12-21-round21-source-ownership.md)。
 
 - 第二十轮已推送，CI run `50827173738` 的 Linux、原生 Windows、Node 22 均通过。普通 push 的 nightly/release 跳过；最近定时失败仍是移除退役变异检查前的旧提交。
-- 第二十一轮分支 `fix/round21-source-ownership` 已通过本地验证，准备快进到 `main`。变更涉及 #468 前言编号、#451/#454 的容器注释和缩进代码保护、#470 批量回执、#466 `--open`、#452 关闭项默认文本。远端状态以 `git rev-list --left-right --count origin/main...main` 和实际 CI run 为准。
+- 第二十一轮分支 `fix/round21-source-ownership` 已快进到本地 `main` 并重建全局 CLI。变更涉及 #468 前言编号、#451/#454 的容器注释和缩进代码保护、#470 批量回执、#466 `--open`、#452 关闭项默认文本。按本轮授权尝试推送一次，自动模式拦截，未重试、未绕过。
 
 ## 等人的事（当前）
 
+0. **用户推送**：现查 `git status --short --branch`、`git rev-list --left-right --count origin/main...main`；需要时手动 `git push origin main`。推送后用对应提交的 run 逐项核对 Linux、原生 Windows、Node 22；另外核对定时 nightly 和手动 nightly/release 是否实际运行。第二十轮通过不代替本轮远端验证。
 1. **测试者**：在带原伴档与导出的完整副本上复测，并自行更新台账。本地反馈文件缺上述配套文件；#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移。N8–N12、#319 仍由测试者取舍。
 2. **测试者**：在完整副本跑 `issuemd compact FILE --closed-records --dry-run`，通过后再讨论 npm 0.2.0。第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
 3. **后续范围**：L1 的旧保号读法保留；完整 CommonMark 容器及 #469 的 W203 提示细节暂缓。已有隐藏编号的文件由新版 CLI 独占写入；早期版本可能改写隐藏 marker 或按表最大值重新取号。
