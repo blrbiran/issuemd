@@ -116,6 +116,7 @@
   - ② 改了报错文字就会改黄金：需要不动语料时，只改判断、不改文字。
   - ③ rebase 冲突用脚本自动「ours + theirs」拼接，可能拼进一个测试的中间：拼完先跑 `tsc -p tsconfig.test.json`。
   - ④ 侧枝基于中间提交，合入前要先 rebase 到最新的主线分支。
+- **推送后 CI。** 推送后手动触发，run 50757866530 五个 job（test、windows、node-min、nightly、release）全部 success。合入后在 main 上：全量 3,860/5/0，黄金 9,346/0。侧枝已推到 origin 的 `fix/round19-code-spans-html`。
 
 ### 交给测试者的意见（第十九轮）
 
