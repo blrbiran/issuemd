@@ -4,7 +4,7 @@ import { __setTestHook } from "../../src/io.js";
 import { basename, dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 
-import { tempDir, writerInDirs } from "../kit.js";
+import { skipOnWin32, tempDir, WIN32, writerInDirs } from "../kit.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
@@ -20,7 +20,7 @@ const batch = (file: string, items: unknown[]) => {
 };
 const read = (file: string) => readFileSync(file);
 const input = (file: string, name: string, text: string) => writeFileSync(join(dirname(file), name), text);
-const nativeWindows = process.platform === "win32";
+const nativeWindows = skipOnWin32(WIN32.manifest);
 
 test.skipIf(!nativeWindows)("native Windows refuses a batch new preview without changing the ledger", async () => {
   const file = fixture();
