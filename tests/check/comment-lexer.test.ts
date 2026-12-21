@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { run } from "../../src/cli.js";
-import { archiveMasks } from "../../src/ledger.js";
-import { bodyVisibility, commentEnd, plainBodyFences, scanComments } from "../../src/scan.js";
+import { archiveMasks, parseLedger, preambleEnd } from "../../src/ledger.js";
+import { bodyVisibility, commentEnd, plainBodyFences, scanComments, withoutComments } from "../../src/scan.js";
 import { canonical, makeFixture, tempDir } from "../kit.js";
 
 // Round 18 (docs/superpowers/specs/2026-12-21-comment-lexer-design.md): where
@@ -66,4 +66,20 @@ const codes = async (text: string) => {
 test("check: a structural H2 after an empty comment is not hidden; one after a reopened comment is W262", async () => {
   expect(await codes(`${canonical.trimEnd()}\n\n<!--> note\n\n## Extra notes\n`)).not.toContain("W262");
   expect(await codes(`${canonical.trimEnd()}\n\n<!-- a\nb --> x <!-- c\n\n## Extra notes\n\n-->\n`)).toContain("W262");
+});
+
+// Code review of round 18: a line that closes a comment and opens another
+// starts inside a comment; it is not an opener line (preambleEnd and the
+// other readers of `commentOpeners` ask exactly that).
+test("a reopening line is not a comment opener: the preamble ends before the comment", () => {
+  const lines = ["# T", "", "intro", "<!-- note", "## 状态总览 --> <!-- more", "-->", "", "## 索引", ""];
+  const masks = archiveMasks(lines);
+  expect([...masks.commentOpeners.keys()]).toEqual([3]);
+  const ledger = parseLedger(lines.join("\n"));
+  expect(preambleEnd(ledger.lines, ledger.sections)).toBe(3);
+});
+
+test("withoutComments keeps an unclosed comment's text", () => {
+  expect(withoutComments("a <!-- x --> b <!-- open\nmore")).toBe("a  b <!-- open\nmore");
+  expect(withoutComments("<!--> a")).toBe(" a");
 });

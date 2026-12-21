@@ -439,9 +439,10 @@ export function openerSkip(line: string, crossLine: readonly (readonly [number, 
 }
 
 /**
- * `text` (any number of lines) with every comment removed, an unclosed one
- * to the end; no escape or code-span rules (callers that strip a block's
- * comments to see what is left).
+ * `text` (any number of lines) with every closed comment removed; an
+ * unclosed one is kept, `<!--` and all, so a caller can still see it. No
+ * escape or code-span rules (callers that strip a block's comments to see
+ * what is left).
  */
 export function withoutComments(text: string): string {
   let out = "";
@@ -449,8 +450,11 @@ export function withoutComments(text: string): string {
   for (let open = text.indexOf("<!--"); open >= 0; open = text.indexOf("<!--", cursor)) {
     out += text.slice(cursor, open);
     const end = commentEnd(text, open);
-    cursor = end < 0 ? text.length : end;
-    if (end < 0) break;
+    if (end < 0) {
+      cursor = open;
+      break;
+    }
+    cursor = end;
   }
   return out + text.slice(cursor);
 }
@@ -465,17 +469,6 @@ export function blankComments(line: string): string {
     cursor = end;
   });
   return out + line.slice(cursor);
-}
-
-/**
- * The `<!--` on a line that stays open past the line end, or -1. Every usable
- * opener counts, not only the first: `<!-- a --> b <!--` leaves a comment
- * open in the rendered HTML (CommonMark's AST ends that type-2 block on its
- * own line; the raw `<!--` it emits still hides what follows on the page).
- * `skip` rejects openers that are text (escaped, inside code).
- */
-export function unclosedCommentOpener(line: string, skip: (at: number) => boolean): number {
-  return scanComments(line, false, skip);
 }
 
 /** Same-line Markdown code spans delimited by equal backtick runs. */
@@ -792,6 +785,10 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       continue;
     }
     if (inComment) {
+      if (!line.includes("-->")) {
+        hidden[index] = true;
+        continue;
+      }
       // The continued comment may close and another open on this line: it
       // stays the same block or paragraph until that one closes too.
       const rendered = renderComments(line, true, openerSkip(line, multilineCode.get(index)));
@@ -854,6 +851,10 @@ function visibilityPass(lines: string[], fenced: boolean[], openAtStart?: boolea
     if (index === 0 && /^ {0,3}#{1,3}[ \t]+/.test(raw)) continue;
     if (fenced[index] || /^ {0,3}\|/.test(raw)) continue;
     if (!inComment && !raw.includes("<!--")) continue;
+    if (inComment && !raw.includes("-->")) {
+      hidden[index] = true;
+      continue;
+    }
     const rendered = renderComments(raw, inComment, openerSkip(raw, multilineCode.get(index)));
     inComment = rendered.state !== -1;
     // A line wholly inside a continued comment keeps its raw text (hidden).

@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, commentEnd, scanComments, CONTINUED_OPEN, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, HTML_BLOCK_TAGS, htmlBlockStart, rawHtmlBlockEnd, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -1074,12 +1074,12 @@ function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryC
     if (state?.kind === "comment") {
       comments[index] = true;
       // The comment may close and another open on this line (round 18): the
-      // line stays in the same block or paragraph until that one closes.
-      const after = line.includes("-->") ? scanComments(line, true, openerSkip(line)) : CONTINUED_OPEN;
-      if (after === -1) {
+      // line still starts inside a comment, so it is no opener line, and it
+      // stays in the same block or paragraph until the new one closes.
+      if (line.includes("-->") && scanComments(line, true, openerSkip(line)) === -1) {
         paragraph = !state.block;
         state = undefined;
-      } else if (after >= 0) commentOpeners.set(index, after);
+      }
       continue;
     }
     if (rawUntilBlank) continue;
@@ -2366,6 +2366,7 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
     const line = lines[index]!;
     if (!inComment && !line.includes("<!--")) continue;
     if (inComment) hidden[index] = true;
+    if (inComment && !line.includes("-->")) continue;
     inComment = scanComments(line, inComment, openerSkip(line, multilineCode.get(index))) !== -1;
     if (inComment) hidden[index] = true;
   }

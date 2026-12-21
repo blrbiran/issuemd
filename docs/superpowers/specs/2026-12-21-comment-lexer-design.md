@@ -71,6 +71,15 @@ export function lineComments(line: string, openAtStart: boolean, skip?: (at: num
   ```
 
   在注释里的行：`indexOf("-->")` 找不到直接返回 -2，不分配。只要状态的调用方不传 `visit`。
-- **次要 10：写死的语义。** 接续且本行未关 → -2。闭合行上又开新注释：`markdownBlockMasks` 把新 opener 记进 `commentOpeners`（`issue-relations.ts` 读它），`block` 沿用原注释的值（这一行属于原来的块或段落）；`walkBody` 的 `commentBlock`、`paragraph` 同样沿用，等新注释关闭时再按 §第十七轮规则定。
+- **次要 10：写死的语义。** 接续且本行未关 → -2。闭合行上又开新注释：这一行仍从注释里开始，**不是** opener 行，不记进 `commentOpeners`（代码审阅阻断 2，见 §6），`block` 沿用原注释的值（这一行属于原来的块或段落）；`walkBody` 的 `commentBlock`、`paragraph` 同样沿用，等新注释关闭时再按 §第十七轮规则定。
 - **次要 11：不在范围（只检测分隔符、不做词法，或解析托管标记）**：`ledger-edit.ts` 的 L1455/1545/1605/1742/1786、`criteria-lines.ts`、`commands/criteria-item-input.ts`、`issue-relations.ts` 的 opener 位置、`close-notes.ts` 的标记键、`expunge-to.ts` 的 `exportHtmlEnd`、`scan.ts` 的 `startsCommentBlock`、`sync.ts` 的 `continuesComment` 前置判断、`round-stamp-syntax.ts` 的 `hasNonStampMarker`。
 - **次要 12、13：分层无问题；行为变化只在 `<!-->`、`<!--->`、闭合后同行再开三种写法。** 接受。
+
+## 6. 代码审阅（独立子代理，差分模糊测试 4 万例）与处理
+
+除「关闭后同一行再开」以外，新旧版本在 `bodyVisibility`、`commentOpenAtLineStart`、`archiveMasks` 全部字段、`htmlBlockLines` 上逐字一致。
+
+- **阻断 1：`withoutComments` 把没闭合的注释也删了**，`managedReason` 的「unclosed HTML comment」从此不触发（全量里 `roundBlocks flags an unclosed HTML comment as managed` 失败），`blockHasVisibleContent` 对只有 `<!--` 的块也变了。修：未闭合的注释原样保留（与旧正则一致），补单元测试。
+- **阻断 2：重开行被登记进 `commentOpeners`**，而 `preambleEnd`、`renderHiddenStructure`、retirement slot 识别、`drop.ts` 都用 `comments[i] && !commentOpeners.has(i)` 判断「这一行从注释里开始」——前言写入点会落进注释。修：不登记（`issue-relations.ts` 本来就不需要），§5 次要 10 的措辞随之修正；补 `preambleEnd` 回归测试。
+- **次要 1：接续注释的每一行都分配闭包与字符串。** 修：三处遍历在「接续且本行没有 `-->`」时直接判隐藏、跳过，与旧版同样只做一次 `indexOf`。
+- **次要 2：`unclosedCommentOpener` 已无调用方**，删除；`expunge-to.ts` 的 `commentEnd` 只算一次。

@@ -64,7 +64,8 @@ function preambleVisibility(ledger: Ledger, end: number): { visible: boolean[]; 
         if (inComment && (quoted ??= inlineCodeRanges(text)).some(([start, stop]) => start <= at && at < stop)) continue;
         // `<!-->` / `<!--->` close inside their own opener (commentEnd): the
         // token scan never sees that `-->`, so they change nothing.
-        if (delimiter === "<!--" && !inComment && commentEnd(text, at) <= at + 6 && commentEnd(text, at) > 0) continue;
+        const empty = delimiter === "<!--" && !inComment ? commentEnd(text, at) : -1;
+        if (empty > 0 && empty <= at + 6) continue;
         inComment = delimiter === "<!--";
       }
     }
