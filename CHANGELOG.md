@@ -222,6 +222,11 @@ notes** before you upgrade scripts or agents.
 - A whole close note a raw HTML block or comment hides is named W292/W262 in
   write receipts and `sync --fix-hashes` skip reasons, as `check` names it
   (it said W273).
+- A comment that opens a line (`<!--` after at most three spaces) is an HTML
+  block: a lone tag right after it starts a raw HTML block that hides what
+  follows (it was taken as paragraph text). A comment opened after paragraph
+  text is inline: a lone tag after it stays paragraph text (it hid what
+  followed).
 
 ### Smaller companions
 
