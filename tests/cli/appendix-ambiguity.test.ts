@@ -11,8 +11,12 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { payloadSha } from "../../src/archive-file.js";
-import { archiveWrites, canonical, printedToken, tempDir } from "../kit.js";
+import { archiveWrites, canonical, pinnedDate, printedToken, tempDir } from "../kit.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
+
+// The close notes the fixtures write are headed with this date; several
+// tests name those headings.
+pinnedDate("2026-12-20");
 
 const BODY = ["**Symptom**: it breaks", "", "**Evidence**:", "", "- log line one", "- log line two", "", "**Acceptance criteria**: works"].join("\n");
 
