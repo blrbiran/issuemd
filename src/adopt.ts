@@ -21,10 +21,11 @@
 
 import { matchHeading, scan } from "./scan.js";
 import { buildSections, type Section } from "./sections.js";
-import { archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, unhideStep, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
-import { bothSpellings, escapeRegExp, hasCjk, labelLine, ledgerVocabulary, plainLabel, statusLabelPattern, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary, sectionHeading } from "./vocabulary.js";
+import { visiblePipeLine } from "./markdown-blocks.js";
+import { archiveMasks, contentHidden, GUIDE_BEGIN, GUIDE_END, guideMarkerPair, firstProtectedGuideLine, archiveEnvelopeDiagnostics, archiveInventory, namedHeadings, renderHiddenStructure, unhideStep, countSuffix, COLUMN_NAMES, KEPT_BODY_VERSION_V3, limitsRecords, isStatusWord, locateArchivePayload, stripCountSuffixes, isTableSection, ID_COLUMN, mappingFor, parseLedger, splitCells, tableHeader, type Mapping } from "./ledger.js";
+import { bothSpellings, escapeRegExp, hasCjk, labelLine, ledgerVocabulary, plainLabel, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type SectionRole, type Vocabulary, sectionHeading } from "./vocabulary.js";
 import { foreignSpellings, respelled } from "./foreign-spellings.js";
-import { endsInFence, fencedLines, formatRow, guideBlockLines, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
+import { bodyFences, bodyStatusLabels, bodyVisibility, criteriaOccurrences, endsInFence, fencedLines, formatRow, guideBlockLines, labelBlocksIn, labelName, parseLabelLine, serializeKeptBodyV3, trimBlank, unescapeCell } from "./ledger-edit.js";
 import { compareIds, parseId, parseIds, type IdSpan } from "./issue-id.js";
 import { PRIORITIES, checkParsedLedger } from "./ledger-check.js";
 import { hintWord, ledgerArgument, LEDGER } from "./cli-text.js";
@@ -116,6 +117,7 @@ type Row = {
   overflow: number;
   /** The H2 section the row was found in, used to infer its table. */
   section: string;
+  sectionStart?: number;
 };
 
 /** A `## 已关闭`-style section, whatever it is exactly called. */
@@ -161,6 +163,7 @@ type Block = {
   rowStatus?: boolean;
   /** Which H2 section the block sits in. */
   section: string;
+  sectionStart?: number;
   /** The first row is the table header (layout, regenerated). */
   header: boolean;
 };
@@ -173,7 +176,7 @@ type Block = {
  * read (`summaryless.reads`): they cannot become issues, and adopt names them
  * (spec 3 §4; code review I1 — a citing table elsewhere stays quiet).
  */
-function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>, reads: (title: string) => boolean,
+function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclaration, synthetic: Set<number>, reads: (title: string, start: number) => boolean,
   summaryless?: { out: Titleless[]; reads: (title: string) => boolean }): Block[] {
   const out: Block[] = [];
   let block: { line: number; cells: string[][] } | undefined;
@@ -211,7 +214,7 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
         block = undefined;
         return;
       }
-      if (!reads(h2?.title ?? "")) {
+      if (!reads(h2?.title ?? "", start)) {
         block = undefined;
         return;
       }
@@ -227,14 +230,14 @@ function pipeBlocks(lines: string[], sections: Section[], statuses: StatusDeclar
         header: header != null,
         groupStatus: h3 ? statusFromHeading(h3.title, statuses) : undefined,
         section: h2?.title ?? "",
+        sectionStart: h2?.line_start,
       });
     }
     block = undefined;
   };
-  const fenced = fencedLines(lines, true);
+  const masks = archiveMasks(lines);
   lines.forEach((text, index) => {
-    // A table quoted inside a fence is an example, not data.
-    if (!fenced[index] && /^ {0,3}\|/.test(text)) {
+    if (visiblePipeLine(text, masks, index)) {
       if (!block) block = { line: index + 1, cells: [] };
       block.cells.push(splitCells(text));
     } else {
@@ -268,8 +271,9 @@ const NEVER_TABLES: ReadonlySet<SectionRole> = new Set(["body", "appendix", "sta
 const headingLabel = (h2: Section | undefined, line: number, h1: Section | undefined) =>
   h2 ? `'## ${h2.title}'` : h1 && h1.line_start < line ? "under the H1" : "at the top of the file";
 
-function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: StatusDeclaration): { reads: (title: string) => boolean; byHeader: Map<string, string>; first: boolean } {
+function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: StatusDeclaration) {
   const byHeader = new Map<string, string>();
+  const starts = new Set<number>();
   const h2s = source.sections.filter((section) => section.level === 2);
   const first = !h2s.some((section) => isCanonical(section, "index") || isCanonical(section, "closed"));
   if (first) {
@@ -279,10 +283,11 @@ function issueTableHeadings(source: ReturnType<typeof parseLedger>, statuses: St
       const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
       const role = h2 && roleOfTitle(h2.title);
       if (role && NEVER_TABLES.has(role)) continue;
+      starts.add(block.line);
       byHeader.set(stripCountSuffixes(block.section), headingLabel(h2, block.line, h1));
     }
   }
-  return { reads: (title) => isTableSection(title) || byHeader.has(stripCountSuffixes(title)), byHeader, first };
+  return { reads: (title: string, sourceLine: number) => isTableSection(title) || starts.has(sourceLine), byHeader, first };
 }
 
 /** A table row whose first cell looks like an id but is not one (`9–7`). */
@@ -356,6 +361,7 @@ function rowsOf(blocks: Block[], statuses: StatusDeclaration, badIds: BadIdRow[]
         extras: extras.join("；"),
         overflow,
         section: block.section,
+        sectionStart: block.sectionStart,
         namedStatus: block.header && mapping === block.mapping && mapping.status != null,
       });
     });
@@ -633,17 +639,27 @@ function dropStatusLabels(
   id: string,
   line: number,
   words: Vocabulary,
+  removed: Set<number>,
 ): string[] {
-  const fenced = fencedLines(content);
-  let dropped = 0;
-  const kept = content.filter((text, index) => {
-    if (!fenced[index] && statusLabelPattern(words).test(text.trimStart()) && /^\s*\*\*[^*]+\*\*\s*[:：]/.test(text)) {
-      dropped++;
-      return false;
-    }
-    return true;
-  });
-  if (dropped > 0) {
+  const candidates = [...bodyStatusLabels(content, words)];
+  if (!candidates.length) return content;
+  const fenced = bodyFences(content);
+  const visibility = bodyVisibility(content, fenced);
+  const blocks = new Map(labelBlocksIn(content, 1, content.length, fenced, visibility).map((block) => [block.line, block]));
+  const drop = new Set<number>();
+  for (const { label, line: local } of candidates) {
+    const raw = content[local - 1]!;
+    const parsed = !raw.includes("<!--") && parseLabelLine(raw, true);
+    const block = blocks.get(local);
+    if (parsed && labelName(parsed.label) === label && block?.lines.slice(1).every((text, offset) =>
+      text.trim() === "" || visibility.hidden[local + offset])) drop.add(local);
+  }
+  if (!drop.size) return content;
+  const kept = content.filter((_, index) => !drop.has(index + 1));
+  const criteria = (body: string[]) => criteriaOccurrences(body).map(({ label, kind, text }) => ({ label, kind, text }));
+  if (JSON.stringify(criteria(content)) !== JSON.stringify(criteria(kept))) return content;
+  for (const local of drop) removed.add(line + local);
+  if (drop.size > 0) {
     decisions.push({
       kind: "status-in-body",
       id,
@@ -672,7 +688,7 @@ function neutralizePreserved(content: string[]): string[] {
 /** `#### 现象` inside a body becomes `**现象**`; H3 is the issue heading. */
 function demoteHeadings(lines: string[], protectedArchiveLines: ReadonlySet<number> = new Set()): { lines: string[]; count: number } {
   let count = 0;
-  const fenced = fencedLines(lines, true);
+  const masks = archiveMasks(lines);
   // Only body blocks have their H4s demoted: from an `Issue` heading (H1–H3;
   // old cafe ledgers use `## Issue N:` with `### 期望` subsections) to the next
   // heading at its level or above. A foreign section's H4 stays verbatim.
@@ -682,7 +698,7 @@ function demoteHeadings(lines: string[], protectedArchiveLines: ReadonlySet<numb
       issueLevel = 0;
       return line;
     }
-    if (fenced[index]) return line;
+    if (contentHidden(masks, index)) return line;
     const outer = /^ {0,3}(#{1,3})[ \t]+([\s\S]*)$/.exec(line);
     if (outer) {
       const level = outer[1]!.length;
@@ -705,26 +721,27 @@ function demoteHeadings(lines: string[], protectedArchiveLines: ReadonlySet<numb
  * `origin[i]` is the 1-indexed input line output line `i` came from; an
  * inserted separator borrows the line of the row above it.
  */
-function fixSeparators(lines: string[], protectedArchiveLines: ReadonlySet<number> = new Set()): { lines: string[]; count: number; origin: number[]; synthetic: Set<number> } {
+function fixSeparators(lines: string[], protectedArchiveLines: ReadonlySet<number>, authorized: ReadonlySet<number>): { lines: string[]; count: number; origin: number[]; synthetic: Set<number> } {
   const out: string[] = [];
   const origin: number[] = [];
   const synthetic = new Set<number>();
-  const fenced = fencedLines(lines, true);
+  const masks = archiveMasks(lines);
+  const pipe = (at: number) => !protectedArchiveLines.has(at) && visiblePipeLine(lines[at]!, masks, at);
   let count = 0;
   let index = 0;
   while (index < lines.length) {
-    if (fenced[index] || protectedArchiveLines.has(index) || !/^ {0,3}\|/.test(lines[index]!)) {
+    if (!pipe(index)) {
       out.push(lines[index]!);
       origin.push(index + 1);
       index++;
       continue;
     }
     const start = index;
-    while (index < lines.length && !fenced[index] && !protectedArchiveLines.has(index) && /^ {0,3}\|/.test(lines[index]!)) index++;
+    while (index < lines.length && pipe(index)) index++;
     const blockLines = lines.slice(start, index);
     const cells = blockLines.map((text) => splitCells(text));
     // A block whose second row is a separator is already well-formed.
-    if (cells[1] && isSeparator(cells[1])) {
+    if (!authorized.has(start + 1) || (cells[1] && isSeparator(cells[1]))) {
       for (const line of blockLines) out.push(line);
       blockLines.forEach((_, at) => origin.push(start + at + 1));
       continue;
@@ -894,7 +911,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   }
   const tables = issueTableHeadings(sourceLedger, statuses);
   const legacyGroups = new Set(sourceLedger.sections.filter(({ level, parent, title }) =>
-    level === 3 && parent?.level === 2 && tables.reads(parent.title) && statuses.classOf.has(title))
+    level === 3 && parent?.level === 2 && (isTableSection(parent.title) || tables.byHeader.has(stripCountSuffixes(parent.title))) && statuses.classOf.has(title))
     .map(({ line_start }) => line_start));
   const protectedArchiveLines = new Set<number>();
   const statusScope = statuses.section;
@@ -915,9 +932,11 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const demoted = demoteHeadings(original, protectedArchiveLines);
   if (demoted.count > 0) changes.push(`body H4 → **bold label**: ${demoted.count}`);
   const stripped = stripCounts(demoted.lines, protectedArchiveLines, legacyGroups);
-  const separated = fixSeparators(stripped.lines, protectedArchiveLines);
+  const authorizedTables = new Set(pipeBlocks(original, sourceLedger.sections, statuses, new Set(), tables.reads).map(({ line }) => line));
+  const separated = fixSeparators(stripped.lines, protectedArchiveLines, authorizedTables);
   if (separated.count > 0) changes.push(`added table separator rows: ${separated.count}`);
   const lines = separated.lines;
+  const removedStatusLines = new Set<number>();
   /** 1-based line in `lines` → the line it came from in the source file. */
   const sourceLineOf = (finalLine: number) => separated.origin[finalLine - 1] ?? finalLine;
   const originalTextAt = (finalLine: number) => original[sourceLineOf(finalLine) - 1] ?? lines[finalLine - 1] ?? "";
@@ -970,8 +989,9 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   // under the keyword headings, and in a first conversion under any heading
   // the header rule reads (issueTableHeadings).
   const titleless: Titleless[] = [];
-  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic, tables.reads,
-    { out: titleless, reads: tables.first ? (title) => !NEVER_TABLES.has(roleOfTitle(title)!) : tables.reads });
+  const readsTable = (title: string, line: number) => tables.reads(title, sourceLineOf(line));
+  const blocks = pipeBlocks(lines, sections, statuses, separated.synthetic, readsTable,
+    { out: titleless, reads: tables.first ? (title) => !NEVER_TABLES.has(roleOfTitle(title)!) : isTableSection });
   /** Where a table sits, for a message: its heading and source line. */
   const tableAt = (line: number, h2 = sections.filter((s) => s.level === 2 && s.line_start < line).at(-1)) =>
     `${headingLabel(h2, line, h1)} (L${userLine(sourceLineOf(line))})`;
@@ -981,11 +1001,10 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   // Lines that became table rows (plus their block's header/separator) are
   // the only input lines adopt is allowed to rewrite rather than copy.
   const rowLines = new Set(rows.map((row) => row.line));
-  const consumedBlocks = blocks.filter((block) =>
-    rows.some((row) => row.line >= block.line && row.line < block.line + block.length));
   const consumedBlockLines = new Set<number>();
   const layoutLines = new Set<number>();
-  for (const block of consumedBlocks) {
+  for (const block of blocks) {
+    if (!block.cells.some((_, offset) => rowLines.has(block.line + offset))) continue;
     for (let at = 0; at < block.length; at++) {
       consumedBlockLines.add(block.line + at);
       const cells = block.cells[at]!;
@@ -996,14 +1015,14 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   // too; a mixed file — canonical skeleton plus a legacy `## 待处理` table
   // (dogfood #52) — otherwise had both empty headers copied into 附录.
   for (const block of blocks) {
-    if (consumedBlocks.includes(block) || !tables.reads(block.section)) continue;
+    if (consumedBlockLines.has(block.line)) continue;
     if (block.cells.every((cells) => isSeparator(cells) || isHeader(cells))) {
       for (let at = 0; at < block.length; at++) layoutLines.add(block.line + at);
     }
   }
   if (rows.length === 0) {
     // Name the tables that have an id column but were not read, and why.
-    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title) => !tables.reads(title) && !NEVER_TABLES.has(roleOfTitle(title)!))
+    const seen = pipeBlocks(lines, sections, statuses, separated.synthetic, (title, start) => !readsTable(title, start) && !NEVER_TABLES.has(roleOfTitle(title)!))
       .filter((block) => rowsOf([block], statuses, [], []).length > 0)
       .map((block) => tableAt(block.line));
     const reasons = [
@@ -1411,7 +1430,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
       if (retitled) out.push(labelLine(words, words.originalTitle, body!.title), "");
       // `body.line` is the heading itself; the slice starts one line later.
       const content = body
-        ? trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line, words))
+        ? trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, id, body.line, words, removedStatusLines))
         : [labelLine(words, words.symptom, ""), "", labelLine(words, words.rootCause, ""), "", labelLine(words, words.expected, ""), "", labelLine(words, words.criteria, row.criteria)];
       // The index has no criteria column. Criteria (or extra columns) an open
       // row carried in the old table go into its body instead of vanishing.
@@ -1459,7 +1478,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   // dropped: the tool may decline to decide, but it must not lose text.
   // A section only counts as "converted" when it actually supplied rows — an
   // H2 called `Open questions` is prose, not a table, despite the word.
-  const rowSections = new Set(rows.map((row) => row.section));
+  const rowSections = new Set(rows.map((row) => row.sectionStart));
   const preservedLines = new Set<number>();
   const foreignOut: string[] = [];
   const keep = (heading: string | undefined, content: string[], line: number, message: string) => {
@@ -1478,7 +1497,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const excludedSections = sections.filter(
     (section) => section.level === 2 &&
       (knownSection(section) ||
-        (tables.reads(section.title) && rowSections.has(section.title))),
+        (rowSections.has(section.line_start))),
   );
   const excluded = (line: number) =>
     excludedSections.some((section) => line >= section.line_start && line <= section.line_end);
@@ -1487,7 +1506,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
     if (section.level !== 1 && section.level !== 2) continue;
     if (section.line_start === h1?.line_start) continue; // the H1 is regenerated
     if (section.level === 2 && knownSection(section)) continue;
-    if (section.level === 2 && tables.reads(section.title) && rowSections.has(section.title)) continue;
+    if (section.level === 2 && rowSections.has(section.line_start)) continue;
     const heading = lines[section.line_start - 1]!;
     // An H2 copied under `## 附录` keeps its level (so a table inside it is
     // still seen by W225 and its ids stay reserved); say so rather than
@@ -1521,7 +1540,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const tableSections = sections.filter(
     (section) => section.level === 2 &&
       (isCanonical(section, "index") || isCanonical(section, "closed") ||
-        (tables.reads(section.title) && rowSections.has(section.title))),
+        (rowSections.has(section.line_start))),
   );
   // An `### Issue N:` block inside a table section is an issue body, not
   // prose: the body logic already puts it in 正文, an archive or the orphan
@@ -1639,7 +1658,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   for (const row of archived) {
     const body = bodyById.get(fullId(row))!;
     usedBodyIds.add(body.idText);
-    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line, words));
+    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, row.idText, body.line, words, removedStatusLines));
     if (endsInFence(content, true)) {
       throw Object.assign(
         new Error(`refusing to archive issue body #${row.idText}: it ends inside an unclosed code fence at source L${userLine(sourceLineOf(body.line))}`),
@@ -1658,7 +1677,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const orphans = bodies.filter((body) => !usedBodyIds.has(body.idText));
   for (const body of orphans) {
     appendixOut.push(`### #${body.idText} ${body.title}${words.orphanBodySuffix}`, "");
-    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line, words));
+    const content = trimBlank(dropStatusLabels(lines.slice(body.line, body.end), decisions, body.idText, body.line, words, removedStatusLines));
     for (const line of content.length ? content : [words.emptyBody]) appendixOut.push(line);
     appendixOut.push("");
     decisions.push({
@@ -1699,18 +1718,15 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
     const statusBlock = role === "statuses";
     const section = sections.find((candidate) => statusBlock ? ownsStatus(candidate) : isCanonical(candidate, role));
     if (!section) return { before: [] as string[], after: [] as string[], block: undefined };
-    const fenced = fencedLines(lines, true);
-    const inside = (target: string) => {
-      for (let line = section.line_start + 1; line <= section.line_end; line++) {
-        if (!fenced[line - 1] && lines[line - 1]!.trim() === target) return line;
-      }
-      return undefined;
-    };
-    const from = statusBlock ? range && separated.origin.indexOf(range.begin) + 1 : inside(begin);
-    const to = statusBlock ? range && separated.origin.indexOf(range.end) + 1 : inside(end);
+    const pair = statusBlock ? null : guideMarkerPair(lines, section);
+    const masks = archiveMasks(lines);
+    const from = statusBlock ? range && separated.origin.indexOf(range.begin) + 1 : pair ? pair.begin + 1 : undefined;
+    const to = statusBlock ? range && separated.origin.indexOf(range.end) + 1 : pair ? pair.end + 1 : undefined;
+    const protectedLine = pair && firstProtectedGuideLine(lines, pair);
     const own = (a: number, b: number) =>
-      trimBlank(lines.slice(a - 1, b).filter((text) => text.trim() !== begin && text.trim() !== end));
-    const ordered = from != null && to != null && from < to;
+      trimBlank(lines.slice(a - 1, b).filter((text, offset) => contentHidden(masks, a + offset - 1) ||
+        (text.trim() !== begin && text.trim() !== end)));
+    const ordered = from != null && to != null && from < to && protectedLine == null;
     const before = ordered ? own(section.line_start + 1, from - 1) : [];
     const sectionEnd = statusBlock && statuses.section ? separated.origin.lastIndexOf(statuses.section.line_end) + 1 : section.line_end;
     const after = ordered ? own(to + 1, sectionEnd) : own(section.line_start + 1, sectionEnd);
@@ -1725,7 +1741,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
     }
     return { before, after, block: ordered ? { from: from!, to: to! } : undefined };
   };
-  const guide = controlled("guide", "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->");
+  const guide = controlled("guide", GUIDE_BEGIN, GUIDE_END);
   const statusText = controlled("statuses", statuses.defaults.marker, STATUS_END, statuses.state === "declared" ? statuses.range : undefined);
   const around = (part: string[]) => (part.length > 0 ? [...neutralizePreserved(part), ""] : []);
   changes.push(`rewrote the managed blocks of ${words.sectionTitles.guide} and ${words.sectionTitles.statuses} (text around them kept)`);
@@ -1740,9 +1756,9 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
     sectionHeading(words, "guide"),
     "",
     ...around(guide.before),
-    "<!-- issuemd:guide:begin -->",
+    GUIDE_BEGIN,
     ...guideBlockLines(words),
-    "<!-- issuemd:guide:end -->",
+    GUIDE_END,
     "",
     ...around(guide.after),
     sectionHeading(words, "statuses"),
@@ -1796,7 +1812,7 @@ export function adopt(src: string, input = parseLedger(src), options: { statusCl
   const lost: number[] = [];
   lines.forEach((text, index) => {
     if (text.trim() === "" || regenerated.has(index + 1)) return;
-    if ((statusLabelPattern(words).test(text.trimStart()) && /^\s*\*\*[^*]+\*\*\s*[:：]/.test(text)) || PREAMBLE_LINES.has(text.trim()) || /^>\s*(?:唯一台账|读法：)/.test(text)) return;
+    if (removedStatusLines.has(index + 1) || PREAMBLE_LINES.has(text.trim()) || /^>\s*(?:唯一台账|读法：)/.test(text)) return;
     if (/^ {0,3}<!-- issuemd:guide:(?:begin|end) -->\s*$/.test(text)) return;
     if (outSet.has(text) || outSet.has(neutralizePreserved([text])[0]!) || outSet.has(`\\${text.trimStart()}`)) return;
     lost.push(index + 1);

@@ -14,9 +14,9 @@ import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
-import { AMBIGUOUS_APPENDIX_SEE, AppendixRefusal, parseLedger, type Diagnostic, archiveInventory, bodyBlocks, archivePayloadRange, htmlBlockLines, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName, writableAppendix } from "../../ledger.js";
+import { AMBIGUOUS_APPENDIX_SEE, AppendixRefusal, parseLedger, type Diagnostic, GUIDE_BEGIN, GUIDE_END, guideMarkerPair, firstProtectedGuideLine, archiveMasks, contentHidden, archiveInventory, bodyBlocks, archivePayloadRange, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName, writableAppendix } from "../../ledger.js";
 import {
-  formatRow, guideBlockLines, insertLines, markerPair, removeLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
+  formatRow, guideBlockLines, insertLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
   applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility, fencedLines,
 } from "../../ledger-edit.js";
 import { spliceLines } from "../../splice-lines.js";
@@ -42,13 +42,18 @@ import { needsPreview } from "../text.js";
 
 export const planSyncGuide: Planner<NoInput> = (snap) => {
   const { loaded, ledger } = snap.source;
-  const guideStart = "<!-- issuemd:guide:begin -->";
-  const guideEnd = "<!-- issuemd:guide:end -->";
   const vocabulary = ledgerVocabulary(ledger.lines);
-  const guide = ledger.sections.find(({ role }) => role === "guide");
+  const masks = archiveMasks(ledger.lines);
+  const guides = ledger.sections.filter(({ role, line_start }) => role === "guide" && !contentHidden(masks, line_start - 1));
+  const [guide] = guides;
   if (!guide) return err(`issuemd sync --guide: the ${sectionName(ledger, "guide")} section is missing\n`, 3);
-  const pair = markerPair(loaded.lines, guideStart, guideEnd, { start: guide.line_start, end: guide.line_end });
-  if (!pair) return err(`issuemd sync --guide: 「${sectionName(ledger, "guide")}」 must contain exactly one ordered ${guideStart} / ${guideEnd} pair\n`, 3);
+  if (guides.length > 1) return err(`issuemd sync --guide: expected one visible ${sectionName(ledger, "guide")} section; found ${guides.length}\n`, 3);
+  const pair = guideMarkerPair(ledger.lines, guide);
+  if (!pair) return err(`issuemd sync --guide: 「${sectionName(ledger, "guide")}」 must contain exactly one ordered ${GUIDE_BEGIN} / ${GUIDE_END} pair\n`, 3);
+  const protectedLine = firstProtectedGuideLine(ledger.lines, pair);
+  if (protectedLine !== undefined) {
+    return err(`issuemd sync --guide: L${protectedLine} is literal or comment content inside the guide; move it outside the marker pair before refreshing the guide\n`, 3);
+  }
 
   const { statuses } = ledger;
   if (statuses.state === "default" && statuses.diagnosticLine === undefined) {
@@ -209,18 +214,18 @@ export const planSyncTitles: Planner<SyncTitlesInput> = (snap, { prefer, preferG
 };
 
 function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): string[] {
-  const missing = ledger.blocks.filter((block) => !block.separator);
   const vocabulary = ledgerVocabulary(lines);
-  let result = [...lines];
-  for (const block of [...missing].sort((a, b) => b.line - a.line)) {
+  const result: string[] = [];
+  const tableSections = ledger.sections.filter(({ role }) => role === "index" || role === "closed");
+  let section = 0;
+  let cursor = 0;
+  const copyTo = (end: number) => { while (cursor < end) result.push(lines[cursor++]!); };
+  for (const block of ledger.blocks) {
+    if (block.separator) continue;
     const width = block.rows[0]!.length;
     const separator = `|${"---|".repeat(width)}`;
-    const inLedgerTable = ledger.sections.some(
-      (section) =>
-        (section.role === "index" || section.role === "closed") &&
-        block.line > section.line_start &&
-        block.line <= section.line_end,
-    );
+    while (tableSections[section] && tableSections[section]!.line_end < block.line) section++;
+    const inLedgerTable = tableSections[section] !== undefined && block.line > tableSections[section]!.line_start;
     // A short separator (the right number of `---` cells, wrong count) is the
     // case the parser flags as "missing separator". Replacing that row is the
     // only fix that does not leave a malformed data row behind.
@@ -230,13 +235,18 @@ function fixTables(lines: string[], ledger: ReturnType<typeof parseLedger>): str
     const kind = width === 4 ? "open" : width === 5 ? "closed" : undefined;
     const needsHeader = inLedgerTable && (kind === undefined || block.rows[0]!.join(" | ") !== tableColumns(vocabulary, kind).join(" | "));
     if (isShortSeparator) {
-      result = insertLines(removeLines(result, block.line + 1, 1), block.line + 1, [separator]);
+      copyTo(block.line);
+      result.push(separator);
+      cursor++;
     } else if (needsHeader) {
-      result = insertLines(result, block.line, [formatRow([...tableColumns(vocabulary, kind === "open" ? "open" : "closed")]), separator]);
+      copyTo(block.line - 1);
+      result.push(formatRow([...tableColumns(vocabulary, kind === "open" ? "open" : "closed")]), separator);
     } else {
-      result = insertLines(result, block.line + 1, [separator]);
+      copyTo(block.line);
+      result.push(separator);
     }
   }
+  copyTo(lines.length);
   return result;
 }
 
@@ -393,7 +403,6 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const hashWarnings = warnings.filter(({ code }) => code === "W202");
   const fenced = fencedLines(lines, true);
   const visibility = bodyVisibility(lines, fenced);
-  const rawHtml = htmlBlockLines(lines, fenced);
   // Whether a comment opened above is still open where a line starts: only
   // then is text before a `-->` comment text. One pass, on first need.
   let openAtStart: boolean[] | undefined;
@@ -455,7 +464,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else if (hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges) != null) {
       reason = hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges);
     }
-    else if (rawHtml[warning.line - 1]) reason = "raw HTML block";
+    else if (visibility.html[warning.line - 1]) reason = "raw HTML block";
     else if (fenced[warning.line - 1]) reason = "fenced code";
     else if (visibility.hidden[warning.line - 1] || inCommentSpan(line, span.start + 1, continuesComment(warning.line - 1))) reason = "HTML comment text";
     else if (appendixRefused && appendixLines.has(warning.line)) reason = AMBIGUOUS_APPENDIX_SEE;

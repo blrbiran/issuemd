@@ -33,9 +33,9 @@ test("a lone tag (type 7) cannot interrupt a paragraph; block tags (type 6) can"
 
 test("a line that starts with <!-- is an HTML block, so a lone tag after it opens one (round 17)", () => {
   expect(view(["", "<!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, true, true]);
-  expect(view(["", "<!-- c --> tail", "<span>", "**根因**：x"]).html).toEqual([false, false, true, true]);
+  expect(view(["", "<!-- c --> tail", "<span>", "**根因**：x"]).html).toEqual([false, true, true, true]);
   expect(view(["", "x <!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false]);
-  expect(view(["", "<!-- a", "b --> tail", "<span>", "**根因**：x"]).html).toEqual([false, false, false, true, true]);
+  expect(view(["", "<!-- a", "b --> tail", "<span>", "**根因**：x"]).html).toEqual([false, false, true, true, true]);
   expect(view(["", "text <!-- a", "b -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false, false]);
   // Indented four, a comment line inside a paragraph is a continuation, not a block.
   expect(view(["p", "    <!-- c -->", "<span>", "**根因**：x"]).html).toEqual([false, false, false, false]);
@@ -92,6 +92,48 @@ async function created(lines: string[]) {
 }
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
 const showJson = async (path: string) => JSON.parse((await run(["show", path, "1", "--json"])).stdout);
+
+test.each(["<!-- note -->", "<!-- note\n-->"])("#453: the type-2 closing line cannot supply criteria (%s)", async (opening) => {
+  const { path, result } = await created([`${opening} **验收判据**：fake`]);
+  expect(result.code).toBe(0);
+  expect((await showJson(path)).criteriaItems).toEqual([]);
+  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).toContain("W261");
+  const preview = await run(["close", path, "1", "--criteria-from-body", "--dry-run"]);
+  expect(preview.code).not.toBe(0);
+});
+
+test("#453: type-2 tail hash is not edited; a real inline comment does not block prose edits", async () => {
+  const { path, result } = await created(["<!-- note --> deadbeef1", "", "text <!-- note --> cafebabe2", "", "**验收判据**：ok"]);
+  expect(result.code).toBe(0);
+  const preview = await run(["sync", path, "--fix-hashes", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).toContain("`cafebabe2`");
+  expect(preview.stdout).not.toContain("`deadbeef1`");
+});
+
+test.each(["    ", "\t"])("#454: an independent indented code line cannot open an HTML comment (%j)", async (indent) => {
+  const lines = [`${indent}<!-- example`, "visible cafebabe2", "", "**验收判据**：ok"];
+  const { path, result } = await created(lines);
+  expect(result.code).toBe(0);
+  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
+  expect((await run(["sync", path, "--fix-hashes", "--dry-run"])).stdout).toContain("`cafebabe2`");
+  expect((await created(["Paragraph", `${indent}<!-- example`, "visible text"])).result.code).toBe(2);
+});
+
+test("#457: visible text next to inline tags is eligible for reservation and repair, attributes are not", async () => {
+  const { path, result } = await created([
+    "<b data-id='#3'>see #2</b> cafebabe1", "", "paragraph", "<span>", "cafebabe2", "", "**验收判据**：ok",
+  ]);
+  expect(result.code).toBe(0);
+  const warnings = (await checkJson(path)).warnings as { code: string; id?: string }[];
+  expect(warnings.filter(({ code }) => code === "W271").map(({ id }) => id)).toEqual(["2"]);
+  const next = await run(["new", path, "--title", "next", "--dry-run", "--json"]);
+  expect(JSON.parse(next.stdout).id).toBe("3");
+  const preview = await run(["sync", path, "--fix-hashes", "--require-complete", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.stdout).toContain("`cafebabe1`");
+  expect(preview.stdout).toContain("`cafebabe2`");
+});
 
 test("#401: a <pre>-only criteria label is not a label: W261, no criteria items, close refuses without writing", async () => {
   const { path, result } = await created(["**现象**：x", "**根因**：y", "**期望**：z", "<pre>", "**验收判据**：fake", "</pre>"]);
@@ -155,4 +197,11 @@ test("a fence delimiter inside raw HTML that leaves the body view's fence open i
 
 test("the issue heading line is not a paragraph: a lone tag right after it starts a raw HTML block", () => {
   expect(view(["### Issue 1: t", "<span>", "x"]).html).toEqual([false, true, true]);
+});
+
+test.each(["other ledger:", "<!--"])("an inline tag attribute is neither a ledger source nor a comment: %s", async (attribute) => {
+  const { path, result } = await created([`x <b title="${attribute}">see #2</b>`, "", "**验收判据**：ok"]);
+  expect(result.code, result.stderr).toBe(0);
+  const next = await run(["new", path, "--title", "next", "--dry-run", "--json"]);
+  expect(JSON.parse(next.stdout).id).toBe("3");
 });

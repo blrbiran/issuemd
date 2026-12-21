@@ -1,5 +1,5 @@
 import { criteriaItemsFromCell } from "./criteria-items-record.js";
-import { bodyVocabulary, bothSpellings, criteriaLabelName, criteriaVocabulary, PARSE_FRAME, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary, sectionHeading } from "./vocabulary.js";
+import { bodyVocabulary, bothSpellings, criteriaLabelName, criteriaVocabulary, PARSE_FRAME, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, isEnglishBodyLabel, isStatusLabel, labelLine, LEXICON, ledgerVocabulary, mixedCriteriaLines, spellingsOf, VOCABULARIES, type Vocabulary, sectionHeading } from "./vocabulary.js";
 /**
  * Pure line-level primitives for ledger writes.
  *
@@ -333,7 +333,7 @@ function qualifiedLabelLine(line: string, bare = false): { label: string; rest: 
  * which is a label only outside a criteria block (round 39 §12 item 6): pass
  * it only where that context is known (`bodyLabels`, `labelBlock`).
  */
-function parseLabelLine(raw: string, bare = false): { label: string; rest: string } | undefined {
+export function parseLabelLine(raw: string, bare = false): { label: string; rest: string } | undefined {
   // A round stamp at the end of the line is not part of the label or its text
   // (round 38 §4.1); callers may pass raw lines or rendered text.
   const line = stripSeqStamp(raw);
@@ -383,6 +383,14 @@ export function* bodyLabels(lines: string[], start: number, end: number, fenced 
     criteria = isCriteriaLabel(label) ? { line, label } : undefined;
     yield { label, line };
   }
+}
+
+/** E107 and adopt recognize the same visible status labels, in body coordinates. */
+const STATUS_NAMES = [...spellingsOf((v) => v.columns.status)];
+export function* bodyStatusLabels(lines: string[], words: Vocabulary) {
+  // Most bodies have no status name or comment capable of joining one.
+  if (!lines.some((text) => text.includes("**") && (text.includes("<!--") || STATUS_NAMES.some((name) => text.includes(name))))) return;
+  for (const entry of bodyLabels(lines, 1, lines.length)) if (isStatusLabel(words, entry.label)) yield entry;
 }
 
 /** Suggest a correction without treating a loosely named block as criteria. */

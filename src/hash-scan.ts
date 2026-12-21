@@ -1,4 +1,4 @@
-import { htmlTagSpans, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges, scanComments } from "./scan.js";
+import { htmlTagSpans, inlineCodeRanges, multilineInlineCodeRanges, openerSkip, scanComments } from "./scan.js";
 import { testStage } from "./io.js";
 
 type HashSpan = { hash: string; start: number; end: number };
@@ -160,7 +160,7 @@ export type LineRepairFacts = string | {
 
 function commentSpans(line: string, code: [number, number][]): Range[] {
   const spans: Range[] = [];
-  scanComments(line, false, (at) => isEscapedMarkdownChar(line, at) || code.some(([start, end]) => start <= at && at < end),
+  scanComments(line, false, openerSkip(line, code),
     (start, end) => spans.push({ start, end }));
   return spans;
 }

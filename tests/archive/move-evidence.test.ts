@@ -94,7 +94,7 @@ test("refuses missing, duplicate, and criteria labels without changing the ledge
 });
 
 test("refuses a label line that crosses an HTML comment boundary", async () => {
-  const { path, bodyFile } = fixture("**现象**：症状\n\n<!-- hidden text\n-->**证据**： visible value\n\n**验收判据**：通过\n");
+  const { path, bodyFile } = fixture("**现象**：症状\n\ncontext <!-- hidden text\n-->**证据**： visible value\n\n**验收判据**：通过\n");
   await createIssue(path, bodyFile);
   const before = readFileSync(path, "utf8");
   const result = await run(["body", path, "1", "--move-evidence", "证据"]);

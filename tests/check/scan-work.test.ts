@@ -74,7 +74,7 @@ test("a body without a comment opener keeps its text without reading fence state
 test("a line-start comment opener ends the paragraph a code span would cross", () => {
   const lines = ["`literal", "<!--`", "visible <!-- hidden --> text"];
   expect(bodyVisibility(lines, [false, false, false])).toEqual({
-    text: ["`literal", "", " text"], hidden: [false, true, false], html: [false, false, false],
+    text: ["`literal", "", " text"], hidden: [false, true, true], html: [false, false, true],
   });
 });
 

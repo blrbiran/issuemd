@@ -620,7 +620,9 @@ export function withBody(
     // cross its 1s budget (all archived rows, no labels).
     // The label views come from the same scan as show's (#397): a closed
     // row answers --fields like an open one.
-    const hasLabels = payload.some((line) => line.startsWith("**"));
+    // A label can be indented or exposed by stripping a comment. This is
+    // only a candidate probe; the body view decides the actual labels.
+    const hasLabels = payload.some((line) => line.includes("**"));
     const fenced = hasLabels ? bodyFences(payload) : [];
     const visibility = hasLabels ? bodyVisibility(payload, fenced) : undefined;
     const payloadBlocks = hasLabels ? labelBlocksIn(payload, 1, payload.length, fenced, visibility!) : [];
@@ -671,15 +673,17 @@ export function withBody(
     },
   };
   if (owner !== row.id) out.bodyFrom = owner;
+  Object.assign(out, openCriteriaFields(occurrences));
+  return out;
+}
+
+/** The open criteria projection is identical for list and show. */
+function openCriteriaFields(occurrences: ReturnType<typeof criteriaOccurrences>): { criteria: string; criteriaItems?: string[]; criteriaSource?: "body" } {
   const current = currentCriteriaOccurrences(occurrences);
   const criteria = criteriaViewText(current);
-  if (criteria) {
-    out.criteria = criteria;
-    out.criteriaSource = "body";
-    const items = criteriaItemsFromOccurrences(current);
-    if (items) out.criteriaItems = items;
-  }
-  return out;
+  if (!criteria) return { criteria: "", criteriaItems: [] };
+  const items = criteriaItemsFromOccurrences(current);
+  return { criteria, criteriaSource: "body" as const, ...(items ? { criteriaItems: items } : {}) };
 }
 
 
@@ -1148,7 +1152,7 @@ export function viewIssue(
       ...(archived ? { archived: true as const, lineCount: archived.lineCount } : {}),
       ...(externalBody ? { source: "archive-file" as const, archiveFile: externalBody.archiveFile, frameLine: externalBody.frameLine, sha256: externalBody.sha256 } : {}),
     };
-    if (owner && owner !== found.id) view.body!.inherited = true;
+    if (view.body.id !== found.id && (block || parseId(found.id))) view.body.inherited = true;
     // Work on the body's own slice: `fencedLines` and the label scan then cost
     // O(body), not O(file) per label (review 13 performance finding).
     const local = block ? index?.localBody(block.line, block.end) : undefined;
@@ -1169,20 +1173,11 @@ export function viewIssue(
     // Same text `close` would promote (every non-empty 验收判据 block), except
     // that several canonical blocks are renumbered here (round 39 #123).
     if (found.table === "open") {
-      const current = currentCriteriaOccurrences(occurrences);
-      const promoted = criteriaViewText(current);
-      if (promoted) {
-        view.criteria = promoted;
-        view.criteriaSource = "body";
-        if (owner !== found.id) view.criteriaFrom = owner;
-        const items = criteriaItemsFromOccurrences(current);
-        if (items) view.criteriaItems = items;
-      } else {
-        // An open issue without criteria says so explicitly: consumers must not
-        // have to tell "field absent" from "criteria empty" (dogfood #182).
-        view.criteria = "";
-        view.criteriaItems = [];
-      }
+      const { criteria, criteriaSource, criteriaItems } = openCriteriaFields(occurrences);
+      view.criteria = criteria;
+      if (criteriaSource) view.criteriaSource = criteriaSource;
+      if (criteria && owner !== found.id) view.criteriaFrom = owner;
+      if (criteriaItems) view.criteriaItems = criteriaItems;
     }
     if (found.table === "closed" && archived) closedOccurrences = occurrences;
   }

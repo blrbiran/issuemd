@@ -1,4 +1,4 @@
-import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isThematicBreak, htmlBlockStart, rawHtmlBlockEnd, commentBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
+import { bodyVisibility, fencedLines, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -7,6 +7,8 @@ import { noteProjection } from "./ledger-facts.js";
 import { LEDGER } from "./cli-text.js";
 import { bothSpellings, declareLanguage, LEXICON, sectionRoleOf, type Lang, ledgerVocabulary, spellingsOf, tableColumns, VOCABULARIES, type SectionRole, type Vocabulary } from "./vocabulary.js";
 import { splitRecordCell, type RecordPointer } from "./record-pointer.js";
+import { archiveMasks, managedMarkerPair, markdownBlockMasks, ownsMetadataLine, visiblePipeLine, type ArchiveMasks, type RawHtmlOpener } from "./markdown-blocks.js";
+export { archiveMasks, type RawHtmlOpener } from "./markdown-blocks.js";
 
 export const ARCHIVE_HEADING = new RegExp(String.raw`^ {0,3}###[ \t]+#([1-9]\d*[a-z]?)[ \t]+([\s\S]*?)(?:${bothSpellings((v) => v.keptBodySuffix)})(?:[ \t]+#+)?[ \t]*$`);
 
@@ -297,7 +299,9 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
   const unclosedOpeners: number[] = [];
   let opener: number | undefined;
   let inArchive = false;
+  let paragraph = false;
   const endScope = (line: number) => {
+    paragraph = false;
     if (opener === undefined) return;
     unclosedOpeners.push(opener);
     for (let covered = opener + 1; covered < line; covered++) unclosed.set(covered, opener);
@@ -313,7 +317,10 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
       inArchive = archiveStart;
       continue;
     }
-    if (fenced[index] || !unfenced.has(line) || /^ {0,3}\|/.test(text)) continue;
+    if (fenced[index] || !unfenced.has(line)) { paragraph = false; continue; }
+    if (opener === undefined && isIndentedCode(text, paragraph)) continue;
+    paragraph = paragraphText(text, paragraph) && !startsCommentBlock(text);
+    if (/^ {0,3}\|/.test(text)) continue;
     if (inArchive && text.trim() === KEPT_BODY_END) {
       endScope(line);
       inArchive = false;
@@ -335,13 +342,19 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
     const code = inlineCodeRanges(text.slice(cursor));
     const codeOffset = cursor;
     let range = 0;
+    const tags = htmlTagSpans(text, true);
+    let tag = 0;
+    const tagContains = (at: number) => {
+      while (tags[tag] && tags[tag]!.end <= at) tag++;
+      return tags[tag] !== undefined && tags[tag]!.start < at;
+    };
     for (let open = text.indexOf("<!--", cursor); open >= 0; open = text.indexOf("<!--", cursor)) {
       while (range < code.length && code[range]![1] + codeOffset <= open) range++;
       if (range < code.length && code[range]![0] + codeOffset <= open) {
         cursor = code[range]![1] + codeOffset;
         continue;
       }
-      if (isEscapedMarkdownChar(text, open)) {
+      if (isEscapedMarkdownChar(text, open) || tagContains(open)) {
         cursor = open + 4;
         continue;
       }
@@ -387,6 +400,7 @@ function strayRows(
   fenced: boolean[],
   statuses: ReadonlyMap<string, StatusClass>,
   commentHides: ReadonlyMap<number, number[]>,
+  visibleStarts?: ReadonlySet<number>,
 ) {
   const comments = commentSpans(lines, unfenced, boundaries, fenced);
   const { sectionTitles: names } = ledgerVocabulary(lines);
@@ -401,6 +415,7 @@ function strayRows(
   for (const block of blocks) {
     const h2 = h2s.filter((section) => section.line_start < block.line).at(-1);
     if (!h2) continue;
+    const visible = visibleStarts?.has(block.line) ?? true;
     const freeform = h2.role === "body" || h2.role === "appendix";
     // Canonical issue tables are read elsewhere; guide/status sections are
     // controlled text. 正文/附录 stay free-form, but visible issue-shaped rows
@@ -431,7 +446,7 @@ function strayRows(
         const ids = parseIds(cells[idAt] ?? "");
         if (!ids) continue;
         const line = block.line + index;
-        if (warn && !freeform && !warned) {
+        if (visible && warn && !freeform && !warned) {
           warnings.push({ code: "W225", line, message: reason });
           warned = true;
         }
@@ -448,6 +463,10 @@ function strayRows(
       const ids = parseIds(cells[mapping.id] ?? "");
       if (!ids) continue;
       const line = block.line + index;
+      if (!visible) {
+        cited.push({ line, table: "cited", reason: "historically reserved by a hidden issue-shaped table", ids });
+        continue;
+      }
       // Name the row: E124 is about one issue row, so a JSON consumer can
       // point at `#500` instead of only a line number (round 14).
       const first = ids[0]!;
@@ -522,7 +541,7 @@ export function splitCells(line: string): string[] {
   return scanPipeCells(line, false).map(({ text }) => text);
 }
 
-function pipeBlocks(lines: string[], unfenced: Set<number>): PipeBlock[] {
+function pipeBlocks(lines: string[], accepts: (text: string, index: number) => boolean): PipeBlock[] {
   const blocks: PipeBlock[] = [];
   let rows: string[][] = [];
   let start = 0;
@@ -535,7 +554,7 @@ function pipeBlocks(lines: string[], unfenced: Set<number>): PipeBlock[] {
   }
   lines.forEach((text, index) => {
     const line = index + 1;
-    if (unfenced.has(line) && /^ {0,3}\|/.test(text)) {
+    if (accepts(text, index)) {
       if (rows.length === 0) start = line;
       rows.push(splitCells(text));
     } else {
@@ -606,6 +625,24 @@ export function lineInSection(section: Section, line: number): boolean {
   return line > section.line_start && line <= section.line_end;
 }
 
+export const GUIDE_BEGIN = "<!-- issuemd:guide:begin -->";
+export const GUIDE_END = "<!-- issuemd:guide:end -->";
+
+export function guideMarkerPair(lines: string[], guide: Section) {
+  return managedMarkerPair(lines, GUIDE_BEGIN, GUIDE_END, guide.line_start, guide.line_end);
+}
+
+/** Generated guide rows do not own a literal example enclosed between their markers. */
+export function firstProtectedGuideLine(lines: string[], pair: { begin: number; end: number }): number | undefined {
+  const masks = archiveMasks(lines);
+  for (let index = pair.begin + 1; index < pair.end; index++) {
+    const text = lines[index]!;
+    if (!text.trim()) continue;
+    if (!visiblePipeLine(text, masks, index) || text.includes("<!--")) return index + 1;
+  }
+  return undefined;
+}
+
 function readLedgerTables(
   sections: readonly Section[], blocks: readonly PipeBlock[], errors: Diagnostic[], warnings: Diagnostic[],
   unreadable: UnreadableRow[], validateBlockCount: boolean, vocabulary: Vocabulary,
@@ -645,15 +682,21 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const vocabulary = ledgerVocabulary(lines);
   const missing = CORE.filter((role) => !h2s.some((section) => section.role === role)).map((role) => vocabulary.sectionTitles[role]);
   const hasStatusSection = h2s.some(({ role }) => role === "statuses");
-  const blocks = missing.length === 0 || hasStatusSection ? pipeBlocks(lines, unfenced) : [];
   const masks = missing.length === 0 || hasStatusSection ? archiveMasks(lines) : undefined;
+  // Split once for ordinary ledgers. Hidden table-shaped rows have a separate
+  // legacy reservation read, never normal table or repair authority.
+  const legacyBlocks = masks ? pipeBlocks(lines, (text, index) => unfenced.has(index + 1) && /^ {0,3}\|/.test(text)) : [];
+  const hasMaskedRows = masks && legacyBlocks.some(({ line, rows }) => rows.some((_, offset) => !visiblePipeLine(lines[line - 1 + offset]!, masks, line - 1 + offset)));
+  const blocks = hasMaskedRows ? pipeBlocks(lines, (text, index) => visiblePipeLine(text, masks!, index)) : legacyBlocks;
   const hidden = (line: number) => masks !== undefined && contentHidden(masks, line - 1);
   // Headings are structure unless fenced (heading model D1); `hidden` is for the declaration's content lines.
   const visibleTop = hasStatusSection ? sections.filter(({ level }) => level <= 2) : [];
-  const statusSections = visibleTop.flatMap((section, index) => section.role === "statuses"
+  const structuralStatuses = visibleTop.flatMap((section, index) => section.role === "statuses"
     ? [{ ...section, line_end: (visibleTop[index + 1]?.line_start ?? lines.length + 1) - 1 }]
     : []);
-  const statuses = readStatusDeclaration(lines, statusSections, blocks, unfenced, hidden);
+  const visibleStatuses = structuralStatuses.filter(({ line_start }) => !hidden(line_start));
+  const statusSections = visibleStatuses.length ? visibleStatuses : structuralStatuses;
+  const statuses = readStatusDeclaration(lines, statusSections, blocks, (line) => !!masks && ownsMetadataLine(masks, line - 1), hidden);
   if (missing.length > 0) {
     // The next step (first-run spec §2): `new` starts an empty file, adopt converts anything else.
     errors.push({ code: "E120", line: 1, message: isBlankLedger(lines)
@@ -667,15 +710,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     errors.push({ code: "E112", line: roots[1]?.line_start ?? 1, message: "Expected a single H1 above the ledger sections" });
   }
   const guide = h2s.find((section) => section.role === "guide");
-  if (guide) {
-    const markers: string[] = [];
-    for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
-      const text = lines[line - 1];
-      if (unfenced.has(line) && /^<!-- issuemd:guide:(?:begin|end) -->$/.test(text)) markers.push(text);
-    }
-    if (markers.join("\n") !== "<!-- issuemd:guide:begin -->\n<!-- issuemd:guide:end -->") {
-      errors.push({ code: "E112", line: guide.line_start, message: `${guide.title} must contain one ordered guide marker pair` });
-    }
+  if (guide && !guideMarkerPair(lines, guide)) {
+    errors.push({ code: "E112", line: guide.line_start, message: `${guide.title} must contain one ordered guide marker pair` });
   }
 
   const required: SectionRole[] = ["guide", "statuses", ...CORE];
@@ -724,6 +760,19 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     }
   }
   const rows = readLedgerTables(h2s, blocks, errors, warnings, unreadable, true, vocabulary);
+  let legacyTableMax = 0;
+  if (hasMaskedRows) {
+    // Keep prior canonical IDs as reservations, never as rows or edit targets.
+    // Approval of a syntax change is not approval to reuse a historical ID.
+    const retiredUnreadable: UnreadableRow[] = [];
+    const oldRows = readLedgerTables(h2s, legacyBlocks, [], [], retiredUnreadable, false, vocabulary);
+    const realLines = new Set([...rows.open, ...rows.closed, ...unreadable].map(({ line }) => line));
+    for (const row of [...oldRows.open, ...oldRows.closed, ...retiredUnreadable]) {
+      if (realLines.has(row.line) || !row.ids?.length) continue;
+      for (const span of row.ids) legacyTableMax = Math.max(legacyTableMax, span.end);
+      cited.push({ line: row.line, table: "cited", reason: "historically reserved by a hidden canonical table", ids: row.ids });
+    }
+  }
   const commentBoundaries = new Map<number, boolean>();
   for (const section of sections) {
     if (section.level <= 2) commentBoundaries.set(section.line_start, false);
@@ -736,8 +785,8 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
     }
   }
   const commentHides = renderHiddenStructure(lines, sections, masks!).comment;
-  strayRows(blocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides);
-  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings };
+  strayRows(legacyBlocks, h2s, errors, warnings, unreadable, cited, lines, unfenced, commentBoundaries, masks!.fenced, citedStatuses ?? statuses.classOf, commentHides, hasMaskedRows ? new Set(blocks.map(({ line }) => line)) : undefined);
+  return { lines, finalNewline, unfenced, sections, rows, statuses, unreadable, cited, blocks, errors, warnings, legacyTableMax };
 }
 
 type HighWaterRecord = { line: number; value?: number };
@@ -928,7 +977,7 @@ export function skippedIds(ledger: Preamble): IdMarkerSet<number> {
 /** The highest id allocation must stay above: table rows, high-water mark and expunged ids. */
 export function allocatedMax(ledger: ReturnType<typeof parseLedger>): number {
   const highWater = highWaterRecords(ledger).reduce((top, record) => Math.max(top, record.value ?? 0), 0);
-  return Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater, expungedIds(ledger).max);
+  return Math.max(maxIssueId(ledger.rows, ledger.unreadable), highWater, expungedIds(ledger).max, ledger.legacyTableMax ?? 0);
 }
 
 /**
@@ -1001,203 +1050,6 @@ export function preambleEnd(lines: readonly string[], sections: readonly Section
     return at;
   }
   return at;
-}
-
-/** Where a raw HTML block opens (0-based line): its tag as written, and whether a blank line ends it (types 6-7). */
-export type RawHtmlOpener = { tag: string; endsAtBlank: boolean };
-type ArchiveMasks = {
-  fenced: boolean[]; rawHtml: boolean[]; comments: boolean[]; commentOpeners: ReadonlyMap<number, number>;
-  rawOpeners: ReadonlyMap<number, RawHtmlOpener>;
-};
-const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
-
-type BoundaryCodeScan = {
-  candidates: ReturnType<typeof inlineCodeSpanEnds>;
-  ranges: Map<number, [number, number][]>;
-  through?: { line: number; end: number };
-};
-
-/** Code can own a comment opener only if the opening backticks were visible. */
-function visibleCodeOnLine(text: string, index: number, code: BoundaryCodeScan): [number, number][] {
-  const ranges: [number, number][] = [];
-  let cursor = 0;
-  if (code.through && index <= code.through.line) {
-    cursor = index === code.through.line ? code.through.end : text.length;
-    ranges.push([0, cursor]);
-  }
-  const candidates = code.candidates.get(index);
-  if (candidates && cursor < text.length) {
-    let tags: ReturnType<typeof htmlTagSpans> | undefined;
-    for (const token of text.matchAll(/`+|<!--/g)) {
-      const at = token.index!;
-      if (at < cursor || isEscapedMarkdownChar(text, at)) continue;
-      if (token[0] === "<!--") {
-        const end = commentEnd(text, at);
-        if (end < 0) break;
-        cursor = end;
-        continue;
-      }
-      const end = candidates.get(at);
-      if (!end || (text.includes("<") && (tags ??= htmlTagSpans(text, true)).some((tag) => tag.start < at && at < tag.end))) continue;
-      code.through = end;
-      cursor = end.line === index ? end.end : text.length;
-      ranges.push([at, cursor]);
-    }
-  }
-  if (ranges.length) code.ranges.set(index, ranges);
-  return ranges;
-}
-
-/** One pass over Markdown blocks: comment syntax inside raw HTML stays raw text. */
-function markdownBlockMasks(lines: string[], fenced: boolean[], code?: BoundaryCodeScan): Omit<ArchiveMasks, "fenced"> {
-  const rawHtml = Array(lines.length).fill(false) as boolean[];
-  const comments = Array(lines.length).fill(false) as boolean[];
-  const commentOpeners = new Map<number, number>();
-  const rawOpeners = new Map<number, RawHtmlOpener>();
-  const opens = (index: number, endsAtBlank: boolean) => rawOpeners.set(index, {
-    tag: /^ {0,3}(<!--|<!\[CDATA\[|<\?|<![A-Za-z]+|<\/?[A-Za-z][A-Za-z0-9-]*)/.exec(lines[index]!)?.[1] ?? "<!--", endsAtBlank,
-  });
-  // A type-7 start (a lone tag, a custom element) cannot interrupt a
-  // paragraph (CommonMark): `text` / `<img src=x>` / `### H` renders the H.
-  let paragraph = false;
-  // A comment's `block`: it is an HTML block (startsCommentBlock), so its
-  // closing line ends any paragraph; an inline one leaves the paragraph on.
-  // `starts`: the comment opened a line, a type-2 HTML block (round 19).
-  let state: { kind: "comment"; block: boolean; starts: boolean } | { kind: "raw"; end: RegExp } | { kind: "blank" } | undefined;
-  // A raw HTML block whose line also left a comment open: it stays raw to the
-  // next blank line while the comment runs on to its `-->`.
-  let rawUntilBlank = false;
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index]!;
-    const blank = /^[ \t]*$/.test(line);
-    if (rawUntilBlank) {
-      if (blank) rawUntilBlank = false;
-      else rawHtml[index] = true;
-    }
-    if (state?.kind === "comment") {
-      comments[index] = true;
-      // The comment may close and another open on this line (round 18): the
-      // line still starts inside a comment, so it is no opener line, and it
-      // stays in the same block or paragraph until the new one closes.
-      if (commentCloseAt(line) >= 0 && scanComments(line, true, openerSkip(line)) === -1) {
-        paragraph = !state.block;
-        // A line-start comment's type-2 block runs on to a `-->` (round 19).
-        const still = state.starts ? commentBlockEnd(line) : null;
-        state = still ? { kind: "raw", end: still } : undefined;
-        if (still) {
-          // The rest of the block hides from this line on (W292 names it).
-          rawHtml[index] = true;
-          opens(index, false);
-        }
-      }
-      continue;
-    }
-    if (rawUntilBlank) continue;
-    if (state?.kind === "raw") {
-      rawHtml[index] = true;
-      if (state.end.test(line)) state = undefined;
-      paragraph = false;
-      continue;
-    }
-    if (state?.kind === "blank") {
-      paragraph = false;
-      if (blank) {
-        state = undefined;
-        continue;
-      }
-      rawHtml[index] = true;
-      continue;
-    }
-    if (fenced[index]) {
-      paragraph = false;
-      continue;
-    }
-
-    const startsInCode = code?.through !== undefined && index <= code.through.line;
-    const literal = startsInCode ? undefined : rawHtmlBlockEnd(line, true);
-    if (literal !== undefined) {
-      rawHtml[index] = true;
-      opens(index, false);
-      if (literal instanceof RegExp) state = { kind: "raw", end: literal };
-      paragraph = false;
-      continue;
-    }
-    const visibleCode = code && visibleCodeOnLine(line, index, code);
-
-    if (line.includes("<!--")) {
-      const quoted = visibleCode ?? inlineCodeRanges(line);
-      let range = 0;
-      // The opener search is monotone. Reuse its code cursor rather than
-      // walking every code span for every comment on the line.
-      const skip = (at: number) => {
-        while (quoted[range] && quoted[range]![1] <= at) range++;
-        return isEscapedMarkdownChar(line, at) || (quoted[range] !== undefined && quoted[range]![0] <= at);
-      };
-      let first = -1;
-      const open = scanComments(line, false, skip, (start) => {
-        if (first < 0) first = start;
-      });
-      if (open >= 0) {
-        // The unclosed `<!--` reaches the rendered HTML and hides what
-        // follows, whichever opener it is on the line (rendered view, not
-        // the CommonMark AST: `<!-- a --> b <!--` is a type-2 block there,
-        // ended on this line, but the browser still sees `<!--` open: a
-        // later `-->` reaches it escaped, so what follows stays hidden).
-        comments[index] = true;
-        commentOpeners.set(index, open);
-        // Block: the line starts the comment or an HTML block that holds it.
-        const holder = startsInCode ? undefined : htmlBlockStart(line);
-        // A type-2 block that does not end on this line (no `-->` on it).
-        const starts = !startsInCode && startsCommentBlock(line) && commentBlockEnd(line) !== null;
-        state = { kind: "comment", block: starts || (!startsInCode && holder !== undefined && !(holder.type7 && paragraph)), starts };
-        // A later opener on a line that starts a raw HTML block (`<div><!--
-        // a --> <!-- b`): the line and the block stay raw HTML as well.
-        const start = !startsInCode && open !== first ? htmlBlockStart(line) : undefined;
-        if (start?.end === "blank" && !(start.type7 && paragraph)) {
-          rawHtml[index] = true;
-          rawUntilBlank = true;
-          opens(index, true);
-        }
-        paragraph = false;
-        continue;
-      }
-    }
-
-    // `<!-- a --!> b` and no `-->`: the type-2 block is still open (round 19).
-    const still = !startsInCode && startsCommentBlock(line) ? commentBlockEnd(line) : null;
-    if (still) {
-      rawHtml[index] = true;
-      opens(index, false);
-      state = { kind: "raw", end: still };
-      paragraph = false;
-      continue;
-    }
-    const start = startsInCode ? undefined : htmlBlockStart(line);
-    const html: RegExp | "blank" | null | undefined = start && !(start.type7 && paragraph) ? start.end : undefined;
-    // The archive marker scan also masks inline tags at the start of a line.
-    rawHtml[index] = !startsInCode && (html !== undefined || /^ {0,3}<\/?[a-z][a-z0-9-]*(?=[ \t/>]|$)/i.test(line));
-    if (html === "blank") {
-      state = { kind: "blank" };
-      opens(index, true);
-    }
-    // Paragraph text only: not a heading, thematic break, setext underline or
-    // a line of indented code (which cannot start a paragraph).
-    // A line-start comment is a type-2 HTML block, closed on this line (an
-    // open one took the comment branch above): raw HTML, not text (round 17).
-    paragraph = !blank && html === undefined && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(line) && !isThematicBreak(line) &&
-      !/^ {0,3}(?:=+|-+)[ \t]*$/.test(line) && (paragraph || !/^(?: {4}|\t)/.test(line)) && (startsInCode || !startsCommentBlock(line));
-  }
-  return { rawHtml, comments, commentOpeners, rawOpeners };
-}
-
-export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {
-  const cached = archiveMaskCache.get(lines);
-  if (cached) return cached;
-  noteProjection("archiveMasks");
-  fenced ??= fencedLines(lines, true);
-  const masks = { fenced, ...markdownBlockMasks(lines, fenced) };
-  archiveMaskCache.set(lines, masks);
-  return masks;
 }
 
 /** The block that hides a structural heading: a comment or raw HTML block, by its 0-based opening line. */
@@ -1368,6 +1220,7 @@ function hasVisibleRetirementOpener(text: string, code: readonly [number, number
  */
 export const contentHidden = (masks: ArchiveMasks, index: number): boolean =>
   !!(masks.fenced[index] || masks.rawHtml[index] || masks.comments[index]);
+
 /**
  * The real APPENDIX_AUTO at 1-indexed `line`: the marker's exact text where
  * rendering shows it. A literal copy that a fence, comment or raw HTML block
@@ -2329,9 +2182,12 @@ function multilineCommentLines(lines: string[], fenced: boolean[]): boolean[] {
   const hidden = Array(lines.length).fill(false) as boolean[];
   const multilineCode = multilineInlineCodeRanges(lines, fenced);
   let inComment = false;
+  let paragraph = false;
   for (let index = 0; index < lines.length; index++) {
-    if (fenced[index]) continue;
+    if (fenced[index]) { paragraph = false; continue; }
     const line = lines[index]!;
+    if (!inComment && isIndentedCode(line, paragraph)) continue;
+    paragraph = paragraphText(line, paragraph) && !startsCommentBlock(line);
     if (!inComment && !line.includes("<!--")) continue;
     if (inComment) hidden[index] = true;
     if (inComment && commentCloseAt(line) < 0) continue;
@@ -2351,23 +2207,11 @@ export type EffectiveLimits = { bodyBytes: number; bodyLines: number; source: "l
  */
 export function limitsRecords(ledger: { lines: string[]; sections: Section[] }): LimitsRecord[] {
   const lines = preambleLines(ledger);
-  const fenced = fencedLines(lines, true);
-  const rawHtml = htmlBlockLines(lines, fenced);
+  const masks = archiveMasks(ledger.lines);
   const records: LimitsRecord[] = [];
-  // A line-start comment left open hides what follows up to its close
-  // (scanComments: `<!-->` is complete, `--!>` ends one; round 19).
-  let inComment = false;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
-    if (inComment) {
-      inComment = scanComments(line, true) !== -1;
-      continue;
-    }
-    if (fenced[index] || rawHtml[index]) continue;
-    if (!/^ {0,3}<!-- issuemd:limits:/.test(line)) {
-      if (startsCommentBlock(line)) inComment = scanComments(line, false) !== -1;
-      continue;
-    }
+    if (!/^ {0,3}<!-- issuemd:limits:/.test(line) || !ownsMetadataLine(masks, index)) continue;
     const match = /^ {0,3}<!-- issuemd:limits:((?:(?!<!--|-->).)*)-->[ \t]*$/.exec(line);
     if (!match) {
       records.push({ line: index + 1, problem: "limits marker must be a standalone comment", unsafeToRewrite: true });
@@ -2571,7 +2415,8 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   const text = lines.join("\n") + (finalNewline ? "\n" : "");
   lines = ledgerLines(text);
   const sections = ledgerSections(lines, finalNewline, unfenced);
-  const blocks = pipeBlocks(lines, unfenced);
+  const masks = archiveMasks(lines);
+  const blocks = pipeBlocks(lines, (text, index) => visiblePipeLine(text, masks, index));
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
   const unreadable: UnreadableRow[] = [];

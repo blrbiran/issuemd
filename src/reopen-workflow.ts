@@ -1,4 +1,4 @@
-import { bodyVocabulary, bothSpellings, criteriaVocabulary, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary } from "./vocabulary.js";
+import { bodyVocabulary, criteriaVocabulary, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary } from "./vocabulary.js";
 import { closedCellIsCriteria } from "./statuses.js";
 import type { ArchiveRead, Frame } from "./archive-file.js";
 import { bodyBlocksFor } from "./document-index.js";
@@ -14,7 +14,7 @@ import {
   bodyInsertAt, bodyVisibility, criteriaItemsFromOccurrences, criteriaOccurrences,
   criteriaTextFromOccurrences, currentCriteriaOccurrences, extractCriteria, fencedLines,
   formatRow, insertBlock, insertLines,
-  isCriteriaLabel, labelBlocksIn, reclaimEmptyAutoAppendix,
+  isCriteriaLabel, labelBlocksIn, labelName, parseLabelLine, reclaimEmptyAutoAppendix,
   removeArchivedPointer, removeLines, tableRange,
 } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
@@ -100,8 +100,13 @@ function restoreArchivedBody(criteria: string, payload: string[], criterionEvide
     // lines stays, and the new line goes after it (the last one counts).
     if (last.lines.slice(1).every((text) => text.trim() === "")) {
       const at = last.line - 1;
-      if ((cell === "criteria" ? CRITERIA_AT_CLOSE_LINE : CLOSING_REASON_LINE).test(restored[at]!)) {
-        restored[at] = line;
+      const raw = restored[at]!;
+      // Only replace an unadorned source line. A visible label parsed by
+      // stripping an inline comment is not permission to delete that comment.
+      const parsed = !raw.includes("<!--") ? parseLabelLine(raw, true) : undefined;
+      if (parsed && labelName(parsed.label) === last.label && parsed.rest !== "") {
+        const indent = /^ */.exec(raw)![0];
+        restored[at] = indent + line;
         return restored;
       }
     }
@@ -128,8 +133,6 @@ function appendLabelLines(restored: string[], added: readonly string[]): string[
  * criteria label or alias, a review/round head, or a sentence label: it holds
  * history, so `close --criteria-from-body` and `criteriaItems` skip it.
  */
-const CRITERIA_AT_CLOSE_LINE = new RegExp(String.raw`^\*\*(?:${bothSpellings((v) => v.criteriaAtClose)})\*\*[:：]`);
-const CLOSING_REASON_LINE = new RegExp(String.raw`^\*\*(?:${bothSpellings((v) => v.closingReason)})\*\*[:：]`);
 const CLOSING_REASON = spellingsOf((v) => v.closingReason);
 const isClosingReasonLabel = (name: string) => CLOSING_REASON.has(name);
 import { LEDGER } from "./cli-text.js";

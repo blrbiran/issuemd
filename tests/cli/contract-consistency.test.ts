@@ -12,6 +12,27 @@ import { tempDir, writerInDirs } from "../kit.js";
 const clean = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-contract-"), "l.md", clean);
 
+test("#456 a readable open body without criteria projects explicit empty fields", async () => {
+  const file = fixture(clean.replace("**验收判据**：重启后保持上次宽度。", ""));
+  for (const rest of [[], ["--fields", "all"]]) {
+    const listed = await run(["list", file, "--json", "--with-body", ...rest]);
+    expect(listed.code).toBe(0);
+    expect(JSON.parse(listed.stdout).issues[0]).toMatchObject({ id: "2", criteria: "", criteriaItems: [] });
+  }
+});
+
+test.each([
+  { verb: "new", args: ["--title", "test"] }, { verb: "criteria", args: ["2"] }, { verb: "narrow", args: ["2"] },
+])("#459 $verb names the invalid criteria file option", async ({ verb, args }) => {
+  const file = fixture();
+  const input = join(dirname(file), "invalid-criteria.md");
+  writeFileSync(input, "- one\n\n- two\n");
+  const result = await run([verb!, file, ...args, "--criteria-file", input, "--dry-run", "--json"]);
+  expect(result.code).toBe(2);
+  expect(JSON.parse(result.stdout).error).toContain("--criteria-file cannot be used here because blank lines");
+  expect(readFileSync(file, "utf8")).toBe(clean);
+});
+
 test("#393: a missing target exits 1 on every verb", async () => {
   const file = fixture();
   const cases: string[][] = [

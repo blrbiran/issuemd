@@ -87,6 +87,20 @@ export function htmlTagSpans(line: string, requireClosed = false): { start: numb
   return spans;
 }
 
+/** Hide closed HTML tags, including attribute values, without moving source columns. */
+export function blankHtmlTags(line: string): string {
+  if (!line.includes("<")) return line;
+  const tags = htmlTagSpans(line, true);
+  if (!tags.length) return line;
+  let out = "";
+  let cursor = 0;
+  for (const { start, end } of tags) {
+    out += line.slice(cursor, start) + " ".repeat(end - start);
+    cursor = end;
+  }
+  return out + line.slice(cursor);
+}
+
 /** Markdown indentation advances tabs to the next multiple of four columns. */
 function indentWidth(line: string): number {
   let width = 0;
@@ -372,7 +386,7 @@ export function bodyFences(lines: string[]): boolean[] {
 // plain scan; visibility is walked per call (cached per array only by
 // body-scope's visibilityOf), so a caller that edits an array in place after
 // reading its fences never gets a visibility shorter than the array.
-type BodyView = { scan: FenceScan; walked: boolean };
+type BodyView = { scan: FenceScan; walked: boolean; commentBlocks?: true };
 const bodyViews = new WeakMap<readonly string[], BodyView>();
 const HTML_BLOCK_START = /^ {0,3}<(?:[A-Za-z/?]|![A-Za-z[])/;
 
@@ -392,11 +406,17 @@ export function bodyView(lines: string[]): BodyView {
   if (!view) {
     // A `--!>` can leave a type-2 HTML block open past its comment: only
     // the walk reads raw HTML blocks (round 19).
-    if (lines.some((line) => HTML_BLOCK_START.test(line) || line.includes("--!>"))) {
+    let commentBlocks = false;
+    const raw = lines.some((line) => {
+      if (HTML_BLOCK_START.test(line) || line.includes("--!>")) return true;
+      if (line.includes("<!--") && (startsCommentBlock(line) || isIndentedCode(line, false))) commentBlocks = true;
+      return false;
+    });
+    if (raw) {
       const walked = walkBody(lines);
       view = { scan: { fenced: walked.fenced, ...(walked.unclosed ? { unclosed: walked.unclosed } : {}) }, walked: true };
     } else {
-      view = { scan: plainBodyFences(lines), walked: false };
+      view = { scan: plainBodyFences(lines), walked: false, ...(commentBlocks ? { commentBlocks: true } : {}) };
     }
     bodyViews.set(lines, view);
   }
@@ -514,8 +534,13 @@ export function scanComments(text: string, openAtStart: boolean, skip?: (at: num
 export function openerSkip(line: string, crossLine: readonly (readonly [number, number])[] = []): (at: number, from: number) => boolean {
   let codeFrom = -1;
   let code: [number, number][] = [];
+  let tags: ReturnType<typeof htmlTagSpans> | undefined;
+  let tag = 0;
   return (at, from) => {
     if (isEscapedMarkdownChar(line, at)) return true;
+    tags ??= htmlTagSpans(line, true);
+    while (tags[tag] && tags[tag]!.end <= at) tag++;
+    if (tags[tag] && tags[tag]!.start < at) return true;
     if (crossLine.some(([start, end]) => start <= at && at < end)) return true;
     if (!line.includes("`", from)) return false;
     if (codeFrom !== from) {
@@ -548,11 +573,11 @@ export function withoutComments(text: string): string {
 }
 
 /** One line with each comment (an unclosed one to the line end) blanked to spaces, columns kept; no escape or code rules. */
-export function blankComments(line: string): string {
+export function blankComments(line: string, respectInline = false): string {
   if (!line.includes("<!--")) return line;
   let out = "";
   let cursor = 0;
-  scanComments(line, false, undefined, (start, end) => {
+  scanComments(line, false, respectInline ? openerSkip(line) : undefined, (start, end) => {
     out += line.slice(cursor, start) + " ".repeat(end - start);
     cursor = end;
   });
@@ -684,7 +709,11 @@ export function inlineCodeSpanEnds(
         if (end.end !== null) block = end.end;
         continue;
       }
-      inParagraph = !fenced[line] && text.trim() !== "" && !/^ {0,3}#/.test(text);
+      if (!fenced[line] && isIndentedCode(text, inParagraph)) {
+        flush();
+        continue;
+      }
+      inParagraph = !fenced[line] && paragraphText(text, inParagraph);
     }
     // With nothing pending, a line without a backtick can only flush an empty
     // paragraph: a no-op, so skip its three block tests (round 68).
@@ -763,6 +792,7 @@ function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameL
 export type BodyVisibility = { hidden: boolean[]; text: string[]; html: boolean[] };
 export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibility {
   const view = bodyView(lines);
+  if (view.commentBlocks) return walkBody(lines, fenced).visibility;
   if (!view.walked) return { ...visibilityPass(lines, fenced), html: Array(lines.length).fill(false) as boolean[] };
   // The body view's own fences give its own view; any other mask (the plain
   // scan, a slice) is the fence layer of a walk that still reads raw HTML.
@@ -776,6 +806,7 @@ export function bodyVisibility(lines: string[], fenced: boolean[]): BodyVisibili
  */
 export function commentOpenAtLineStart(lines: string[], fenced: boolean[]): boolean[] {
   const view = bodyView(lines);
+  if (view.commentBlocks) return walkBody(lines, fenced).openAtStart;
   if (view.walked) return walkBody(lines, fenced === view.scan.fenced ? undefined : fenced).openAtStart;
   const open = Array(lines.length).fill(false) as boolean[];
   visibilityPass(lines, fenced, open);
@@ -786,6 +817,14 @@ type BodyWalk = { fenced: boolean[]; unclosed?: { line: number }; visibility: Bo
 const RCDATA_OPEN = /^ {0,3}<(?:script|style|textarea)(?=[ \t>]|$)/i;
 const HTML_TAG_NAME = /^ {0,3}<\/?([a-z][a-z0-9-]*)/i;
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+
+/** Independent indented code cannot interrupt a paragraph. */
+export const isIndentedCode = (line: string, paragraph: boolean): boolean => !paragraph && indentWidth(line) >= 4;
+
+/** Paragraph candidates, after the caller has handled fences and HTML blocks. */
+export const paragraphText = (line: string, paragraph: boolean): boolean =>
+  line.trim() !== "" && !ATX_HEADING.test(line) && !isThematicBreak(line) && !SETEXT_UNDERLINE.test(line) && !isIndentedCode(line, paragraph);
 
 /**
  * Whether the line starts a CommonMark type-2 HTML block (`<!--` after at
@@ -904,14 +943,21 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
       hidden[index] = rendered.state !== -1 || rendered.text.trim() === "";
       inComment = rendered.state !== -1;
       if (!inComment) paragraph = !commentBlock;
-      // A line-start comment's type-2 block runs on to a `-->` (round 19).
-      const still = !inComment && commentStartsBlock ? commentBlockEnd(line) : null;
-      if (still) {
-        raw = { end: still, literal: false };
-        html[index] = hidden[index] = true;
+      // The block's closing line is still raw HTML. Only a visible tail
+      // needs the opaque-paragraph bit; a pure comment stays transparent.
+      if (commentStartsBlock) {
+        const still = commentBlockEnd(line);
+        if (!still) {
+          commentStartsBlock = false;
+          if (rendered.text.trim() !== "") html[index] = hidden[index] = true;
+        } else if (!inComment) {
+          raw = { end: still, literal: false };
+          html[index] = hidden[index] = true;
+        }
       }
       continue;
     }
+    if (isIndentedCode(line, paragraph)) continue;
     const start = htmlBlockStart(line);
     // Type 7 cannot interrupt a paragraph (CommonMark).
     if (start && !(start.type7 && paragraph)) {
@@ -938,11 +984,13 @@ function walkBody(lines: string[], given?: boolean[]): BodyWalk {
         paragraph = false;
         continue;
       }
-      hidden[index] = inComment || rendered.text.trim() === "";
+      const hasTail = rendered.text.trim() !== "";
+      html[index] = commentBlock && !commentStartsBlock && hasTail;
+      hidden[index] = html[index] || inComment || !hasTail;
     }
     // A line a closed inline comment hides keeps a paragraph going (an
     // indented `    <!-- c -->` continues it); it starts none.
-    paragraph = !blank && !ATX_HEADING.test(line) && !startsCommentBlock(line) && (!hidden[index] || (paragraph && !inComment));
+    paragraph = paragraphText(line, paragraph) && !startsCommentBlock(line) && (!hidden[index] || (paragraph && !inComment));
   }
   return {
     fenced, ...(tracker.unclosed ? { unclosed: tracker.unclosed } : {}),

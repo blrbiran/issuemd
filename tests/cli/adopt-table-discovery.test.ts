@@ -42,6 +42,15 @@ test("a table with # and 状态 columns is read under any heading, or none", asy
   }
 });
 
+test("a header only authorizes its own table, not a citing table in the same section", async () => {
+  const cite = "| # | 摘要 |\n|---|---|\n| 9 | 外部引用 |\n";
+  const path = file(`# T\n\n## Notes\n\n${table}\n${cite}`);
+  const result = await run(["adopt", path]);
+  expect(result.code).toBe(0);
+  expect(text(path)).not.toContain("### Issue 9");
+  expect(text(path)).toContain(cite.trimEnd());
+});
+
 test("a citing table without a 状态 column and a table inside an issue body stay text; the error names what it saw", async () => {
   const path = file("# T\n\n## 复核记录\n\n| # | 摘要 |\n|---|---|\n| 3 | 见上 |\n\n" +
     "## 正文\n\n### Issue 4: 丁\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 5 | 未决 | 例子 |\n");

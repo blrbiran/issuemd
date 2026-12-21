@@ -131,10 +131,18 @@ async function assertOneCriteriaBlock(path: string) {
   expect((await show(path)).criteriaItems).toEqual(["new-a", "new-b"]);
 }
 
-test.skipIf(!archiveWrites)("a label behind an HTML comment is renamed where the parser sees it", async () => {
+test.each(["**关闭时判据：**OLD", "  **关闭时判据**：OLD"])("#463 refreshes an existing one-line history in place (%s)", async (history) => {
+  const { path } = await promoteFrom(`**验收判据**：old-body\n\n${history}`);
+  const shown = await show(path);
+  expect(shown.labels.关闭时判据).toBe("1. new-a；2. new-b");
+  expect(bodyOf(path)).not.toContain("OLD");
+  expect((await errors(path)).warnings.map(({ code }) => code)).not.toContain("W275");
+});
+
+test.skipIf(!archiveWrites)("a label-like tail of a one-line HTML block stays literal when reopening", async () => {
   const { path, receipt } = await promoteFrom("<!-- n -->**验收判据**：\n1. old-a\n2. old-b");
-  expect(receipt.criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
-  expect(bodyOf(path)).toContain(`<!-- n -->**${HISTORY}**：\n1. old-a`);
+  expect(receipt.criteriaPromoted).toEqual({ from: [], to: ["new-a", "new-b"] });
+  expect(bodyOf(path)).toContain("<!-- n -->**验收判据**：\n1. old-a");
   await assertOneCriteriaBlock(path);
 });
 
@@ -142,16 +150,16 @@ test.skipIf(!archiveWrites)("a label behind an HTML comment is renamed where the
 // label is found after the close (the body view's own comment state), and
 // the promoted block goes above that comment, where the parser sees it.
 test.skipIf(!archiveWrites)("a label on the line that closes an earlier comment is renamed, and the new block goes above the comment", async () => {
-  const { path, receipt } = await promoteFrom("<!-- a note\nb -->**验收判据**：\n1. old-a\n2. old-b");
+  const { path, receipt } = await promoteFrom("text <!-- a note\nb -->**验收判据**：\n1. old-a\n2. old-b");
   expect(receipt.criteriaPromoted).toEqual({ from: ["old-a", "old-b"], to: ["new-a", "new-b"] });
-  expect(bodyOf(path)).toContain(`\n\n<!-- a note\nb -->**${HISTORY}**：\n1. old-a\n2. old-b`);
+  expect(bodyOf(path)).toContain(`\n\ntext <!-- a note\nb -->**${HISTORY}**：\n1. old-a\n2. old-b`);
   await assertOneCriteriaBlock(path);
 });
 
-test.skipIf(!archiveWrites)("an alias label behind an HTML comment is demoted where the parser sees it", async () => {
+test.skipIf(!archiveWrites)("an alias-shaped HTML block tail remains unchanged during promotion", async () => {
   const { path, receipt } = await promoteFrom("**验收判据**：\n1. old-a\n\n<!-- n -->**追加判据**：\n- old-b");
   expect(receipt.criteriaPromoted).toBeDefined();
-  expect(bodyOf(path)).toContain("<!-- n -->追加判据：\n- old-b");
+  expect(bodyOf(path)).toContain("<!-- n -->**追加判据**：\n- old-b");
   await assertOneCriteriaBlock(path);
 });
 

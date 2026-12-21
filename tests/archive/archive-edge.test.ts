@@ -77,8 +77,37 @@ test.skipIf(!archiveWrites)("a multi-id row whose pointer names a sibling id sho
   const view = JSON.parse((await run(["show", path, "30", "--json"])).stdout);
   expect(view.body.id).toBe("2");
   expect(view.body.source).toBe("archive-file");
+  expect(view.body.inherited).toBe(true);
+  const extraction = await run(["show", path, "30", "--body-only"]);
+  expect(extraction.code).toBe(1);
+  expect(extraction.stdout).toBe("");
+  expect(extraction.stderr).toContain("no body of its own");
   const listed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body", "--expand"])).stdout);
   expect(listed.issues.find((issue: { id: string }) => issue.id === "30").body.content).toContain(PHENOMENON);
+});
+
+test("#458 closed list and show see indented labels in a kept body", async () => {
+  const { path } = fresh(canonical.replace(/^(\*\*.+)$/gm, "  $1"));
+  expect((await run(["close", path, "2", "--keep-body", "--criteria-from-body"])).code).toBe(0);
+  const show = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
+  const list = JSON.parse((await run(["list", path, "--closed", "--with-body", "--fields", "all", "--json"])).stdout);
+  expect(show.labels).toHaveProperty("验收判据");
+  expect(list.issues.find(({ id }: { id: string }) => id === "2").labels).toEqual(show.labels);
+});
+
+test("#465 a kept body belongs only to its exact closed ID", async () => {
+  const { path } = fresh();
+  expect((await run(["close", path, "2", "--keep-body", "--criteria-from-body"])).code).toBe(0);
+  siblingRow(path);
+  const owner = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
+  const sibling = JSON.parse((await run(["show", path, "30", "--json"])).stdout);
+  expect(owner.body.inherited).toBeUndefined();
+  expect(sibling.body).toMatchObject({ id: "2", inherited: true });
+  expect((await run(["show", path, "2", "--body-only"])).stdout).toContain(PHENOMENON);
+  const extracted = await run(["show", path, "30", "--body-only"]);
+  expect(extracted.code).toBe(1);
+  expect(extracted.stdout).toBe("");
+  expect((await run(["show", path, "30"])).stderr).toContain("belongs to #2");
 });
 
 test.skipIf(!archiveWrites)("a symlinked ledger reads the archive file beside its target", async () => {

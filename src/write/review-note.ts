@@ -33,7 +33,8 @@ export function reviewNoteInput(lines: string[], reviewOnly: boolean): ReviewNot
     const kind = label ? `a **${label}** label` : heading ? "a heading" : /<!--|-->/.test(line) ? "an HTML comment delimiter" : undefined;
     if (kind) {
       const snippet = line.trim().slice(0, 40);
-      return err(`issuemd narrow: --note has ${kind} at input L${index + 1}: '${snippet}'; only its first line may be a **label**\n`, 2);
+      const advice = label ? "; remove its bold markers to keep it inside this review, or use 'issuemd body FILE ID --append --before LABEL --body-file PATH --dry-run' for separate blocks (omit --before if there are no criteria)" : "";
+      return err(`issuemd narrow: --note has ${kind} at input L${index + 1}: '${snippet}'; only its first line may be a **label**${advice}\n`, 2);
     }
   }
   const first = draft.length > 0 ? labelBlocksIn([draft[0]!])[0] : undefined;

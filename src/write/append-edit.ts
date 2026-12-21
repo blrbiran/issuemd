@@ -2,7 +2,7 @@ import { err } from "../cli-result.js";
 import { criteriaLabelName, labelLine, ledgerVocabulary, LEXICON, qualified, REVIEW_FAMILY_LABEL, type Vocabulary, PARSE_FRAME } from "../vocabulary.js";
 import { bodyContentEnd } from "../cli-shared.js";
 import type { BodyBlock } from "../ledger.js";
-import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel } from "../ledger-edit.js";
+import { bodyLabels, criteriaOccurrences, criteriaBoundaryHints, insertLines, isSentenceLikeLabel, labelName, padBlock, isCriteriaLabel, relabelLine } from "../ledger-edit.js";
 import { stampWrittenRound, unusedReviewLabel } from "./text.js";
 import { LEDGER, shellWord } from "../cli-text.js";
 
@@ -104,9 +104,10 @@ export function prepareAppend(currentBody: string[], incoming: string[], idText:
   if (firstLabel && family && currentLabels.some(({ label }) => label === firstLabel.label)) {
     const used = new Set([...currentLabels, ...[...bodyLabels(addition, 1, addition.length)].slice(1)].map(({ label }) => label));
     const renamed = unusedReviewLabel(family[1]!, used);
-    const rawLine = addition[firstLabel.line - 1]!;
-    if (rawLine.includes(`**${firstLabel.label}**`)) {
-      addition = addition.map((line, index) => index === firstLabel.line - 1 ? line.replace(`**${firstLabel.label}**`, `**${renamed}**`) : line);
+    const replacement = relabelLine(addition[firstLabel.line - 1]!, firstLabel.label, renamed);
+    if (replacement !== undefined) {
+      addition = addition.slice();
+      addition[firstLabel.line - 1] = replacement;
       relabeled = { from: firstLabel.label, to: renamed };
     }
   }

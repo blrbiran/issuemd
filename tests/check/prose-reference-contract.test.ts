@@ -17,7 +17,9 @@ const pieces = [
   "本台账", "这个台账", "Orca 台账", "Orca 台账的", "cafe 台账", "ledger", "Ledger", "LEDGER", "this ledger", "the current ledger",
   "other ledger:", "ledger：", "issue-20261124.md", "`dogfood.md`", "notes.md", "W271 的", "foo 的", "bug 的", "本台账的",
   "。", ".", ". ", "；见", "; see", "! ", "？", "，", "的", "文字", "words", "`", "`code #3`", "``a ` #4``",
-  "<!-- #5 -->", "<!--", "-->", "<span>", "</span>", "[link](#6)", "[ref]: #7", "<a href=\"#8\">", "**粗**", "|",
+  "inline <!-- #5 -->", "<!--", "-->", "[link](#6)", "[ref]: #7", "**粗**", "|",
+  // Starting a line with an HTML tag/comment is tested in raw-html-view;
+  // the retired oracle predates the #453/#457 block classification.
 ];
 const lineKinds = ["prose", "prose", "prose", "prose", "blank", "heading", "fence", "table", "comment"];
 

@@ -8,7 +8,8 @@
  * A ledger is English iff it declares `<!-- issuemd:statuses:begin english -->`
  * (`ledgerLanguage`); everything else is `zh`, byte for byte as before.
  */
-import { fencedLines } from "./scan.js";
+import { archiveMasks, ownsMetadataLine } from "./markdown-blocks.js";
+import { scanHeadings } from "./scan.js";
 
 export type Lang = "zh" | "en";
 export type SectionRole = "guide" | "statuses" | "index" | "closed" | "body" | "appendix";
@@ -433,19 +434,25 @@ export const PARSE_FRAME = {
 const languages = new WeakMap<readonly string[], Lang>();
 
 /**
- * The ledger's declared language, before any section is resolved: English
- * iff a line outside code fences is exactly the English status marker.
- * One pass (the fence scan is shared and cached per array).
+ * The language advertised by the first status section's own declaration.
+ * Discover the section by either spelling, before choosing the vocabulary.
+ * Status validation still owns malformed declarations and write refusal.
  */
 export function ledgerLanguage(lines: readonly string[]): Lang {
   const cached = languages.get(lines);
   if (cached) return cached;
   let lang: Lang = LEGACY_LANG;
-  const candidates: number[] = [];
-  for (let at = 0; at < lines.length; at++) if (lines[at]!.includes("issuemd:statuses:begin english")) candidates.push(at);
-  if (candidates.length > 0) {
-    const fenced = fencedLines(lines as string[]);
-    if (candidates.some((at) => !fenced[at] && lines[at] === ENGLISH_STATUS_BEGIN)) lang = "en";
+  if (lines.includes(ENGLISH_STATUS_BEGIN)) {
+    const { headings } = scanHeadings(lines as string[]);
+    const top = headings.filter(({ level }) => level <= 2);
+    const status = top.findIndex(({ level, title }) => level === 2 && sectionRoleOf(title) === "statuses");
+    if (status >= 0) {
+      const end = top[status + 1]?.line ?? lines.length + 1;
+      const masks = archiveMasks(lines as string[]);
+      for (let at = top[status]!.line; at < end - 1; at++) {
+        if (lines[at] === ENGLISH_STATUS_BEGIN && ownsMetadataLine(masks, at)) { lang = MARKED_LANG; break; }
+      }
+    }
   }
   languages.set(lines, lang);
   return lang;
@@ -526,20 +533,9 @@ export function mixedCriteriaLines(labels: Iterable<{ label: string; line: numbe
   return mixed ? lines : undefined;
 }
 
-const STATUS_LABELS = new Map<Lang, RegExp>();
-/**
- * A `**状态**` / `**Status**` label line in a body (E107; adopt drops it):
- * a zh ledger knows only its own spelling, an English one both (round 10).
- */
-export function statusLabelPattern(vocabulary: Vocabulary): RegExp {
-  let pattern = STATUS_LABELS.get(vocabulary.lang);
-  if (!pattern) {
-    const names = vocabulary.lang === "zh" ? [ZH.columns.status] : [ZH.columns.status, vocabulary.columns.status];
-    pattern = new RegExp(`^ {0,3}\\*\\*(?:${names.map(escapeRegExp).join("|")})\\*\\*`, "u");
-    STATUS_LABELS.set(vocabulary.lang, pattern);
-  }
-  return pattern;
-}
+/** A parsed status label: Chinese ledgers know their own spelling; English ones accept both. */
+export const isStatusLabel = (vocabulary: Vocabulary, name: string): boolean =>
+  name === ZH.columns.status || name === vocabulary.columns.status;
 
 const DATE_QUALIFIED = String.raw`（\d{4}-\d{2}-\d{2}）`;
 /**

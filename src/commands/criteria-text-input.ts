@@ -29,7 +29,10 @@ export function criteriaInput(context: RunContext, v: Values, verb: "criteria" |
     return err(`issuemd ${verb}: pass --criteria TEXT or --criteria-file PATH|-\n`, 2);
   }
   const checked = criteriaLines(lines, v.criteria != null);
-  if ("problem" in checked) return err(`issuemd ${verb}: --criteria cannot be used here because ${checked.problem}\n`, 2);
+  if ("problem" in checked) {
+    const flag = v["criteria-file"] != null ? "--criteria-file" : "--criteria";
+    return err(`issuemd ${verb}: ${flag} cannot be used here because ${checked.problem}\n`, 2);
+  }
   return checked;
 }
 

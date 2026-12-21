@@ -112,32 +112,35 @@ export function readStatusDeclaration(
   lines: readonly string[],
   sections: readonly SectionSpan[],
   blocks: readonly { line: number; rows: string[][] }[],
-  visible: ReadonlySet<number>,
+  ownsMarker: (line: number) => boolean,
   hidden: (line: number) => boolean,
 ): StatusDeclaration {
   const [section, duplicate] = sections;
   if (!section) return { ...DEFAULT_STATUSES, state: "default" };
 
   const markers: number[] = [];
+  let firstHidden: number | undefined;
   let firstOldBegin: number | undefined;
   for (let line = section.line_start + 1; line <= section.line_end; line++) {
     const text = lines[line - 1]!;
     if (!/^\s*<!--\s*issuemd:statuses\b/u.test(text)) continue;
+    if (!ownsMarker(line)) { firstHidden ??= line; continue; }
     markers.push(line);
-    if (profiles.has(text) && visible.has(line)) firstOldBegin ??= line;
+    if (profiles.has(text)) firstOldBegin ??= line;
   }
   const diagnosticLine = firstOldBegin ?? section.line_start;
   const malformed = (line: number, message: string, report = true): StatusDeclaration => ({
     ...DEFAULT_STATUSES, state: "malformed", problem: { line, message }, ...(report ? { diagnosticLine } : {}),
   });
-  if (markers.length === 0) return duplicate
-    ? malformed(duplicate.line_start, `duplicate ## ${duplicate.title} section`)
-    : { ...DEFAULT_STATUSES, state: "default", diagnosticLine, section };
+  if (markers.length === 0) {
+    if (firstHidden !== undefined) return malformed(firstHidden, "expected one visible, ordered status marker pair");
+    return duplicate ? malformed(duplicate.line_start, `duplicate ## ${duplicate.title} section`)
+      : { ...DEFAULT_STATUSES, state: "default", diagnosticLine, section };
+  }
   const [begin, end] = markers;
   const profile = profiles.get(lines[begin! - 1]!);
-  if (markers.length !== 2 || !profile || lines[end! - 1] !== STATUS_END ||
-      markers.some((line) => !visible.has(line) || hidden(line))) {
-    return malformed(begin!, "expected one visible, ordered status marker pair");
+  if (markers.length !== 2 || !profile || lines[end! - 1] !== STATUS_END) {
+    return malformed(Math.min(begin!, firstHidden ?? begin!), "expected one visible, ordered status marker pair");
   }
 
   let first = begin! + 1;

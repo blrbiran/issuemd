@@ -1,8 +1,8 @@
 import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
-import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, statusLabelPattern, type Vocabulary } from "./vocabulary.js";
-import { inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
+import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
+import { blankComments, blankHtmlTags, inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
@@ -15,7 +15,7 @@ import { relationDiagnostics } from "./issue-relations.js";
 import { hintWord, LEDGER } from "./cli-text.js";
 import { isAdvisoryWarning, WARNING_CODES, strictFailures } from "./diagnostic-classes.js";
 import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
-import { archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings } from "./ledger.js";
+import { archiveMasks, contentHidden, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
@@ -31,7 +31,7 @@ import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
 import { archivedCriteriaPointers, criteriaItemsRecordFor, hasMovedSuffix, movedSuffixOf, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
-import { markerPair, bareLabelHint, bodyLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaAddPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
+import { bareLabelHint, bodyLabels, bodyStatusLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaAddPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { bodyView, closesTopLevelFence, type Fence, openTopLevelFence, plainBodyFences, scanFences } from "./scan.js";
@@ -229,7 +229,7 @@ function checkBodySize(
 function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Record<TableKind, IdSet>, limits: EffectiveLimits, advice?: boolean, scanBody?: ReadBodyScan, full = true, criteriaFor?: ReadonlySet<string>, proseRepairFile?: string): { id: string; warning: Diagnostic }[] {
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   let criteriaOwner: ReturnType<typeof criteriaRepairOwners> | undefined;
-  const { lines, unfenced, errors, warnings } = ledger;
+  const { lines, errors, warnings } = ledger;
   const words = ledgerVocabulary(lines);
   const { body, bodies } = checkHeadings(ledger);
   const markdownMasks = archiveInventory(ledger).masks;
@@ -239,13 +239,10 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
     if (entry.span.start === entry.span.end) byId.set(idText(entry.span), entry.row);
     else ranges.push(entry);
   }
-  // A **状态** line inside a raw HTML block of an issue body is text (#401):
-  // the body view decides, computed only for a body that has such a line.
-  const inRawHtml = (line: number): boolean => {
-    const entry = bodies.find(({ line: start, end }) => start <= line && line <= end);
-    if (!entry) return false;
-    const bodyLines = scanBody?.(entry.line, entry.end)?.lines ?? lines.slice(entry.line - 1, entry.end);
-    return visibilityOf(bodyLines, fencesOf(bodyLines).fenced).html[line - entry.line] === true;
+  const reportBodyStatus = (start: number, bodyLines: string[]) => {
+    for (const { line } of bodyStatusLabels(bodyLines, words)) {
+      errors.push({ code: "E107", line: start + line - 1, message: `Status belongs in the table; remove **${words.columns.status}** from the body or keep the evidence under **${words.review}**` });
+    }
   };
   const bodyIds = new Set<string>();
   let previous: IdSpan | undefined;
@@ -378,10 +375,10 @@ function checkBodies(ledger: Ledger, file: string, openEntries: RowId[], ids: Re
       // errors-scope: end
     }
   }
-  for (let line = body.line_start + 1; line <= body.line_end; line++) {
-    if (unfenced.has(line) && statusLabelPattern(words).test(lines[line - 1]) && !inRawHtml(line)) {
-      errors.push({ code: "E107", line, message: `Status belongs in the table; remove **${words.columns.status}** from the body or keep the evidence under **${words.review}**` });
-    }
+  const preambleEnd = bodies[0] ? bodies[0].line - 1 : body.line_end;
+  reportBodyStatus(body.line_start + 1, lines.slice(body.line_start, preambleEnd));
+  for (const entry of bodies) {
+    reportBodyStatus(entry.line, scanBody?.(entry.line, entry.end)?.lines ?? lines.slice(entry.line - 1, entry.end));
   }
   const inOrder = [...bodies].sort((a, b) => compareIds(a.id, b.id));
   const firstMissing = (span: IdSpan): number | undefined => {
@@ -665,17 +662,17 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
 }
 
 function checkGuide(ledger: Ledger) {
-  const { lines, unfenced, sections, warnings } = ledger;
+  const { lines, sections, warnings } = ledger;
   const guide = sections.find((section) => section.role === "guide");
   if (!guide) return;
   const headings = new Set(sections.map(({ level, title }) => `${"#".repeat(level)} ${title}`));
   // Inside the controlled block `sync --guide` rewrites the row; outside it the
   // sentence is user prose and only a hand edit can fix it (dogfood #160).
-  const pair = markerPair(lines, "<!-- issuemd:guide:begin -->", "<!-- issuemd:guide:end -->",
-    { start: guide.line_start, end: guide.line_end });
+  const pair = guideMarkerPair(lines, guide);
+  const masks = archiveMasks(lines);
   for (let line = guide.line_start + 1; line <= guide.line_end; line++) {
-    if (!unfenced.has(line)) continue;
-    for (const match of lines[line - 1].matchAll(/`(#{1,6} [^`]+)`/g)) {
+    if (contentHidden(masks, line - 1)) continue;
+    for (const match of blankHtmlTags(blankComments(lines[line - 1], true)).matchAll(/`(#{1,6} [^`]+)`/g)) {
       if (headings.has(match[1])) continue;
       // A whole-table rewrite replaces every controlled row, so a reference
       // there is removed by `sync --guide`; anything outside the markers is

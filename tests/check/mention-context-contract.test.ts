@@ -58,7 +58,8 @@ const SNIPPETS: string[] = [
   "`dogfood.md` 的 #3",
   "`code #3` 与 #4",
   "<!-- #5 --> 与 #6",
-  "<span title=\"#7\">与 #8</span>",
+  // #457 intentionally uses different source declaration semantics in HTML tags.
+  // They have dedicated contract tests in raw-html-view.test.ts.
   "[link](#9) 与 #10",
   "[ref]: #11",
   "本台账",

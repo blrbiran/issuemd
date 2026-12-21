@@ -151,7 +151,7 @@ test("a type-7 block can start after a thematic break or a setext underline", ()
 // paragraph text, so a type-7 start may follow it directly.
 test("a type-7 block can start right after a one-line comment", () => {
   expect(archiveMasks(["", "<!-- c -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, true]);
-  expect(archiveMasks(["", "<!-- c --> tail", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, true]);
+  expect(archiveMasks(["", "<!-- c --> tail", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, true, true, true]);
   // Text before the comment keeps the paragraph: the lone tag stays inline.
   expect(archiveMasks(["", "x <!-- c -->", "<foo-bar>", "### Issue 9: t"]).rawHtml).toEqual([false, false, true, false]);
   // A multi-line comment that opened at the line start is a block too...

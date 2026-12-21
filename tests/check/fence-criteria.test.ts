@@ -55,8 +55,8 @@ test.each(["show", "list"])("#124 open %s projects the list before a detached fe
   expect(view.labelBlocks.验收判据.join("\n")).toContain(fence);
 });
 
-test("#124 projects a detached tilde fence after a label revealed by a multiline comment", async () => {
-  const body = "<!-- comment\n--> **验收判据**：前言。\n\n1. 甲。\n2. 乙。\n\n~~~text\ncode line\n~~~\n";
+test("#124 projects a detached tilde fence after a label revealed by a multiline inline comment", async () => {
+  const body = "text <!-- comment\n--> **验收判据**：前言。\n\n1. 甲。\n2. 乙。\n\n~~~text\ncode line\n~~~\n";
   const path = await ledgerWith(body);
   const shown = await run(["show", path, "1", "--json"]);
   expect(shown.code).toBe(0);

@@ -31,8 +31,28 @@ test("#399: high-water and skipped markers land outside the block too", async ()
   expect((await json("check", file)).warnings.map((w: { code: string }) => w.code)).toEqual(["W261"]);
 });
 
+test("#468: an apparent limits marker closing a previous comment is not a limit and is not edited", async () => {
+  const hidden = "<!-- issuemd:limits: body-bytes=1 body-lines=1 -->";
+  const text = clean.replace("\n## 怎么用", `\n> Example <!-- opens here\n${hidden}\n\n## 怎么用`);
+  const file = fixture(text);
+  expect((await json("check", file)).limits).toEqual({ bodyBytes: 20480, bodyLines: 300, source: "default" });
+  const cleared = await run(["limits", file, "--clear", "--dry-run"]);
+  expect(cleared.code).toBe(0);
+  expect(cleared.stdout).toContain("(no changes)");
+  expect((await run(["limits", file, "--body-bytes", "1000"])).code).toBe(0);
+  expect(readFileSync(file, "utf8")).toContain(`> Example <!-- opens here\n${hidden}\n`);
+  expect((await json("check", file)).limits).toEqual({ bodyBytes: 1000, bodyLines: 300, source: "ledger" });
+});
+
 test("an ordinary preamble keeps the marker before the blank line, as before", async () => {
   const file = writerInDirs(tempDir("issuemd-preamble-plain-"), "l.md", clean)();
   expect((await run(["limits", file, "--body-bytes", "1000"])).code).toBe(0);
   expect(readFileSync(file, "utf8")).toMatch(/-->\n\n## 怎么用/u);
+});
+
+test("a limits-shaped line cannot end a comment from inside a raw block and own the marker", async () => {
+  const example = "<div>\n<!--\n</div>\n\n<!-- issuemd:limits: body-bytes=1000 body-lines=20 -->";
+  const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
+  expect((await json("check", file)).limits.source).toBe("default");
+  expect((await run(["limits", file, "--clear", "--dry-run"])).stdout).toContain("(no changes)");
 });

@@ -11,6 +11,13 @@ format stays plain Markdown, and 0.1.0 ledgers read without conversion, but
 several command, exit-code and library contracts changed. Read **Upgrade
 notes** before you upgrade scripts or agents.
 
+### Markdown boundaries and read views
+
+- A line-start HTML comment remains an HTML block through its closing line. A label on that line does not become a criterion, and hash repair preserves it. Standalone indented code does not open comments. Text around inline tags still participates in reference reservation and hash repair, unlike tag attributes and real HTML blocks.
+- Hidden table examples are not index rows and are not repaired or converted by `adopt`. The legacy reservation read still protects IDs the older table scan reserved. Limits, guide boundaries and status declarations cannot be activated by a marker inside an enclosing literal block.
+- `list --json --with-body` reports empty criteria explicitly on readable open bodies. `show --body-only` refuses a closed sibling's borrowed body; a normal `show` identifies its owner. Invalid criteria-file contents name their actual option.
+- Status checks, conversion, dated review appends and reopening recognize the same supported label variants as the read views. `narrow` explains how to keep a review as one block or append several blocks separately.
+
 ### Upgrade notes (breaking)
 
 - **Node.js 22 or later.** `engines` is `>=22` (0.1.0: `>=20`). CI runs Node

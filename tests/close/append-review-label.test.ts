@@ -29,6 +29,15 @@ const text = (name: string, content: string) => {
 const read = (path: string) => readFileSync(path, "utf8");
 const D = "2026-12-03";
 
+test("#461 --before renames repeated review labels with the colon inside bold", async () => {
+  const path = fresh();
+  const add = (n: number) => run(["body", path, "2", "--append", "--before", "验收判据", "--body-file", text("b", `**复测记录（${D}）：**第${n}次。\n`)]);
+  expect((await add(1)).code).toBe(0);
+  const second = await add(2);
+  expect(second.code).toBe(0);
+  expect(read(path)).toContain(`**复测记录（${D}） 2：**第2次。`);
+});
+
 test("--before 验收判据 renames the same way", async () => {
   const path = fresh();
   const add = (n: number) => run(["body", path, "2", "--append", "--before", "验收判据", "--body-file", text("b", `**复测记录（${D}）**：第${n}次。\n`)]);

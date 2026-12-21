@@ -46,6 +46,14 @@ test("a body with both spellings of its criteria label is left alone (review I3)
   expect([...foreignSpellings(ledger).values()]).toEqual([]);
 });
 
+test("#460/#464 visible label variants respell without generating duplicates", () => {
+  const source = withBody(zhStarter, [
+    "  **Symptom:** slow", "", "**Root cause** : cause", "", "**Expected behavior**", "", "aim", "", "**验收判据**：a", "", "**Acceptance criteria**: b",
+  ].join("\n")).replace("| 1 | Open |", "| 1 | 未决 |");
+  const edits = [...foreignSpellings(parseLedger(source)).values()];
+  expect(edits).toEqual(["  **现象:** slow", "**根因** : cause", "**期望**"]);
+});
+
 test("a fenced label and a qualified label are not format words", () => {
   const ledger = parseLedger(withBody(zhStarter, "```\n**Symptom**: example\n```\n\n**Acceptance criteria (v2)**: b").replace("| 1 | Open |", "| 1 | 未决 |"));
   expect(foreignSpellings(ledger).size).toBe(0);

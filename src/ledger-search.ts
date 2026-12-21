@@ -5,11 +5,11 @@ import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, htmlBlockLines, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
 import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
-import { blankComments, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
+import { blankComments, blankHtmlTags, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
 import { testStage } from "./io.js";
 import { resolve } from "node:path";
@@ -304,12 +304,17 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   // code, HTML comment or archive text does not name the source of a later
   // sentence (and inheriting from one silently un-reserves ids, review B1).
   const { masks } = archiveInventory(ledger);
-  const literalHtml = htmlBlockLines(lines, masks.fenced, masks.comments);
+  const literalHtml = masks.rawHtml.map((raw, index) => raw && !masks.inlineTagLines.has(index));
+  // A damaged close-note header does not get to release a previously
+  // reserved reference on its tail. Verified frame lines are excluded below.
+  const dubiousNoteTail = (index: number) => masks.ownCommentStarts.has(index) &&
+    /^ {0,3}<!-- issuemd:close-note:/.test(lines[index]!);
+  const protectedLine = (index: number) => masks.fenced[index] || masks.comments[index] || (literalHtml[index] && !dubiousNoteTail(index));
   // The mention scan sees prose only: single-line `<!-- … -->` is not in
   // `masks.comments`, so blank every comment and inline-code span here once.
-  const proseText = lines.map((text, index) => contentHidden(masks, index) || literalHtml[index]
+  const proseText = lines.map((text, index) => protectedLine(index)
     ? ""
-    : blankComments(text).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
+    : blankHtmlTags(blankComments(text, true)).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
   // Any heading line is a heading, in a ledger section or an issue body; only
   // ordinary prose can declare a source (review B1).
   const proseLine = (line: number) => proseText[line - 1]!.trim() !== "" && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[line - 1]!) &&
@@ -368,15 +373,13 @@ function scanProse(ledger: Ledger, ranges: SourceRange[]): ProseScan {
   }
   const tagOpen = new Set<number>();
   if (!candidates.length) return { references: candidates, literalHtml, tagOpen };
-  const protectedLines = lines.map((text, index) => contentHidden(masks, index) || literalHtml[index]
-    ? ""
-    : text);
+  const protectedLines = lines.map((text, index) => protectedLine(index) ? "" : text);
   const inline = multilineInlineCodeRanges(protectedLines, masks.fenced);
   const searchable = protectedLines.map((text, index) => {
     for (const [start, end] of [...inlineCodeRanges(text), ...(inline.get(index) ?? [])]) {
       text = `${text.slice(0, start)}${" ".repeat(end - start)}${text.slice(end)}`;
     }
-    return blankComments(text);
+    return blankComments(text, true);
   });
   const context = hashRepairRanges(searchable, masks.fenced, tagOpen);
   // Sort before filtering so repeated references share only the current line's facts.

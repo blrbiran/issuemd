@@ -10,15 +10,14 @@
  * records, cell suffixes, pointer sentences and close-note frames stay as
  * written (they are read in both spellings). Every edit replaces one line.
  */
-import { contentHidden, archiveMasks, bodyBlocks, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
-import { formatRow } from "./ledger-edit.js";
+import { bodyBlocks, guideMarkerPair, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
+import { bodyLabels, formatRow, relabelLine } from "./ledger-edit.js";
 import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, sectionRoleOf, tableColumns, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 /** 1-based line → its text in the ledger's own spelling. */
 export type Respelling = ReadonlyMap<number, string>;
 
-const GUIDE_BEGIN = "<!-- issuemd:guide:begin -->";
 const BODY_LABELS = ["symptom", "rootCause", "expected", "criteria", "closingReason", "criteriaAtClose", "reopenHistory"] as const;
 const LABEL_LINE = /^\*\*([^*]+)\*\*[：:][ \t]?(.*)$/u;
 
@@ -57,9 +56,10 @@ export function foreignSpellings(ledger: Ledger): Respelling {
     }
   }
   const guide = ledger.sections.find((section) => section.level === 2 && sectionRoleOf(section.title) === "guide");
-  const begin = guide ? lines.indexOf(GUIDE_BEGIN, guide.line_start) : -1;
-  if (begin >= 0 && other.guideRows.every((row, at) => lines[begin + 1 + at] === row) && other.guideRows.length === words.guideRows.length) {
-    words.guideRows.forEach((row, at) => edits.set(begin + 2 + at, row));
+  const pair = guide && guideMarkerPair(lines, guide);
+  if (pair && pair.end - pair.begin === other.guideRows.length + 1 &&
+      other.guideRows.every((row, at) => lines[pair.begin + 1 + at] === row) && other.guideRows.length === words.guideRows.length) {
+    words.guideRows.forEach((row, at) => edits.set(pair.begin + 2 + at, row));
   }
   respellBodies(ledger, words, other, edits);
   // A line already in the ledger's spelling is no edit (`|---|---|` is shared).
@@ -77,19 +77,22 @@ function respellBodies(ledger: Ledger, words: Vocabulary, other: Vocabulary, edi
   const ours = new Map(BODY_LABELS.map((key) => [other[key], words[key]] as const));
   const blocks = bodyBlocks(ledger);
   if (blocks.length === 0) return;
-  const masks = archiveMasks(ledger.lines);
   for (const block of blocks) {
-    const found: { line: number; label: string; rest: string }[] = [];
-    const criteriaSpellings = new Set<string>();
-    for (let line = block.line + 1; line <= block.end; line++) {
-      if (contentHidden(masks, line - 1)) continue;
-      const match = LABEL_LINE.exec(ledger.lines[line - 1]!);
-      if (!match) continue;
-      if (isCanonicalCriteriaLabel(match[1])) criteriaSpellings.add(match[1]!);
-      if (ours.has(match[1]!)) found.push({ line, label: match[1]!, rest: match[2]! });
+    const payload = ledger.lines.slice(block.line - 1, block.end);
+    const labels = [...bodyLabels(payload, 2, payload.length)];
+    const names = new Map<string, number>();
+    for (const { label } of labels) names.set(label, (names.get(label) ?? 0) + 1);
+    for (const { line, label } of labels) {
+      const target = ours.get(label);
+      if (!target || names.has(target) || names.get(label) !== 1) continue;
+      if (isCanonicalCriteriaLabel(label) && [...names.keys()].some((name) => name !== label && isCanonicalCriteriaLabel(name))) continue;
+      const raw = payload[line - 1]!;
+      const canonical = LABEL_LINE.exec(raw);
+      // Keep the established generated spelling; for its supported variants
+      // rename just the name and preserve the original delimiter and text.
+      const replacement = canonical?.[1] === label && !raw.includes("<!--") ? labelLine(words, target, canonical[2]!) : relabelLine(raw, label, target);
+      if (replacement !== undefined) edits.set(block.line + line - 1, replacement);
     }
-    if (criteriaSpellings.size > 1) continue;
-    for (const { line, label, rest } of found) edits.set(line, labelLine(words, ours.get(label)!, rest));
   }
 }
 
