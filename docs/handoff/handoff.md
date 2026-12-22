@@ -19,7 +19,7 @@
 
 `issuemd` 开发线 `0.2.0`；第二十五轮 [规格](../superpowers/specs/2026-12-22-round25-cli-contracts-design.md) · [计划](../superpowers/plans/2026-12-22-round25-cli-contracts.md) · [语料审计](../superpowers/audits/2026-12-22-round25-summary.md)。npm 发布仍等真实迁移。
 
-- 第二十五轮修复非法输入字节、关闭记录读来源、无效参数组合和隐藏配置示例。测试者台账保持只读。之前的「引用边界与空迁移性能」已推送，[CI 51054098236](https://github.com/blrbiran/issuemd/actions/runs/51054098236) 的 Linux、原生 Windows、Node 22 均过。
+- 第二十五轮从 `fix/round25-read-and-write-contracts` 快进合入本地 `main`，全局 CLI 已重建。修复非法输入字节、关闭记录读来源、无效参数组合和隐藏配置示例。测试者台账保持只读。之前的「引用边界与空迁移性能」已推送，[CI 51054098236](https://github.com/blrbiran/issuemd/actions/runs/51054098236) 的 Linux、原生 Windows、Node 22 均过。
 - 最近可见定时 [50931665705](https://github.com/blrbiran/issuemd/actions/runs/50931665705) 与手动 [50757866530](https://github.com/blrbiran/issuemd/actions/runs/50757866530) 是旧提交，不代替当前推送验证。
 
 ## 等人的事（当前）
@@ -43,7 +43,7 @@
 - **输入。** `src/input-text.ts` 严格验证捕获到的 UTF-8 bytes，不把无效序列替换后写回；真实的 U+FFFD、既有 BOM/CRLF 及 token 字节不变。`close --note-file` 的 I/O 错误分开报告。含伴档的 `new --criteria-file` 延迟返回内容错误直到 archive witness 和预演摘要已核对；合法的旧预演绑定的输入变动仍 exit 4。
 - **读取。** `expandRecordsForRead` 为原账行与合成插入点分开投影；`readRecords`、`projectIssueLines` 用原始字节快照、真实 ledger 行和伴档来源。缺 record 根时出 `recordUnavailable` 和 `closeNotesComplete: false`，不以「没有正文」取代；坏成员独立诊断。`CloseNoteJson.line` 改可选，记录内给 `recordPointerLine`；归档 `criteriaBlocks` 给 `archiveFile/payloadLine`。混合旧附件仍运行原有合并自证，不保证这条例外只有两次解析。
 - **用法。** 共同 token 层拒绝重复布尔与 `--dry-run` 混 `--if-unchanged`；closed-records 非法 token exit 2、合法陈旧 token 仍 exit 4。目标模式校验不能被输入错误分支吞掉。`body --append` 遇判据给单项 `criteria --add-item ... --dry-run`，不引导整块替换；不加批量 API。`archive-index-config.ts` 只承认可见独立配置，仍服从环境覆盖。
-- **候选门禁。** 全量 4,057 过／6 跳过／0 失败，win32 策略模拟 3,278 过／775 跳过／0 失败，类型检查通过、Node 24／22 默认黄金各 9,346/9,346，相对和绝对增长门槛通过。旧契约测试先按批准修订；后续默认全量仅规划器纯度测试在本机超过 5 秒，串行复跑 Bun `--timeout=20000` 全绿，未改 CI。
+- **本地门禁。** 候选和合入后全量均 4,057 过／6 跳过／0 失败；合入前 win32 策略模拟 3,278 过／775 跳过／0 失败，合入后类型检查、Node 24／22 默认黄金各 9,346/9,346、CI 同款绝对增长门槛通过；候选相对增长通过。旧契约测试先按批准修订；后续默认全量仅规划器纯度测试在本机超过 5 秒，串行复跑 Bun `--timeout=20000` 全绿，未改 CI。
 - **审阅与对比。** 规格和实现各有独立审阅，处置在规格末节。黄金只重录 87 个案例 × 两平台，五个案按新用法改变退出码，所有落盘结果不变。三份真实副本 51 次读对照中 43 次逐字相同，余八次仅补原账 W278；六次预演逐字相同。测试者材料仍不足，不能代替真实迁移。离线打包与 TypeScript 消费者通过；包内 CLI 冒烟确认非法字节拒绝、原账快照、复核 record 指针及归档判据位置。
 
 ## 权威资料在哪
