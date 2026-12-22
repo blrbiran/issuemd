@@ -24,23 +24,23 @@ Spec scope and independent review amendments; no weakening of write gates, no ne
 
 ### Task 1: UTF-8 and read failures (#481/#478)
 
-- [ ] Add a table-driven command test for body/criteria/narrow/close bytes and I/O, plus file/stdin and reviewed changes where applicable. Verify invalid and truncated bytes refuse with no actionable token; clean U+FFFD still works.
-- [ ] Run RED on new, narrow, criteria and close I/O. Implement checks in `write/text.ts`, `commands/write-shared.ts` and remove false close encoding case in `cli-preview.ts`. Keep raw byte capture, use Node `isUtf8` at validation, existing manifest decode guards and BOM binary limits. Verify targeted input tests and commit.
+- [x] Add a table-driven command test for body/criteria/narrow/close bytes and I/O, plus file/stdin and reviewed changes where applicable. Verify invalid and truncated bytes refuse with no actionable token; clean U+FFFD still works.
+- [x] Run RED on new, narrow, criteria and close I/O. Implement checks in `write/text.ts`, `commands/write-shared.ts` and remove false close encoding case in `cli-preview.ts`. Keep raw byte capture, use Node `isUtf8` at validation, existing manifest decode guards and BOM binary limits. Verify targeted input tests and commit.
 
 ### Task 2: Closed read provenance (#477/#482/#483/#484/#487/#471)
 
-- [ ] Add real archive fixtures: read original SHA-256 snapshot after expansion, kept body and archived criteria coordinates, archived notes origin, unreadable records in three `show` formats and `list --with-body`, closed occurrence on the canonical table only.
-- [ ] Run RED, then implement a source-preserving record expansion with original `LedgerDocument` read context, a projection for existing and synthesized lines, physical byte snapshot, and non-duplicated archive read as far as the existing resolver permits. Reuse fixture coverage for selectors, invalid history and structured fields. Preserve plain-list fast path and write expansion. Verify focused tests, API/architecture gates, then commit.
+- [x] Add real archive fixtures: read original SHA-256 snapshot after expansion, kept body and archived criteria coordinates, archived notes origin, unreadable records in three `show` formats and `list --with-body`, closed occurrence on the canonical table only.
+- [x] Run RED, then implement a source-preserving record expansion with original `LedgerDocument` read context, a projection for existing and synthesized lines, physical byte snapshot, and non-duplicated archive read as far as the existing resolver permits. Reuse fixture coverage for selectors, invalid history and structured fields. Preserve plain-list fast path and write expansion. Verify focused tests, API/architecture gates, then commit.
 
 ### Task 3: Options and safe item instructions (#472–#474/#479/#480/#475/#476)
 
-- [ ] Test CLI usage errors at token and mode boundaries, inputs that look like flags, stale good-format token, permitted repeats, and executable append-to-criteria hint. RED should expose actual ignored/mixed flags.
-- [ ] Centralize dry-run/if-unchanged and boolean duplicates before opening ledger. Add command-specific mode validation in `commands/{sync,body,body-manifest,criteria,close}.ts` in agreement with help. Fix add-item help and append refusal, leave actual batch write feature deferred. Verify tests and commit.
+- [x] Test CLI usage errors at token and mode boundaries, inputs that look like flags, stale good-format token, permitted repeats, and executable append-to-criteria hint. RED should expose actual ignored/mixed flags.
+- [x] Centralize dry-run/if-unchanged and boolean duplicates before opening ledger. Add command-specific mode validation in `commands/{sync,body,body-manifest,criteria,close}.ts` in agreement with help. Fix add-item help and append refusal, leave actual batch write feature deferred. Verify tests and commit.
 
 ### Task 4: Visible archive-index config (#486)
 
-- [ ] Test absent, visible, fenced, raw HTML and multiline comment marker controls (read and write); observe index generation and valid output. RED for hidden flags.
-- [ ] Filter marker candidates in `archive-index-config.ts` through existing metadata ownership; when record view expanded, pass the physical context. Preserve environment and no-marker fast path. Verify archive index tests and commit.
+- [x] Test absent, visible, fenced, raw HTML and multiline comment marker controls (read and write); observe index generation and valid output. RED for hidden flags.
+- [x] Filter marker candidates in `archive-index-config.ts` through existing metadata ownership; when record view expanded, pass the physical context. Preserve environment and no-marker fast path. Verify archive index tests and commit.
 
 ### Task 5: Review and integration
 
