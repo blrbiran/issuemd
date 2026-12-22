@@ -14,7 +14,7 @@ import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
-import type { ReadSetEntry } from "./cli-preview.js";
+import { readSetIdentity, type ReadSetEntry } from "./cli-preview.js";
 import { cannotOpen, err, type CliResult } from "./cli-result.js";
 import { inventoryExpungeTo } from "./expunge-to.js";
 import { LEDGER } from "./cli-text.js";
@@ -288,6 +288,12 @@ export function archiveReadSet(file: string, canonicalPath = false): ReadSetEntr
     // Leave ledger-open diagnostics, including ENOENT, to the real open.
     return [{ name: "archive", path: file, state: `unavailable:${(error as NodeJS.ErrnoException).code ?? "unknown"}` }];
   }
+}
+
+/** A derived companion lookup that can add inputs to a single-new preview. */
+export function hasArchiveDependency(file: string): boolean {
+  const archive = archiveReadSet(file, true)[0];
+  return archive !== undefined && (archive.state !== undefined || readSetIdentity(archive.path) !== "absent");
 }
 
 export function archiveForCheck(file: string, siblings = true): ArchiveRead | undefined {

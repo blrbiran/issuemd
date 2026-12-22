@@ -14,7 +14,7 @@
  * verb's own modules.
  */
 import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
-import { applyToken, capturePreviewArchive, readInputBytes, readSetRefusal, type InputFlag, type RunContext } from "../cli-preview.js";
+import { applyToken, readInputBytes, readSetRefusal, type InputFlag, type RunContext } from "../cli-preview.js";
 import { err, type CliResult, type RetryDetail, type RetryReason } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
@@ -23,7 +23,7 @@ import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-n
 import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
 import { checkParsedLedger } from "../ledger-check.js";
-import { absentArchiveGuard, readCapturedArchive, reviewedArchiveSelection, reuseSnapshot } from "./archive-reads.js";
+import { allocationArchiveReaders, absentArchiveGuard, readCapturedArchive, reviewedArchiveSelection, reuseSnapshot } from "./archive-reads.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
   captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
@@ -201,30 +201,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   let stampArchive: ReturnType<typeof reviewedStampArchive> | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
-    allocationArchive: (ledger, reclaim) => {
-      let observed = false;
-      const reader = reviewedStampArchive(context, source.loaded.path, reclaim, (path, digest) => {
-        observed = true;
-        // Allocation consumes the matching path's content; the reader's guard
-        // also protects the exact entry from changes during this invocation.
-        if (digest !== "absent") capturePreviewArchive(context, path, digest.replace(/^sha256:/u, ""));
-      });
-      if (reclaim) {
-        const read = reader.read();
-        return { read, archive: read.parsed, warning: "", ...(!read.problem ? { matching: true as const } : {}), guard: reader.guard() };
-      }
-      const result = archiveForReservations(file, ledger, reader.read);
-      return { ...result, guard: observed || result.matching ? reader.guard() : undefined };
-    },
-    closedRecordsArchive: () => {
-      let identity: readonly string[] | undefined;
-      const reader = reviewedStampArchive(context, source.loaded.path, false, (path, digest, stamp) => {
-        const [device, inode] = digest === "absent" ? ["", ""] : JSON.parse(stamp) as [string, string];
-        identity = [path, digest, device, inode];
-      });
-      const archive = reader.read();
-      return { archive, identity: identity ?? [archive.name ?? "", archive.problem ?? "unverified"], guard: reader.guard() };
-    },
+    ...allocationArchiveReaders(context, file, source.loaded.path),
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
     readCaptured: () => readCapturedArchive(context, source.loaded.path),
     capturedGuard: () => ({ verify: () => readSetRefusal(context, true), recheck: () => readSetRefusal(context) }),

@@ -3,11 +3,14 @@ import type { CommitOptions } from "../cli-commit.js";
 import { prepareArchiveForSelection, readArchiveFor, type ArchiveRead } from "../archive-file.js";
 import { foldClaims } from "../archive-check-facts.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
-import { READ_SET_PREFIX, type RunContext } from "../cli-preview.js";
+import { capturePreviewArchive, READ_SET_PREFIX, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { readBytesNoFollow, sha256Hex } from "../io.js";
 import type { parseLedger } from "../ledger.js";
+import { archiveForReservations } from "../archive-reservations.js";
+import { reviewedStampArchive } from "./reviewed-ledger.js";
+import type { ArchiveView } from "./snapshot.js";
 
 /** Parse precisely the companion bytes bound as a preview dependency. */
 export function readCapturedArchive(context: RunContext, ledgerPath: string): ArchiveRead | CliResult {
@@ -58,4 +61,34 @@ export function reuseSnapshot(path: string, ledger: ReturnType<typeof parseLedge
   const selection = reviewedArchiveSelection(path, ledger, includeAll);
   return "code" in selection || (!includeAll && !selection.frames.some(({ kind }) => kind === "evidence" || kind === "section"))
     ? undefined : selection;
+}
+
+/** Archive observations used for allocation and explicit closed-record migration. */
+export function allocationArchiveReaders(context: RunContext, file: string, ledgerPath: string): Pick<ArchiveView, "allocationArchive" | "closedRecordsArchive"> {
+  return {
+    allocationArchive: (ledger, reclaim) => {
+      let observed = false;
+      const reader = reviewedStampArchive(context, ledgerPath, reclaim, (path, digest) => {
+        observed = true;
+        // Allocation consumes the matching path's content; the reader's guard
+        // also protects the exact entry from changes during this invocation.
+        if (digest !== "absent") capturePreviewArchive(context, path, digest.replace(/^sha256:/u, ""));
+      });
+      if (reclaim) {
+        const read = reader.read();
+        return { read, archive: read.parsed, warning: "", ...(!read.problem ? { matching: true as const } : {}), guard: reader.guard() };
+      }
+      const result = archiveForReservations(file, ledger, reader.read);
+      return { ...result, guard: observed || result.matching ? reader.guard() : undefined };
+    },
+    closedRecordsArchive: () => {
+      let identity: readonly string[] | undefined;
+      const reader = reviewedStampArchive(context, ledgerPath, false, (path, digest, stamp) => {
+        const [device, inode] = digest === "absent" ? ["", ""] : JSON.parse(stamp) as [string, string];
+        identity = [path, digest, device, inode];
+      });
+      const archive = reader.read();
+      return { archive, identity: identity ?? [archive.name ?? "", archive.problem ?? "unverified"], guard: reader.guard() };
+    },
+  };
 }

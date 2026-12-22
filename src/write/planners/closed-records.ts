@@ -11,7 +11,7 @@ import { idText, rowHolding } from "../../issue-id.js";
 import { parseLedger, requireWritableAppendix } from "../../ledger.js";
 import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
 import { damagedRegionChange } from "../../close-note-protection.js";
-import { indexFrameLookup, materializedFrameIdentities, payloadSha, type Frame, type FrameInput } from "../../archive-file.js";
+import { frameIdentityKey, materializedFrameIdentities, payloadSha, type Frame, type FrameInput } from "../../archive-file.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
 import type { Planner } from "../types.js";
@@ -43,13 +43,13 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   }
   const parsed = archive.problem ? undefined : archive.parsed;
   const identities = parsed && materializedFrameIdentities(parsed);
-  const indexed = parsed && indexFrameLookup(parsed);
+  const payloads = parsed && new Map(parsed.frames.map((frame) => [frameIdentityKey(frame), frame]));
   const find: RecordFrameLookup<Frame> = (kind, key, sha) => {
     const matches = identities?.prefix(kind, key, sha) ?? [];
     const count = matches.reduce((total, match) => total + (match.count ?? 1), 0);
     if (count > 1) return { ambiguous: count } as const;
-    const found = indexed?.(kind, key, sha);
-    return found && "frame" in found ? found : { missing: true } as const;
+    const frame = matches[0] && payloads?.get(frameIdentityKey(matches[0].meta));
+    return frame ? { frame } : { missing: true };
   };
   let lines = [...loaded.lines];
   const frames: FrameInput[] = [];

@@ -146,7 +146,11 @@ export function hashRepairSkipReason(line: string, span: HashSpan): string | und
   const codeRanges = inlineCodeRanges(line);
   for (const marker of line.matchAll(/`+/g)) {
     const at = marker.index!;
-    if (!codeRanges.some(([start, end]) => start <= at && at < end)) return "unmatched inline-code delimiter";
+    // Round 24: an escaped first tick is literal; the rest may open a span.
+    const escaped = /(?:^|[^\\])(?:\\\\)*\\$/.test(line.slice(0, at));
+    if (escaped && marker[0].length === 1) continue;
+    const opener = at + Number(escaped);
+    if (!codeRanges.some(([start, end]) => start <= opener && opener < end)) return "unmatched inline-code delimiter";
   }
 
   for (const destination of markdownLinkDestinations(line)) {
