@@ -26,29 +26,29 @@ No disk format or write-gate relaxation; read-only tester files. User permits ne
 
 Files: `src/commands/read.ts`, `src/archive-check-facts.ts`, `src/ledger-check.ts`, `src/ledger-search.ts`, `src/find-output.ts`, `tests/archive/find-archive-coverage.test.ts`, `tests/read/find-single-pass.test.ts`.
 
-- [ ] Test `find` on plain missing, missing live record/legacy pointer (file and stdin), missing/corrupt member with a valid body hit, torn tail, mixed record with both notes searchable, and a late read failure. Expect exit 0, correct `complete`, whole-file `archiveFileSkipped`, warning codes, matching text, and accurate visible hits.
-- [ ] Run `TZ=UTC bun test tests/archive/find-archive-coverage.test.ts tests/read/find-single-pass.test.ts` and confirm the incomplete-but-complete failures.
-- [ ] Share companion diagnostics with a search projection of `checkArchiveFile`: use scan manifest, physical identity and selected loads from the one `withArchivePhysicalFacts` scan; return completeness-relevant diagnostics separately from general repair advice. `cmdFind` finalizes staged archive hits and dedup only on scan success. Project archive `incomplete` into `findScope`; report partial reasons for hits and no hits. Update `docs/spec.md` and the reading reference.
-- [ ] Run archive/read/search diagnostics tests and a 100 MB search pair with read-byte instrumentation; commit scoped source, contracts and tests.
+- [x] Test `find` on plain missing, missing live record/legacy pointer (file and stdin), missing/corrupt member with a valid body hit, torn tail, mixed record with both notes searchable, and a late read failure. Expect exit 0, correct `complete`, whole-file `archiveFileSkipped`, warning codes, matching text, and accurate visible hits.
+- [x] Run `TZ=UTC bun test tests/archive/find-archive-coverage.test.ts tests/read/find-single-pass.test.ts` and confirm the incomplete-but-complete failures.
+- [x] Share companion diagnostics with a search projection of `checkArchiveFile`: use scan manifest, physical identity and selected loads from the one `withArchivePhysicalFacts` scan; return completeness-relevant diagnostics separately from general repair advice. `cmdFind` finalizes staged archive hits and dedup only on scan success. Project archive `incomplete` into `findScope`; report partial reasons for hits and no hits. Update `docs/spec.md` and the reading reference.
+- [x] Run archive/read/search diagnostics tests and a 100 MB search pair with read-byte instrumentation; commit scoped source, contracts and tests.
 
 ### Task 2: Cross-line comment ownership
 
 Files: `src/scan.ts`, `src/markdown-blocks.ts`, `src/ledger.ts`, `tests/check/comment-lexer.test.ts`, `docs/spec.md`.
 
-- [ ] Test paired inline span in a paragraph followed by a visible heading/marker (`new` succeeds, `check` no W262), alongside true line-start comment, real open after closing delimiter, table-to-prose and legacy controls.
-- [ ] Run contextual lexer/check suites and verify RED on cross-line literal.
-- [ ] Reuse shared scanner facts in current structural masks and scoped comment checking. Keep scoped closing, title and table policies, legacy reservation authority and retirement-mode preparation. Validate ordinary fast paths, legacy fixtures and new behavior; commit.
+- [x] Test paired inline span in a paragraph followed by a visible heading/marker (`new` succeeds, `check` no W262), alongside true line-start comment, real open after closing delimiter, table-to-prose and legacy controls.
+- [x] Run contextual lexer/check suites and verify RED on cross-line literal.
+- [x] Reuse shared scanner facts in current structural masks and scoped comment checking. Keep scoped closing, title and table policies, legacy reservation authority and retirement-mode preparation. Validate ordinary fast paths, legacy fixtures and new behavior; commit.
 
 ### Task 3: Ordered criteria additions and review
 
 Files: `src/commands/{criteria,criteria-item-input}.ts`, `src/ledger-edit.ts`, `src/write/{planners/criteria,review-note}.ts`, shared CLI option/preview/help, `tests/write/criteria-batch-append.test.ts`, spec/skill writing reference.
 
-- [ ] Test ordered two-item preview/apply on existing numbered or bullet list, no block, single-item compatibility, terminal ordinal, malformed item among valid items, replacement/mode conflicts, copied or changed review input and swapped additions, r1 enforcement and final note/criteria/status readback. Assert exact original criteria bytes and no partial write.
-- [ ] Verify RED before implementing. Normalize each item once; run the proving local splice once. Extend `narrow` with add-only item input and a strict review, bind the one final serialized candidate with r1, and verify landed note/criteria/status using the existing prepare/commit workflow. Single-item and obsolete modes retain existing rules.
-- [ ] Run write/CLI/skill contracts and receipt examples, document options, commit reviewed changes.
+- [x] Test ordered two-item preview/apply on existing numbered or bullet list, no block, single-item compatibility, terminal ordinal, malformed item among valid items, replacement/mode conflicts, copied or changed review input and swapped additions, r1 enforcement and final note/criteria/status readback. Assert exact original criteria bytes and no partial write.
+- [x] Verify RED before implementing. Normalize each item once; run the proving local splice once. Extend `narrow` with add-only item input and a strict review, bind the one final serialized candidate with r1, and verify landed note/criteria/status using the existing prepare/commit workflow. Single-item and obsolete modes retain existing rules.
+- [x] Run write/CLI/skill contracts and receipt examples, document options, commit reviewed changes.
 
 ### Task 4: Selector receipt and integration
 
-- [ ] Test ordinary/archived label occurrence overflow carries byte snapshot/id/label and still exits 2; confirm RED then change `cmdShow` to use the read-backed selector failure helper. Run read contracts and commit.
+- [x] Test ordinary/archived label occurrence overflow carries byte snapshot/id/label and still exits 2; confirm RED then change `cmdShow` to use the read-backed selector failure helper. Run read contracts and commit.
 - [ ] Review implementation independently and disposition verified findings. Compare against frozen baseline; audit golden changes and install only necessary expectations/meta. Compare actual available ledger copies without writing them. Run typecheck, targeted gates, then integrate to local `main` and rebuild global CLI; run full native-policy local suite, win32 simulation, Node 24 and 22 golden, and growth gates. Record results and remaining external inputs in handoff; no hard-coded HEAD.
 - [ ] Inspect outbound diff and confirm remote state before one authorized push attempt. If accepted, verify actual SHA and Linux/Windows/node-min independently; scheduled/manual separate. If blocked, report without retry. Provide tester-ready plain text and handoff executive summary in chat.
