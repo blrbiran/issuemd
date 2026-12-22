@@ -71,6 +71,18 @@ test.skipIf(!archiveWrites)("a ledger marker turns the index off: no file is wri
   expect(showBody(await run(["show", file, "2", "--json"]))).toContain("侧栏固定");
 });
 
+test.skipIf(!archiveWrites || !archiveIndexOn).each([
+  ["fence", "~~~md\n<!-- issuemd:config archive-index=off -->\n~~~"],
+  ["HTML", "<div>\n<!-- issuemd:config archive-index=off -->\n</div>"],
+  ["continued comment", "<!-- outer\n<!-- issuemd:config archive-index=off -->"],
+])("archive index stays enabled for a config example inside %s", async (kind, example) => {
+  const file = join(dir, `hidden-${kind}.md`);
+  writeFileSync(file, canonical.replace("## 状态口径", `${example}\n\n## 状态口径`));
+  expect((await run(["close", file, "2", "--criteria-from-body", "--json"])).code).toBe(0);
+  expect(existsSync(indexPath(file.replace(/\.md$/u, ".archive.md")))).toBe(true);
+  expect(showBody(await run(["show", file, "2", "--json"]))).toContain("侧栏固定");
+});
+
 test("a read-only check never creates the index", async () => {
   const file = join(dir, "readonly.md");
   writeFileSync(file, canonical);
@@ -89,7 +101,7 @@ test.skipIf(!archiveWrites || !archiveIndexOn)("the index marker is honoured whe
   rmSync(indexPath(archive));
   const filler = Array.from({ length: 400 }, (_, i) => `<!-- filler ${i} -->`).join("\n");
   const text = readFileSync(file, "utf8");
-  writeFileSync(file, "<!-- issuemd:config archive-index=off -->\n" + filler + "\n" + text.replace("<!-- issuemd:config archive-index=off -->\n", ""));
+  writeFileSync(file, filler + "\n" + text.replace("## 附录", "<!-- issuemd:config archive-index=off -->\n\n## 附录"));
   expect((await run(["reopen", file, "2", "--json"])).code).toBe(0);
   expect((await run(["close", file, "2", "--criteria-from-body", "--json"])).code).toBe(0);
   expect(existsSync(indexPath(archive))).toBe(false);

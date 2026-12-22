@@ -13,12 +13,16 @@
  * CI and the differential tests use.
  */
 
+import { archiveMasks, ownsMetadataLine } from "./markdown-blocks.js";
+
 const OFF = /^ {0,3}<!-- issuemd:config archive-index=(off|false|0) -->[ \t]*$/;
 
-/** The ledger's own marker. `checked` is passed to avoid rescanning a big file. */
+/** Only a standalone marker that owns its physical line can disable the index. */
 function ledgerAllowsArchiveIndex(lines: readonly string[]): boolean {
-  for (const line of lines) {
-    if (OFF.test(line)) return false;
+  let masks: ReturnType<typeof archiveMasks> | undefined;
+  for (const [index, line] of lines.entries()) {
+    // archiveMasks only reads the input and memoizes by the source snapshot.
+    if (OFF.test(line) && ownsMetadataLine(masks ??= archiveMasks(lines as string[]), index)) return false;
   }
   return true;
 }
