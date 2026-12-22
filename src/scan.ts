@@ -789,7 +789,7 @@ type CodeSpanEnd = { line: number; end: number; start?: number };
  */
 export function inlineCodeSpanEnds(
   lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean, htmlBlocks = true,
-  breakAt?: (text: string) => boolean,
+  isolateLine?: (text: string) => boolean,
 ): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: TickRun[] = [];
@@ -835,7 +835,10 @@ export function inlineCodeSpanEnds(
       }
       inParagraph = !fenced[line] && paragraphText(text, inParagraph);
     }
-    if (breakAt?.(text)) {
+    // A pipe row can have inline code, but cannot pair with surrounding prose.
+    if (!fenced[line] && isolateLine?.(text)) {
+      flush();
+      if (text.includes("`")) addTickRuns(paragraph, text, line);
       flush();
       inParagraph = false;
       continue;

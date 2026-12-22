@@ -164,7 +164,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
     }
     const startsInCode = code?.through !== undefined && index <= code.through.line;
     const visibleCode = code && visibleCodeOnLine(line, index, code);
-    const codeRanges = visibleCode ?? code?.ranges.get(index);
+    const codeRanges = visibleCode?.length ? visibleCode : code?.ranges.get(index);
     const codeAt = (at: number) => startsInCode || codeRanges?.some(([from, to]) => from <= at && at < to) === true;
     if (line.includes("<!--") && !codeAt(0) && startsCommentBlock(line)) ownCommentStarts.add(index);
     const literal = codeAt(0) ? undefined : rawHtmlBlockEnd(line, true);
@@ -257,8 +257,7 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
   noteProjection("archiveMasks");
   fenced ??= structuralFences(lines).fenced;
   const code = lines.some((line) => line.includes("`")) ? {
-    candidates: inlineCodeSpanEnds(lines, fenced, true, undefined, true, (line) => /^ {0,3}\|/.test(line) ||
-      isIndentedCode(line, false) || line.trim() === "" || !!htmlBlockStart(line)),
+    candidates: inlineCodeSpanEnds(lines, fenced, true, undefined, true, (line) => /^ {0,3}\|/.test(line)),
     ranges: new Map<number, [number, number][]>(),
   } : undefined;
   const masks = { fenced, ...markdownBlockMasks(lines, fenced, code), ...(code ? { inlineCode: code.ranges } : {}) };

@@ -78,6 +78,24 @@ test("paired cross-line code does not turn a literal comment into an appendix bl
   expect((await run(["new", path, "--title", "Literal comment in code", "--body-file", body, "--dry-run"])).code).toBe(0);
 });
 
+test("a pipe row isolates its inline code from prose without exposing literal comments", async () => {
+  const table = ["| Header |", "| --- |", "| `<!--` |"];
+  expect(archiveMasks([...table, "", "## Tail"]).comments).toEqual([false, false, false, false, false]);
+  const warnings = await codes(canonical.replace("## 附录", `${table.join("\n")}\n\n## 附录`));
+  expect(warnings).not.toContain("W266");
+  expect(warnings).not.toContain("W262");
+});
+
+for (const [shape, literal] of [
+  ["indented text", ["paragraph `left", "    right <!-- literal`"]],
+  ["a lone type-7 tag", ["paragraph `left", "<custom-tag>", "right <!-- literal`"]],
+] as const) {
+  test(`cross-line code includes ${shape} when it continues a paragraph`, async () => {
+    expect(archiveMasks([...literal]).comments).not.toContain(true);
+    expect(await codes(canonical.replace("## 附录", `${literal.join("\n")}\n\n## 附录`))).not.toContain("W262");
+  });
+}
+
 test("a line-start HTML block, a table row, and a true comment after a code closer do not hide their own opener", async () => {
   for (const text of [
     "paragraph `left\n<!-- literal`",
