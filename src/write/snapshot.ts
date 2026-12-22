@@ -51,6 +51,8 @@ export interface ArchiveView {
    */
   reservations(ledger?: Ledger): ReturnType<typeof archiveForReservations>;
   allocationArchive(ledger: Ledger, reclaim: boolean): ReturnType<typeof archiveForReservations> & { read?: ArchiveRead; guard: CommitOptions["beforeReplace"] };
+  /** Read and bind the same companion bytes to the closed-records plan and publication guard. */
+  closedRecordsArchive(): { archive: ArchiveRead; identity: readonly string[]; guard: CommitOptions["beforeReplace"] };
   /** The ledger's archive as read for a restore, or the problem reading it (`body --from-archive`). */
   readOrProblem(): ArchiveRead;
   /** Parse the actual bytes already bound by an archive read-set entry. */
@@ -214,6 +216,15 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
       }
       const result = archiveForReservations(file, ledger, reader.read);
       return { ...result, guard: observed || result.matching ? reader.guard() : undefined };
+    },
+    closedRecordsArchive: () => {
+      let identity: readonly string[] | undefined;
+      const reader = reviewedStampArchive(context, source.loaded.path, false, (path, digest, stamp) => {
+        const [device, inode] = digest === "absent" ? ["", ""] : JSON.parse(stamp) as [string, string];
+        identity = [path, digest, device, inode];
+      });
+      const archive = reader.read();
+      return { archive, identity: identity ?? [archive.name ?? "", archive.problem ?? "unverified"], guard: reader.guard() };
     },
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
     readCaptured: () => readCapturedArchive(context, source.loaded.path),

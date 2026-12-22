@@ -6,12 +6,12 @@
  */
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
-import { collapseRecord, mergeRecord, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember, type Renumbered } from "../../closed-record.js";
+import { collapseRecord, mergeRecord, recordsWithLegacyAttachments, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
 import { idText } from "../../issue-id.js";
 import { parseLedger, requireWritableAppendix } from "../../ledger.js";
 import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
 import { damagedRegionChange } from "../../close-note-protection.js";
-import type { FrameInput } from "../../archive-file.js";
+import { indexFrameLookup, materializedFrameIdentities, payloadSha, type Frame, type FrameInput } from "../../archive-file.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
 import type { Planner } from "../types.js";
@@ -25,11 +25,12 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const { loaded, ledger } = snap.source;
   const dates = snap.dates();
   const date = dates.given ?? dates.today;
-  const options = { closedRecords: ids ? [...ids].sort() : "all" };
+  if (!snap.archive().writesSupported()) return err(`${verb}: archive file writes are not supported on this platform; nothing written\n`, 2);
+  const { archive, identity, guard } = snap.archive().closedRecordsArchive();
+  const options = { closedRecords: ids ? [...ids].sort() : "all", companion: identity };
   const token = compactPlanToken(loaded.snapshot, options, undefined, snap.openedIdentityKey(), date, given != null ? parsePlanToken(given) : undefined);
   const stale = `${verb}: the ledger or the selection changed since the preview ${planBound()}\n`;
   if (given != null && given !== token) return snap.retryPreview(stale, "plan-changed");
-  if (!snap.archive().writesSupported()) return err(`${verb}: archive file writes are not supported on this platform; nothing written\n`, 2);
 
   const rows = ledger.rows.closed.filter((row) => singleRecordRow(row) && (!ids || ids.has(idText(row.ids[0]!))));
   if (ids) {
@@ -37,7 +38,16 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     const absent = [...ids].filter((id) => !present.has(id));
     if (absent.length > 0) return err(`${verb}: no single-id closed row for ${absent.map((id) => `#${id}`).join(", ")}; nothing written\n`, 2);
   }
-  const archive = snap.archive().archiveForCheck(false);
+  const parsed = archive.problem ? undefined : archive.parsed;
+  const identities = parsed && materializedFrameIdentities(parsed);
+  const indexed = parsed && indexFrameLookup(parsed);
+  const find: RecordFrameLookup<Frame> = (kind, key, sha) => {
+    const matches = identities?.prefix(kind, key, sha) ?? [];
+    const count = matches.reduce((total, match) => total + (match.count ?? 1), 0);
+    if (count > 1) return { ambiguous: count } as const;
+    const found = indexed?.(kind, key, sha);
+    return found && "frame" in found ? found : { missing: true } as const;
+  };
   let lines = [...loaded.lines];
   const frames: FrameInput[] = [];
   const migrated: string[] = [];
@@ -49,7 +59,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   // the appendix gate, so an ambiguous appendix is its sentence, exit 3, and
   // not a per-id skip (round 14 §2.2).
   let gated = false;
-  const records = mixed.size > 0 ? recordMembers(ledger, archive, mixed) : new Map<string, RecordMember[]>();
+
   // Damaged close-note history is read-only (round 16 §2.3): an id whose
   // collapse would change it is skipped here, so the others still go; the
   // write gate judges the whole write the same way. Every id kept before it
@@ -59,15 +69,32 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   let current = bounding && view(lines);
   for (const row of rows) {
     const id = idText(row.ids[0]!);
-    if (row.record && !mixed.has(id)) continue;
-    const members = records.get(id);
-    if (row.record && !members) { skipped.push({ id, reason: `its record cannot be read (see 'issuemd check')` }); continue; }
+    let members: RecordMember[] | undefined;
+    if (row.record) {
+      const resolved = resolveRecordFrames(id, row.record.sha16, find, (frame) => frame.payload);
+      const reason = row.record.id !== id || row.record.count !== 1 ? "the closed row does not own a unique record pointer"
+        : archive.problem ? archive.problem
+        : "missing" in resolved ? `record ${id} is missing from the companion`
+        : "ambiguous" in resolved ? `record ${id} matches ${resolved.ambiguous} frames in the companion`
+        : "problem" in resolved ? resolved.problem
+        : resolved.unresolved.length > 0 ? memberProblem(resolved.unresolved[0]!) : undefined;
+      if (reason) { skipped.push({ id, reason: `${reason} (W278)` }); continue; }
+      if (!mixed.has(id)) continue;
+      if ("members" in resolved) members = resolved.members;
+    }
     const collapsed: ReturnType<typeof mergeRecord> = members
       ? mergeRecord(lines, id, members, date, verb, () => archive)
       : (() => { const plain = collapseRecord(lines, id, date, verb, () => archive); return "skip" in plain ? plain : { ...plain, renumbered: [] }; })();
     if (!gated && ("skip" in collapsed || collapsed.members.length > 0)) { requireWritableAppendix(ledger); gated = true; }
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
+    const pending = new Set(collapsed.frames.map(({ kind, key, payload }) => `${kind} ${key} ${payloadSha(payload).slice(0, 16)}`));
+    const badMember = collapsed.members.find(({ kind, key, sha16 }) => !pending.has(`${kind} ${key} ${sha16}`) && !("frame" in find(kind, key, sha16)));
+    if (badMember) {
+      const match = find(badMember.kind, badMember.key, badMember.sha16);
+      skipped.push({ id, reason: `${memberProblem({ member: badMember, count: "ambiguous" in match ? match.ambiguous : 0 })} (W278)` });
+      continue;
+    }
     if (current) {
       const next = view(collapsed.lines);
       if (damagedRegionChange(current, next)) { skipped.push({ id, reason: closeNoteProblemText(ledger, bounding!) }); continue; }
@@ -87,6 +114,8 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   ].map((line) => `${line}\n`).join("");
   const extra = { migrated, skipped, renumbered };
   if (migrated.length === 0) {
+    const drift = identity.length === 4 ? guard?.recheck() : undefined;
+    if (drift) return drift;
     const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: report, snapshotNote: true }, context, loaded, { kind: "if-plan", token });
     return { done: { ...none, meta: { ...none.meta!, plan: token, extra } } };
   }
@@ -100,6 +129,8 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
       previewReceipt: receipt.replace("recorded", "to record"),
       ...(frames.length > 0 ? { archiveRefusal: (reason: string) => ({ stderr: `${verb}: ${reason}; nothing written\n` }), archiveSummary: true } : {}),
       archivedMarkers: { allowDrop: false },
+      beforeReplace: guard,
+      archiveMoveReview: {},
       // The legacy pair is unchanged: every move proved itself in collapseRecord.
       judged: { source: loaded.lines, candidate: loaded.lines },
       extra,
@@ -108,3 +139,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     ...(frames.length > 0 ? { archiveReceipt: { plan: token, extra } } : {}),
   } as ReturnType<Planner<ClosedRecordsInput>>;
 };
+
+function memberProblem({ member, count }: { member: RecordMember; count: number }): string {
+  return `${member.kind} frame ${member.key} sha256 ${member.sha16} ${count === 0 ? "is missing from the companion" : `matches ${count} companion frames`}`;
+}

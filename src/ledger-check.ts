@@ -41,7 +41,7 @@ import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
-import { mergeBlocker, mixedRecordAdvice, parseRecordPayload, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
+import { mergeBlocker, mixedRecordAdvice, resolveRecordFrames, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
 import { maskRecordPointers } from "./record-pointer.js";
 export { STATUS_CLASSES };
 /** Priorities `new` accepts and `check` knows; "" means "not prioritised". */
@@ -1169,24 +1169,22 @@ function checkRecordFrames(
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });
     if (archive.missing) { w278(`#${id}'s closed record is in ${missing}`, missingFlag); continue; }
     if (!find || !facts) { w278(`#${id}'s closed record cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
-    const found = find("record", id, row.record!.sha16);
-    if ("missing" in found) { w278(`#${id}'s record pointer names no record frame with sha256 ${row.record!.sha16} in ${name}; its archived history is unreachable`); continue; }
-    if ("ambiguous" in found) { w278(`#${id}'s record pointer sha256 ${row.record!.sha16} matches ${found.ambiguous.length} record frames in ${name}`); continue; }
-    const payload = facts.load(found.frame as FrameHeader, "transient");
-    const members = payload ? parseRecordPayload(payload, id) : { problem: "its payload cannot be read" };
-    if ("problem" in members) { w278(`#${id}'s record frame in ${name} is not valid: ${members.problem}`); continue; }
+    const resolved = resolveRecordFrames(id, row.record!.sha16, (kind, key, sha) => {
+      const match = find(kind, key, sha);
+      return "ambiguous" in match ? { ambiguous: match.ambiguous.length } : match;
+    }, (frame) => facts.load(frame as FrameHeader, "transient"));
+    if ("missing" in resolved) { w278(`#${id}'s record pointer names no record frame with sha256 ${row.record!.sha16} in ${name}; its archived history is unreachable`); continue; }
+    if ("ambiguous" in resolved) { w278(`#${id}'s record pointer sha256 ${row.record!.sha16} matches ${resolved.ambiguous} record frames in ${name}`); continue; }
+    if ("problem" in resolved) { w278(`#${id}'s record frame in ${name} is not valid: ${resolved.problem}`); continue; }
+    const { members, unresolved } = resolved;
     recordCriteria?.set(id, members.some(({ kind }) => kind === "criteria"));
-    let whole = true;
-    for (const member of members) {
-      const frame = find(member.kind, member.key, member.sha16);
-      if ("missing" in frame) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
-      else if ("ambiguous" in frame) w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${frame.ambiguous.length} frames in ${name}`);
-      else continue;
-      whole = false;
+    for (const { member, count } of unresolved) {
+      if (count === 0) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
+      else w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${count} frames in ${name}`);
     }
     // The merge reads the record, so it is advised only once the record reads
     // whole, and only as the merge itself (run dry) would do it (#411, #414).
-    if (mixed.has(id) && whole) {
+    if (mixed.has(id) && unresolved.length === 0) {
       w278(`#${id} has a closed record and also close notes or pointers in ${sectionName(ledger, "appendix")}; an older issuemd, which cannot see records, or a hand edit added them, ` +
         `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members, undefined, ledger), LEDGER)}`);
     }

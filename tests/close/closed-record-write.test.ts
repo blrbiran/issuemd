@@ -112,6 +112,30 @@ test.skipIf(!archiveWrites)("a recorded id whose archive is gone refuses writes 
   expect(existsSync(archiveOf(file))).toBe(false);
 });
 
+test.skipIf(!archiveWrites)("compact distinguishes a missing companion from an already complete record", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const args = ["compact", file, "--closed-records"];
+  const complete = await json(...args, "--dry-run");
+  expect(complete).toMatchObject({ code: 0, noChanges: true, skipped: [] });
+  renameSync(archiveOf(file), join(dirname(file), "held.md"));
+  expect(await json(...args, "--if-plan", complete.plan)).toMatchObject({ code: 4 });
+  expect(await json(...args, "--dry-run")).toMatchObject({ code: 0, noChanges: true, skipped: [{ id: "1", reason: expect.stringContaining("missing") }] });
+  expect(await json(...args, "--ids", "1", "--dry-run")).toMatchObject({ code: 3, error: expect.stringContaining("#1") });
+  expect(rowOf(file, "1")).toContain("kind=record");
+  expect(existsSync(archiveOf(file))).toBe(false);
+});
+
+test.skipIf(!archiveWrites)("compact refuses a selected record whose body member is not in the companion", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  const archive = readFileSync(archiveOf(file), "utf8");
+  const frameHeads = [...archive.matchAll(/^### /gm)].map((m) => m.index!);
+  expect(frameHeads.length).toBeGreaterThanOrEqual(3);
+  writeFileSync(archiveOf(file), archive.slice(0, frameHeads[0]) + archive.slice(frameHeads[1]));
+  expect(await json("compact", file, "--closed-records", "--ids", "1", "--dry-run")).toMatchObject({ code: 3, error: expect.stringContaining("body") });
+});
+
 test.skipIf(!archiveWrites)("compact --closed-records migrates the legacy form losslessly and is idempotent", async () => {
   const file = await ledgerWith(2);
   expect((await run(["close", file, "1"])).code).toBe(0);

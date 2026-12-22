@@ -71,6 +71,23 @@ export function parseRecordPayload(payload: readonly string[], id: string): Reco
   return members;
 }
 
+export type RecordFrameLookup<F> = (kind: string, key: string, sha16: string) => { frame: F } | { missing: true } | { ambiguous: number };
+
+/** Separate the record from its attachments: a readable list need not be complete. */
+export function resolveRecordFrames<F>(id: string, sha16: string, find: RecordFrameLookup<F>, load: (frame: F) => readonly string[] | undefined) {
+  const record = find("record", id, sha16);
+  if (!("frame" in record)) return record;
+  const payload = load(record.frame);
+  const members = payload ? parseRecordPayload(payload, id) : { problem: "its payload cannot be read" };
+  if ("problem" in members) return members;
+  const unresolved: { member: RecordMember; count: number }[] = [];
+  for (const member of members) {
+    const frame = find(member.kind, member.key, member.sha16);
+    if (!("frame" in frame)) unresolved.push({ member, count: "ambiguous" in frame ? frame.ambiguous : 0 });
+  }
+  return { members, unresolved };
+}
+
 /** The legacy appendix lines the members stand for: body/criteria pointers and one labelled close-note block. */
 export function memberLines(id: string, members: readonly RecordMember[], vocabulary: Vocabulary): { pointers: RecordMember[]; noteBlock: string[] } {
   const notes = members.filter(({ kind }) => kind === "close-note").sort(memberOrder);
