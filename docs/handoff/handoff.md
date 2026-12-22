@@ -24,7 +24,7 @@
 
 ## 等人的事（当前）
 
-0. **远端 CI**：以当前 `git status --short --branch`、`git rev-list --left-right --count origin/main...main` 和 `gh run list --workflow ci.yml` 为准；按最新推送的 SHA 逐个看 `test`、`windows`、`node-min`，定时和手动运行单另查。按当次授权只尝试一次推送；若拦截由用户手动推。
+0. **用户推送与远端 CI**：本轮已授权的唯一一次 `git push origin main` 被自动模式拦截，未重试、未绕过。本轮尚无远端 CI。手动推送前核对 `git status --short --branch` 与 `git rev-list --left-right --count origin/main...main`；推送后按实际 SHA 逐个核对 `test`、`windows`、`node-min`，另查定时和手动运行。
 1. **测试者**：复测 #132/#121 的无水位孤立归属、#468 W271/精确后缀、#203 首个转义反引号、#451 空列表项后相对围栏与空行／真正未闭合围栏对照，并确认缺伴档或成员时的 `compact --closed-records` 跳过和显选拒绝。不代改反馈文件。#445 保持「决定不改」，#446 不是缺陷，#447 已外移；N10–N12 原例未核到；#285 的依赖核心仍待复测，#319 不重开。
 2. **真实迁移与发布**：反馈副本仍缺原伴档及导出。按原名带齐后 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`；检查确实有迁移项并核对所有跳过，`noChanges` 不代表档案完整。通过再讨论 npm 0.2.0；第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
 3. **范围**：不扩完整 CommonMark、无凭据的旧编号重建、原生 Windows 批量写入和 L1。已使用隐藏编号的文件由新版 CLI 独占写入。

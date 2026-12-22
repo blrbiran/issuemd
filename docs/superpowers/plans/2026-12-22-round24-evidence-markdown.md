@@ -54,4 +54,4 @@ Files: `src/scan.ts`, `src/hash-scan.ts`, `src/container-prefix.ts`, related con
 - [x] Have an independent code review of the completed diff; verify every reported defect before accepting or rejecting it.
 - [x] Audit the frozen versus candidate golden differences and install only authorized expectations/meta after input byte comparison. Compare the three real copies, including six dry-run operations, and classify any intended differences.
 - [x] Fast-forward local main. Verify the build, typecheck, full suite, win32 policy replay, Node 24/22 golden verification and growth gate; keep existing thresholds. Record results in handoff.
-- Push once under the current explicit authorization, without bypassing a denial. Track the outcome in handoff and deliver tester-ready plain text in the session.
+- [x] Attempt the explicitly authorized push once. Auto mode blocked publication; no retry or workaround. Record manual push and CI as pending in handoff.
