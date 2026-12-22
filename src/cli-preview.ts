@@ -272,8 +272,7 @@ export function readInputBytes(context: RunContext, flag: InputFlag, spec: strin
       closeSync(fd);
     }
   } catch (error) {
-    if (flag === "note-file" && verb === "close") return err("issuemd close: cannot read --note-file as UTF-8\n", 2);
-    const prefix = flag === "criteria-file" ? `issuemd ${verb}:` : "issuemd:";
+    const prefix = flag === "criteria-file" || verb === "close" ?  `issuemd ${verb}:` : "issuemd:";
     return err(`${prefix} cannot read ${option}: ${(error as Error).message}\n`, 2);
   }
 }

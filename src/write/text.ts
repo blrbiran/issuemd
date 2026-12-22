@@ -6,6 +6,7 @@
  * consulted only through the advisor a planner passes.
  */
 
+import { inputText, invalidInputText } from "../input-text.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { MAX_STAMP_SEQ, stampCountsLine, stampLine, stampRefusal, stripVisibleStamps, type StampCounts } from "../round-stamps.js";
 import { clip, LEDGER, shortenNote } from "../cli-text.js";
@@ -32,7 +33,9 @@ type NormalisedBody = { lines: string[]; firstInputLine: number };
 type BodySyntaxProblem = { problem: "invalid"; message: string };
 
 export function inspectBodyInput(bytes: Buffer, allowEmpty = false, input = "--body-file"): NormalisedBody | BodySyntaxProblem | { problem: "empty"; bytes: number } {
-  const body = normaliseBodyText(bytes.toString("utf8"), input);
+  const text = inputText(bytes);
+  if (text === undefined) return { problem: "invalid", message: invalidInputText(input) };
+  const body = normaliseBodyText(text, input);
   return !("problem" in body) && body.lines.length === 0 && !allowEmpty ? { problem: "empty", bytes: bytes.length } : body;
 }
 

@@ -9,19 +9,23 @@ import { shellQuote, shortenNote } from "../cli-text.js";
 import { labelName, trimBlank } from "../ledger-edit.js";
 import { err, CliResult } from "../cli-result.js";
 import { normaliseBody, normaliseBodyInput } from "../write/text.js";
+import { inputText, invalidInputText } from "../input-text.js";
 import { parsePlanToken } from "../body-manifest.js";
 
 export function readBodyFile(context: RunContext, spec: string, verb: "body" | "narrow", flag: InputFlag = "body-file") {
   const bytes = readInputBytes(context, flag, spec, verb);
   if (!Buffer.isBuffer(bytes)) return bytes;
   // The message names the option the caller used (#396).
-  return verb === "body" ? normaliseBodyInput(bytes, verb) : normaliseBody(bytes.toString("utf8"), verb, `--${flag}`);
+  if (verb === "body") return normaliseBodyInput(bytes, verb);
+  const text = inputText(bytes);
+  return text === undefined ? err(`issuemd ${verb}: ${invalidInputText(`--${flag}`)}\n`, 2) : normaliseBody(text, verb, `--${flag}`);
 }
 
 export function readCriteriaFile(context: RunContext, spec: string, verb: string): { lines: string[] } | CliResult {
   const bytes = readInputBytes(context, "criteria-file", spec, verb);
   if (!Buffer.isBuffer(bytes)) return bytes;
-  let raw = bytes.toString("utf8");
+  let raw = inputText(bytes);
+  if (raw === undefined) return err(`issuemd ${verb}: ${invalidInputText("--criteria-file")}\n`, 2);
   if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
   if (/\r(?!\n)/.test(raw)) return err(`issuemd ${verb}: --criteria-file contains a bare CR\n`, 2);
   if (Buffer.byteLength(raw) > 64 * 1024) return err(`issuemd ${verb}: --criteria-file exceeds 64 KiB\n`, 2);

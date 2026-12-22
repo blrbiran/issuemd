@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { TextDecoder } from "node:util";
+import { inputText, invalidInputText } from "./input-text.js";
 import { capturePlanInputDirectory, capturePlanManifestBytes, ManifestError, parseManifestJson, verifyCapturedInput, type Captured } from "./body-manifest.js";
 import { readInputBytes, type ReadSetEntry, type RunContext } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
@@ -94,12 +94,9 @@ export function closeNoteInput(context: RunContext, v: Values): CloseNote | CliR
 
 function closeNoteFile(raw: Buffer, source = "--note-file"): CloseNote | CliResult {
   if (raw.length > CLOSE_NOTE_MAX_BYTES + 3) return err("issuemd close: note exceeds 16 KiB\n", 2);
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(raw);
-  } catch {
-    return err(`issuemd close: cannot read ${source} as UTF-8\n`, 2);
-  }
+  let text = inputText(raw);
+  if (text === undefined) return err(`issuemd close: ${invalidInputText(source)}\n`, 2);
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
   if (/\r(?!\n)/.test(text)) return err("issuemd close: note contains a bare CR\n", 2);
   return normalizeCloseNote(text.replaceAll("\r\n", "\n"));
 }
