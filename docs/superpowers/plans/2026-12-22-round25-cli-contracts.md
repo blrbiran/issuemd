@@ -44,5 +44,5 @@ Spec scope and independent review amendments; no weakening of write gates, no ne
 
 ### Task 5: Review and integration
 
-- [ ] Independent code review, confirm before fixing. Build and compare golden with frozen baseline; audit all differences, install only approved expectations/meta, replay both Node floors; compare three real ledgers without modifying inputs. Verify changes, focused/full suite as required and absolute/relative growth gates.
-- [ ] Fast-forward main, build and verify, update handoff. Attempt the authorized push once only; record actual result and per-job CI when available. Provide copyable plain-text feedback and a short numbered chat-only handoff.
+- [x] Independent code review, confirm before fixing. Build and compare golden with frozen baseline; audit all differences, install only approved expectations/meta, replay both Node floors; compare three real ledgers without modifying inputs. Verify changes, focused/full suite as required and absolute/relative growth gates.
+- [x] Fast-forward main, build and verify, update handoff. Attempted the authorized push once; auto mode blocked publication. No retry or workaround; external review and CI are pending. Provide copyable plain-text feedback and a short numbered chat-only handoff.
