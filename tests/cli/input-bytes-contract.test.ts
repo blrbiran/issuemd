@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
@@ -83,6 +83,17 @@ test.skipIf(!archiveWrites)("a reviewed new with an archive detects a criteria-f
   expect(applied.code, applied.stderr).toBe(4);
   expect(applied.stderr).toContain("inputs changed since the preview");
   expect(readFileSync(file)).toEqual(source);
+});
+
+test("ordinary application also refuses malformed text without creating a ledger", async () => {
+  const existing = fixture();
+  const ledger = join(dirname(existing), "new-ledger.md");
+  const body = join(dirname(existing), "body.md");
+  writeFileSync(body, Buffer.from([0xff]));
+  const result = await run(["new", ledger, "--create", "--title", "Bad bytes", "--body-file", body, "--json"]);
+  expect(result.code, result.stderr).toBe(2);
+  expect(JSON.parse(result.stdout).error).toContain("--body-file as UTF-8");
+  expect(existsSync(ledger)).toBe(false);
 });
 
 test("valid UTF-8 may deliberately contain the replacement character", async () => {
