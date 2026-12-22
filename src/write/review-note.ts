@@ -97,10 +97,10 @@ export function insertNarrowReviewNote(
 
 export function reviewNoteLanded(original: string[], body: string[], label: string, note: string[]): boolean {
   const blocks = labelBlocksIn(body);
-  const review = blocks.find((entry) => entry.label === label);
+  const [review, duplicate] = blocks.filter((entry) => entry.label === label);
   const sources = (blocks: ReturnType<typeof labelBlocksIn>) => criteriaOccurrencesFromLabelBlocks(blocks)
     .map(({ label, lines }) => [label, trimBlank(lines)]);
-  return !!review && review.inline.trim() === note[0]!.trim() &&
+  return !!review && !duplicate && review.inline.trim() === note[0]!.trim() &&
     JSON.stringify(trimBlank(review.lines.slice(1))) === JSON.stringify(trimBlank(note.slice(1))) &&
     JSON.stringify(sources(blocks)) === JSON.stringify(sources(labelBlocksIn(original)));
 }

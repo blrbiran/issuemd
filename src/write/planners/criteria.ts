@@ -4,7 +4,7 @@ import { err, type CliResult } from "../../cli-result.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { type Diagnostic, parseLedger } from "../../ledger.js";
-import { criteriaReplacementPreview, editOpenCriteria, editOpenCriteriaItem, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, replaceCell } from "../../ledger-edit.js";
+import { criteriaReplacementPreview, editOpenCriteria, editOpenCriteriaItem, editOpenCriteriaItems, type CriteriaItemMutation, escapeCell, unescapeCell, bodyLabels, criteriaItemsFromBlock, replaceCell } from "../../ledger-edit.js";
 import { criteriaLoss, needsFullToken, type CriteriaLoss } from "../text.js";
 import { criteriaLossReport, criteriaReview } from "../criteria-effect.js";
 import { insertNarrowReviewNote, reviewNoteLanded, type ReviewNoteDraft } from "../review-note.js";
@@ -28,7 +28,7 @@ function withBackslashPipeNote<T extends { report?: string }>(id: string, items:
 
 type CriteriaInput = {
   idText: string;
-  edit: { lines: string[]; note?: string } | { item: CriteriaItemMutation };
+  edit: { lines: string[]; note?: string } | { item: CriteriaItemMutation } | { items: string[] };
   /** `--replace-archived-criteria`: a closed issue only, as on close. */
   replaceArchived?: boolean;
 };
@@ -40,7 +40,7 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
   if (found.table === "closed") {
     // A closed issue's criteria are its table cell: whole replacement only,
     // planned exactly as `close ID --criteria` (list items join with ；).
-    if ("item" in input) {
+    if ("item" in input || "items" in input) {
       return err(`issuemd criteria: #${idText} is closed; its criteria are one table cell, so replace them whole: issuemd criteria ${LEDGER} ${idText} --criteria TEXT --dry-run\n`, 2);
     }
     return planClosedCriteria(snap, idText, input.lines.map((line) => line.replace(/^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/u, "").trim()).filter(Boolean), !!replaceArchived);
@@ -55,6 +55,19 @@ export const planCriteria: Planner<CriteriaInput> = (snap, { idText, edit: input
   const block = bodies[0]!;
   const original = loaded.lines.slice(block.line - 1, block.end);
   const candidateOf = (body: string[]) => [...loaded.lines.slice(0, block.line - 1), ...body, ...loaded.lines.slice(block.end)];
+  if ("items" in input) {
+    const edit = editOpenCriteriaItems(original, input.items, block.line - 1, bodyVocabulary(ledger.statuses));
+    if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
+    const report = `#${idText} criteria items appended: ${edit.changes.map(({ index }) => index).join(", ")}\n` +
+      edit.changes.map(({ index, after }) => `#${idText} criteria item ${index}: (new) → ${JSON.stringify(after)}\n`).join("");
+    const candidate = candidateOf(edit.body);
+    if (!loaded.doc.finalNewline && candidate.at(-1) === "") return err(`issuemd criteria: #${idText}: this item edit would remove unselected final blank lines; nothing written\n`, 2);
+    return { change: { candidate }, gate: {
+      ...withBackslashPipeNote(idText, edit.changes.map(({ after }) => after!), { report }, edit.changes[0]!.index),
+      receipt: `#${idText} criteria items appended`, previewReceipt: `#${idText} append ${edit.changes.length} criteria items`,
+      preserveTrailingBlanks: true, writeWarnings: [], extra: { criteriaItemChanges: edit.changes },
+    } };
+  }
   if ("item" in input) {
     const edit = editOpenCriteriaItem(original, input.item, block.line - 1, bodyVocabulary(ledger.statuses));
     if ("error" in edit) return err(`issuemd criteria: #${idText} ${edit.error}\n`, 2);
@@ -96,6 +109,8 @@ type NarrowInput = {
   idText: string;
   /** The criteria items, already validated; omitted for a review-only write. */
   lines?: string[];
+  /** Ordered additions, already validated; exclusive with lines. */
+  items?: string[];
   /** criteriaInput's note (a flat value split into items). */
   note?: string;
   /** Validated review text and optional authored heading, empty when omitted. */
@@ -128,12 +143,25 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   const block = bodies[0]!;
   const original = loaded.lines.slice(block.line - 1, block.end);
   const criteria = input.lines;
+  const additions = input.items;
+  if (criteria !== undefined && additions !== undefined) {
+    return err("issuemd narrow: choose replacement criteria or --add-item, not both\n", 2);
+  }
   let lines = loaded.lines;
   let editedBlock = block;
   let loss: CriteriaLoss | undefined;
   let lossReport: ReturnType<typeof criteriaLossReport> = { writeWarnings: [] };
+  let itemChanges: Exclude<ReturnType<typeof editOpenCriteriaItems>, { error: string }> | undefined;
   const changes: string[] = [];
-  if (criteria === undefined) {
+  if (additions !== undefined) {
+    const edit = editOpenCriteriaItems(original, additions, block.line - 1, bodyVocabulary(ledger.statuses));
+    if ("error" in edit) return err(`issuemd narrow: #${idText} ${edit.error}\n`, 2);
+    itemChanges = edit;
+    lines = [...loaded.lines.slice(0, block.line - 1), ...edit.body, ...loaded.lines.slice(block.end)];
+    changes.push(`criteria items appended: ${edit.changes.map(({ index }) => index).join(", ")}`);
+    changes.push(...edit.changes.map(({ index, after }) => `criteria item ${index}: (new) → ${JSON.stringify(after)}`));
+    editedBlock = { ...block, end: block.end + edit.body.length - original.length };
+  } else if (criteria === undefined) {
     changes.push("criteria unchanged");
   } else {
     const edit = editOpenCriteria(original, criteria, block.line - 1, bodyVocabulary(ledger.statuses));
@@ -158,7 +186,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
       () => dates.given ?? dates.today, () => snap.archive().nextStampSeq(ledger, idText, copiedStamp));
     if ("code" in inserted) return inserted;
     if (inserted.stampNote) stampNote = `note: #${idText} round not stamped: ${inserted.stampNote}; its order falls back to the label\n`;
-    if (inserted.reviewSplice && (status !== undefined || !inserted.reviewSplice.wholeOnly)) {
+    if (inserted.reviewSplice && additions === undefined && (status !== undefined || !inserted.reviewSplice.wholeOnly)) {
       localAppend = { id: idText, ...inserted.reviewSplice, ...(status !== undefined ? { status } : {}) };
     }
     lines = inserted.lines;
@@ -174,25 +202,29 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
     changes.push(`status ${found.row.status} → ${status}`);
   }
 
+  if (itemChanges && !loaded.doc.finalNewline && lines.at(-1) === "") {
+    return err(`issuemd narrow: #${idText}: this item edit would remove unselected final blank lines; nothing written\n`, 2);
+  }
   return {
     change: { candidate: lines },
     requiresFullToken: needsFullToken("issuemd narrow", criteria === undefined ? "review note" : "replacement"),
     ...(localAppend ? { localAppend } : {}),
     ...criteriaReview("narrow", loss),
     gate: {
-      receipt: criteria === undefined ? `#${idText} review recorded` : `#${idText} narrowed`,
-      previewReceipt: criteria === undefined ? `record review for #${idText}` : `narrow #${idText}`,
+      receipt: criteria === undefined && additions === undefined ? `#${idText} review recorded` : `#${idText} narrowed`,
+      previewReceipt: criteria === undefined && additions === undefined ? `record review for #${idText}` : `narrow #${idText}`,
       ...(criteria === undefined ? { preserveTrailingBlanks: true } : {}),
       report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
       writeWarnings: lossReport.writeWarnings,
       ...(lossReport.extra ? { extra: lossReport.extra } : {}),
+      ...(itemChanges ? { extra: { criteriaItemChanges: itemChanges.changes } } : {}),
       validateCandidate(candidate) {
         const view = viewIssue(candidate, idText);
         if (!view) return err(`issuemd narrow: the edited ledger no longer has #${idText}\n`, 3);
         if (criteria === undefined) {
           const landed = bodyBlocksFor(candidate, idText)[0];
           const body = landed ? candidate.lines.slice(landed.line - 1, landed.end) : [];
-          if (view.status !== (status ?? found.row.status) || !addedLabel || !reviewNoteLanded(original, body, addedLabel, noteLines)) {
+          if (view.status !== (status ?? found.row.status) || !addedLabel || !reviewNoteLanded(itemChanges?.body ?? original, body, addedLabel, noteLines)) {
             return err(`issuemd narrow: the note would change the status, criteria or review boundary for #${idText}; nothing written\n`, 3);
           }
         } else {

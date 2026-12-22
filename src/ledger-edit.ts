@@ -1583,29 +1583,23 @@ export function editOpenCriteria(body: string[], value: string | string[], offse
 export type CriteriaItemMutation = { kind: "add"; text: string } |
   { kind: "set"; index: number; text: string } | { kind: "remove"; index: number };
 export type CriteriaItemChange = { index: number; before?: string; after?: string };
+const MAX_ORDINAL = 999_999_999;
 
 const RAW_CRITERIA_ITEM = new RegExp(String.raw`^( {0,3})(${CRITERIA_ITEM_MARKER})([ \t]+)(\S(?:.*?\S)?)([ \t]*)$`);
 const projectedItems = (blocks: LabelBlock[]) =>
   criteriaItemsFromOccurrences(currentCriteriaOccurrences(criteriaOccurrencesFromLabelBlocks(blocks))) ?? [];
 const itemText = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** Edit a provable physical item; use the normal read projection to verify its ordinal and boundaries. */
-export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutation, offset: number, words = bodyVocabulary(undefined)):
-  { body: string[]; change: CriteriaItemChange; countBefore: number } | { error: string } {
-  const source = editableCriteriaBlock(body, offset, "editing");
-  if ("error" in source) return source;
-  const { block, blocks, fenced } = source;
-  const text = mutation.kind === "remove" ? undefined : mutation.text;
-  if (!block) {
-    if (mutation.kind !== "add") return { error: "criteria item index out of range (no items)" };
-    const added = editOpenCriteria(body, [`1. ${mutation.text}`], offset, words);
-    return "error" in added ? added : { ...added, change: { index: 1, after: itemText(mutation.text) }, countBefore: 0 };
-  }
+type CriteriaItemSpan = { at: number; prefix: string; text: string; suffix: string; list: RegExpExecArray | undefined };
+
+function criteriaItemSpans(
+  body: string[], block: LabelBlock, blocks: LabelBlock[], fenced: boolean[], offset: number,
+): { spans: CriteriaItemSpan[]; prior: string[] } | { error: string } {
   const start = block.line - 1;
   const unsupported = (line: number) => ({ error: `cannot prove a single-line criteria item at L${offset + line + 1}; review a whole-block replacement with --criteria-file` });
   const label = parseLabelLine(body[start]!);
   if (!label || !isCanonicalCriteriaLabel(labelName(label.label))) return unsupported(start);
-  const spans: { at: number; prefix: string; text: string; suffix: string }[] = [];
+  const spans: CriteriaItemSpan[] = [];
   let lastList: RegExpExecArray | undefined;
   for (let rel = 0; rel < block.lines.length; rel++) {
     const at = start + rel;
@@ -1616,38 +1610,89 @@ export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutat
       if (inline !== "") {
         const trimmed = raw.trimEnd();
         if (!trimmed.endsWith(inline)) return unsupported(at);
-        spans.push({ at, prefix: trimmed.slice(0, -inline.length), text: inline, suffix: raw.slice(trimmed.length) });
+        spans.push({ at, prefix: trimmed.slice(0, -inline.length), text: inline, suffix: raw.slice(trimmed.length), list: undefined });
       }
       continue;
     }
     if (raw.trim() === "") continue;
     const item = RAW_CRITERIA_ITEM.exec(raw);
     if (!item || (lastList && item[1] !== lastList[1]) || /^(?:-(?:[ \t]*-){2,}|\*(?:[ \t]*\*){2,})$/.test(raw.trim())) return unsupported(at);
-    spans.push({ at, prefix: item[1]! + item[2]! + item[3]!, text: item[4]!, suffix: item[5]! });
+    spans.push({ at, prefix: item[1]! + item[2]! + item[3]!, text: item[4]!, suffix: item[5]!, list: item });
     lastList = item;
   }
   const prior = projectedItems(blocks);
   if (prior.length !== spans.length || !spans.every(({ text }, at) => itemText(text) === prior[at])) return unsupported(start);
-  const index = mutation.kind === "add" ? spans.length + 1 : mutation.index;
+  return { spans, prior };
+}
+
+/** Append one ordered batch after a single proof of the existing physical list. */
+export function editOpenCriteriaItems(body: string[], items: string[], offset: number, words = bodyVocabulary(undefined)):
+  { body: string[]; changes: CriteriaItemChange[]; countBefore: number } | { error: string } {
+  if (items.length === 0) return { error: "pass one or more criteria items to append" };
+  const source = editableCriteriaBlock(body, offset, "editing");
+  if ("error" in source) return source;
+  const { block, blocks, fenced } = source;
+  if (!block) {
+    const added = editOpenCriteria(body, items.map((item, index) => `${index + 1}. ${item}`), offset, words);
+    return "error" in added ? added : {
+      body: added.body, countBefore: 0,
+      changes: items.map((item, index) => ({ index: index + 1, after: itemText(item) })),
+    };
+  }
+  const parsed = criteriaItemSpans(body, block, blocks, fenced, offset);
+  if ("error" in parsed) return parsed;
+  const { spans, prior } = parsed;
+  const start = block.line - 1;
+  const last = spans.at(-1);
+  const lastList = last?.list;
+  const marker = lastList?.[2] ?? "1.";
+  const ordinal = /^(\d{1,9})([.)])$/.exec(marker);
+  if (ordinal && lastList && Number(ordinal[1]) + items.length > MAX_ORDINAL) {
+    return { error: `criteria item numbering at L${offset + last!.at + 1} cannot continue past ${MAX_ORDINAL}; review a whole-block replacement with --criteria-file` };
+  }
+  const numbered = !lastList || ordinal !== null;
+  const firstNumber = ordinal && lastList ? Number(ordinal[1]) + 1 : 1;
+  const delimiter = ordinal?.[2] ?? ".";
+  const at = (last?.at ?? start) + 1;
+  const additions = items.map((item, index) => `${lastList?.[1] ?? ""}${numbered ? `${firstNumber + index}${delimiter}` : marker}${lastList?.[3] ?? " "}${item}`);
+  const candidate = body.slice();
+  candidate.splice(at, 0, ...(lastList || body[at]?.trim() === "" ? [] : [""]), ...additions);
+  const expected = [...prior, ...items.map(itemText)];
+  const after = labelBlocksIn(candidate);
+  const neighborBytes = (all: LabelBlock[]) => all.filter(({ label }) => !isCanonicalCriteriaLabel(label)).map(({ lines }) => lines);
+  if (after.filter(({ label }) => isCanonicalCriteriaLabel(label)).length !== 1 ||
+      JSON.stringify(projectedItems(after)) !== JSON.stringify(expected) ||
+      JSON.stringify(neighborBytes(after)) !== JSON.stringify(neighborBytes(blocks))) {
+    return { error: `item append would change a criteria boundary at L${start + offset + 1}; review a whole-block replacement` };
+  }
+  return { body: candidate, countBefore: prior.length,
+    changes: items.map((item, index) => ({ index: prior.length + index + 1, after: itemText(item) })) };
+};
+
+/** Edit a provable physical item; use the normal read projection to verify its ordinal and boundaries. */
+export function editOpenCriteriaItem(body: string[], mutation: CriteriaItemMutation, offset: number, words = bodyVocabulary(undefined)):
+  { body: string[]; change: CriteriaItemChange; countBefore: number } | { error: string } {
+  if (mutation.kind === "add") {
+    const added = editOpenCriteriaItems(body, [mutation.text], offset, words);
+    return "error" in added ? added : { body: added.body, countBefore: added.countBefore, change: added.changes[0]! };
+  }
+  const source = editableCriteriaBlock(body, offset, "editing");
+  if ("error" in source) return source;
+  const { block, blocks, fenced } = source;
+  const text = mutation.kind === "remove" ? undefined : mutation.text;
+  if (!block) return { error: "criteria item index out of range (no items)" };
+  const start = block.line - 1;
+  const parsed = criteriaItemSpans(body, block, blocks, fenced, offset);
+  if ("error" in parsed) return parsed;
+  const { spans, prior } = parsed;
+  const index = mutation.index;
   const selected = spans[index - 1];
   const candidate = body.slice();
   const expected = prior.slice();
-  if (mutation.kind === "add") {
-    const last = spans.at(-1);
-    const marker = lastList?.[2] ?? "1.";
-    const ordinal = /^(\d+)([.)])$/.exec(marker);
-    if (ordinal && lastList && Number(ordinal[1]) >= 999_999_999) return unsupported(last!.at);
-    const next = ordinal && lastList ? `${Number(ordinal[1]) + 1}${ordinal[2]}` : marker;
-    const at = (last?.at ?? start) + 1;
-    candidate.splice(at, 0, ...(lastList || body[at]?.trim() === "" ? [] : [""]),
-      `${lastList?.[1] ?? ""}${next}${lastList?.[3] ?? " "}${mutation.text}`);
-    expected.push(itemText(mutation.text));
-  } else {
-    if (!selected) return { error: `criteria item index ${index} is out of range (${spans.length} items)` };
-    if (mutation.kind === "remove" && selected.at !== start) candidate.splice(selected.at, 1);
-    else candidate[selected.at] = selected.prefix + (text ?? "") + selected.suffix;
-    expected.splice(index - 1, 1, ...(text === undefined ? [] : [itemText(text)]));
-  }
+  if (!selected) return { error: `criteria item index ${index} is out of range (${spans.length} items)` };
+  if (mutation.kind === "remove" && selected.at !== start) candidate.splice(selected.at, 1);
+  else candidate[selected.at] = selected.prefix + (text ?? "") + selected.suffix;
+  expected.splice(index - 1, 1, ...(text === undefined ? [] : [itemText(text)]));
   const after = labelBlocksIn(candidate);
   const neighborBytes = (all: LabelBlock[]) => all.filter(({ label }) => !isCanonicalCriteriaLabel(label)).map(({ lines }) => lines);
   if (after.filter(({ label }) => isCanonicalCriteriaLabel(label)).length !== 1 ||

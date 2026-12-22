@@ -25,7 +25,7 @@ Run `issuemd --version`; use the matching skill. Missing CLI: `npm install -g @b
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
 8. Keep the ID printed by `new` or ordered `ids` from [batch new](references/writing.md#batch-new).
 9. `narrow --note` records one block: only the first line can be a label. See [writing](references/writing.md#narrow). Never edit `issuemd:seq` stamps.
-10. `criteria --add-item` appends one item per invocation. Use it to extend the list; `--criteria-file` replaces the whole list.
+10. `criteria --add-item TEXT` appends an item; repeat `--add-item` to append several atomically. `--criteria-file` replaces the whole list. To record a review and append items together, use `narrow --note ... --add-item ... --dry-run`.
 
 ## Quick reference
 

@@ -56,11 +56,12 @@ export const COMMANDS = {
     "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
   options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "relabel", "to", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--replace-archived-criteria] [--dry-run | --if-unchanged S-I] [--json]\n" +
-    "                or: issuemd criteria FILE ID (--add-item TEXT | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]",
+    "                or: issuemd criteria FILE ID (--add-item TEXT … | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]",
     options: ["criteria", "criteria-file", "replace-archived-criteria", "add-item", "set-item", "item-text", "remove-item", "dry-run", "if-unchanged", "json"] },
   narrow: { mode: "write", tagId: true, usage: "issuemd narrow  FILE ID (--criteria TEXT | --criteria-file PATH|-) [--status S] [--note TEXT | --note-file PATH|-] [--dry-run | --if-unchanged S-I] [--json]\n" +
-    "                or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) [--dry-run | --if-unchanged S-I] [--json]\n" +
-    "                or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) --status OPEN (--dry-run | --if-unchanged S-I) [--json]", options: ["criteria", "criteria-file", "status", "note", "note-file", "dry-run", "if-unchanged", "json"] },
+    "                or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) [--add-item TEXT …] [--status S] [--dry-run | --if-unchanged S-I] [--json]\n" +
+    "                or: issuemd narrow FILE ID (--note TEXT | --note-file PATH|-) --status OPEN (--dry-run | --if-unchanged S-I) [--json]",
+    options: ["criteria", "criteria-file", "status", "note", "note-file", "add-item", "dry-run", "if-unchanged", "json"] },
   priority: { mode: "write", tagId: true, usage: `issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: `issuemd split   FILE ID ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
@@ -226,7 +227,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
   "criteria-file": "--criteria-file <path|->  new/criteria/narrow: one line or a Markdown list (`1. item` or `- item`)\n" +
     "                            close: one criteria line. Use '-' for only one input per invocation.",
-  "add-item": "--add-item <TEXT>          criteria: append one item per invocation; a pasted list marker is removed, the target list chooses its own",
+  "add-item": "--add-item <TEXT>          criteria/narrow: append one item; repeat to append an ordered batch atomically. A pasted list marker is removed; the target list chooses its own marker. narrow needs --note/--note-file, applies with its reviewed preview and supports repeated items",
   "set-item": "--set-item <N>             criteria: replace one item identified by the 1-based criteriaItems order",
   "item-text": "--item-text <TEXT>        criteria --set-item: single-line text, with at most one optional pasted list marker",
   "remove-item": "--remove-item <N>       criteria: remove one reviewed item without renumbering adjacent lines",
