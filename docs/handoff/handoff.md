@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-22（第二十三轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
+最近更新：2026-12-22（第二十四轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
 
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
@@ -17,17 +17,17 @@
 
 ## 一句话现状
 
-`issuemd` 开发线 `0.2.0`，npm 发布仍等真实迁移。第二十三轮 [编号规格](../superpowers/specs/2026-12-22-round23-numbering-decisions-design.md) · [编号计划](../superpowers/plans/2026-12-22-round23-numbering-decisions.md) · [原文规格](../superpowers/specs/2026-12-22-round23-source-blocks-design.md) · [原文计划](../superpowers/plans/2026-12-22-round23-source-blocks.md)。
+`issuemd` 开发线 `0.2.0`，npm 发布仍等真实迁移。第二十四轮 [规格](../superpowers/specs/2026-12-22-round24-evidence-markdown-design.md) · [计划](../superpowers/plans/2026-12-22-round24-evidence-markdown.md) · [语料审计](../superpowers/audits/2026-12-22-round24-summary.md)。
 
-- 第二十三轮从 `fix/round23-numbering-markdown` 快进合入本地 `main`，并重建全局 CLI。覆盖 #468 含历史证据的 W271 回填指引、#132/#121 的精确候选号避让与 #451 的混合容器和闭合 `<pre>`。未改测试者台账。按本轮授权尝试推送一次，自动模式拦截，未重试、未绕过；第二十三轮没有远端 CI。
-- 第二十二轮随后已推送，[CI 50863358075](https://github.com/blrbiran/issuemd/actions/runs/50863358075) 的 Linux、原生 Windows 和 Node 22 各自成功。最近定时失败仍是删除退役变异检查前的旧提交；最近手动 nightly/release 为更早提交，不代替当前验证。
+- 第二十四轮处理伴档历史号复用（#132/#121 相邻缺口）、#468 精确后缀回填、`compact --closed-records` 的假无变更以及 #203／#451 的 Markdown 问题。测试者台账保持只读。
+- 第二十三轮已推送；[CI 50950055981](https://github.com/blrbiran/issuemd/actions/runs/50950055981) 的 Linux、原生 Windows 和 Node 22 均通过。最近定时 [50931665705](https://github.com/blrbiran/issuemd/actions/runs/50931665705) 在第二十二轮通过，最近手动 [50757866530](https://github.com/blrbiran/issuemd/actions/runs/50757866530) 的 nightly/release 是更早提交，不替代当前验证。
 
 ## 等人的事（当前）
 
-0. **用户推送与 CI**：本轮推送被自动模式拦截。手动 `git push origin main` 前核对 `git status --short --branch`、`git rev-list --left-right --count origin/main...main`。推送后按当前 SHA 核对 Linux、原生 Windows、Node 22；定时 nightly 和手动 nightly/release 单另查。
-1. **测试者**：复测 #451 的 `- >` 混合容器、绝对列 tab、闭合 `<pre>` 及两种注释边界；复测 #468 回填指引和 #132/#121 的精确避让。不代改反馈文件。#445 已是「决定不改」，#446 已是「不是缺陷」，#447 已外移；N8/N9 有回归，N10–N12 原反馈未核到。#285 的依赖核心已交付待复测，#319 对应旧退役流程已撤销。
-2. **测试者**：本地反馈副本仍缺原伴档和导出，按原名带齐后先 `issuemd check FILE`，再跑 `issuemd compact FILE --closed-records --dry-run` 并核对实际迁移与跳过项。通过后再讨论 npm 0.2.0。第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
-3. **后续范围**：L1 的旧保号读法保留；完整 CommonMark 容器与原生 Windows 批量写入暂不扩。已有隐藏编号的文件由新版 CLI 独占写入；早期版本可能改写隐藏 marker 或按表最大值重新取号。
+0. **远端 CI**：以当前 `git status --short --branch`、`git rev-list --left-right --count origin/main...main` 和 `gh run list --workflow ci.yml` 为准；按最新推送的 SHA 逐个看 `test`、`windows`、`node-min`，定时和手动运行单另查。按当次授权只尝试一次推送；若拦截由用户手动推。
+1. **测试者**：复测 #132/#121 的无水位孤立归属、#468 W271/精确后缀、#203 首个转义反引号、#451 空列表项后相对围栏与空行／真正未闭合围栏对照，并确认缺伴档或成员时的 `compact --closed-records` 跳过和显选拒绝。不代改反馈文件。#445 保持「决定不改」，#446 不是缺陷，#447 已外移；N10–N12 原例未核到；#285 的依赖核心仍待复测，#319 不重开。
+2. **真实迁移与发布**：反馈副本仍缺原伴档及导出。按原名带齐后 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`；检查确实有迁移项并核对所有跳过，`noChanges` 不代表档案完整。通过再讨论 npm 0.2.0；第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
+3. **范围**：不扩完整 CommonMark、无凭据的旧编号重建、原生 Windows 批量写入和 L1。已使用隐藏编号的文件由新版 CLI 独占写入。
 
 ## 权威资料在哪
 
@@ -60,7 +60,14 @@
 - 第十七轮：规格 `docs/superpowers/specs/2026-12-21-round17-nightly-and-comment-blocks-design.md`（§4 规格审阅、§5 已知的语料盲点、§6 代码审阅；改动小，计划并入规格，没有单独的 plan 文件）。`scan.ts` 的 `startsCommentBlock`：行首注释 = 第 2 类 HTML 块，两处遍历共用；`walkBody` 用 `commentBlock` 记住这一位，`markdownBlockMasks` 用 `state.block`。规则写在 spec.md W292 一行末尾。测试退役工具已删，要恢复就从删除提交（`chore(golden): remove the test-retirement pipeline`）的父提交取回；`golden.mjs` 全部子命令、`scripts/retirements.json`、`retirement-probe.mjs` 都保留。
 - 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
-## 编号证据和有序字面块（第二十三轮，最新）
+## 伴档证据与 Markdown 边界（第二十四轮，最新）
+
+- **编号。** `issue-allocation.ts` 的 `archivedIssueOwners` 按精确 issue 归属收集伴档帧，不提高取号起点或把已用号写作 `skipped`。单条、清单、显式回填、W271/W282 和 retirement 候选复用。`archive-claims.ts` 的 `issueArchiveHistoryProblem` 对严格入口验证活 record → 成员 → 正文 evidence，不追逐孤立载荷。`write/archive-reads.ts` 与 `reviewed-ledger.ts` 绑定单条证据内容并在应用中保护实际目录项；缺档的普通读写策略未扩大。
+- **迁移。** `closed-record.ts` 的 `resolveRecordFrames` 供 W278 与 `compact --closed-records` 共用；迁移验证物理帧、最终成员和计划的伴档身份。缺记录／成员或记录挂在共享行时，预演点名跳过，显选 exit 3。验证前已存在的全局发布门保持，某一坏指针仍可能阻止其他项实际发布。应用后不回滚已经发布的伴档帧。
+- **Markdown。** `scan.ts` 的 `nextTickClosers` 区分转义后的开头与原始关闭串；W202／修复识别已读过的跨行关闭符，注释和标签不把载荷反引号当成开头。空列表项首块和空白隔断由 `container-prefix.ts` 给出，`containerFacts` 把空项起点供代码跨度扫描使用。注释的同一行扫描不为每个注释重扫尾部。
+- **审阅与对照。** 一次独立规格审阅、归档与 Markdown 两次独立代码审阅，处置见规格末节。黄金只重录 6 个案例 × 两种平台策略的伴档输入摘要，清单与输入不变。三份真实副本 48 项读取、三个 adopt 预演逐字相同；compact 预演分别指出 32、17、0 项跳过，均无真正迁移项。性能：独立最后一次相对及绝对增长四命令全档通过；早先本机负载下 `list` 两档超相对门槛，五对交错复测墙钟 1.01–1.04×、CPU 1.00–1.06×。8,000 个带反引号的同行注释微基准从审阅后约 7.6 秒降到约 3.3 毫秒（合成压力夹具，非端到端 CLI 指标）。
+
+## 编号证据和有序字面块（第二十三轮，上一轮）
 
 - **编号。** `issue-allocation.ts` 的 `allocationReferences` / `nextIssueAllocation` 给单条和清单共用候选号判定：先查结构证据，再按精确号查已有、非外部的引用。新的歧义 `avoided` 不记作可回填 `skipped`。`skippedIds` 缓存隐藏记录行，`hiddenSkipRecovery` 共用解释；`archivedReclaimHolders` 从现有伴档帧头核对回填历史。明确被占用或证据缺失时，W271 不再给无效的回填建议。
 - **Markdown。** `container-prefix.ts` 用按顺序的列表和引用栈及绝对 tab 列供 `scan.ts` 的 `containerFacts` 生成字面行、原文起点及闭合保护。原文归属与渲染注释状态分开。`legacyStructuralFences` / `round22ReferenceScope` 只保存适用的旧来源，不授予写权限。W240、L1 和渲染中被遮住的标题恢复继续独立。
@@ -68,15 +75,6 @@
 - **本地门禁。** 合主线后 `npm run build`、类型检查与全局 CLI 预演通过。串行全量 3,973 过／6 跳过／0 失败；win32 策略模拟 3,208／761／0（只在本地用 Bun `--timeout=20000`，CI 配置不变）。冻结构建 `.dist-round23-base` 与 `.dist-round23-final` 留本机作对照。
 - **性能。** 分组增长对照的 `list`/`body-all-open` 全档过，`check`/`close-dry` 的部分档位随负载超相对门槛。改用同夹具五对交错：`check` 墙钟比 1.01–1.30×、CPU 1.02–1.06×，`close-dry` 墙钟 1.02–1.24×、CPU 1.00–1.03×；大档 `close-dry` 高负载时两端都超过 9 秒，未降低 CI 门槛。800 项容器密集 `check` 对照：普通列表／引用墙钟 232→253 ms，CPU 430→500 ms，峰值 RSS 100→112 MiB；混合嵌套墙钟 253→308 ms，CPU 450→500 ms，峰值 RSS 98→101 MiB。不是零成本；普通增长与容器密集用不同夹具。不带基线的 CI 同款增长门禁随后四命令全部通过，最大档 `check`/`list`/`close-dry`/`body-all-open` 分别 1,076 / 1,157 / 3,803 / 1,088 ms。16,000 层列表加 1,024 短空行的扫描微基准相对审查前候选 661→1.87 ms（不与无同等解析能力的旧解析器比较）。
 - **仍不做。** 完整 CommonMark、旧台账无凭据时追溯已删除编号、无可验证来源时自动回填、原生 Windows 清单捕获、真实迁移及 npm 发布。
-
-## 正文拼接与字面内容（第二十二轮，上一轮）
-
-- **原文边界。** `scan.ts` 的 `containerFacts` 记录列表／引用内围栏、注释及原始 HTML；`structuralFences` 更正已证明归属的分隔符，`plainBodyFences` 保留旧读法。`write/text.ts` 的 `bodyEndProblem` 校验输入末尾，`write/append-edit.ts` 的 `appendBoundaryRefusal` 校验实际插入。正文、清单、hash 修复共用位置事实，W240 仍独立。
-- **保号与提示。** `ledger.ts` 的 `legacyFenceReservations` 仅在围栏视图变动时保全旧表格编号，`numberedPreambleLines` 分开旧范围的保号与实际前言的写入权。`allocationMarkerRefusal` 给单条和清单同一个坏记录出处。W203 使用实际同行代码跨度，保持标题存在性判定。
-- **审阅与黄金。** 独立规格审阅 2 项高、4 项中；两份代码审阅发现的拼接吞块、历史保号、候选顺序、列表 tab 与扫描开销反例均有处置，见规格末节。黄金在本地 Node 24、Node 22 各 9,346/9,346；只重录七例两策略输出，[审计](../superpowers/audits/2026-12-22-round22-summary.md)。三份台账的 39 项读取与三次迁移预演逐字一致；迁移预演一致不表示每份源文件都迁移成功，也不代替带原伴档的真实预演。
-- **本地门禁。** 类型检查通过。并发首跑默认与 win32 策略模拟都分别触发 `write-executor` 的测试钩子与 `write-planner-purity` 的默认超时；改为串行并只在本机用 Bun `--timeout=20000` 后，全量 3,952 过／6 跳过／0 失败，win32 策略模拟 3,187／761／0。未放宽 CI。
-- **性能。** `check`、`list`、`close-dry` 增长对照四档均过；`body-all-open` 的 17,600 档在两次分组墙钟对照为 1.59×、1.84×。用同一个冻结夹具做七对交错复测，8,800／17,600 项 CPU 中位 940→950／1,470→1,550 ms，墙钟 733→748／1,194→1,729 ms（最大档 1.45×）。容器密集 200／400／800 项五对交错 `check` 墙钟中位 359→561／478→816／818→872 ms；最大档峰值 RSS 约 100→113 MiB，`list --with-body` 最大档约 111→116 MiB。本机高负载，CI 门槛未变。
-- **测试范围。** 原生 Windows 不支持清单捕获是现有平台契约；补了预演拒绝和零写入用例。完整嵌套容器、L1 迁移、原生 Windows 清单能力和发布不在本轮范围。
 
 ## 工作流约定（用户明确要求）
 
