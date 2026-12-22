@@ -25,6 +25,7 @@ Run `issuemd --version`; use the skill from that release tag or the checkout tha
 7. A multi-id or range row is read-only for per-id verbs: `issuemd split FILE ID` first (`references/format-and-adopt.md`).
 8. Keep the ID printed by `new` or ordered `ids` from [batch new](references/writing.md#batch-new).
 9. `narrow --note` records one block: only the first line can be a label. See [writing](references/writing.md#narrow). Never edit `issuemd:seq` stamps.
+10. `criteria --add-item` appends one item per invocation. Use it to extend the list; `--criteria-file` replaces the whole list.
 
 ## Quick reference
 
