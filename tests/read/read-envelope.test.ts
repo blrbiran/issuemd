@@ -117,6 +117,18 @@ test("show keeps the bytes of its id-miss envelope and text output", async () =>
 });
 
 
+test("show label occurrence overflow keeps the physical snapshot and selector fields", async () => {
+  const raw = readFileSync(canonical);
+  const snapshot = createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  const result = await run(["show", canonical, "2", "--label", "现象", "--occurrence", "2", "--json"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("out of range");
+  expect(result.stderr).toContain("L");
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ok: false, code: 2, command: "show", id: "2", label: "现象", snapshot,
+  });
+});
+
 test("read snapshots hash the original bytes, not replacement characters", async () => {
   const file = join(root, "malformed.md");
   const raw = Buffer.concat([readFileSync(canonical), Buffer.from([0x0a, 0xff, 0x0a])]);

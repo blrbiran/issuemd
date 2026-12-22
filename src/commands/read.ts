@@ -914,7 +914,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const copyLines = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
     const copies = copyLines.map(labelLocation).join(", ");
     if (occurrence != null && occurrence > Math.max(copyLines.length, 1)) {
-      return withNote(err(`issuemd show: **${wantedLabel}** occurs ${copyLines.length} time${copyLines.length === 1 ? "" : "s"} in #${view.id}${copies ? ` (${copies})` : ""}; --occurrence ${occurrence} is out of range\n`, 2));
+      return selectorFailure(`issuemd show: **${wantedLabel}** occurs ${copyLines.length} time${copyLines.length === 1 ? "" : "s"} in #${view.id}${copies ? ` (${copies})` : ""}; --occurrence ${occurrence} is out of range\n`, 2);
     }
     const found = findLabel(sourceLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
