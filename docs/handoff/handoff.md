@@ -19,7 +19,7 @@
 
 `issuemd` 开发线 `0.2.0`，npm 发布仍等真实迁移。第二十四轮 [规格](../superpowers/specs/2026-12-22-round24-evidence-markdown-design.md) · [计划](../superpowers/plans/2026-12-22-round24-evidence-markdown.md) · [语料审计](../superpowers/audits/2026-12-22-round24-summary.md)。
 
-- 第二十四轮处理伴档历史号复用（#132/#121 相邻缺口）、#468 精确后缀回填、`compact --closed-records` 的假无变更以及 #203／#451 的 Markdown 问题。测试者台账保持只读。
+- 第二十四轮已从 `fix/round24-evidence-markdown` 快进合入本地 `main`，全局 CLI 已重建并冒烟。本轮处理伴档历史号复用（#132/#121 相邻缺口）、#468 精确后缀回填、`compact --closed-records` 的假无变更以及 #203／#451 的 Markdown 问题。测试者台账保持只读。
 - 第二十三轮已推送；[CI 50950055981](https://github.com/blrbiran/issuemd/actions/runs/50950055981) 的 Linux、原生 Windows 和 Node 22 均通过。最近定时 [50931665705](https://github.com/blrbiran/issuemd/actions/runs/50931665705) 在第二十二轮通过，最近手动 [50757866530](https://github.com/blrbiran/issuemd/actions/runs/50757866530) 的 nightly/release 是更早提交，不替代当前验证。
 
 ## 等人的事（当前）
@@ -65,7 +65,7 @@
 - **编号。** `issue-allocation.ts` 的 `archivedIssueOwners` 按精确 issue 归属收集伴档帧，不提高取号起点或把已用号写作 `skipped`。单条、清单、显式回填、W271/W282 和 retirement 候选复用。`archive-claims.ts` 的 `issueArchiveHistoryProblem` 对严格入口验证活 record → 成员 → 正文 evidence，不追逐孤立载荷。`write/archive-reads.ts` 与 `reviewed-ledger.ts` 绑定单条证据内容并在应用中保护实际目录项；缺档的普通读写策略未扩大。
 - **迁移。** `closed-record.ts` 的 `resolveRecordFrames` 供 W278 与 `compact --closed-records` 共用；迁移验证物理帧、最终成员和计划的伴档身份。缺记录／成员或记录挂在共享行时，预演点名跳过，显选 exit 3。验证前已存在的全局发布门保持，某一坏指针仍可能阻止其他项实际发布。应用后不回滚已经发布的伴档帧。
 - **Markdown。** `scan.ts` 的 `nextTickClosers` 区分转义后的开头与原始关闭串；W202／修复识别已读过的跨行关闭符，注释和标签不把载荷反引号当成开头。空列表项首块和空白隔断由 `container-prefix.ts` 给出，`containerFacts` 把空项起点供代码跨度扫描使用。注释的同一行扫描不为每个注释重扫尾部。
-- **本地门禁。** 合入前类型检查通过；全量 4,007 过／6 跳过／0 失败，Node 24／22 默认黄金各 9,346/9,346；win32 策略模拟 3,238 过／765 跳过／0 失败（本机 Bun 单测超时 20 秒；没有改 CI 配置）。CI 同款绝对增长最大档 `check`／`list`／`close-dry`／`body-all-open` 分别 1,085／903／3,141／1,055 ms。
+- **本地门禁。** 合入前后类型检查均通过；全量 4,007 过／6 跳过／0 失败，Node 24／22 默认黄金各 9,346/9,346；win32 策略模拟 3,238 过／765 跳过／0 失败（本机 Bun 单测超时 20 秒；没有改 CI 配置）。合入后 CI 同款绝对增长最大档 `check`／`list`／`close-dry`／`body-all-open` 分别 1,034／886／3,004／1,005 ms。
 - **审阅与对照。** 一次独立规格审阅、归档与 Markdown 两次独立代码审阅，处置见规格末节。黄金只重录 6 个案例 × 两种平台策略的伴档输入摘要，清单与输入不变。三份真实副本 48 项读取、三个 adopt 预演逐字相同；compact 预演分别指出 32、17、0 项跳过，均无真正迁移项。性能：独立最后一次相对及绝对增长四命令全档通过；早先本机负载下 `list` 两档超相对门槛，五对交错复测墙钟 1.01–1.04×、CPU 1.00–1.06×。8,000 个带反引号的同行注释微基准从审阅后约 7.6 秒降到约 3.3 毫秒（合成压力夹具，非端到端 CLI 指标）。
 
 ## 编号证据和有序字面块（第二十三轮，上一轮）
