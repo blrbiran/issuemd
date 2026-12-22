@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import * as help from "../../src/cli-help.js";
-import { tempDir } from "../kit.js";
+import { archiveWrites, tempDir } from "../kit.js";
 
 const canonical = fileURLToPath(new URL("../../fixtures/canonical-clean.md", import.meta.url));
 const root = tempDir("issuemd-read-envelope-");
@@ -124,6 +124,21 @@ test("show label occurrence overflow keeps the physical snapshot and selector fi
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("out of range");
   expect(result.stderr).toContain("L");
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ok: false, code: 2, command: "show", id: "2", label: "现象", snapshot,
+  });
+});
+
+test.skipIf(!archiveWrites)("show archived label occurrence overflow keeps the physical snapshot and selector fields", async () => {
+  const file = join(root, "archived-overflow.md");
+  writeFileSync(file, readFileSync(canonical));
+  expect((await run(["close", file, "2", "--status", "已修", "--criteria-from-body", "--note", "n1"])).code).toBe(0);
+  const raw = readFileSync(file);
+  const snapshot = createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  const result = await run(["show", file, "2", "--label", "现象", "--archived", "--occurrence", "99", "--json"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("out of range");
+  expect(result.stderr).toContain("archived-overflow.archive.md");
   expect(JSON.parse(result.stdout)).toMatchObject({
     ok: false, code: 2, command: "show", id: "2", label: "现象", snapshot,
   });
