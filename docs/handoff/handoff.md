@@ -24,7 +24,7 @@
 
 ## 等人的事（当前）
 
-0. **远端 CI**：本轮原授权推送曾被自动模式拦截，助手未重试或绕过。后续确认第二十四轮提交已进入远端 `main`，本地提交分歧 0/0。[推送 CI 50992263061](https://github.com/blrbiran/issuemd/actions/runs/50992263061) 已按提交逐个核对：Linux `test`、原生 `windows`、`node-min` 全绿；`nightly`、`release` 在该 push 中按设计跳过。定时与手动状态仍看各自运行，不用推送 CI 代替。
+0. **远端 CI**：本轮原授权推送曾被自动模式拦截，助手未重试或绕过。后续确认第二十四轮提交已进入远端 `main`。本地引用与空迁移切片尚未推送；当前分歧以 `git rev-list --left-right --count origin/main...main` 为准。[推送 CI 50992263061](https://github.com/blrbiran/issuemd/actions/runs/50992263061) 已按提交逐个核对：Linux `test`、原生 `windows`、`node-min` 全绿；`nightly`、`release` 在该 push 中按设计跳过。定时与手动状态仍看各自运行，不用推送 CI 代替。
 1. **测试者**：最新副本已把 #451、#468 标为「已修」；#132、#203 仍为「撤回」，#285 为「延后」。建议复测本地后续切片的跨行关闭符取号与空迁移；#132 其余旧失败仍缺逐项原例。#445 保持「决定不改」，#446 不是缺陷，#447 已外移；N10–N12 原例未核到，#319 不重开。不代改反馈文件。
 2. **真实迁移与发布**：反馈副本仍缺原伴档及导出。按原名带齐后 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`；检查确实有迁移项并核对所有跳过，`noChanges` 不代表档案完整。通过再讨论 npm 0.2.0；第二阶段退役 `--criteria-to-archive`、`--notes-to-archive`、`compact --close-notes`、`sync --criteria-items`、W274 继续等真实迁移。
 3. **范围**：不扩完整 CommonMark、无凭据的旧编号重建、原生 Windows 批量写入和 L1。已使用隐藏编号的文件由新版 CLI 独占写入。
