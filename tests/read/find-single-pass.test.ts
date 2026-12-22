@@ -87,3 +87,33 @@ fs.readSync = function (fd, ...rest) {
   expect(report.matches.map((match: { where: string }) => match.where)).toEqual(["body"]);
   expect(report.scope.archiveFileSkipped).toBe(true);
 });
+
+test.skipIf(process.platform === "win32")("find does not release archive hits when its pathname is replaced", () => {
+  const path = join(dir, "replacement.md");
+  writeFileSync(path, canonical);
+  const companion = join(dir, "replacement.archive.md");
+  const archiveFor = (text: string) => [ARCHIVE_HEADER("replacement.md").join("\n"),
+    serializeArchiveFrame({ kind: "body", key: "1000", date: "2026-12-04", payload: [text] }).join("\n")].join("\n");
+  writeFileSync(companion, archiveFor("needle before replacement"));
+  writeFileSync(join(dir, "incoming.md"), archiveFor("replacement text"));
+  const preload = join(dir, "replace.cjs");
+  writeFileSync(preload, `const fs = require("node:fs");
+const original = fs.readSync;
+let done = false;
+fs.readSync = function (fd, ...rest) {
+  const bytes = original.call(fs, fd, ...rest);
+  if (!done && bytes > 0) {
+    done = true;
+    fs.renameSync(${JSON.stringify(companion)}, ${JSON.stringify(join(dir, "outgoing.md"))});
+    fs.renameSync(${JSON.stringify(join(dir, "incoming.md"))}, ${JSON.stringify(companion)});
+  }
+  return bytes;
+};
+`);
+  const lookup = spawnSync(process.execPath, ["--require", preload, built("bin/issuemd.js"), "find", path, "needle", "--json"], { cwd: dir, encoding: "utf8", timeout: 10_000 });
+  expect(lookup.status).toBe(0);
+  expect(JSON.parse(lookup.stdout)).toMatchObject({
+    matches: [{ where: "body" }],
+    scope: { archiveFrames: 0, archiveFileSkipped: true, complete: false },
+  });
+});

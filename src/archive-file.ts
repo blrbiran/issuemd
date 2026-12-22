@@ -219,7 +219,7 @@ export type Frame = FrameIdentity & {
   /** The human-readable heading line (round 37 §3); not part of the frame's identity. */
   heading?: string;
 };
-export type ArchiveProblem = { line: number; message: string };
+export type ArchiveProblem = { line: number; message: string; kind?: "unknown-kind" };
 export type ParsedArchive = {
   ledger?: string;
   frames: Frame[];
@@ -514,7 +514,7 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
     if (damage) problems.push(damage);
     damage = undefined;
     if (!(FRAME_KINDS as readonly string[]).includes(frame.kind)) {
-      problems.push({ line, message: `archive frame kind=${frame.kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)` });
+      problems.push({ line, kind: "unknown-kind", message: `archive frame kind=${frame.kind} is not known to this version of issuemd; it is kept as is (a newer version wrote it; upgrade to read it)` });
     }
     const identity = `${frame.kind}\0${frame.key}\0${frame.sha256}`;
     if (seen.has(identity)) duplicates++;

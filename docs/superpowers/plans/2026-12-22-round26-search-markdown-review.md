@@ -22,7 +22,7 @@ No disk format or write-gate relaxation; read-only tester files. User permits ne
 - An ordered list at its last valid number and a later invalid item cannot leave a partial write (Task 3).
 - After successful preview, edited input bytes or a different order must not apply, including with a note and optional status (Task 3).
 
-## 1. Search coverage
+### Task 1: Search coverage
 
 Files: `src/commands/read.ts`, `src/archive-check-facts.ts`, `src/ledger-check.ts`, `src/ledger-search.ts`, `src/find-output.ts`, `tests/archive/find-archive-coverage.test.ts`, `tests/read/find-single-pass.test.ts`.
 
@@ -31,7 +31,7 @@ Files: `src/commands/read.ts`, `src/archive-check-facts.ts`, `src/ledger-check.t
 - [ ] Share companion diagnostics with a search projection of `checkArchiveFile`: use scan manifest, physical identity and selected loads from the one `withArchivePhysicalFacts` scan; return completeness-relevant diagnostics separately from general repair advice. `cmdFind` finalizes staged archive hits and dedup only on scan success. Project archive `incomplete` into `findScope`; report partial reasons for hits and no hits. Update `docs/spec.md` and the reading reference.
 - [ ] Run archive/read/search diagnostics tests and a 100 MB search pair with read-byte instrumentation; commit scoped source, contracts and tests.
 
-## 2. Cross-line comment ownership
+### Task 2: Cross-line comment ownership
 
 Files: `src/scan.ts`, `src/markdown-blocks.ts`, `src/ledger.ts`, `tests/check/comment-lexer.test.ts`, `docs/spec.md`.
 
@@ -39,7 +39,7 @@ Files: `src/scan.ts`, `src/markdown-blocks.ts`, `src/ledger.ts`, `tests/check/co
 - [ ] Run contextual lexer/check suites and verify RED on cross-line literal.
 - [ ] Reuse shared scanner facts in current structural masks and scoped comment checking. Keep scoped closing, title and table policies, legacy reservation authority and retirement-mode preparation. Validate ordinary fast paths, legacy fixtures and new behavior; commit.
 
-## 3. Ordered criteria additions and review
+### Task 3: Ordered criteria additions and review
 
 Files: `src/commands/{criteria,criteria-item-input}.ts`, `src/ledger-edit.ts`, `src/write/{planners/criteria,review-note}.ts`, shared CLI option/preview/help, `tests/write/criteria-batch-append.test.ts`, spec/skill writing reference.
 
@@ -47,7 +47,7 @@ Files: `src/commands/{criteria,criteria-item-input}.ts`, `src/ledger-edit.ts`, `
 - [ ] Verify RED before implementing. Normalize each item once; run the proving local splice once. Extend `narrow` with add-only item input and a strict review, bind the one final serialized candidate with r1, and verify landed note/criteria/status using the existing prepare/commit workflow. Single-item and obsolete modes retain existing rules.
 - [ ] Run write/CLI/skill contracts and receipt examples, document options, commit reviewed changes.
 
-## 4. Selector receipt and integration
+### Task 4: Selector receipt and integration
 
 - [ ] Test ordinary/archived label occurrence overflow carries byte snapshot/id/label and still exits 2; confirm RED then change `cmdShow` to use the read-backed selector failure helper. Run read contracts and commit.
 - [ ] Review implementation independently and disposition verified findings. Compare against frozen baseline; audit golden changes and install only necessary expectations/meta. Compare actual available ledger copies without writing them. Run typecheck, targeted gates, then integrate to local `main` and rebuild global CLI; run full native-policy local suite, win32 simulation, Node 24 and 22 golden, and growth gates. Record results and remaining external inputs in handoff; no hard-coded HEAD.

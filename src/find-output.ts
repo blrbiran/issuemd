@@ -56,7 +56,8 @@ function* renderChunks({ matches, scope }: FindOutput, positions: boolean, jsonH
     return;
   }
   yield `(no matches; scanned ${scope.summaries + scope.criteria} rows, ${scope.bodies} bodies, ${scope.archives} archives, ${scope.frames} note/evidence frames, ` +
-    `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)})\n`;
+    `${scope.archiveFrames} archive-file frames, skipped ${scope.archivesSkipped + scope.framesSkipped + (scope.archiveFileSkipped ? 1 : 0)}` +
+    `${scope.archiveFilePartial ? "; partial archive search" : ""})\n`;
 }
 
 /** Materialized API callers still get the full stdout string. */

@@ -872,7 +872,7 @@ issuemd counts FILE [--json | --markdown]
 
 第三十六轮（dogfood #219）起 `find` 也搜索关闭复核记录帧（`where:"close-note"`）与外移证据帧（`where:"evidence"`），命中记在帧的所属编号下；`scope` 增加 `frames`（已搜索的帧数）与 `framesSkipped`（未能搜索的帧数），`framesSkipped > 0` 时 `complete` 为 false。手写的附录散文仍不在范围内。
 
-第三十六轮起 `find` 默认也搜索归档文件（§7.2a）的帧：命中带 `where:"archive-file"`、`id`（帧的 key）、`kind`、`file`（归档文件名）与 `line`（**归档文件里**的行号）；`table` 照常给出该 id 当前所在的表。`scope` 增加 `archiveFrames`（已搜索的帧数）与 `archiveFileSkipped`（归档文件存在但读不了时为 true，此时 `complete:false`）。文本零命中时括号里多一项 `N archive-file frames`。
+第三十六轮起 `find` 默认也搜索归档文件（§7.2a）的帧：命中带 `where:"archive-file"`、`id`（帧的 key）、`kind`、`file`（归档文件名）与 `line`（**归档文件里**的行号）；`table` 照常给出该 id 当前所在的表。`scope` 增加 `archiveFrames`（已搜索的帧数）与 `archiveFileSkipped`（明确依赖的归档无法定位，或整个伴档读不了时为 true）。部分可读时保留可验证的命中；缺帧、坏帧、截断尾或不可解析的活记录成员使 `archiveFilePartial:true`。两者皆使 `complete:false`，但命令仍 exit 0。即使有命中，文本也向 stderr 说明归档漏搜，JSON 在 `diagnostics` 提供 W277/W278；无归档依赖且不存在伴档不算漏搜。文本零命中括号仍列出 `N archive-file frames`。
 归档文件命中的属主在 `expunged` marker 且已无同号行时，`find` 的 `table` 为 `expunged`。若对应的完整 ID 仍有表行，按活动表归类。导出命中的 `table` 为 `expunged`。`list` 的 `table` 仍只有 open/closed。
 
 `find FILE PATTERN --include-expunged` 还搜索 `expunged-to` 记录的导出文件。路径相对于台账解析后的实际目录，和 `check` 一致。每个不同的记录路径逐行读取一次。只有归属头可核对、记录中的行和附件属主可验证的导出文件才返回命中。后缀导出要求源台账有对应的完整退休号。命中来自记录编号的表行和生成附件，带 `where:"expunge"`、`table:"expunged"`、目标路径 `file` 与文件内行号。`scope.expungeTargets` 逐目标报告 `searched`（含命中数）、`missing`、`skipped` 或 `not-searched`。缺失、无法验证和 stdin 无法定位的目标都使 `complete:false`。默认搜索范围和 `expungedTargetsNotSearched` 保持原有含义。

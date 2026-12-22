@@ -1153,10 +1153,13 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * older writer) is reported too, since its history would otherwise read as
  * empty. Ledger-only shape problems are in checkRecordRows.
  */
+type ArchiveDependencySource = Pick<CheckFrameSource, "frames" | "identities" | "load" | "encoding" | "problems" | "tornTail">;
+type ArchiveSearchCoverage = { incomplete: boolean; skipped: boolean; stdin: boolean };
+
 function checkRecordFrames(
-  ledger: Ledger, archive: ArchiveCheckRead, facts: CheckFrameSource | undefined,
+  ledger: Ledger, archive: ArchiveCheckRead, facts: ArchiveDependencySource | undefined,
   find: ((kind: string, key: string, sha16: string) => ReturnType<ReturnType<typeof indexFrameLookup>>) | undefined,
-  missing: string, missingFlag: Record<string, string>, recordCriteria?: Map<string, boolean>,
+  missing: string, missingFlag: Record<string, string>, recordCriteria?: Map<string, boolean>, search?: ArchiveSearchCoverage,
 ): void {
   const { warnings } = ledger;
   const name = archive.name ?? "the archive file";
@@ -1164,10 +1167,13 @@ function checkRecordFrames(
   // A closed row without a pointer is not flagged even when the archive has
   // an older record for its id: reopen and a later close leave exactly that
   // (the record is history of the earlier closure; review 2026-12-18).
-  const mixed = recorded.length > 0 ? new Set(recordsWithLegacyAttachments(ledger)) : new Set<string>();
+  const mixed = !search && recorded.length > 0 ? new Set(recordsWithLegacyAttachments(ledger)) : new Set<string>();
   for (const row of recorded) {
     const id = row.record!.id;
-    const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: row.line, message, ...flag });
+    const w278 = (message: string, flag = {}) => {
+      if (search) search.incomplete = true;
+      warnings.push({ code: "W278", id, line: row.line, message, ...flag });
+    };
     if (archive.missing) { w278(`#${id}'s closed record is in ${missing}`, missingFlag); continue; }
     if (!find || !facts) { w278(`#${id}'s closed record cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const resolved = resolveRecordFrames(id, row.record!.sha16, (kind, key, sha) => {
@@ -1199,7 +1205,9 @@ function checkRecordFrames(
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined, includeUnclaimed: boolean, source?: CheckFrameSource, recordCriteria?: Map<string, boolean>): FrameDiagnostics {
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined,
+  includeUnclaimed: boolean, source?: CheckFrameSource, recordCriteria?: Map<string, boolean>,
+  search?: ArchiveSearchCoverage, searchSource?: ArchiveDependencySource): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1208,10 +1216,11 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const anchorLine = pointers[0]?.line ?? Math.min(...inPlace.map(({ line }) => line), ...notePointers.map(({ line }) => line), Infinity);
   const anchor = Number.isFinite(anchorLine) ? anchorLine : 1;
   const parsed = archive.parsed;
-  const facts = source ?? (parsed ? materializedSource(archive) : undefined);
-  const legacyLookup = facts && !archive.problem ? indexFrameLookup({ frames: facts.frames }) : undefined;
-  const find = legacyLookup && facts ? (kind: string, key: string, sha16: string) => {
-    if (kind !== "section" || sha16.length !== 16) return legacyLookup(kind, key, sha16);
+  const fullFacts = source ?? (parsed ? materializedSource(archive) : undefined);
+  const facts = searchSource ?? fullFacts;
+  const legacyLookup = !search && facts && !archive.problem ? indexFrameLookup({ frames: facts.frames }) : undefined;
+  const find = facts && !archive.problem ? (kind: string, key: string, sha16: string) => {
+    if (!search && (kind !== "section" || sha16.length !== 16)) return legacyLookup!(kind, key, sha16);
     const matches = facts.identities.prefix(kind, key, sha16);
     if (matches.length === 0) return { missing: true } as const;
     if (matches.length > 1) return { ambiguous: matches.map(({ meta }) => meta) };
@@ -1229,6 +1238,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       w277(`${name} ${what}; archive files are LF-only UTF-8 without a BOM, and appends are refused until it is fixed`);
     }
     for (const problem of facts.problems) w277(`${name}:L${problem.line}: ${problem.message}`);
+    if (search && (facts.tornTail !== undefined || facts.problems.some(({ kind }) => kind !== "unknown-kind") || facts.encoding === "invalid-utf8")) search.incomplete = true;
     if (facts.tornTail !== undefined) {
       w277(`${name}:L${facts.tornTail}: the tail from here is not a complete frame; delete or complete it by hand (appends are refused until then)`);
     }
@@ -1247,12 +1257,14 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   // A missing archive is usually a copied or renamed ledger (#258): say so,
   // and name a sibling archive that holds the frames. Text `check` folds the
   // per-pointer lines into one; --json keeps them.
-  const missingAdvice = archive.missing
+  const missingAdvice = archive.missing && !search
     ? missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName }, archive.siblings ?? [],
       [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))]).hint
     : "";
-  const missing = `${name}, which is missing; ${missingAdvice}`;
-  const missingFlag = { [MISSING_ARCHIVE_ADVICE]: missingAdvice };
+  const missing = search?.stdin ? "the companion archive, which cannot be located from stdin"
+    : search ? `${name}, which is missing` : `${name}, which is missing; ${missingAdvice}`;
+  const missingFlag = search ? {} : { [MISSING_ARCHIVE_ADVICE]: missingAdvice };
+  const dependencyGap = () => { if (search) search.incomplete = true; };
   for (const own of byKindId.values()) {
     const { kind, id } = own[0]!;
     const what = kind === "body" ? "archive pointer" : `${kind} archive pointer`;
@@ -1278,14 +1290,14 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     if (!closed && !open) { w278(`#${id} is not in the ledger but ${sectionName(ledger, "appendix")} has an ${what} for it`); continue; }
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
-    if (archive.missing) { w278(`#${id}'s ${backup} is in ${missing}`, missingFlag); continue; }
-    if (!find) { w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    if (archive.missing) { dependencyGap(); w278(`#${id}'s ${backup} is in ${missing}`, missingFlag); continue; }
+    if (!find) { dependencyGap(); w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const frame = find(kind, id, own[0]!.sha16);
-    if ("missing" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`);
-    else if ("ambiguous" in frame) w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
+    if ("missing" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`); }
+    else if ("ambiguous" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`); }
   }
 
-  checkRecordFrames(ledger, archive, facts, find, missing, missingFlag, recordCriteria);
+  checkRecordFrames(ledger, archive, facts, find, missing, missingFlag, recordCriteria, search);
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
@@ -1297,9 +1309,10 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
     const where = inKeptBody ? " (in a kept body)" : "";
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message, ...flag });
-    if (archive.missing) { w278(`${who} marker${where} names a frame in ${missing}`, missingFlag); continue; }
-    if (!find) { w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    if (archive.missing) { dependencyGap(); w278(`${who} marker${where} names a frame in ${missing}`, missingFlag); continue; }
+    if (!find) { dependencyGap(); w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const frame = find(kind, id, sha16);
+    if (!("frame" in frame)) dependencyGap();
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
     else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
     else if (kind === "section" && !inKeptBody && !legacySections.get(line)?.misplaced) {
@@ -1316,9 +1329,10 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const unreadableNoteReasons = new Map(notes?.unreadable.map(({ line, reason }) => [line, reason]));
   for (const { id, key, sha16, line, labelled } of notePointers) {
     const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line, message, ...flag });
-    if (archive.missing) { w278(`#${id}'s moved close note ${key} is in ${missing}`, missingFlag); continue; }
-    if (!find) { w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    if (archive.missing) { dependencyGap(); w278(`#${id}'s moved close note ${key} is in ${missing}`, missingFlag); continue; }
+    if (!find) { dependencyGap(); w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const frame = find("close-note", key, sha16);
+    if (!("frame" in frame)) dependencyGap();
     if ("missing" in frame) w278(`#${id}'s close-note pointer ${key} names no close-note frame with sha256 ${sha16} in ${name}; the moved note is gone or was edited`);
     else if ("ambiguous" in frame) w278(`#${id}'s close-note pointer ${key} sha256 ${sha16} matches ${frame.ambiguous.length} close-note frames in ${name}`);
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
@@ -1327,7 +1341,10 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const canResolve = facts && !archive.problem ? { ...facts.identities, loadPayload: (frame: FrameHeader) => facts.load(frame, "transient") } : undefined;
   const hasControls = facts?.frames.some(({ kind, key, sha256 }) => kind === "section" && facts.identities.exact(kind, key, sha256)?.meta.proofTagPrefix) === true;
   const retirement = hasControls || hasRetirementSyntax(ledger) ? retirementArchiveState(ledger, facts?.frames ?? [], canResolve) : undefined;
-  for (const { line, problem } of retirement?.problems ?? []) warnings.push({ code: "W278", line, message: `retirement slot: ${problem}; recover the matching ledger and archive` });
+  for (const { line, problem } of retirement?.problems ?? []) {
+    dependencyGap();
+    warnings.push({ code: "W278", line, message: `retirement slot: ${problem}; recover the matching ledger and archive` });
+  }
   const retired = retirement?.controls ?? new Set<string>();
   const retiredSections = retirement?.active.map(({ record, layout, children, restoreProblem }) => {
     for (const child of children) retired.add(sectionFrameIdentity(child));
@@ -1335,7 +1352,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     return { line: record.line, title: layout.title, ...record.identity, ...(restoreProblem ? { restoreProblem } : {}) };
   });
   const result: FrameDiagnostics = { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}), ...(retiredSections?.length ? { retiredSections } : {}) };
-  const diagnostics = facts && !archive.problem ? frameDiagnostics(ledger, facts, result, retired) : result;
+  const diagnostics = fullFacts && !archive.problem ? frameDiagnostics(ledger, fullFacts, result, retired) : result;
   const orphans = diagnostics.orphanFrames;
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
@@ -1354,6 +1371,27 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     });
   }
   return diagnostics;
+}
+
+/** Coverage facts, without check's sibling discovery, orphan or repair work. */
+export function findArchiveCoverage(parsed: Ledger, archive: ArchiveCheckRead, source?: ArchiveDependencySource, stdin = false) {
+  const coverage: ArchiveSearchCoverage = { skipped: !archive.missing && archive.problem !== undefined, incomplete: false, stdin };
+  const warnings: Diagnostic[] = [];
+  const ledger = { ...parsed, warnings };
+  const ids = { open: new IdSet(parsed.rows.open.flatMap(({ ids }) => ids)), closed: new IdSet(parsed.rows.closed.flatMap(({ ids }) => ids)) };
+  checkMovedCriteriaCells(ledger);
+  coverage.incomplete = warnings.length > 0;
+  const prior = warnings.length;
+  checkArchiveFile(ledger, ids, archive, inventoryCloseNotes(parsed), false, undefined, undefined, coverage, source);
+  if (archive.missing && (warnings.length > prior && coverage.incomplete || reliedPointers(parsed).length > 0)) {
+    coverage.skipped = true;
+    if (!coverage.incomplete) {
+      coverage.incomplete = true;
+      warnings.push({ code: "W278", line: 1, message: stdin ? "the companion archive cannot be located from stdin" : `'${archive.name ?? "the companion archive"}' is missing` });
+    }
+  }
+  if (coverage.skipped && warnings.length === 0 && archive.problem) warnings.push({ code: "W277", line: 1, message: archive.problem });
+  return { skipped: coverage.skipped, incomplete: coverage.incomplete || coverage.skipped, warnings };
 }
 
 /**

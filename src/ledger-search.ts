@@ -826,8 +826,10 @@ export type FindScope = {
   summaries: number; criteria: number; bodies: number; archives: number; archivesSkipped: number;
   /** Close-note and moved-evidence frames searched, and those whose owner could not be resolved (dogfood #219). */
   frames: number; framesSkipped: number;
-  /** Frames searched in the archive file; skipped is true when it exists but could not be read. */
+  /** Frames searched in the companion; skipped means the whole requested file was inaccessible. */
   archiveFrames: number; archiveFileSkipped: boolean;
+  /** The companion search did not cover some expected content, without skipping the whole file. */
+  archiveFilePartial?: true;
   /** Per-target outcome when --include-expunged was requested. */
   expungeTargets?: { path: string; status: "searched" | "missing" | "skipped" | "not-searched"; reason?: string; matches?: number }[];
   /** Count of recorded exports outside the search scope, when nonzero. */
@@ -939,7 +941,7 @@ export function findExpungeExports(ledger: Ledger, location: { dir: string; name
  */
 export function findScope(
   ledger: Ledger,
-  archive: { frames: number; skipped: boolean } = { frames: 0, skipped: false },
+  archive: { frames: number; skipped: boolean; incomplete?: boolean } = { frames: 0, skipped: false },
   exports?: FindScope["expungeTargets"],
 ): FindScope {
   const ranges = sourceRanges(ledger);
@@ -972,10 +974,11 @@ export function findScope(
     framesSkipped,
     archiveFrames: archive.frames,
     archiveFileSkipped: archive.skipped,
+    ...(archive.incomplete && !archive.skipped ? { archiveFilePartial: true } : {}),
     ...(exports !== undefined ? { expungeTargets: exports } : {}),
     ...(notSearched ? { expungedTargetsNotSearched: notSearched } : {}),
     complete: notSearched === 0 && (exports === undefined || (destinations.proofErrors.length === 0 && exports.every(({ status }) => status === "searched"))) &&
       ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 &&
-      tableParsed("open") && tableParsed("closed") && !archive.skipped,
+      tableParsed("open") && tableParsed("closed") && !archive.skipped && !archive.incomplete,
   };
 }

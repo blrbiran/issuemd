@@ -55,7 +55,7 @@ import {
   MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
   sectionName,
 } from "../ledger.js";
-import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
+import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, findArchiveCoverage, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
@@ -283,20 +283,18 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const ledger = loaded.parsed();
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
-  // Text output prints only the errors (structureNote); JSON prints both
-  // (round 72).
-  // Bodies a default close backed up live in the archive file (#219). A file
-  // that exists but cannot be used (unreadable, another ledger's) is skipped
-  // and makes the scope incomplete; a missing one is simply not there.
+  // Archive matches and coverage are published only after the descriptor's
+  // final check, alongside the ledger text that can always be searched.
   let matches: SearchMatch[];
-  let scope: ReturnType<typeof findScope>;
+  let frames = 0;
+  let coverage: ReturnType<typeof findArchiveCoverage>;
   const ledgerPath = v["include-expunged"] && file !== "-" ? realpathSync(file) : undefined;
   const exportHits = v["include-expunged"] ? findExpungeExports(ledger,
     ledgerPath === undefined ? undefined : { dir: dirname(ledgerPath), name: basename(ledgerPath) }, pattern, !!v.json || !!v.positions) : undefined;
   let sourceArchiveHits: Set<string> | undefined;
   if (file === "-") {
     matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
-    scope = findScope(ledger, { frames: 0, skipped: false }, exportHits?.targets);
+    coverage = findArchiveCoverage(ledger, { missing: true }, undefined, true);
   } else {
     // One pass: ledger hits come first, then the verification scan reports every
     // validated payload line and `find` appends the matching archive hits from
@@ -305,28 +303,22 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     const resolve = ownerResolver(ledger);
     const allPositions = !!v.json || !!v.positions;
     matches = findLedgerText(ledger, pattern, allPositions);
-    const archiveFrom = matches.length;
     const seen = new Set<string>();
     let controlFrames = 0;
     const matchingFrames = exportHits?.frames.size ? new Set<string>() : undefined;
     const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
-    const read = withArchiveManifest(ledgerFilePath(file), (manifest) => {
+    const read = withArchivePhysicalFacts(ledgerFilePath(file), ({ manifest, exact, prefix, loadPayload }) => {
       const name = manifest.name ?? archiveNameHint(file);
       const headings = new Map<string, string | undefined>();
       for (const frame of manifest.frames) if (frame.kind === "section") headings.set(frameIdentityKey(frame), frame.heading);
-      // Section hits kept their file order in `late`; rebuild the archive tail so
-      // frame order still decides output order, resolving each section title.
-      const tail = matches.splice(archiveFrom);
-      for (const entry of late) {
-        if ("hit" in entry) { tail.push(entry.hit); continue; }
-        tail.push({ ...sectionHitOwner(headings.get(`section\0${entry.key}\0${entry.sha256}`), entry.key),
-          line: entry.line + 3 + entry.index, where: "archive-file", kind: "section", file: name,
-          text: entry.text, column: entry.columns[0]!, columns: entry.columns });
-      }
-      for (const hit of tail) hit.file = name;
-      for (const hit of tail) matches.push(hit); // not a spread: an archive can hold >120k hits
-      return { frames: manifest.frames.length - controlFrames };
-    }, {
+      const coverage = findArchiveCoverage(ledger, { name }, {
+        ...manifest, identities: { exact, prefix }, load(frame) {
+          const physical = exact(frame.kind, frame.key, frame.sha256);
+          return physical && loadPayload(physical.meta);
+        },
+      });
+      return { frames: manifest.frames.length - controlFrames, headings, coverage };
+    }, { observe: {
       line(frame, text, index) {
         // A closed record (#385) holds only pointers to frames searched in their own right.
         if (frame.kind === "record") return;
@@ -347,13 +339,18 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
           text, column: columns[0]!, columns } });
       },
       frame(frame) { seen.add(frameIdentityKey(frame)); },
-    });
+    } });
     if ("value" in read) {
       sourceArchiveHits = matchingFrames;
-      scope = findScope(ledger, { frames: read.value.frames, skipped: false }, exportHits?.targets);
+      ({ frames, coverage } = read.value);
+      for (const entry of late) {
+        if ("hit" in entry) { entry.hit.file = read.name; matches.push(entry.hit); continue; }
+        matches.push({ ...sectionHitOwner(read.value.headings.get(`section\0${entry.key}\0${entry.sha256}`), entry.key),
+          line: entry.line + 3 + entry.index, where: "archive-file", kind: "section", file: read.name,
+          text: entry.text, column: entry.columns[0]!, columns: entry.columns });
+      }
     } else {
-      const skipped = read.missing !== true && (read.name != null || read.problem != null);
-      scope = findScope(ledger, { frames: 0, skipped }, exportHits?.targets);
+      coverage = findArchiveCoverage(ledger, read);
     }
   }
   // Recorded exports come last: the ledger, then its archive, then the files
@@ -368,10 +365,21 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       } else matches.push(hit);
     }
   }
+  const scope = findScope(ledger, { frames, ...coverage }, exportHits?.targets);
   const { errors, warnings } = v.json ? checkParsedLedger(ledger, file) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
+  const diagnosticKey = ({ code, line, message }: Diagnostic) => `${code}\0${line}\0${message}`;
+  if (v.json && coverage.warnings.length) {
+    const existing = new Set(warnings.map(diagnosticKey));
+    for (const warning of coverage.warnings) if (!existing.has(diagnosticKey(warning))) warnings.push(warning);
+  }
   const output = { file, snapshot: loaded.byteSnapshot(), ...(v.json ? diagnosticsField(errors, warnings) : { diagnostics: { errors, warnings } }), scope, matches };
   let stderr = structureNote(errors);
   if (!v.json) {
+    if (coverage.incomplete) {
+      const first = coverage.warnings[0];
+      stderr += `note: archive search incomplete${first ? ` (${first.code} at L${first.line}): ${first.message}` : ""}` +
+        `${coverage.warnings.length > 1 ? ` (${coverage.warnings.length - 1} more; use --json)` : ""}\n`;
+    }
     if (exportHits) {
       for (const target of exportHits.targets) {
         const detail = target.status === "searched" ? ` (${target.matches} matches)` : target.reason ? ` (${target.reason})` : "";
