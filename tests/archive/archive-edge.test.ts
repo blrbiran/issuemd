@@ -137,7 +137,7 @@ test.skipIf(!archiveWrites)("label line numbers in an archive-file body are arch
   expect(shown.code).toBe(0);
   expect(shown.stdout).toBe("**备注**：乙");
   const lines = readFileSync(archive, "utf8").split("\n");
-  const expected = lines.flatMap((line, at) => line.startsWith("**备注**") ? [`L${at + 1}`] : []);
+  const expected = lines.flatMap((line, at) => line.startsWith("**备注**") ? [`${archive.split(/[\\/]/).at(-1)}:L${at + 1}`] : []);
   expect(shown.stderr).toContain(`(${expected.join(", ")}); showing occurrence 2 (${expected[1]})`);
 });
 

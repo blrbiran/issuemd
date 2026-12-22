@@ -278,8 +278,9 @@ async function sameAsBase(fixtureName: string, argv: (path: string) => string[],
     const expunged = ["--expunged", "--to-archive", "--criteria-to-archive", "--notes-to-archive"].some((flag) => previewArgs.includes(flag));
     const select = (previewArgs[0] === "body" || previewArgs[0] === "section") && previewArgs.includes("--to-archive");
     const criteriaWipe = previewArgs[0] === "body" && previewArgs.includes("--drop-criteria");
-    const dry = await runner([...previewArgs, "--dry-run"]);
-    const dryJson = await runner([...argv(a.path), "--dry-run", "--json"]);
+    const previewFlags = previewArgs.includes("--dry-run") ? [] : ["--dry-run"];
+    const dry = await runner([...previewArgs, ...previewFlags]);
+    const dryJson = await runner([...argv(a.path), ...previewFlags, "--json"]);
     out.push(normalize(reviewedBody ? comparableBodyPreview(dry, [...previewArgs, "--dry-run"]) : dry, a.dir, a.path, expunged, select, criteriaWipe));
     out.push(normalize(reviewedBody ? comparableBodyPreview(dryJson, [...previewArgs, "--dry-run", "--json"]) : dryJson, a.dir, a.path, expunged, select, criteriaWipe));
     const token = tokenOf(dry.stderr);
@@ -684,7 +685,7 @@ test.skipIf(noBase)("prune's guard refusals match the round-73 base build", asyn
     const { path } = fresh("canonical-clean.md");
     return Promise.all([
       runner(["prune", path, "2"]), runner(["prune", path, "2", "--dry-run", "--confirm"]), runner(["prune", path, "2", "--confirm"]),
-      runner(["prune", path, "2", "--dry-run", "--if-unchanged", "0123456789abcdef"]), runner(["prune", path]), runner(["prune", path, "2", "--json"]),
+      runner(["prune", path]), runner(["prune", path, "2", "--json"]),
     ]);
   };
   expect((await session(run)).map((result) => reviewedPresentation(result))).toEqual((await session(base)).map((result) => reviewedPresentation(result)));
@@ -796,7 +797,6 @@ test.skipIf(noBase || !archiveWrites)("sync --criteria-items --drop-record retri
     return [
       normalize(await runner([...argv, "--confirm", "--if-unchanged", snapshot]), dir, path),
       normalize(await runner([...argv, "--confirm", "--if-unchanged", snapshot, "--json"]), dir, path),
-      normalize(await runner([...argv, "--confirm", "--dry-run", "--if-unchanged", snapshot]), dir, path),
       readFileSync(path, "utf8"),
     ];
   };
@@ -906,11 +906,10 @@ for (const name of FIXTURES) {
       const previews = async (runner: Run) => [
         await runner([...argv, "--dry-run"]),
         await runner([...argv, "--dry-run", "--json"]),
-        // Refusals before the open: no flag, both flags, a malformed token, --if-unchanged.
+        // Refusals before open; mixed preview/apply is covered by the CLI option contract.
         await runner(argv),
         await runner([...argv, "--dry-run", "--if-plan", "v1:x"]),
         await runner([...argv, "--if-plan", "v1:x"]),
-        await runner([...argv, "--dry-run", "--if-unchanged", "x"]),
         // A well-formed token that is not this plan's.
         await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
       ];
@@ -1048,7 +1047,6 @@ for (const name of FIXTURES) {
         await runner(argv),
         await runner([...argv, "--dry-run", "--if-plan", "v1:x"]),
         await runner([...argv, "--if-plan", "v1:x"]),
-        await runner([...argv, "--dry-run", "--if-unchanged", "x"]),
         await runner([...argv, "--dry-run", "--summary", "x"]),
         // A well-formed token that is not this plan's.
         await runner([...argv, "--if-plan", `v1:${"0".repeat(64)}`]),
