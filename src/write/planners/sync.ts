@@ -35,6 +35,7 @@ import { bodyFences, commentCloseAt, commentOpenAtLineStart, structuralFences } 
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
+import { archivedIssueOwners } from "../../issue-allocation.js";
 import { archiveCloseNoteSpans } from "../../archive-claims.js";
 import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
 import { STATUS_BEGIN, STATUS_END, malformedStatusMessage, statusBlockLines } from "../../statuses.js";
@@ -543,7 +544,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   // the same helper words them in check, so the two cannot disagree.
   const framed = archivedCitations(archive?.parsed, ledger.statuses.classOf).flatMap(({ ids }) => ids);
   for (const span of archiveCloseNoteSpans(archive?.parsed?.frames ?? [])) framed.push(span);
-  const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed), framed).sort((a, b) => a - b);
+  const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed), framed, archivedIssueOwners(archive?.parsed?.frames ?? []));
   const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
   const candidates = new Set([...missing, ...registeredRemoved]);
   const ids = selected ?? [...candidates].sort((a, b) => a - b);

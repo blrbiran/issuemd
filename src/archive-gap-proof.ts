@@ -1,7 +1,7 @@
 import { archivedPointers, lostRecordLines, type parseLedger } from "./ledger.js";
 import { indexFrameLookup, type ArchiveRead } from "./archive-file.js";
 import { IdSet, parseId } from "./issue-id.js";
-import { archivedReclaimHolders } from "./issue-allocation.js";
+import { archivedIssueOwners } from "./issue-allocation.js";
 import { checkParsedLedger } from "./ledger-check.js";
 import { archiveReservationFactsOf, referenceCeiling, reservesProseAt } from "./ledger-search.js";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
@@ -32,14 +32,14 @@ export function checkGapArchive(ledger: Ledger, file: string, archive: ArchiveRe
     if ("problem" in checked) return { problem: checked.problem.replace(/; (?:restore the evidence before exporting|repair it before expunging)$/u, "") };
   }
   const facts = archiveReservationFactsOf(frames, ({ payload }) => payload, ledger.statuses.classOf);
-  const owners = archivedReclaimHolders(frames);
+  const owners = archivedIssueOwners(frames);
   const ceiling = referenceCeiling(ledger);
   const referenced = new Set(facts.prose.filter((ref) => reservesProseAt(ref, ceiling)).map(({ id }) => parseId(id)?.start));
   const cited = new IdSet(facts.cited.flatMap(({ ids }) => ids));
   return {
     missing: new Set(report.warnings.find(({ code }) => code === "W282")?.missingIds ?? []),
     reserves(id: number, includeProse: boolean) {
-      return owners.has(id) || cited.has({ start: id, end: id, suffix: "" }) || (includeProse && referenced.has(id));
+      return owners.has(String(id)) || cited.has({ start: id, end: id, suffix: "" }) || (includeProse && referenced.has(id));
     },
   };
 }

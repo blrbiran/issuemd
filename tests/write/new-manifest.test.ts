@@ -48,6 +48,15 @@ test.skipIf(nativeWindows)("#470: batch receipts describe escaped titles and bod
   expect((await runJson(...batch(file, [{ title: "Normal" }]), "--dry-run")).view.itemDiagnostics).toBeUndefined();
 });
 
+test.skipIf(nativeWindows)("manifest avoids a matching companion's historical owner without marking it skipped", async () => {
+  const file = fixture();
+  const frame = serializeArchiveFrame({kind: "body", key: "1", date: "2026-12-22", payload: ["historical entry"]});
+  input(file, "batch ledger.archive.md", `${ARCHIVE_HEADER(basename(file)).join("\n")}\n\n${frame.join("\n")}\n`);
+  const preview = await runJson(...batch(file, [{ title: "New entry" }]), "--dry-run");
+  expect(preview).toMatchObject({ rc: 0, view: { ids: ["2"] } });
+  expect(preview.view.diff).not.toContain("issuemd:skipped:");
+});
+
 test.skipIf(nativeWindows)("#468: legacy skipped examples do not exhaust manifest marker capacity", async () => {
   const examples = "<div>\n<!-- issuemd:skipped: 1000-100999 -->\n<!-- issuemd:skipped: 101000 -->\n</div>";
   const file = fixture(starter.replace("## How to use", `${examples}\n\n## How to use`));

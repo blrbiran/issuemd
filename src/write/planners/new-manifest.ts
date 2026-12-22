@@ -9,7 +9,7 @@ import { captureArchiveWitness, readSetDigest } from "../../cli-preview.js";
 import { err } from "../../cli-result.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { joinDocument } from "../../io.js";
-import { allocationReferences, avoidedCitation, avoidedCitationNotice, firstAllocationReference, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
+import { archivedIssueOwners, allocationReferences, avoidedCitation, avoidedCitationNotice, firstAllocationReference, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { IdSet, idText, parseId } from "../../issue-id.js";
 import { allocatedMax, bodyBlocks, effectiveLimits, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
@@ -54,7 +54,7 @@ function archiveInputs(snap: WriteSnapshot) {
     }
     const retirement = hasRetirementSyntax(ledger) ? retirementDependencyOf(ledger, facts) : undefined;
     if (retirement && "code" in retirement) return retirement;
-    return { witness, retirement, facts: archiveReservationFactsOf(manifest.frames, facts.loadPayload, ledger.statuses.classOf) };
+    return { witness, retirement, owners: archivedIssueOwners(manifest.frames), facts: archiveReservationFactsOf(manifest.frames, facts.loadPayload, ledger.statuses.classOf) };
   }, { witness: true });
   if ("value" in archive) {
     if ("code" in archive.value) return archive.value;
@@ -66,7 +66,7 @@ function archiveInputs(snap: WriteSnapshot) {
   }
   captureArchiveWitness(snap.context, place.path);
   const facts: ArchiveReservationFacts = { cited: [], notes: [], prose: [] };
-  return { facts, retirement: undefined, identity: `${place.path}:absent` };
+  return { facts, owners: archivedIssueOwners([]), retirement: undefined, identity: `${place.path}:absent` };
 }
 
 const referenceFacts = (refs: readonly ProseReference[]) => refs.map(({ id, local, external }) => [id, local ?? false, external ?? ""]);
@@ -120,7 +120,6 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const { ids: skippedBefore, ownedIds: ownedSkips } = skippedIds(ledger);
   const skip = new Set(ownedSkips);
   const note = new Set(notes.reservedIds);
-  for (const { key } of archive.facts.notes) note.add(key.split(".")[0]!);
   const words = bodyVocabulary(statuses);
   const additions: { id: string; title: string; priority: string; status: string; body: string[] }[] = [];
   const bodies: string[] = [];
@@ -142,7 +141,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     // As with a single new, jumping a citation does not advance this ceiling.
     const ceiling = max + 1;
     const allocation = nextIssueAllocation(max, {
-      skipped: (n) => skippedBefore.has(n) || skip.has(n), cited: citations.at, note: (key) => note.has(key),
+      skipped: (n) => skippedBefore.has(n) || skip.has(n), cited: citations.at, note: (key) => note.has(key), owner: (key) => archive.owners.get(key),
       prose: (key) => firstAllocationReference(oldRefs.at(key, ceiling), ownRefs.at(key, ceiling), lastRefs.at(key, ceiling)),
     });
     if (!Number.isSafeInteger(allocation.next)) return fail("no supported auto ID remains");

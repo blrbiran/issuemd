@@ -88,6 +88,42 @@ test("reservedProseReferences reads frame payloads with the prose rules", () => 
   expect(ids).toEqual(["19"]);
 });
 
+test.each(["body", "criteria", "evidence", "record", "close-note"] as const)("a matching orphan %s holds its own exact id", async (kind) => {
+  const f = fresh(canonical);
+  const key = kind === "close-note" ? "21.1" : "21";
+  writeFileSync(f.archive, archiveText([frame(kind, key, ["original history"])]));
+  const before = await run(["new", f.path, "--title", "next issue", "--dry-run", "--json"]);
+  expect(JSON.parse(before.stdout)).toMatchObject({ id: "22", skipped: [] });
+  expect((await run(["new", f.path, "--title", "explicit issue", "--id", "21", "--dry-run"])).code).toBe(2);
+});
+
+test("an archived suffix holds only that suffix, not an unused bare id or sibling", async () => {
+  const f = fresh(canonical.replace("## 怎么用", "<!-- issuemd:skipped: 21 -->\n\n## 怎么用"));
+  writeFileSync(f.archive, archiveText([frame("body", "21b", ["original history"])]));
+  for (const [id, code] of [["21", 0], ["21b", 2], ["21c", 0]] as const) {
+    expect((await run(["new", f.path, "--title", "explicit issue", "--id", id, "--dry-run"])).code).toBe(code);
+  }
+});
+
+test("a reviewed new cannot change its allocated id when history appears after preview", async () => {
+  const f = fresh(canonical);
+  const args = ["new", f.path, "--title", "next issue", "--json"];
+  const before = await run([...args, "--dry-run"]);
+  const reviewed = JSON.parse(before.stdout);
+  expect(reviewed.id).toBe("21");
+  writeFileSync(f.archive, archiveText([frame("body", "21", ["original history"])]));
+  expect((await run([...args, "--if-unchanged", reviewed.ifUnchanged])).code).toBe(4);
+  const next = await run([...args, "--dry-run"]);
+  expect(JSON.parse(next.stdout).id).toBe("22");
+});
+
+test("a foreign archive does not reserve its own issue number in this ledger", async () => {
+  const f = fresh(canonical);
+  writeFileSync(f.archive, archiveText([frame("close-note", "21.1", ["foreign history"])]).replaceAll("x.md", "other.md"));
+  const result = await run(["new", f.path, "--title", "next issue", "--dry-run", "--json"]);
+  expect(JSON.parse(result.stdout).id).toBe("21");
+});
+
 // root reads a mode-000 file anyway, so the refusal cannot be staged there.
 test.skipIf(process.getuid?.() === 0 || skipOnWin32(WIN32.posixModes))("unreadable archive file: new warns and still allocates", async () => {
   const f = moved();

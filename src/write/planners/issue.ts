@@ -20,7 +20,7 @@ import { allocationMarkerRefusal, perIdRefusal, perIdRow, titleProblem } from ".
 import type { CellReceiptFacts, Planner } from "../types.js";
 import { checkGapArchive } from "../../archive-gap-proof.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
-import { replayCommand, shellWord } from "../../cli-preview.js";
+import { inputsRefusal, replayCommand, shellWord } from "../../cli-preview.js";
 import { LEDGER } from "../../cli-text.js";
 import { DEFAULT_STATUSES, malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { unreadableHolding } from "../../cli-format.js";
@@ -29,7 +29,7 @@ import { expungedDestination } from "../../expunge-to.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
 import { allocatedMax, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
 import { allocationProseReferences, archivedCitations, reservedProseReferences } from "../../ledger-search.js";
-import { allocationReferences, avoidedCitation, avoidedCitationNotice, hiddenSkipRecovery, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
+import { archivedIssueOwners, allocationReferences, avoidedCitation, avoidedCitationNotice, hiddenSkipRecovery, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { allocationCitations } from "../../allocation-citations.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, escapedTitleNotice, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
@@ -230,16 +230,19 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   if (hidden !== undefined) {
     return err(`issuemd new: cannot reclaim skipped id ${explicit} from ${hiddenSkipRecovery(hidden)}\n`, 3);
   }
-  const reclaim = explicit !== undefined && ownedSkips.has(explicit) ? snap.archive().readForReclaim() : undefined;
+  const allocationArchive = snap.archive().allocationArchive(ledger, explicit !== undefined && ownedSkips.has(explicit));
+  const changed = inputsRefusal(snap.context, file, loaded.path);
+  if (changed) return changed;
+  const reclaim = allocationArchive.read;
   if (reclaim && explicit !== undefined) {
-    const proof = checkGapArchive(ledger, file, reclaim.archive);
+    const proof = checkGapArchive(ledger, file, reclaim);
     if ("problem" in proof) return err(`issuemd new: cannot reclaim skipped id ${explicit}: ${proof.problem}\n`, 3);
     if (proof.reserves(explicit, false)) return err(`issuemd new: skipped id ${explicit} is reserved by archived history\n`, 2);
   }
-  const { archive: reservingArchive, warning: archiveWarning } = reclaim
-    ? { archive: reclaim.archive.parsed, warning: "" } : snap.archive().reservations(ledger);
-  // Round 40 §11 S2: moved close-note frames keep their id reserved.
-  for (const { kind, key } of reservingArchive?.frames ?? []) if (kind === "close-note") noteReservations.add(key.split(".")[0]!);
+  const { archive: reservingArchive, warning: archiveWarning, matching, guard } = allocationArchive;
+  const owners = archivedIssueOwners(matching ? reservingArchive?.frames ?? [] : []);
+  const owner = wantedId === undefined ? undefined : owners.get(wantedId);
+  if (owner) return err(`issuemd new: id ${wantedId} is reserved by archived history (${owner.kind} frame ${owner.key})\n`, 2);
   const prose = allocationReferences();
   prose.add(allocationProseReferences(ledger, reservingArchive));
   const framedCitations = archivedCitations(reservingArchive, ledger.statuses.classOf);
@@ -257,6 +260,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     cited: autoCitations.at,
     prose: (id) => prose.at(id, max + 1),
     note: (id) => noteReservations.has(id),
+    owner: (id) => owners.get(id),
   }) : { next: max + 1, skipped: [] };
   let idText = String(next);
   if (wantedId == null && !Number.isSafeInteger(next)) {
@@ -311,7 +315,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   if (wantedId != null && !jumpsTooFar) {
     for (let id = max + 1; id < span.start; id++) {
       const text = String(id);
-      if (skippedMarked.has(id) || isExpunged(ledger, text) || noteReservations.has(text)) continue;
+      if (skippedMarked.has(id) || isExpunged(ledger, text) || noteReservations.has(text) || owners.has(text)) continue;
       if (unreadableHolding(ledger, text, ledger.cited) || framedHolding(text)) continue;
       jumped.push(id);
     }
@@ -375,7 +379,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     change: { candidate: lines },
     gate: {
       receipt: `#${idText} new`,
-      ...(reclaim?.guard ? { beforeReplace: reclaim.guard } : {}),
+      ...(guard ? { beforeReplace: guard } : {}),
       observeCheck(report, candidate) {
         if (bodyFile != null && report.warnings.some(({ code, id }) => code === "W201" && id === idText)) budgetCandidate = { ledger: candidate, errors: report.errors };
       },
@@ -410,7 +414,8 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
       if (committed.code === 0) {
         // Ids that went into the marker get one note each (below); the summary
         // names only the ones reserved elsewhere (a cited table, an archive frame).
-        const parts = skippedIds.filter(({ line, archived, ambiguous }) => !ambiguous && (line == null || archived)).map(({ id, cited, archived }) =>
+        const parts = skippedIds.filter(({ line, archived, ambiguous }) => !ambiguous && (line == null || archived)).map(({ id, cited, archived, owner }) =>
+          owner ? `#${id} (reserved by archived history: ${archived!.kind} frame ${archived!.key})` :
           cited ? `#${id} (reserved by a cited table${archived ? ` in archived ${archived.kind} frame ${archived.key}` : ""})` : archived ? `#${id} (reserved by a reference in archived ${archived.kind} frame ${archived.key})` : `#${id}`);
         if (parts.length > 0) warnings.push(`note: skipped ${parts.join(", ")}; filed #${idText}\n`);
         for (const step of avoided) warnings.push(`${avoidedCitationNotice(step)}\n`);

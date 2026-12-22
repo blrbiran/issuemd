@@ -1,13 +1,17 @@
-import { frameIssueId, type IdSpan } from "./issue-id.js";
+import { exactKey, frameIssueId, type IdSpan } from "./issue-id.js";
 import { reservesProseAt, type ProseReference } from "./ledger-search.js";
 import type { CloseNoteInventory } from "./close-notes.js";
 
-/** The historical reclaim proof conservatively holds the base of a suffixed owner too. */
-export function archivedReclaimHolders(frames: Iterable<{ kind: string; key: string }>): Set<number> {
-  const owners = new Set<number>();
+export type ArchiveOwnerFrame = { kind: string; key: string };
+
+/** First verified history witness for each exact issue ID, not its numeric family. */
+export function archivedIssueOwners(frames: Iterable<ArchiveOwnerFrame>): Map<string, ArchiveOwnerFrame> {
+  const owners = new Map<string, ArchiveOwnerFrame>();
   for (const { kind, key } of frames) {
     const owner = frameIssueId(kind, key);
-    if (owner) owners.add(owner.base);
+    if (!owner) continue;
+    const id = exactKey(owner);
+    if (!owners.has(id)) owners.set(id, { kind, key });
   }
   return owners;
 }
@@ -23,7 +27,7 @@ export function unknownCloseNoteOwner(inventory: CloseNoteInventory) {
 export type AllocationCitation = { ids?: readonly IdSpan[]; archived?: { kind: string; key: string } };
 type AllocationReference = ProseReference & { item?: number };
 type ReferenceHold = { reference: AllocationReference; ambiguous?: true };
-export type SkippedAllocation = { id: string; line?: number; item?: number; cited?: true; ambiguous?: true; archived?: { kind: string; key: string } };
+export type SkippedAllocation = { id: string; line?: number; item?: number; cited?: true; ambiguous?: true; owner?: true; archived?: ArchiveOwnerFrame };
 
 export function allocationReferences() {
   const first = new Map<string, AllocationReference>();
@@ -71,6 +75,7 @@ export function nextIssueAllocation(max: number, held: {
   cited(id: number): AllocationCitation | undefined;
   prose(id: string): ReferenceHold | undefined;
   note(id: string): boolean;
+  owner(id: string): ArchiveOwnerFrame | undefined;
 }): { next: number; skipped: SkippedAllocation[] } {
   const skipped: SkippedAllocation[] = [];
   let next = max + 1;
@@ -87,6 +92,12 @@ export function nextIssueAllocation(max: number, held: {
       continue;
     }
     if (held.note(id)) { next++; continue; }
+    const owner = held.owner(id);
+    if (owner) {
+      if (owner.kind !== "close-note") skipped.push({ id, owner: true, archived: owner });
+      next++;
+      continue;
+    }
     const hold = held.prose(id);
     if (!hold) break;
     const { line, item, archived } = hold.reference;

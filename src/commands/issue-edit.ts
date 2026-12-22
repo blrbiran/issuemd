@@ -102,7 +102,7 @@ function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   const criteria = v.criteria != null || v["criteria-file"] != null ? criteriaInput(context, v, "new") : undefined;
   if (criteria && "code" in criteria) return criteria;
   context.startsLedger!.lang = inputLanguage([{ title, status: v.status, criteria: criteria?.lines }]);
-  return executeWrite(context, file, !!v["dry-run"], UNGUARDED, planNew, {
+  return executeWrite(context, file, !!v["dry-run"], { ...UNGUARDED, plannedArchiveRead: true }, planNew, {
     title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody, criteria: criteria?.lines });
 }
 

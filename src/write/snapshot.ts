@@ -14,11 +14,11 @@
  * verb's own modules.
  */
 import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
-import { applyToken, readInputBytes, readSetRefusal, type InputFlag, type RunContext } from "../cli-preview.js";
+import { applyToken, capturePreviewArchive, readInputBytes, readSetRefusal, type InputFlag, type RunContext } from "../cli-preview.js";
 import { err, type CliResult, type RetryDetail, type RetryReason } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
 import { bindWriteSource, type EditSource } from "../edit-plan.js";
-import { archiveWritesSupported, prepareArchive, readArchivedFrame, withArchivePhysicalFacts, type ArchivePhysicalFacts, type ArchiveRead, type ParsedArchive } from "../archive-file.js";
+import { archiveWritesSupported, prepareArchive, readArchivedFrame, withArchivePhysicalFacts, type ArchivePhysicalFacts, type ArchiveRead } from "../archive-file.js";
 import { noteHistory, type CloseNote, type CloseNoteInventory } from "../close-notes.js";
 import { decodeDocument, joinDocument, sha256Hex, type Document } from "../io.js";
 import { parseLedger, prunableArchive } from "../ledger.js";
@@ -49,13 +49,13 @@ export interface ArchiveView {
    * Ids the archive reserves for allocation, and why it could not say (`new`);
    * without `ledger`, a missing archive is never warned about (`body --drop-block`).
    */
-  reservations(ledger?: Ledger): { archive?: ParsedArchive; warning: string };
+  reservations(ledger?: Ledger): ReturnType<typeof archiveForReservations>;
+  allocationArchive(ledger: Ledger, reclaim: boolean): ReturnType<typeof archiveForReservations> & { read?: ArchiveRead; guard: CommitOptions["beforeReplace"] };
   /** The ledger's archive as read for a restore, or the problem reading it (`body --from-archive`). */
   readOrProblem(): ArchiveRead;
   /** Parse the actual bytes already bound by an archive read-set entry. */
   readCaptured(): ArchiveRead | CliResult;
   capturedGuard(): NonNullable<CommitOptions["beforeReplace"]>;
-  readForReclaim(): { archive: ArchiveRead; guard: CommitOptions["beforeReplace"] };
   physicalFacts<T>(consume: (facts: ArchivePhysicalFacts) => T, options?: Parameters<typeof withArchivePhysicalFacts<T>>[2]): ReturnType<typeof withArchivePhysicalFacts<T>>;
   /** The next review-round stamp number for an issue, counting its archived rounds (`narrow`). */
   nextStampSeq(ledger: Ledger, id: string, prove?: boolean): { seq: number } | { skip: string };
@@ -199,14 +199,25 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   let stampArchive: ReturnType<typeof reviewedStampArchive> | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
+    allocationArchive: (ledger, reclaim) => {
+      let observed = false;
+      const reader = reviewedStampArchive(context, source.loaded.path, reclaim, (path, digest, identity) => {
+        observed = true;
+        if (digest !== "absent") {
+          const [device, inode] = JSON.parse(identity) as [string, string];
+          capturePreviewArchive(context, path, `${digest.slice("sha256:".length)}:${device}:${inode}`);
+        }
+      });
+      if (reclaim) {
+        const read = reader.read();
+        return { read, archive: read.parsed, warning: "", ...(!read.problem ? { matching: true as const } : {}), guard: reader.guard() };
+      }
+      const result = archiveForReservations(file, ledger, reader.read);
+      return { ...result, guard: observed || result.matching ? reader.guard() : undefined };
+    },
     readOrProblem: () => readArchiveOrProblem(source.loaded.path),
     readCaptured: () => readCapturedArchive(context, source.loaded.path),
     capturedGuard: () => ({ verify: () => readSetRefusal(context, true), recheck: () => readSetRefusal(context) }),
-    readForReclaim: () => {
-      const reader = reviewedStampArchive(context, source.loaded.path, true);
-      const read = reader.read();
-      return { archive: read, guard: reader.guard() };
-    },
     physicalFacts: (consume, options) => withArchivePhysicalFacts(source.loaded.path, consume, options),
     nextStampSeq: (ledger, id, prove) => how.reviewedLedger
       ? stampSequenceLookup(ledger, (stampArchive ??= reviewedStampArchive(context, source.loaded.path)).read, prove ? id : undefined)(id)

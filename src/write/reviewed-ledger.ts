@@ -72,13 +72,13 @@ export function reviewedRoundExtra(gate: RunContext["gate"], effect: LocalAppend
 }
 
 /** The archive consulted for sequence generation during this apply, if any. */
-export function reviewedStampArchive(context: RunContext, ledgerPath: string, reclaim = false) {
+export function reviewedStampArchive(context: RunContext, ledgerPath: string, reclaim = false, observe?: (path: string, digest: string, identity: string) => void) {
   let guard: CommitOptions["beforeReplace"];
   const changed = () => retryPreview(context,
     `issuemd: E132 the archive used ${reclaim ? "to verify id reuse" : "to assign the reviewed round"} changed or could not be verified; re-run --dry-run\n`, "plan-changed");
   return {
     read() {
-      if (!reclaim && !context.gate?.reviewedEffect) return readArchiveFor(ledgerPath);
+      if (!reclaim && !observe && !context.gate?.reviewedEffect) return readArchiveFor(ledgerPath);
       // An unresolved location or a failed read cannot supply a stable witness.
       guard = { verify: changed, recheck: changed };
       try {
@@ -88,6 +88,7 @@ export function reviewedStampArchive(context: RunContext, ledgerPath: string, re
           if (identity !== readSetIdentity(path) || (identity === "absent") !== (actual == null)) return actual;
           const digest = actual ? `sha256:${sha256Hex(actual.raw)}` : "absent";
           const stable = () => readSetIdentity(path) === identity;
+          observe?.(path, digest, identity);
           guard = {
             verify() {
               testStage("ledger-effect-pre-rename");
