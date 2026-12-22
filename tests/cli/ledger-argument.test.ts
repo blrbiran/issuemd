@@ -113,7 +113,7 @@ test("English ledgers: append refusals name the actual criteria label and path",
   writeFileSync(input, "**Acceptance criteria**: more\n");
   const criteria = await run(["body", ledger, id, "--append", "--body-file", input, "--dry-run"]);
   expect(criteria.code).toBe(2);
-  expect(criteria.stderr).toContain(`issuemd criteria ${ledgerArgument(ledger)} ${id} --criteria-file -`);
+  expect(criteria.stderr).toContain(`issuemd criteria ${ledgerArgument(ledger)} ${id} --add-item 'TEXT' --dry-run`);
   expect(criteria.stderr).not.toMatch(SENTINEL);
 });
 

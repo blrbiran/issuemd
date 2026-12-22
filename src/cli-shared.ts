@@ -37,7 +37,7 @@ export function mergeListFilters(argv: string[]): string[] {
     if (token === "--") { out.push(...argv.slice(index)); break; }
     let consumed = false;
     for (const name of ["--priority", "--status"] as const) {
-      if (token === name && index + 1 < argv.length && argv[index + 1] !== "--") {
+      if (token === name && index + 1 < argv.length && !/^-.+/u.test(argv[index + 1]!)) {
         const entry = seen.get(name);
         if (entry) {
           entry.values.push(argv[index + 1]!);

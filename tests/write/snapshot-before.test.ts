@@ -84,15 +84,15 @@ test("reopen on an open issue reports both snapshots on apply", async () => {
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("a guarded drop-record retry honors --dry-run when the record is already absent", async () => {
+test("mixed preview is refused and guarded drop-record retry is idempotent", async () => {
   const path = fixture();
   const before = readFileSync(path);
   const snapshot = sha(path);
   const argv = ["sync", path, "--criteria-items", "--drop-record", "1", "--confirm", "--if-unchanged", snapshot, "--json"];
   const result = await run([...argv, "--dry-run"]);
-  expect(result.code, result.stderr).toBe(0);
+  expect(result.code, result.stderr).toBe(2);
   const preview = JSON.parse(result.stdout);
-  expect(preview).toMatchObject({ dryRun: true, noChanges: true, snapshot });
+  expect(preview).toMatchObject({ ok: false, error: expect.stringContaining("choose --dry-run or --if-unchanged") });
   expect(preview).not.toHaveProperty("snapshotBefore");
   expect(preview).not.toHaveProperty("nextCommand");
   const applied = await run(argv);

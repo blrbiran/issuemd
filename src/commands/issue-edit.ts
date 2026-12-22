@@ -97,15 +97,15 @@ function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   }
   const allowEmptyBody = !!v["allow-empty-body"];
   if (allowEmptyBody && v["body-file"] == null) return err("issuemd new: --allow-empty-body requires --body-file\n", 2);
-  const inputRefusal = newCriteriaConflict(v) ?? capturePreviewInputs(context, file, "new", v, ["body-file", "criteria-file"], () => hasArchiveDependency(file));
+  let bindArchive = false;
+  const inputRefusal = newCriteriaConflict(v) ?? capturePreviewInputs(context, file, "new", v, ["body-file", "criteria-file"], () => (bindArchive = hasArchiveDependency(file)));
   if (inputRefusal) return inputRefusal;
   const criteria = v.criteria != null || v["criteria-file"] != null ? criteriaInput(context, v, "new") : undefined;
-  if (criteria && "code" in criteria) return criteria;
-  context.startsLedger!.lang = inputLanguage([{ title, status: v.status, criteria: criteria?.lines }]);
+  if (criteria && "code" in criteria && !bindArchive) return criteria;
+  context.startsLedger!.lang = inputLanguage([{ title, status: v.status, criteria: criteria && "lines" in criteria ? criteria.lines : undefined }]);
   return executeWrite(context, file, !!v["dry-run"], { ...UNGUARDED, plannedArchiveRead: true }, planNew, {
-    title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody, criteria: criteria?.lines });
+    title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody, criteria });
 }
-
 export function cmdReopen(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
   const idText = rest[1];

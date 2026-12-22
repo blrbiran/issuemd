@@ -37,7 +37,7 @@ test("A9: a cited removed row is retired by sync --expunged; W271 and W282 then 
   const preview = await run(["sync", path, "--expunged", "--dry-run"]);
   expect(preview.code).toBe(0);
   expect(preview.stdout).toMatch(/issuemd:expunged: [^>]*\b5\b/);
-  const applied = await run(["sync", path, "--expunged", "--confirm", "--if-unchanged", snapshotOf(preview.stdout + preview.stderr)]);
+  const applied = await run(["sync", path, "--expunged", "--if-unchanged", snapshotOf(preview.stdout + preview.stderr)]);
   expect(applied.code).toBe(0);
   expect(await warnings(path, "W271")).toEqual([]);
   expect(await warnings(path, "W282")).toEqual([]);

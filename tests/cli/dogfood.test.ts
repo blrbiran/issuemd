@@ -1049,11 +1049,12 @@ describe("#18 --if-unchanged applies exactly what was reviewed", () => {
     const token = snapshotOf((await run(["close", path, "1", "--dry-run", "--drop-body"])).stderr)!;
     expect((await run(["status", path, "1", "部分解决"])).code).toBe(0);
     const before = text(path);
-    for (const args of [["close", path, "1", "--drop-body"], ["close", path, "1", "--dry-run", "--drop-body"]]) {
-      const result = await run([...args, "--if-unchanged", token]);
-      expect(result.code).toBe(4);
-      expect(result.stderr).toContain("changed since");
-    }
+    const result = await run(["close", path, "1", "--drop-body", "--if-unchanged", token]);
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("changed since");
+    const mixed = await run(["close", path, "1", "--dry-run", "--drop-body", "--if-unchanged", token]);
+    expect(mixed.code).toBe(2);
+    expect(mixed.stderr).toContain("choose --dry-run or --if-unchanged");
     expect(text(path)).toBe(before);
   });
 

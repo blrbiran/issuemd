@@ -104,12 +104,14 @@ test("a reviewed body token cannot be applied in another operation or with a sec
   for (const args of [
     ["status", f.path, "2", "未决", "--if-unchanged", token],
     [...f.args, "--if-unchanged", token, "--if-plan", "v2:2026-12-01:" + "0".repeat(64)],
-    [...f.args, "--if-unchanged", token, "--dry-run"],
   ]) {
     const result = await json(args);
     expect(result.code).toBe(4);
     expect(result.view.reason).toBe("plan-changed");
   }
+  const mixed = await json([...f.args, "--if-unchanged", token, "--dry-run"]);
+  expect(mixed.code).toBe(2);
+  expect(mixed.view.error).toContain("choose --dry-run or --if-unchanged");
   expect(readFileSync(f.path, "utf8")).toBe(f.source);
 });
 

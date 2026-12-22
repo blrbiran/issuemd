@@ -37,6 +37,7 @@ test("flag-shaped values and the end-of-options delimiter are not flags", async 
   const result = await run(["new", file, "--title=--dry-run", "--dry-run", "--json"]);
   expect(result.code, result.stderr).toBe(0);
   expect((await run(["list", file, "--status", "未决", "--", "--status", "观察"])).code).toBe(2);
+  expect((await run(["list", file, "--status", "--help", "--help"])).code).toBe(2);
 });
 
 test("a body append containing criteria suggests the non-replacing item command", async () => {

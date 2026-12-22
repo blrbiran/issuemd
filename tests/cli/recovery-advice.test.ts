@@ -33,14 +33,14 @@ for (const [extra, message] of [
   });
 }
 
-test("a consumed --open value is not an unsupported switch", async () => {
-  const failure = await run(["list", file, "--status", "--open", "--json"]);
+test("an attached --open value is not an unsupported switch", async () => {
+  const failure = await run(["list", file, "--status=--open", "--json"]);
   expect(JSON.parse(failure.stdout).error).toContain("unknown status '--open'");
   expect(failure.stderr).not.toContain("remove --open");
 });
 
-test("list treats a dash consumed by --status as a value", async () => {
-  const failure = await run(["list", file, "--status", "--", "--open", "--json"]);
+test("list treats an attached dash value as a value", async () => {
+  const failure = await run(["list", file, "--status=--", "--open", "--json"]);
   expect(failure.code).toBe(2);
   expect(JSON.parse(failure.stdout).error).toContain("unknown status '--'");
 });

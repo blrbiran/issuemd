@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
 
 const starter = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-text-input-bytes-"), "ledger.md", starter);
@@ -67,6 +67,22 @@ test("an input changed to malformed bytes invalidates a previously valid exact p
   expect(applied.code).toBe(4);
   expect(applied.stderr).toContain("inputs changed since the preview");
   expect(readFileSync(file, "utf8")).toBe(starter);
+});
+
+test.skipIf(!archiveWrites)("a reviewed new with an archive detects a criteria-file change before decoding it", async () => {
+  const file = fixture();
+  expect((await run(["close", file, "2", "--criteria-from-body"])).code).toBe(0);
+  const source = readFileSync(file);
+  const criteria = join(dirname(file), "criteria.md");
+  writeFileSync(criteria, "- original criterion\n");
+  const args = ["new", file, "--title", "Changed criteria", "--criteria-file", criteria, "--json"];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code, preview.stderr).toBe(0);
+  writeFileSync(criteria, Buffer.from([0xff]));
+  const applied = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
+  expect(applied.code, applied.stderr).toBe(4);
+  expect(applied.stderr).toContain("inputs changed since the preview");
+  expect(readFileSync(file)).toEqual(source);
 });
 
 test("valid UTF-8 may deliberately contain the replacement character", async () => {

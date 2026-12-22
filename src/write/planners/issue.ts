@@ -161,8 +161,8 @@ type NewInput = {
   bodyFile: string | undefined;
   allowDuplicateTitle: boolean;
   allowEmptyBody: boolean;
-  /** `--criteria`/`--criteria-file` lines, already checked (round 10 §3). */
-  criteria: string[] | undefined;
+  /** Delay a criteria input refusal when the archive also binds the reviewed inputs. */
+  criteria: { lines: string[] } | CliResult | undefined;
 };
 
 export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, priority, id: wantedId, bodyFile, allowDuplicateTitle, allowEmptyBody, criteria }) => {
@@ -233,6 +233,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   const allocationArchive = snap.archive().allocationArchive(ledger, explicit !== undefined && ownedSkips.has(explicit));
   const changed = inputsRefusal(snap.context, file, loaded.path);
   if (changed) return changed;
+  if (criteria && "code" in criteria) return criteria;
   const reclaim = allocationArchive.read;
   if (reclaim && explicit !== undefined) {
     const proof = checkGapArchive(ledger, file, reclaim);
@@ -337,7 +338,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     body = bodySkeleton(idText, title, "", words);
     if (criteria) {
       // The same writer `criteria` uses, so the block reads back the same.
-      const edited = editOpenCriteria(body, criteria, 0, words);
+      const edited = editOpenCriteria(body, criteria.lines, 0, words);
       if ("error" in edited) return err(`issuemd new: --criteria ${edited.error}\n`, 2);
       body = edited.body;
     }
