@@ -512,9 +512,10 @@ error 28, warning 2。exit 3。
 - 目标不存在一律 exit 1：issue id（含 `limits --id`、`sync --ids`、`relate` 的端点）、`read`/`section` 的标题。目标存在但状态不对（已关闭、区间行、合并行等）是 exit 2。
 - 目标先于输入：`close`/`body`/`criteria`/`narrow` 读输入文件失败（exit 2）时，若命令点名的 id 不在台账里，改报 `no such issue`（exit 1）；成功路径不多读一次台账。
 - 多 id 的 `priority`/`status`/`close`，`--json` 失败信封在任何阶段都给 `ids`（不再给 `id`）。
-- 同一个单值选项给了两个不同的值时 exit 2：`--title is given more than once with different values ('A', 'B'); pass it once`；同一个值重复视为一次。显式多值选项与 `list --status/--priority` 的并集不变。
+- 同一个单值选项给了两个不同的值时 exit 2：`--title is given more than once with different values ('A', 'B'); pass it once`；同一个值重复视为一次。布尔选项重复一律 exit 2，显式多值选项与 `list --status/--priority` 的并集不变。以 `-` 开始、形似选项的值用 `--flag=VALUE`；`--` 后不再解析选项。
+- 写命令同时给 `--dry-run` 与 `--if-unchanged` 是用法错误，exit 2，不读入以备应用。`compact --closed-records` 的非法 `--if-plan` 同样是用法错误；格式合法但绑定已改变仍 exit 4。模式专属的选项不可跨模式，例如 `sync --force` 只修饰 `--criteria-labels`，`sync --confirm` 只修饰 `--criteria-items`。
 - 读写命令打开台账失败用同一措辞：`cannot open 'FILE': not found`（不再泄漏 `ENOENT`/`lstat`）。
-- 输入文件的格式错误点名调用者实际用的选项（`narrow --note-file` 不再说 `--body-file`）。
+- 输入文件的格式错误点名调用者实际用的选项（`narrow --note-file` 不再说 `--body-file`）。到达内容校验时，非法或截断 UTF-8 退出 2，绝不以替换字符写入；可以明确输入合法编码的 U+FFFD。文件读不到与无法解码分别报告。原始输入字节仍用于预演绑定；已变更受审输入按既有重试语义处理。
 - `show` 接受表里任意写法的区间（`7-20`、`7~20`、`7 – 20`），按 `7–20` 读。
 - issuemd 自己写出的普通文件（`adopt --report`、`expunge --to`）不能占用伴档名：`*.archive.md`、`*.archive.md.idx`、锁文件名，exit 2。
 
