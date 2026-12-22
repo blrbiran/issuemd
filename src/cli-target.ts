@@ -16,7 +16,7 @@ import { findRow } from "./ledger-read.js";
 const TARGETED = new Set(["close", "body", "criteria", "narrow"]);
 
 export function targetBeforeInput(head: string, positionals: readonly string[], values: Record<string, unknown>, result: CliResult): CliResult {
-  if (result.code !== 2 || !TARGETED.has(head) || !INPUT_FLAGS.some((flag) => values[flag] != null)) return result;
+  if (result.code !== 2 || result.usage || !TARGETED.has(head) || !INPUT_FLAGS.some((flag) => values[flag] != null)) return result;
   const file = positionals[1];
   if (file == null || file === "-") return result;
   const ids = positionals.slice(2).flatMap((word) => word.split(",")).map((word) => word.trim()).filter(Boolean);

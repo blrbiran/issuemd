@@ -11,7 +11,7 @@ import { Values } from "../cli-shared.js";
 import { trimBlank } from "../ledger-edit.js";
 import { reviewNoteInput } from "../write/review-note.js";
 import { COMMANDS } from "../cli-help.js";
-import { err, CliResult } from "../cli-result.js";
+import { err, usageError, CliResult } from "../cli-result.js";
 import { readBodyFile } from "./write-shared.js";
 import { operationDigest } from "../preview-operation.js";
 import { retryPreview } from "../cli-token.js";
@@ -22,7 +22,7 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   const item = criteriaItemInput(v);
   if (item) {
     if ("code" in item) return item;
-    if (v["replace-archived-criteria"]) return err("issuemd criteria: --replace-archived-criteria only qualifies --criteria or --criteria-file on a closed issue\n", 2);
+    if (v["replace-archived-criteria"]) return usageError("issuemd criteria: --replace-archived-criteria only qualifies --criteria or --criteria-file on a closed issue\n");
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
     // A pre-upgrade preview of a pasted marker described a different physical line.
     if (item.prefixed && context.operation != null) context.operation = operationDigest("criteria-item-prefix-v1", [context.operation], {});

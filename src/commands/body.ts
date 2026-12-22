@@ -18,7 +18,7 @@ import { cmdBodyFromManifest } from "./body-manifest.js";
 import { EVIDENCE_SELECTION_VERSION, type EvidenceSelect } from "../compaction.js";
 import { labelName } from "../ledger-edit.js";
 import { COMMANDS } from "../cli-help.js";
-import { err, CliResult } from "../cli-result.js";
+import { err, usageError, CliResult } from "../cli-result.js";
 import { readBodyFile, extraArguments, labelArgument } from "./write-shared.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
 import { operationDigest } from "../preview-operation.js";
@@ -35,7 +35,7 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
     ["from-manifest", v["from-manifest"] != null], ["relabel", v.relabel != null], ["to", v.to != null], ["drop-criteria", !!v["drop-criteria"]], ["allow-archived-drop", !!v["allow-archived-drop"]],
     ["if-plan", fromArchive && v["if-plan"] != null],
   ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
-  if (mixed.length > 0) return err(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
+  if (mixed.length > 0) return usageError(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`);
   if (fromArchive) {
     // The guard ranks before the usage refusal (today's order), so a missing
     // FILE reaches executeWrite as "": the usage input refusal returns before it is opened.
@@ -174,7 +174,7 @@ function bodyRelabel(context: RunContext, rest: string[], v: Values): CliResult 
   if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.body.usage}\n`, 2);
   if (v["body-file"] != null || v.append || v.before != null || v["move-evidence"] != null || v["drop-block"] != null ||
       v["drop-criteria"] || v["allow-archived-drop"]) {
-    return err("issuemd body --relabel: it is its own mode; do not combine it with --body-file, --append, --before, --move-evidence, --drop-block, --drop-criteria or --allow-archived-drop\n", 2);
+    return usageError("issuemd body --relabel: it is its own mode; do not combine it with --body-file, --append, --before, --move-evidence, --drop-block, --drop-criteria or --allow-archived-drop\n");
   }
   return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview("issuemd body --relabel:")), planBodyRelabel, relabelInput(idText, v.relabel, v.to, v));
 }

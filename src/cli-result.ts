@@ -66,7 +66,7 @@ export type RetryMeta = RetryDetail & { reason: RetryReason; snapshot: string | 
 
 type ResultMeta = Partial<WriteMeta> & { retry?: RetryMeta };
 
-export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; meta?: ResultMeta; expungedTo?: string; prePublishLedgerRace?: true };
+export type CliResult = { code: number; stdout: string; stderr: string; rawStdout?: true; usage?: true; meta?: ResultMeta; expungedTo?: string; prePublishLedgerRace?: true };
 
 export function ok(s: string): CliResult {
   return { code: 0, stdout: s, stderr: "" };
@@ -109,6 +109,9 @@ export function badIdText(verb: string, id: string): CliResult | undefined {
   }
   return err(`issuemd ${verb}: '${id}' is not an issue id (expected something like 42 or 393b)\n`, 2);
 }
+
+/** The option combination is invalid regardless of which ledger or issue is named. */
+export const usageError = (message: string): CliResult => ({ ...err(message, 2), usage: true });
 
 export function err(s: string, code = 1): CliResult {
   return { code, stdout: "", stderr: s };

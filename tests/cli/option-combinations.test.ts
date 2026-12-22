@@ -59,6 +59,10 @@ test("compact distinguishes malformed from stale closed-records plans", async ()
   expect(stale.code, stale.stderr).toBe(process.platform === "win32" || process.env.ISSUEMD_TEST_PLATFORM === "win32" ? 2 : 4);
 });
 
+test("invalid mode combinations are usage errors even if their input and target are missing", async () => {
+  await refused("body", ["999", "--body-file", "missing.md", "--relabel", "A", "--to", "B", "--dry-run"], ["--relabel", "--body-file"]);
+});
+
 test.each([
   ["sync", ["--guide", "--force"], "--force"], ["sync", ["--fix-tables", "--confirm"], "--confirm"],
   ["body", ["2", "--to-archive", "--keep-latest", "1", "--relabel", "A", "--to", "B"], "--relabel"],
