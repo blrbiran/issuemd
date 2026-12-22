@@ -18,6 +18,7 @@ import { IndexFallback } from "./archive-index-source.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { blankRunLines } from "./blank-lines.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
+import type { RecordReadLines } from "./closed-record.js";
 import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
 import type { ParseIndex } from "./parse-index.js";
@@ -36,6 +37,7 @@ export type ListedIssue = {
   /** `--with-body`: close notes for the ids covered by this entry. */
   closeNotes?: CloseNotesView["closeNotes"];
   closeNotesComplete?: boolean;
+  recordUnavailable?: string;
   /** `list --all`: which table the row came from. */
   table?: TableKind;
   /** Item boundaries when they can be recovered from a body/archive block. */
@@ -62,7 +64,7 @@ export type ListedIssue = {
   preamble?: string;
   preambleLines?: string[];
   /** `--with-body`: source-preserving canonical and later supplement criteria blocks. */
-  criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
+  criteriaBlocks?: ReturnType<typeof criteriaBlockViews>;
   /** `--with-body`: an editable body payload, without its issue heading. */
   body?: { archived?: true; line: number; end: number; lineCount?: number; text: string; content: string; id: string } & ArchiveFileSource;
   /** A closed body backed up to the archive file whose frame cannot be read (round 37 A1). */
@@ -88,7 +90,13 @@ function closedCriteriaFields(source: ClosedCriteriaSource): { criteriaArchived?
  * kept-body JSON is unchanged.
  */
 type ArchiveFileSource = { source?: "archive-file"; archiveFile?: string; frameLine?: number; sha256?: string };
-type BodyUnavailable = { source: "archive-file"; id: string; archiveFile?: string; pointerLine: number; problem: string };
+type ArchiveBodyProblem = Extract<ReturnType<ArchiveBodyResolver["forRow"]>, { problem: string }>;
+type BodyUnavailable = ArchiveBodyProblem & { source: "archive-file" };
+type ReadPosition = { line: number } | { archiveFile: string; payloadLine: number };
+
+export function payloadPosition(line: number, archiveFile?: string): ReadPosition {
+  return archiveFile === undefined ? { line } : { archiveFile, payloadLine: line };
+}
 
 /** An archive-file frame in the shape of a kept-body payload. */
 function archiveFileBodyView(external: ArchiveFileBody) {
@@ -120,8 +128,25 @@ export function withJsonBody<T extends { body?: { line: number; end: number } & 
   return { ...view, body: { ...rest, payloadLine: line, payloadEnd: end } };
 }
 
-function bodyUnavailable(problem: { id: string; archiveFile?: string; pointerLine: number; problem: string }): BodyUnavailable {
-  return { source: "archive-file", id: problem.id, ...(problem.archiveFile ? { archiveFile: problem.archiveFile } : {}), pointerLine: problem.pointerLine, problem: problem.problem };
+/** Project only ledger coordinates. Archive payload coordinates are already physical. */
+export function projectIssueLines<T extends IssueView | ListedIssue>(view: T, positions?: RecordReadLines): T {
+  if (!positions) return view;
+  const range = ({ line, end }: { line: number; end: number }) => ({ line: positions.ledgerLine(line), end: positions.ledgerLine(end) });
+  return {
+    ...view,
+    ...("line" in view ? range(view) : {}),
+    ...(view.body && !view.body.source ? { body: { ...view.body, ...range(view.body) } } : {}),
+    ...(view.criteriaBlocks ? { criteriaBlocks: view.criteriaBlocks.map((block) => "line" in block ? { ...block, line: positions.ledgerLine(block.line) } : block) } : {}),
+    ...(view.closeNotes ? { closeNotes: view.closeNotes.map(({ line, ...note }) => {
+      if (line === undefined) return note;
+      const recordPointerLine = positions.recordPointerLine(line);
+      return recordPointerLine === undefined ? { ...note, line: positions.ledgerLine(line) } : { ...note, recordPointerLine };
+    }) } : {}),
+  };
+}
+
+function bodyUnavailable(problem: ArchiveBodyProblem): BodyUnavailable {
+  return { source: "archive-file", ...problem };
 }
 
 /** Render a span the way the table spells it: `7`, `393b`, or `7–20`. */
@@ -183,8 +208,8 @@ function bodyContent(lines: string[], headingLine: number, endLine: number): str
   return bodyContentText(lines.slice(headingLine, endLine));
 }
 
-function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>) {
-  return occurrences.map(({ line, label, kind, lines }) => ({ line, label, kind, lines }));
+function criteriaBlockViews(occurrences: ReturnType<typeof criteriaOccurrences>, archiveFile?: string) {
+  return occurrences.map(({ line, label, kind, lines }) => ({ ...payloadPosition(line, archiveFile), label, kind, lines }));
 }
 
 /**
@@ -603,7 +628,7 @@ export function withBody(
     // same snapshot); the cell heuristic is compatibility only (dogfood #169).
     index.criteriaPointers ??= archivedCriteriaPointers(ledger);
     const source = closedCriteriaSource(ledger, () => archiveFile?.archive(), first, issue.criteria,
-      { pointers: index.criteriaPointers, records: index.itemsRecords });
+      { pointers: index.criteriaPointers, records: index.itemsRecords, pointerLocation: archiveFile?.pointerLocation });
     const sourceFields = closedCriteriaFields(source);
     const row = index.rowsById.get(first);
     const kept = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
@@ -634,7 +659,7 @@ export function withBody(
       labels: views.labels,
       labelBlocks: views.labelBlocks,
       sentenceLabels: views.sentenceLabels,
-      criteriaBlocks: criteriaBlockViews(occurrences),
+      criteriaBlocks: criteriaBlockViews(occurrences, external?.archiveFile),
       ...preambleOf(payload, views.blocks, false),
       ...sourceFields,
       ...closedCriteriaItems(source, occurrences),
@@ -913,10 +938,12 @@ export function closeNoteScope(found: FoundRow): readonly IdSpan[] {
 type CloseNotesView = {
   /** `id` names the note owner. On open issues, `beforeReopen` marks notes from before the latest reopen. */
   closeNotes: {
-    id: string; key: string; date: string; text: string; line: number;
+    id: string; key: string; date: string; text: string;
     beforeReopen?: true; supersedes?: string; supersededBy?: string;
-    /** When archived, `line` is the pointer's ledger line. */
     archived: boolean;
+    /** Archived notes locate their physical appendix pointer or their closed row pointer. */
+    line?: number;
+    recordPointerLine?: number;
   }[];
   closeNotesComplete: boolean;
 };
@@ -1088,7 +1115,7 @@ export type IssueView = CloseNotesView & {
   preamble?: string;
   preambleLines?: string[];
   /** Source-preserving canonical and later supplement criteria blocks. */
-  criteriaBlocks?: { line: number; label: string; kind: "canonical" | "supplement"; lines: string[] }[];
+  criteriaBlocks?: ReturnType<typeof criteriaBlockViews>;
 };
 
 export function bodyForIssue(ledger: ReturnType<typeof parseLedger>, found: FoundRow, blocks: readonly BodyBlock[] = bodyBlocks(ledger)) {
@@ -1134,7 +1161,7 @@ export function viewIssue(
   };
   // One source for closed criteria (round 37 §6.3): a moved cell reads its frame.
   const source = found.table === "closed"
-    ? closedCriteriaSource(ledger, () => archiveFile?.archive(), found.id, found.row.criteria, { records: criteriaItemsRecords })
+    ? closedCriteriaSource(ledger, () => archiveFile?.archive(), found.id, found.row.criteria, { records: criteriaItemsRecords, pointerLocation: archiveFile?.pointerLocation })
     : undefined;
   if (found.table === "closed") {
     view.criteria = found.row.criteria;
@@ -1170,7 +1197,7 @@ export function viewIssue(
     view.sentenceLabels = sentenceLabels;
     // A closed body shown from its archive has no heading line in the slice.
     Object.assign(view, preambleOf(bodyLines, keptBlocks, block != null));
-    view.criteriaBlocks = criteriaBlockViews(occurrences);
+    view.criteriaBlocks = criteriaBlockViews(occurrences, externalBody?.archiveFile);
     // Open issues keep their criteria in the body; expose them the same way
     // a closed issue exposes its column, so consumers need not parse Markdown.
     // Same text `close` would promote (every non-empty 验收判据 block), except

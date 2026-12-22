@@ -54,6 +54,7 @@ export type ClosedCriteriaSource = {
 type CriteriaSourceIndex = {
   pointers?: Map<string, ArchivedPointer[]>;
   records?: CriteriaItemsRecord[];
+  pointerLocation?: (line: number) => string;
 };
 
 /** A decoded cell from its source bytes, the way the table reader decodes it. */
@@ -86,7 +87,7 @@ export function closedCriteriaSource(
     return { cell, ...(recorded ? { record: recorded.items, ...(recorded.explicit ? { explicit: true } : {}) } : {}) };
   }
   if (pointers.length > 1) {
-    return { cell, unavailable: `#${id} has ${pointers.length} criteria pointers (${pointers.map(({ line }) => `L${line}`).join(", ")}); see W278` };
+    return { cell, unavailable: `#${id} has ${pointers.length} criteria pointers (${pointers.map(({ line }) => index.pointerLocation?.(line) ?? `L${line}`).join(", ")}); see W278` };
   }
   const read = typeof archive === "function" ? archive() : archive;
   if (!read) return { cell, unavailable: "the ledger was read from stdin, so its archive file cannot be located; pass the ledger's path instead of '-'" };

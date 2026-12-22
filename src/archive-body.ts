@@ -10,6 +10,7 @@
  */
 
 import { findFrame, type ArchiveRead } from "./archive-file.js";
+import type { RecordReadLines } from "./closed-record.js";
 import { applyEvidenceSwaps, evidenceSwaps } from "./compaction.js";
 import { attachNoteSource, type NoteFrameSource } from "./close-notes.js";
 import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
@@ -26,7 +27,9 @@ export type ArchiveFileBody = {
   sha256: string;
   pointerLine: number;
 };
-type ArchiveFileBodyProblem = { id: string; archiveFile?: string; pointerLine: number; problem: string };
+type ArchiveFileBodyProblem = { id: string; archiveFile?: string; problem: string } & (
+  { pointerLine: number; recordPointerLine?: never } | { pointerLine?: never; recordPointerLine: number }
+);
 type ArchiveFileLookup = ArchiveFileBody | ArchiveFileBodyProblem;
 
 export type ArchiveBodyResolver = {
@@ -34,6 +37,8 @@ export type ArchiveBodyResolver = {
   forRow(rowIds: readonly IdSpan[], requestedId: string): ArchiveFileLookup | undefined;
   /** A lookup already resolved by `forRow`, by the pointer's id. */
   resolved(id: string): ArchiveFileLookup | undefined;
+  /** Present only when the resolver is reading expanded closed records. */
+  pointerLocation?(line: number): string;
   /** The archive file as read for this command (read once, on first use); undefined for stdin. */
   archive(): ArchiveRead | undefined;
 };
@@ -59,20 +64,28 @@ export function archiveBodyResolver(
   readArchive: () => ArchiveRead | undefined,
   readIndexed: IndexedBodyRead | undefined,
   readNoteSource?: () => NoteFrameSource | undefined,
+  positions?: RecordReadLines,
 ): ArchiveBodyResolver;
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
   readIndexed?: IndexedBodyRead,
   readNoteSource?: () => NoteFrameSource | undefined,
+  positions?: RecordReadLines,
 ): ArchiveBodyResolver {
   let pointers: Map<string, ArchivedPointer[]> | undefined;
   let archive: { read: ArchiveRead | undefined } | undefined;
   const cache = new Map<string, ArchiveFileLookup>();
+  const origin = (line: number) => {
+    const recordPointerLine = positions?.recordPointerLine(line);
+    return recordPointerLine === undefined ? { pointerLine: positions?.ledgerLine(line) ?? line } : { recordPointerLine };
+  };
+  const pointerLocation = (line: number) => bodyPointerLocation(origin(line), false);
   const lookup = (id: string, own: ArchivedPointer[]): ArchiveFileLookup => {
     const pointerLine = own[0]!.line;
+    const pointer = origin(pointerLine);
     if (own.length > 1) {
-      return { id, pointerLine, problem: `#${id} has ${own.length} archive pointers (${own.map(({ line }) => `L${line}`).join(", ")}); see W278` };
+      return { id, ...pointer, problem: `#${id} has ${own.length} archive pointers (${own.map(({ line }) => pointerLocation(line)).join(", ")}); see W278` };
     }
     const sha16 = own[0]!.sha16;
     const sparse = readIndexed?.(id, sha16);
@@ -84,15 +97,15 @@ export function archiveBodyResolver(
     }
     archive ??= { read: readArchive() };
     const read = archive.read;
-    if (!read) return { id, pointerLine, problem: "the ledger was read from stdin, so its archive file cannot be located" };
+    if (!read) return { id, ...pointer, problem: "the ledger was read from stdin, so its archive file cannot be located" };
     const named = read.name ? { archiveFile: read.name } : {};
-    if (!read.parsed || read.problem) return { id, ...named, pointerLine, problem: read.problem ?? "the archive file is unreadable" };
+    if (!read.parsed || read.problem) return { id, ...named, ...pointer, problem: read.problem ?? "the archive file is unreadable" };
     const found = findFrame(read.parsed, "body", id, sha16);
     if ("missing" in found) {
-      return { id, ...named, pointerLine, problem: `no body frame for #${id} with sha256 ${sha16} in '${read.name}' (the backup is gone or was edited by hand)` };
+      return { id, ...named, ...pointer, problem: `no body frame for #${id} with sha256 ${sha16} in '${read.name}' (the backup is gone or was edited by hand)` };
     }
     if ("ambiguous" in found) {
-      return { id, ...named, pointerLine, problem: `sha256 ${sha16} matches ${found.ambiguous.length} body frames for #${id} in '${read.name}'` };
+      return { id, ...named, ...pointer, problem: `sha256 ${sha16} matches ${found.ambiguous.length} body frames for #${id} in '${read.name}'` };
     }
     const { frame } = found;
     return {
@@ -127,6 +140,7 @@ export function archiveBodyResolver(
       return result;
     },
     resolved: (id) => cache.get(id),
+    ...(positions ? { pointerLocation } : {}),
     archive() {
       archive ??= { read: readArchive() };
       return archive.read;
@@ -144,15 +158,18 @@ export function archiveFileBodyNote(body: ArchiveFileBody, shownId: string): str
 
 const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
+function bodyPointerLocation(pointer: Pick<ArchiveFileBodyProblem, "pointerLine" | "recordPointerLine">, labelled = true): string {
+  return pointer.recordPointerLine === undefined ? `${labelled ? "pointer " : ""}L${pointer.pointerLine}` : `record pointer L${pointer.recordPointerLine}`;
+}
+
 /** Stderr note for a pointer that leads nowhere usable. */
 export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: string): string {
-  // A stdin ledger has no directory: `check -` cannot read the archive file
-  // either, so ask for the path instead of pointing at it (round 37 review).
+  const location = bodyPointerLocation(problem);
   if (file === "-") {
-    return `warning: #${problem.id}'s body was backed up to the ledger's archive file (pointer L${problem.pointerLine}); ` +
+    return `warning: #${problem.id}'s body was backed up to the ledger's archive file (${location}); ` +
       "a ledger read from stdin has no directory, so pass the ledger's path instead of '-' to read it\n";
   }
-  return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (pointer L${problem.pointerLine}) ` +
+  return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (${location}) ` +
     `but cannot be read: ${problem.problem}; see W277/W278 in: issuemd check ${quoted(file)}\n`;
 }
 

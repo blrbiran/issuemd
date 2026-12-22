@@ -114,7 +114,14 @@ pinnedDate("2026-12-09");
  */
 async function builtLedgers(): Promise<string[]> {
   const rich = makeFixture(dir, "rich.md", fixtureText("canonical-clean.md"));
-  expect((await run(["close", rich, "3", "--note", "复核通过", "--status", "已修", "--keep-body"])).code).toBe(0);
+  const legacy = process.env.ISSUEMD_TEST_CLOSED_RECORDS;
+  try {
+    process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
+    expect((await run(["close", rich, "3", "--note", "复核通过", "--status", "已修", "--keep-body"])).code).toBe(0);
+  } finally {
+    if (legacy === undefined) delete process.env.ISSUEMD_TEST_CLOSED_RECORDS;
+    else process.env.ISSUEMD_TEST_CLOSED_RECORDS = legacy;
+  }
   expect((await run(["new", rich, "--title", "Strict warning with an issue id"])).code).toBe(0);
   const edited = readFileSync(rich, "utf8")
     .replace("## 索引", "## 变更记录\n\n| # | 摘要 |\n|---|---|\n| 90 | 第一轮复核 |\n\n## 索引")
@@ -138,7 +145,7 @@ const UNPRODUCIBLE = new Set([
   ...(archiveWrites ? [] : [
   // An archive-file hit needs a body closed into the archive file, which this
   // platform cannot write (round 70).
-    "FindMatchJson.file",
+    "FindMatchJson.file", "CloseNoteJson.recordPointerLine",
   ]),
 ]);
 

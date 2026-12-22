@@ -117,6 +117,18 @@ test("show keeps the bytes of its id-miss envelope and text output", async () =>
 });
 
 
+test("read snapshots hash the original bytes, not replacement characters", async () => {
+  const file = join(root, "malformed.md");
+  const raw = Buffer.concat([readFileSync(canonical), Buffer.from([0x0a, 0xff, 0x0a])]);
+  writeFileSync(file, raw);
+  const snapshot = createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  for (const [verb, ...args] of [["list"], ["counts"], ["check"], ["find", "Issue"], ["show", "2"]]) {
+    const result = await run([verb!, file, ...args, "--json"]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout).snapshot).toBe(snapshot);
+  }
+});
+
 test("dispatch resolves the command table's output mode including conditional limits and unlock", () => {
   expect(typeof help.commandMode).toBe("function");
   expect(help.commandMode("limits")).toBe("write");

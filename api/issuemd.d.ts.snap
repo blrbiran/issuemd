@@ -155,7 +155,10 @@ export interface CloseNoteJson {
     key: string;
     date: string;
     text: string;
-    line: number;
+    /** Physical inline note or legacy appendix pointer. */
+    line?: number;
+    /** Physical closed row carrying the record pointer, when `line` is absent. */
+    recordPointerLine?: number;
     archived: boolean;
     [key: string]: unknown;
 }

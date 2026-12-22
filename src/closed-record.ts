@@ -235,22 +235,43 @@ function collapseProblem(before: readonly string[], beforeLedger: Ledger, after:
  * whatever the number of records.
  */
 export function expandRecords(source: readonly string[], members: ReadonlyMap<string, readonly RecordMember[]>): string[] {
-  if (members.size === 0) return [...source];
+  return members.size === 0 ? [...source] : recordExpansion(parse(source), source, members).lines;
+}
+
+export type RecordReadLines = {
+  ledgerLine(line: number): number;
+  recordPointerLine(line: number): number | undefined;
+};
+
+/** Expand the parsed source once and retain the physical origin of each inserted block. */
+export function expandRecordsForRead(ledger: Ledger, members: ReadonlyMap<string, readonly RecordMember[]>) {
+  const origins = new Map<number, number>();
+  const { lines, after, count, prefix } = recordExpansion(ledger, ledger.lines, members, origins);
+  const positions: RecordReadLines = {
+    ledgerLine: (line) => line <= after ? line : Math.max(after, line - count),
+    recordPointerLine: (line) => origins.get(line - after - prefix - 1),
+  };
+  return { lines, positions };
+}
+
+function recordExpansion(ledger: Ledger, source: readonly string[], members: ReadonlyMap<string, readonly RecordMember[]>, origins?: Map<number, number>) {
   const lines = [...source];
-  const ledger = parse(lines);
+  const vocabulary = ledgerVocabulary(source);
   const added: string[] = [];
   for (const row of ledger.rows.closed) {
     const own = row.record && singleRecordRow(row) ? members.get(row.record.id) : undefined;
     if (!own || idText(row.ids[0]!) !== row.record!.id) continue;
     lines[row.line - 1] = setRowRecord(lines[row.line - 1]!, undefined);
-    const { pointers, noteBlock } = memberLines(row.record!.id, own, ledgerVocabulary(source));
+    const { pointers, noteBlock } = memberLines(row.record!.id, own, vocabulary);
+    const start = added.length;
     added.push("", ...pointers.map(({ kind, key, sha16 }) => archivedPointerLine(key, sha16, kind as "body" | "criteria")));
     if (noteBlock.length > 0) added.push(...(pointers.length > 0 ? [""] : []), ...noteBlock);
+    if (origins) for (let offset = start; offset < added.length; offset++) origins.set(offset, row.line);
   }
-  // The expanded form is in memory only: every caller collapses it again
-  // before writing, and members are keyed by id, so which 附录 holds them
-  // does not matter and a duplicate one must not stop a read (round 13 §2.3).
-  return insertAtAppendixTop(lines, ledger, added, archiveInventory(ledger).appendices[0]);
+  if (added.length === 0) return { lines, after: lines.length, count: 0, prefix: 0 };
+  // Duplicate appendices must not stop a read (round 13 §2.3).
+  const insertion = appendixInsertion(lines, ledger, added, archiveInventory(ledger).appendices[0]);
+  return { lines: insertLines(lines, insertion.after + 1, insertion.added), after: insertion.after, count: insertion.added.length, prefix: insertion.prefix };
 }
 
 /**
@@ -262,14 +283,20 @@ export function expandRecords(source: readonly string[], members: ReadonlyMap<st
  */
 export function insertAtAppendixTop(lines: string[], ledger: ReturnType<typeof parseLedger>, added: readonly string[], appendix: Section | undefined): string[] {
   if (added.length === 0) return lines;
+  const insertion = appendixInsertion(lines, ledger, added, appendix);
+  return insertLines(lines, insertion.after + 1, insertion.added);
+}
+
+function appendixInsertion(lines: string[], ledger: Ledger, added: readonly string[], appendix: Section | undefined) {
   if (!appendix) {
     let last = lines.length;
     while (last > 0 && lines[last - 1] === "") last--;
-    return insertLines(lines, last + 1, ["", sectionHeading(ledgerVocabulary(lines), "appendix"), APPENDIX_AUTO, ...added]);
+    const prefix = ["", sectionHeading(ledgerVocabulary(lines), "appendix"), APPENDIX_AUTO];
+    return { after: last, added: [...prefix, ...added], prefix: prefix.length };
   }
-  const anchor = recordLanding(ledger, appendix);
-  const next = lines[anchor];
-  return insertLines(lines, anchor + 1, next !== undefined && next.trim() !== "" ? [...added, ""] : [...added]);
+  const after = recordLanding(ledger, appendix);
+  const next = lines[after];
+  return { after, added: next !== undefined && next.trim() !== "" ? [...added, ""] : [...added], prefix: 0 };
 }
 
 /**

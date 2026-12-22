@@ -3,7 +3,9 @@
 // what the record holds, and check advises the merge exactly when the merge
 // itself would succeed.
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { __resetTestParseCounts, __testParseCounts } from "../../src/io.js";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
@@ -177,6 +179,130 @@ test.skipIf(!archiveWrites)("#414: with the record frame gone, check names the u
   const w = (await json("check", file)).warnings.filter((d: any) => d.code === "W278" && d.id === "2");
   expect(w.length).toBeGreaterThan(0);
   expect(w.every((d: any) => !d.message.includes("--closed-records"))).toBe(true);
+});
+
+test.skipIf(!archiveWrites)("record expansion preserves snapshots, physical ledger lines and archive coordinates", async () => {
+  const file = fixture();
+  writeFileSync(file, read(file).replace("**根因**：宽度写死", "**现象**：第二处\n**根因**：宽度写死"));
+  expect((await run(["close", file, "2", "--criteria-from-body", "--status", "已修", "--note", "recorded"])).code).toBe(0);
+  expect((await run(["close", file, "3", "--criteria-from-body", "--status", "已修", "--keep-body", "--note", "kept"])).code).toBe(0);
+  const [beforeAppendix, appendix] = read(file).split("## 附录\n");
+  const physical = beforeAppendix!.replace("## 已关闭\n", `## 附录\n${appendix!.trimEnd()}\n\n## 已关闭\n`);
+  const raw = Buffer.from("\uFEFF" + physical.replaceAll("\n", "\r\n"));
+  writeFileSync(file, raw);
+  const snapshot = createHash("sha256").update(raw).digest("hex").slice(0, 16);
+  const lineOf = (text: string, prefix: string) => {
+    const index = text.split("\n").findIndex((line) => line.startsWith(prefix));
+    expect(index).toBeGreaterThanOrEqual(0);
+    return index + 1;
+  };
+  const archive = read(archiveOf(file));
+  const row = lineOf(physical, "| 2 |");
+  const archivedCriteria = lineOf(archive, "**验收判据**：重启");
+  const keptCriteria = lineOf(physical, "**验收判据**：含 3 个");
+  const shown = await json("show", file, "2");
+  expect(shown).toMatchObject({ snapshot, line: row, end: row, closeNotesComplete: true });
+  expect(shown.closeNotes[0]).toMatchObject({ text: "recorded", archived: true, recordPointerLine: row });
+  expect(shown.closeNotes[0].line).toBeUndefined();
+  expect(shown.criteriaBlocks[0]).toMatchObject({ archiveFile: "l.archive.md", payloadLine: archivedCriteria });
+  expect(shown.criteriaBlocks[0].line).toBeUndefined();
+
+  const listed = await json("list", file, "--closed", "--with-body", "--fields", "criteriaBlocks");
+  expect(listed.snapshot).toBe(snapshot);
+  expect(listed.issues.find((issue: any) => issue.id === "2").criteriaBlocks).toEqual(shown.criteriaBlocks);
+  const kept = listed.issues.find((issue: any) => issue.id === "3");
+  expect(kept.criteriaBlocks[0].line).toBe(keptCriteria);
+  expect(kept.body.line).toBe(lineOf(physical, "**现象**：导出时") - 1); // leading payload blank
+  expect(kept.body.source).toBeUndefined();
+  expect((await json("show", file, "4")).body.line).toBe(lineOf(physical, "### Issue 4:"));
+  expect((await run(["show", file, "3", "--body-only"])).stdout).toContain("\r\n");
+  expect((await run(["show", file, "2"])).stdout).toContain(`record pointer L${row}`);
+
+  const duplicate = await json("show", file, "2", "--label", "现象", "--archived", "--occurrence", "2");
+  expect(duplicate.paragraph).toBe("第二处");
+  const firstLabel = lineOf(archive, "**现象**：侧栏固定");
+  const secondLabel = lineOf(archive, "**现象**：第二处");
+  expect(duplicate.labelOccurrences).toEqual([firstLabel, secondLabel].map((payloadLine) => ({ archiveFile: "l.archive.md", payloadLine })));
+  expect(duplicate.stderr).toContain(`l.archive.md:L${secondLabel}`);
+
+  const hooks = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  try {
+    for (const args of [["show", file, "2"], ["list", file, "--closed", "--with-body"]]) {
+      __resetTestParseCounts();
+      expect((await json(...args)).code).toBe(0);
+      expect(__testParseCounts().parseLedger).toBe(2);
+    }
+  } finally {
+    if (hooks === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = hooks;
+  }
+});
+
+test.skipIf(!archiveWrites)("an unreadable record leaves table criteria and its own kept body readable", async () => {
+  const file = fixture();
+  expect((await run(["close", file, "2", "--criteria-from-body", "--status", "已修", "--note", "archived"])).code).toBe(0);
+  expect((await run(["close", file, "3", "--criteria-from-body", "--status", "已修", "--keep-body", "--note", "kept"])).code).toBe(0);
+  renameSync(archiveOf(file), join(dirname(file), "held.md"));
+  const shown = await json("show", file, "2");
+  expect(shown).toMatchObject({ code: 0, closeNotesComplete: false, recordUnavailable: expect.stringContaining("missing") });
+  const text = await run(["show", file, "2"]);
+  expect(text.stdout).toContain("close reviews incomplete");
+  expect(text.stdout).toContain("closed record cannot be read");
+  for (const flags of [["--body-only"], ["--archived"], ["--label", "根因"], ["--label", "验收判据", "--archived"]]) {
+    const result = await run(["show", file, "2", ...flags]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("closed record cannot be read");
+  }
+  const label = await json("show", file, "2", "--label", "根因");
+  expect(label).toMatchObject({ code: 3, recordUnavailable: shown.recordUnavailable, closeNotesComplete: false, snapshot: shown.snapshot });
+  const canonical = await json("show", file, "2", "--label", "验收判据", "--occurrence", "1");
+  expect(canonical).toMatchObject({ code: 0, paragraph: shown.criteria, recordUnavailable: shown.recordUnavailable });
+  const outOfRange = await run(["show", file, "2", "--label", "验收判据", "--occurrence", "2"]);
+  expect(outOfRange.code).toBe(2);
+  expect(outOfRange.stderr).toContain("--archived");
+  const kept = await run(["show", file, "3", "--body-only"]);
+  expect(kept.code).toBe(0);
+  expect(kept.stdout).toContain("**根因**：写入前");
+  expect((await json("show", file, "3", "--label", "根因")).paragraph).toBe("写入前对行数组做了去空。");
+  const listed = await json("list", file, "--closed", "--with-body");
+  expect(listed.issues.find((issue: any) => issue.id === "2")).toMatchObject({ recordUnavailable: shown.recordUnavailable, closeNotesComplete: false });
+  expect(listed.stderr).toContain("closed record cannot be read (W278)");
+});
+
+test.skipIf(!archiveWrites)("mixed criteria pointers name the closed row and physical appendix pointer", async () => {
+  const file = fixture();
+  expect((await run(["close", file, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"])).code).toBe(0);
+  const duplicate = /<!-- issuemd:archived kind=criteria key=2 sha256=[0-9a-f]{16} -->/u.exec(read(archiveOf(file)))![0];
+  const text = read(file).replace("1. 甲；2. 乙", "短摘要（全文已外移）").replace("## 附录\n", `## 附录\n\n${duplicate}\n`);
+  writeFileSync(file, text);
+  const lines = text.split("\n");
+  const recordLine = lines.findIndex((line) => line.startsWith("| 2 |")) + 1;
+  const pointerLine = lines.indexOf(duplicate) + 1;
+  const expected = `record pointer L${recordLine}, L${pointerLine}`;
+  expect((await json("show", file, "2")).criteriaUnavailable).toContain(expected);
+  const listed = await json("list", file, "--closed", "--with-body");
+  expect(listed.issues.find((issue: any) => issue.id === "2").criteriaUnavailable).toContain(expected);
+});
+
+test.skipIf(!archiveWrites)("a missing member reports its own failure without invalidating the record root", async () => {
+  const file = await recordedWithNote();
+  const archive = read(archiveOf(file));
+  const cut = archive.replace(/^### [^\n]*\n<!-- issuemd:archive:v1 kind=body key=2 [\s\S]*?<!-- issuemd:archive:end -->\n\n?/mu, "");
+  expect(cut).not.toBe(archive);
+  writeFileSync(archiveOf(file), cut);
+  const shown = await json("show", file, "2");
+  expect(shown.recordUnavailable).toBeUndefined();
+  expect(shown.closeNotesComplete).toBe(true);
+  expect(shown.bodyUnavailable).toMatchObject({ recordPointerLine: shown.line, problem: expect.stringContaining("no body frame") });
+  expect(shown.bodyUnavailable.pointerLine).toBeUndefined();
+  const label = await json("show", file, "2", "--label", "根因");
+  expect(label.code).toBe(3);
+  expect(label.stderr).toContain("no body frame");
+  olderWriterNoteAtEnd(file, "2.2", "legacy note");
+  const mixed = await json("show", file, "2");
+  expect(mixed.stderr).not.toContain("--closed-records --ids");
+  expect(mixed.stderr).toContain("missing or unreadable members");
 });
 
 test.skipIf(!archiveWrites)("#412: criteria on a closed row refuses under its own name", async () => {

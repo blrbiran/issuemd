@@ -15,6 +15,7 @@ export function ledgerDocument(raw: Buffer, src = raw.toString("utf8")) {
   let parsed: ReturnType<typeof parseLedger> | undefined;
   let index: ParseIndex | undefined;
   let sections: Section[] | undefined;
+  let byteSnapshot: string | undefined;
   const parse = () => parsed ??= parseLedger(src);
   return {
     raw,
@@ -25,7 +26,7 @@ export function ledgerDocument(raw: Buffer, src = raw.toString("utf8")) {
     sectionText: ({ line_start, line_end }: Section) => (parsed?.lines ?? ledgerLines(src)).slice(line_start - 1, line_end).join("\n"),
     writeDocument: () => normalizeDocument(src),
     textSnapshot: () => snapshotOf(src),
-    byteSnapshot: () => snapshotOf(raw),
+    byteSnapshot: () => byteSnapshot ??= snapshotOf(raw),
   };
 }
 
