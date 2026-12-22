@@ -333,7 +333,7 @@ test.each([
   expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
 });
 
-test.each([["-", ""], ["-", "\t"], ["paragraph", "-"]])("#451: %j followed by %j does not own a later fence", async (first, second) => {
+test.each([["-", ""], ["-", "\t"], ["-", "   "], ["-", "\t "], ["-      ", ""], ["paragraph", "-"]])("#451: %j followed by %j does not own a later fence", async (first, second) => {
   const { result } = await created([first, second, "  ~~~text", "  deadbeef1", "", "not outside the fence"]);
   expect(result.code).toBe(2);
 });
@@ -348,6 +348,34 @@ test.each([
   const before = readFileSync(path, "utf8");
   expect((await run(["sync", path, "--fix-hashes", "--require-complete"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
+});
+
+test("an empty sibling list item breaks the preceding inline-code paragraph", async () => {
+  const { path, result } = await created(["* item \\``", "*", "  see #2 `literal`", "", "**验收判据**：works"]);
+  expect(result.code, result.stderr).toBe(0);
+  const next = await run(["new", path, "--title", "next", "--dry-run", "--json"]);
+  expect(JSON.parse(next.stdout).id).toBe("3");
+});
+
+test.each([
+  ["p <!-- \\`` --> prose <!-- second ` cafebabe2 -->"],
+  ['p <i title="\\``">text</i> <!-- second', 'closing `', 'comment text cafebabe2', '-->'],
+  ['text ``opened', '\\`` ` cafebabe2'],
+].map((lines) => [lines] as const))("hash repair cannot cross the true literal boundary %j", async (lines) => {
+  const { path, result } = await created([...lines, "", "**验收判据**：works"]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  await run(["sync", path, "--fix-hashes"]);
+  expect(readFileSync(path, "utf8")).toBe(before);
+});
+
+test("prose on each side of a paired cross-line code span is repairable", async () => {
+  const { path, result } = await created(["prose cafebabe2 \\``start", "more` and deadbeef1", "", "**验收判据**：works"]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  const fixed = await run(["sync", path, "--fix-hashes", "--require-complete"]);
+  expect(fixed.code, fixed.stderr).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`").replace("deadbeef1", "`deadbeef1`"));
 });
 
 test("#451: a same-kind top-level HTML splice cannot adopt the inserted block", () => {

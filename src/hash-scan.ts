@@ -162,7 +162,7 @@ export type LineRepairFacts = string | {
   urls?: Range[];
 };
 
-function commentSpans(line: string, code: [number, number][]): Range[] {
+function commentSpans(line: string, code: readonly [number, number][]): Range[] {
   const spans: Range[] = [];
   scanComments(line, false, openerSkip(line, code),
     (start, end) => spans.push({ start, end }));
@@ -170,15 +170,15 @@ function commentSpans(line: string, code: [number, number][]): Range[] {
 }
 
 /** Build one line's facts. Stages `hash-line-scan` so tests can pin the count. */
-export function lineRepairFacts(line: string): LineRepairFacts {
+export function lineRepairFacts(line: string, consumed: readonly [number, number][] = []): LineRepairFacts {
   testStage("hash-line-scan");
   // Without one of these delimiters only adjacency to an identifier matters.
   // Avoid allocating the position index for ordinary prose, even with many ids.
   if (!/[<\[\]`@]|:\/\/|www\./i.test(line)) return line;
-  const { ranges: codeRanges, unmatched: unmatchedCodeDelimiter } = inlineCodeFacts(line);
+  const { unmatched: unmatchedCodeDelimiter } = inlineCodeFacts(line, consumed);
   return {
     line,
-    commentSpans: line.includes("<!--") ? commentSpans(line, codeRanges) : [],
+    commentSpans: line.includes("<!--") ? commentSpans(line, consumed) : [],
     unmatchedCodeDelimiter,
     referenceDefinition: /^\s*\[[^\]]+\]:/.test(line),
     unterminatedTag: /<[A-Za-z][^>]*$/.test(line),

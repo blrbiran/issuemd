@@ -6,6 +6,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites, printedToken, tempDir, writerInDirs, zhStarter } from "../kit.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 const starter = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-record-write-"), "ledger.md", starter);
@@ -118,12 +119,44 @@ test.skipIf(!archiveWrites)("compact distinguishes a missing companion from an a
   const args = ["compact", file, "--closed-records"];
   const complete = await json(...args, "--dry-run");
   expect(complete).toMatchObject({ code: 0, noChanges: true, skipped: [] });
-  renameSync(archiveOf(file), join(dirname(file), "held.md"));
+  const held = join(dirname(file), "held.md");
+  renameSync(archiveOf(file), held);
+  writeFileSync(archiveOf(file), readFileSync(held));
   expect(await json(...args, "--if-plan", complete.plan)).toMatchObject({ code: 4 });
+  const replacement = await json(...args, "--dry-run");
+  renameSync(archiveOf(file), join(dirname(file), "replacement.md"));
+  expect(await json(...args, "--if-plan", replacement.plan)).toMatchObject({ code: 4 });
   expect(await json(...args, "--dry-run")).toMatchObject({ code: 0, noChanges: true, skipped: [{ id: "1", reason: expect.stringContaining("missing") }] });
   expect(await json(...args, "--ids", "1", "--dry-run")).toMatchObject({ code: 3, error: expect.stringContaining("#1") });
   expect(rowOf(file, "1")).toContain("kind=record");
   expect(existsSync(archiveOf(file))).toBe(false);
+});
+
+test.skipIf(!archiveWrites)("compact does not replace a note with a physically ambiguous companion member", async () => {
+  const file = await ledgerWith(1);
+  await onPlatformWithoutArchives(async () => {
+    expect((await run(["close", file, "1", "--keep-body"])).code).toBe(0);
+    expect((await note(file, "1", "first review")).code).toBe(0);
+  });
+  const before = readFileSync(file);
+  const lines = before.toString("utf8").split("\n");
+  const start = lines.findIndex((line) => line.startsWith("<!-- issuemd:close-note:v1")) - 1;
+  const end = lines.indexOf("<!-- issuemd:close-note:end -->", start);
+  expect(end - start).toBe(5);
+  const cited = serializeArchiveFrame({ kind: "close-note", key: "1.1", date: "2026-12-22", payload: lines.slice(start, end + 1) });
+  writeFileSync(archiveOf(file), [ARCHIVE_HEADER("ledger.md"), cited, cited].map((part) => part.join("\n")).join("\n\n") + "\n");
+  const result = await json("compact", file, "--closed-records", "--ids", "1", "--dry-run");
+  expect(result).toMatchObject({ code: 3, error: expect.stringContaining("matches 2") });
+  expect(readFileSync(file)).toEqual(before);
+});
+
+test.skipIf(!archiveWrites)("compact names a record on a shared row rather than declaring it complete", async () => {
+  const file = await ledgerWith(1);
+  expect((await run(["close", file, "1"])).code).toBe(0);
+  writeFileSync(file, readFileSync(file, "utf8").replace("| 1 | 已修", "| 1-2 | 已修"));
+  const args = ["compact", file, "--closed-records"];
+  expect(await json(...args, "--dry-run")).toMatchObject({ code: 0, noChanges: true, skipped: [{ id: "1", reason: expect.stringContaining("W278") }] });
+  expect(await json(...args, "--ids", "1", "--dry-run")).toMatchObject({ code: 3 });
 });
 
 test.skipIf(!archiveWrites)("compact refuses a selected record whose body member is not in the companion", async () => {

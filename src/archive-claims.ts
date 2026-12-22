@@ -2,6 +2,8 @@ import type { FrameIdentities } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js";
 import { exactKey, frameIssueId, singletonSpan, type IdSpan } from "./issue-id.js";
+import { resolveRecordFrames, type RecordFrameLookup } from "./closed-record.js";
+import { resolveBodyEvidence } from "./archived-body-claims.js";
 
 /**
  * W271, W282 and both retirement sources project note ownership alike. The
@@ -36,4 +38,28 @@ export function unmatchedArchiveClaim(claims: readonly ArchiveClaim[], identitie
     const frames = identities.prefix(kind, id, sha16);
     return frames.length !== 1 || (frames[0]!.count ?? 1) !== 1;
   });
+}
+
+/** Live record → member → archived body evidence. Orphan payloads need not be readable. */
+export function issueArchiveHistoryProblem<F>(claims: readonly ArchiveClaim[], find: RecordFrameLookup<F>, load: (frame: F) => string[]): string | undefined {
+  const bodies = new Map<string, ArchiveClaim>();
+  const addBody = (id: string, sha16: string) => bodies.set(`${id}:${sha16}`, { kind: "body", id, sha16 });
+  for (const { kind, id, sha16 } of claims) {
+    if (kind === "body") { addBody(id, sha16); continue; }
+    if (kind !== "record") continue;
+    const record = resolveRecordFrames(id, sha16, find, load);
+    if (!("members" in record)) return `cannot verify closed record #${id} (W278)`;
+    const unresolved = record.unresolved[0]?.member;
+    if (unresolved) return `cannot verify ${unresolved.kind} member ${unresolved.key} of closed record #${id} (W278)`;
+    for (const member of record.members) if (member.kind === "body") addBody(member.key, member.sha16);
+  }
+  for (const { id, sha16 } of bodies.values()) {
+    const body = find("body", id, sha16);
+    if (!("frame" in body)) return `no unique archive body for #${id} (W278)`;
+    const checked = resolveBodyEvidence(id, load(body.frame), (key, sha) => {
+      const evidence = find("evidence", key, sha);
+      return "frame" in evidence ? evidence.frame : undefined;
+    }, true);
+    if ("problem" in checked) return checked.problem.replace(/; (?:restore the evidence before exporting|repair it before expunging)$/u, "");
+  }
 }

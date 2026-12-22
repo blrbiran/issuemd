@@ -25,6 +25,12 @@ class PrefixCursor {
 
   blank(): boolean { return this.at === this.line.length; }
 
+  onlySpace(): boolean {
+    if (this.blank()) return true;
+    paddingToEnd.lastIndex = this.at;
+    return paddingToEnd.test(this.line);
+  }
+
   listIndent(width: number): boolean {
     const { at, column, tab } = this;
     if (this.space(width) === width) return true;
@@ -63,8 +69,12 @@ class PrefixCursor {
       const afterMarkerAt = this.at;
       const afterMarkerCol = this.column;
       const padding = this.space(5);
-      if (this.blank()) {
-        if (!paragraph) return { width: indent + marker.length + 1, empty: true };
+      if (this.onlySpace()) {
+        if (!paragraph) {
+          this.at = this.line.length;
+          this.tab = 0;
+          return { width: indent + marker.length + 1, empty: true };
+        }
       } else if (padding) {
         if (padding <= 4) return { width: indent + marker.length + padding };
         this.at = afterMarkerAt;
@@ -108,6 +118,11 @@ class PrefixCursor {
 }
 
 const item = /(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/y;
+const paddingToEnd = /[ \t]*$/y;
+
+/** Cheap prefilter; only OrderedContainers decides whether the item opens. */
+export const emptyItemCandidate = (line: string): boolean =>
+  /^[ \t]*(?:[-*+>]|\d{1,9}[.)])/.test(line) && /(?:^|[ \t>])(?:[-*+]|\d{1,9}[.)])[ \t]*$/.test(line);
 
 /** The actual order matters: list > quote is not quote > list. */
 export class OrderedContainers {
@@ -140,9 +155,9 @@ export class OrderedContainers {
         }
       }
     }
-    if (pending !== undefined && cursor.blank()) depth = Math.min(depth, pending);
+    if (pending !== undefined && cursor.onlySpace()) depth = Math.min(depth, pending);
     if (literalDepth !== undefined && depth >= literalDepth) {
-      return { text: cursor.text(), depth, continued: true, opened: false };
+      return { text: cursor.text(), depth, continued: true, opened: false, emptyItem: false };
     }
     return this.open(cursor, depth, quoted, paragraph && depth === this.stack.length);
   }
@@ -163,6 +178,6 @@ export class OrderedContainers {
       }
       opened = true;
     }
-    return { text: cursor.text(), depth: this.stack.length, continued: false, opened };
+    return { text: cursor.text(), depth: this.stack.length, continued: false, opened, emptyItem: this.pendingEmpty !== undefined };
   }
 }

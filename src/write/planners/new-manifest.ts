@@ -1,8 +1,7 @@
 import { allocationCitations } from "../../allocation-citations.js";
 import { manifestCriteriaLines } from "../../criteria-lines.js";
 import { bodyVocabulary, PARSE_FRAME } from "../../vocabulary.js";
-import { reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
-import { resolveBodyEvidence } from "../../archived-body-claims.js";
+import { issueArchiveHistoryProblem, reliedPointers, unmatchedArchiveClaim } from "../../archive-claims.js";
 import { createHash } from "node:crypto";
 import { manifestPlanToken } from "../../body-manifest.js";
 import { captureArchiveWitness, readSetDigest } from "../../cli-preview.js";
@@ -43,15 +42,12 @@ function archiveInputs(snap: WriteSnapshot) {
     }
     const mismatched = unmatchedArchiveClaim(claims, facts);
     if (mismatched) return err(`${verb}: the companion cannot verify ${mismatched.kind} ${mismatched.id} (${mismatched.sha16}, W278); nothing written\n`, 3);
-    for (const { kind, id, sha16 } of claims) {
-      if (kind !== "body") continue;
-      const payload = facts.loadPayload(facts.prefix(kind, id, sha16)[0]!.meta);
-      const nested = resolveBodyEvidence(id, payload, (key, sha) => {
-        const frames = facts.prefix("evidence", key, sha);
-        return frames.length === 1 && frames[0]!.count === 1 ? frames[0]!.meta : undefined;
-      }, true);
-      if ("problem" in nested) return err(`${verb}: the companion cannot verify archived body evidence: ${nested.problem}\n`, 3);
-    }
+    const historyProblem = issueArchiveHistoryProblem(claims, (kind, key, sha) => {
+      const frames = facts.prefix(kind, key, sha);
+      const count = frames.reduce((sum, frame) => sum + frame.count, 0);
+      return count > 1 ? { ambiguous: count } : frames.length ? { frame: frames[0]!.meta } : { missing: true };
+    }, facts.loadPayload);
+    if (historyProblem) return err(`${verb}: ${historyProblem}; nothing written\n`, 3);
     const retirement = hasRetirementSyntax(ledger) ? retirementDependencyOf(ledger, facts) : undefined;
     if (retirement && "code" in retirement) return retirement;
     return { witness, retirement, owners: archivedIssueOwners(manifest.frames), facts: archiveReservationFactsOf(manifest.frames, facts.loadPayload, ledger.statuses.classOf) };

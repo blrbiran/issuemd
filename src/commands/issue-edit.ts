@@ -5,10 +5,10 @@
 import { criteriaInput, newCriteriaConflict } from "./criteria-text-input.js";
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
-import { type RunContext, checkPreviewInputs } from "../cli-preview.js";
+import { type RunContext, capturePreviewInputs, readSetIdentity } from "../cli-preview.js";
 import { inputLanguage, startedLedger } from "../start-ledger.js";
 import { bodyBlocksFor } from "../document-index.js";
-import { archiveNameHint, loadFile, unusableLedger, Values } from "../cli-shared.js";
+import { archiveNameHint, archiveReadSet, loadFile, unusableLedger, Values } from "../cli-shared.js";
 import { parseId } from "../issue-id.js";
 import { effectiveLimits } from "../ledger.js";
 import { measureBody, PRIORITIES } from "../ledger-check.js";
@@ -97,7 +97,10 @@ function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   }
   const allowEmptyBody = !!v["allow-empty-body"];
   if (allowEmptyBody && v["body-file"] == null) return err("issuemd new: --allow-empty-body requires --body-file\n", 2);
-  const inputRefusal = newCriteriaConflict(v) ?? checkPreviewInputs(context, file, "new", v, "body-file", "criteria-file");
+  const inputRefusal = newCriteriaConflict(v) ?? capturePreviewInputs(context, file, "new", v, ["body-file", "criteria-file"], () => {
+    const archive = archiveReadSet(file, true)[0];
+    return archive !== undefined && (archive.state !== undefined || readSetIdentity(archive.path) !== "absent");
+  });
   if (inputRefusal) return inputRefusal;
   const criteria = v.criteria != null || v["criteria-file"] != null ? criteriaInput(context, v, "new") : undefined;
   if (criteria && "code" in criteria) return criteria;

@@ -75,7 +75,7 @@ export function reviewedRoundExtra(gate: RunContext["gate"], effect: LocalAppend
 export function reviewedStampArchive(context: RunContext, ledgerPath: string, reclaim = false, observe?: (path: string, digest: string, identity: string) => void) {
   let guard: CommitOptions["beforeReplace"];
   const changed = () => retryPreview(context,
-    `issuemd: E132 the archive used ${reclaim ? "to verify id reuse" : "to assign the reviewed round"} changed or could not be verified; re-run --dry-run\n`, "plan-changed");
+    `issuemd: E132 the archive used ${reclaim ? "to verify id reuse" : observe ? "to build the plan" : "to assign the reviewed round"} changed or could not be verified; re-run --dry-run\n`, "plan-changed");
   return {
     read() {
       if (!reclaim && !observe && !context.gate?.reviewedEffect) return readArchiveFor(ledgerPath);
@@ -84,9 +84,20 @@ export function reviewedStampArchive(context: RunContext, ledgerPath: string, re
       try {
         return readArchiveFor(ledgerPath, { read: (path) => {
           const identity = readSetIdentity(path);
-          const actual = readBytesNoFollow(path);
-          if (identity !== readSetIdentity(path) || (identity === "absent") !== (actual == null)) return actual;
-          const digest = actual ? `sha256:${sha256Hex(actual.raw)}` : "absent";
+          let actual: ReturnType<typeof readBytesNoFollow>;
+          let failure: unknown;
+          let digest: string;
+          try {
+            actual = readBytesNoFollow(path);
+            if (identity !== readSetIdentity(path) || (identity === "absent") !== (actual == null)) return actual;
+            digest = actual ? `sha256:${sha256Hex(actual.raw)}` : "absent";
+          } catch (error) {
+            if (!observe || reclaim || identity !== readSetIdentity(path)) throw error;
+            // Advisory allocation may continue without an unreadable archive,
+            // but not if it becomes readable before the ledger is installed.
+            digest = `unavailable:${(error as NodeJS.ErrnoException).code ?? "changed"}`;
+            failure = error;
+          }
           const stable = () => readSetIdentity(path) === identity;
           observe?.(path, digest, identity);
           guard = {
@@ -102,6 +113,7 @@ export function reviewedStampArchive(context: RunContext, ledgerPath: string, re
             },
             recheck: () => stable() ? undefined : changed(),
           };
+          if (failure !== undefined) throw failure;
           return actual;
         } });
       } catch (error) {

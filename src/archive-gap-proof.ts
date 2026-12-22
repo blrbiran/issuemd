@@ -1,10 +1,10 @@
-import { archivedPointers, lostRecordLines, type parseLedger } from "./ledger.js";
+import { lostRecordLines, type parseLedger } from "./ledger.js";
 import { indexFrameLookup, type ArchiveRead } from "./archive-file.js";
 import { IdSet, parseId } from "./issue-id.js";
 import { archivedIssueOwners } from "./issue-allocation.js";
 import { checkParsedLedger } from "./ledger-check.js";
 import { archiveReservationFactsOf, referenceCeiling, reservesProseAt } from "./ledger-search.js";
-import { resolveBodyEvidence } from "./archived-body-claims.js";
+import { issueArchiveHistoryProblem, reliedPointers } from "./archive-claims.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
@@ -20,17 +20,11 @@ export function checkGapArchive(ledger: Ledger, file: string, archive: ArchiveRe
   }
   const frames = parsed?.frames ?? [];
   const lookup = indexFrameLookup({ frames });
-  const byPointer = (kind: string, id: string, sha16: string) => {
-    const found = lookup(kind, id, sha16);
-    return "frame" in found ? found.frame : undefined;
-  };
-  for (const { kind, id, sha16 } of archivedPointers(ledger)) {
-    if (kind !== "body") continue;
-    const body = byPointer(kind, id, sha16);
-    if (!body) return { problem: `no unique archive body for #${id} (W278)` };
-    const checked = resolveBodyEvidence(id, body.payload, (owner, sha) => byPointer("evidence", owner, sha), true);
-    if ("problem" in checked) return { problem: checked.problem.replace(/; (?:restore the evidence before exporting|repair it before expunging)$/u, "") };
-  }
+  const problem = issueArchiveHistoryProblem(reliedPointers(ledger), (kind, key, sha16) => {
+    const found = lookup(kind, key, sha16);
+    return "ambiguous" in found ? { ambiguous: found.ambiguous.length } : found;
+  }, (frame) => frame.payload);
+  if (problem) return { problem };
   const facts = archiveReservationFactsOf(frames, ({ payload }) => payload, ledger.statuses.classOf);
   const owners = archivedIssueOwners(frames);
   const ceiling = referenceCeiling(ledger);

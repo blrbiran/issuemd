@@ -380,6 +380,11 @@ export function reviewedInputsRefusal(context: RunContext, dryRun: boolean): Cli
 
 /** Capture every input in reader order before validating any of their contents. */
 export function checkPreviewInputs(context: RunContext, file: string, verb: string, v: Values, ...flags: InputFlag[]): CliResult | undefined {
+  return capturePreviewInputs(context, file, verb, v, flags);
+}
+
+/** A planner may add another observed input before comparing the complete digest. */
+export function capturePreviewInputs(context: RunContext, file: string, verb: string, v: Values, flags: readonly InputFlag[], deferDigest?: () => boolean): CliResult | undefined {
   if (file === "-") return undefined;
   const gate = context.gate;
   if (gate?.identity == null && !gate?.legacy) {
@@ -399,7 +404,7 @@ export function checkPreviewInputs(context: RunContext, file: string, verb: stri
     const read = readInputBytes(context, flag, spec, verb);
     if (!Buffer.isBuffer(read)) return read;
   }
-  return inputDigestRefusal(context);
+  return deferDigest?.() ? undefined : inputDigestRefusal(context);
 }
 
 export function withInputSnapshot(context: RunContext, result: CliResult): CliResult {

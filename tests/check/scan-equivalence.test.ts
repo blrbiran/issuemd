@@ -4,7 +4,7 @@
 // this machine, and generated lines dense in backticks, '<' and quotes.
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "../../src/scan.js";
+import { containerFacts, fencedLines, htmlTagSpans, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "../../src/scan.js";
 import { htmlTagRanges } from "../../src/hash-scan.js";
 
 type CodeSpanEnd = { line: number; end: number; start?: number };
@@ -47,7 +47,7 @@ function refInlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<number, 
       flush();
       continue;
     }
-    if (listItem) flush();
+    if (listItem || containerFacts(lines).emptyItems?.has(line)) flush();
     for (const tick of text.matchAll(/`+/g)) paragraph.push({ line, start: tick.index!, length: tick[0].length });
   }
   flush();
@@ -69,7 +69,7 @@ function refMultilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<n
       const start = tick.index!;
       if (through && (line < through.line || (line === through.line && start < through.end))) continue;
       const end = candidates.get(line)!.get(start);
-      if (!end) continue;
+      if (!end || (text.includes("<") && htmlTagSpans(text, true).some((tag) => tag.start < (end.start ?? start) && (end.start ?? start) < tag.end))) continue;
       through = end;
       if (end.line === line) continue;
       add(line, end.start ?? start, text.length);

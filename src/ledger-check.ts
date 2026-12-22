@@ -2,7 +2,7 @@ import { legacySectionInventory } from "./section-claims.js";
 import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
 import { hasRetirementSyntax } from "./section-retirement-guard.js";
 import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
-import { blankComments, blankHtmlTags, inlineCodeRanges, multilineInlineCodeRanges } from "./scan.js";
+import { blankComments, blankHtmlTags, inlineCodeFacts, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
@@ -786,19 +786,20 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
     const line = closedLines.has(lineNo) ? maskRecordPointers(source) : source;
     // A lost-record line's sha prefix and section key are tool data (round 41 E3).
     if (isIssuemdMetadataLine(line) || LOST_RECORD.test(line)) return;
-    const codeRanges = inlineCodeRanges(line);
+    const codeRanges = inlineCodeFacts(line, multilineCode.get(index)).ranges;
+    const verificationRanges = !verifyHere || verificationCode === multilineCode ? codeRanges : inlineCodeFacts(line, verificationCode.get(index)).ranges;
     const criteriaRange = closedLines.has(lineNo) ? lastCellRange(line) : undefined;
     for (const span of hashSpans(line)) {
-      const literal = codeRanges.some(([start, end]) => span.start > start && span.start < end) ||
+      const literal = (ranges: typeof codeRanges) => ranges.some(([start, end]) => span.start > start && span.start < end) ||
         (criteriaRange != null && span.start >= criteriaRange[0] && span.end <= criteriaRange[1]);
       const inMultiline = (ranges: typeof multilineCode) =>
         (ranges.get(index) ?? []).some(([start, end]) => span.start >= start && span.end <= end);
       if (verifyHere) {
-        const pinned = !literal && !inMultiline(verificationCode);
+        const pinned = !literal(verificationRanges) && !inMultiline(verificationCode);
         const known = verification.get(span.hash);
         if (!known || (pinned && !known.pinned)) verification.set(span.hash, { line: lineNo, pinned });
       }
-      if (!reportHere || literal || inMultiline(multilineCode) || inventory.masks.nestedFences.has(index) || inventory.masks.indentedCode.has(index) ||
+      if (!reportHere || literal(codeRanges) || inMultiline(multilineCode) || inventory.masks.nestedFences.has(index) || inventory.masks.indentedCode.has(index) ||
           inventory.masks.nestedComments.has(index) || archivePayloadLines.has(lineNo) || hashInsideIdentifier(line, span)) continue;
       const column = Array.from(line.slice(0, span.start)).length + 1;
       while (bodyOwnerIndex < bodyOwners.length && lineNo > bodyOwners[bodyOwnerIndex]!.end) bodyOwnerIndex++;

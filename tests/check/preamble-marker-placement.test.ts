@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
+import { payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
 import { tempDir, writerInDirs } from "../kit.js";
 
@@ -142,6 +143,21 @@ test("#468: an owned skip cannot offer reclaim when an intact companion frame al
   expect(entry.message).toContain("reserved by archived history");
   expect(entry.message).not.toContain("new --id");
   expect(await json("new", file, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 2, error: expect.stringContaining("reserved by archived history") });
+});
+
+test("a skipped id cannot be reclaimed when a live closed record leads to missing nested evidence", async () => {
+  const evidence = ["historical numbering evidence"];
+  const pointer = (kind: string, payload: string[]) => `<!-- issuemd:archived kind=${kind} key=1 sha256=${payloadSha(payload).slice(0, 16)} -->`;
+  const body = ["### Issue 1: history", "", pointer("evidence", evidence)];
+  const record = [pointer("body", body)];
+  const source = clean.replace("## 怎么用", "<!-- issuemd:skipped: 21 -->\n\n## 怎么用")
+    .replace(/^(\| 1 \|.*) \|$/mu, `$1 ${pointer("record", record)} |`);
+  const file = fixture(source);
+  const frames = ([['body', body], ['record', record]] as const).map(([kind, payload]) =>
+    serializeArchiveFrame({ kind, key: "1", date: "2026-12-22", payload }));
+  writeFileSync(join(dirname(file), "l.archive.md"), [ARCHIVE_HEADER("l.md"), ...frames].map((frame) => frame.join("\n")).join("\n\n") + "\n");
+  const refused = await json("new", file, "--id", "21", "--title", "claim", "--dry-run");
+  expect(refused).toMatchObject({ code: 3, error: expect.stringContaining("unverifiable evidence") });
 });
 
 test("#468: a hidden retirement protects the exact ID while another issue is exported", async () => {

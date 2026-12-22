@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { __setTestHook } from "../../src/io.js";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { payloadSha, type FrameInput } from "../../src/archive-file.js";
@@ -113,8 +114,35 @@ test("a reviewed new cannot change its allocated id when history appears after p
   expect(reviewed.id).toBe("21");
   writeFileSync(f.archive, archiveText([frame("body", "21", ["original history"])]));
   expect((await run([...args, "--if-unchanged", reviewed.ifUnchanged])).code).toBe(4);
-  const next = await run([...args, "--dry-run"]);
-  expect(JSON.parse(next.stdout).id).toBe("22");
+  const next = JSON.parse((await run([...args, "--dry-run"])).stdout);
+  expect(next.id).toBe("22");
+  const applied = await run([...args, "--if-unchanged", next.ifUnchanged]);
+  expect(applied.code, applied.stderr).toBe(0);
+  expect(JSON.parse(applied.stdout).id).toBe("22");
+});
+
+test("a previously unusable companion cannot acquire an owner during new", async () => {
+  const f = fresh(canonical);
+  mkdirSync(f.archive);
+  const original = readFileSync(f.path);
+  const env = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let replaced = false;
+  const previous = __setTestHook((stage) => {
+    if (stage !== "commit-check" || replaced) return;
+    replaced = true;
+    renameSync(f.archive, `${f.archive}.held`);
+    writeFileSync(f.archive, archiveText([frame("body", "21", ["original history"])]));
+  });
+  try {
+    expect((await run(["new", f.path, "--title", "next issue"])).code).toBe(4);
+    expect(replaced).toBe(true);
+    expect(readFileSync(f.path)).toEqual(original);
+  } finally {
+    __setTestHook(previous);
+    if (env === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = env;
+  }
 });
 
 test("a foreign archive does not reserve its own issue number in this ledger", async () => {

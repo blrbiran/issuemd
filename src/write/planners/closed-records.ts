@@ -7,7 +7,7 @@
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
 import { collapseRecord, mergeRecord, recordsWithLegacyAttachments, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
-import { idText } from "../../issue-id.js";
+import { idText, rowHolding } from "../../issue-id.js";
 import { parseLedger, requireWritableAppendix } from "../../ledger.js";
 import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
 import { damagedRegionChange } from "../../close-note-protection.js";
@@ -33,8 +33,11 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   if (given != null && given !== token) return snap.retryPreview(stale, "plan-changed");
 
   const rows = ledger.rows.closed.filter((row) => singleRecordRow(row) && (!ids || ids.has(idText(row.ids[0]!))));
+  const misplaced = ledger.rows.closed.filter((row) => row.record && !singleRecordRow(row));
   if (ids) {
     const present = new Set(rows.map((row) => idText(row.ids[0]!)));
+    const misplacedSelection = [...ids].find((id) => rowHolding(misplaced, id));
+    if (misplacedSelection) return err(`${verb}: #${misplacedSelection}: a shared row cannot own a closed record (W278); nothing written\n`, 3);
     const absent = [...ids].filter((id) => !present.has(id));
     if (absent.length > 0) return err(`${verb}: no single-id closed row for ${absent.map((id) => `#${id}`).join(", ")}; nothing written\n`, 2);
   }
@@ -51,7 +54,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   let lines = [...loaded.lines];
   const frames: FrameInput[] = [];
   const migrated: string[] = [];
-  const skipped: { id: string; reason: string }[] = [];
+  const skipped: { id: string; reason: string }[] = ids ? [] : misplaced.map((row) => ({ id: row.record!.id, reason: "a shared row cannot own a closed record (W278)" }));
   const renumbered: Renumbered[] = [];
   // A record an older writer added attachments next to is merged with them.
   const mixed = new Set(recordsWithLegacyAttachments(ledger));
@@ -88,13 +91,21 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     if (!gated && ("skip" in collapsed || collapsed.members.length > 0)) { requireWritableAppendix(ledger); gated = true; }
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
-    const pending = new Set(collapsed.frames.map(({ kind, key, payload }) => `${kind} ${key} ${payloadSha(payload).slice(0, 16)}`));
-    const badMember = collapsed.members.find(({ kind, key, sha16 }) => !pending.has(`${kind} ${key} ${sha16}`) && !("frame" in find(kind, key, sha16)));
-    if (badMember) {
-      const match = find(badMember.kind, badMember.key, badMember.sha16);
-      skipped.push({ id, reason: `${memberProblem({ member: badMember, count: "ambiguous" in match ? match.ambiguous : 0 })} (W278)` });
-      continue;
+    const pending = collapsed.frames.map(({ kind, key, payload }) => ({ kind, key, sha256: payloadSha(payload) }));
+    // Publication reuses byte-identical frames, including ones already duplicated.
+    // Count the physical identities the resulting pointer would see, not just
+    // the fact that the planner proposed to publish a frame with that key.
+    const record = pending.find(({ kind }) => kind === "record")!;
+    let missingMember: string | undefined;
+    for (const member of [...collapsed.members, { kind: "record", key: id, sha16: record.sha256.slice(0, 16) }]) {
+      const { kind, key, sha16 } = member;
+      const existing = identities?.prefix(kind, key, sha16) ?? [];
+      const fresh = pending.find((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(sha16));
+      const count = existing.reduce((total, match) => total + (match.count ?? 1), 0) +
+        Number(!!fresh && !existing.some(({ meta }) => meta.sha256 === fresh.sha256));
+      if (count !== 1) { missingMember = memberProblem({ member, count }); break; }
     }
+    if (missingMember) { skipped.push({ id, reason: `${missingMember} (W278)` }); continue; }
     if (current) {
       const next = view(collapsed.lines);
       if (damagedRegionChange(current, next)) { skipped.push({ id, reason: closeNoteProblemText(ledger, bounding!) }); continue; }
@@ -140,6 +151,6 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   } as ReturnType<Planner<ClosedRecordsInput>>;
 };
 
-function memberProblem({ member, count }: { member: RecordMember; count: number }): string {
+function memberProblem({ member, count }: { member: { kind: string; key: string; sha16: string }; count: number }): string {
   return `${member.kind} frame ${member.key} sha256 ${member.sha16} ${count === 0 ? "is missing from the companion" : `matches ${count} companion frames`}`;
 }

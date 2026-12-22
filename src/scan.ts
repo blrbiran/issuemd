@@ -25,7 +25,7 @@
  */
 
 import { testStage } from "./io.js";
-import { OrderedContainers } from "./container-prefix.js";
+import { emptyItemCandidate, OrderedContainers } from "./container-prefix.js";
 import { noteProjection } from "./ledger-facts.js";
 
 const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
@@ -581,7 +581,8 @@ export function scanComments(text: string, openAtStart: boolean, skip?: (at: num
     const end = commentEnd(text, open);
     visit?.(open, end < 0 ? text.length : end);
     if (end < 0) return open;
-    open = text.indexOf("<!--", end);
+    from = end;
+    open = text.indexOf("<!--", from);
   }
   return -1;
 }
@@ -605,7 +606,9 @@ export function openerSkip(line: string, crossLine: readonly (readonly [number, 
     if (!line.includes("`", from)) return false;
     if (codeFrom !== from) {
       codeFrom = from;
-      code = from === 0 ? inlineCodeRanges(line) : inlineCodeRanges(line.slice(from)).map(([start, end]) => [start + from, end + from]);
+      code = from === 0 ? inlineCodeFacts(line, crossLine).ranges : inlineCodeFacts(line.slice(from),
+        crossLine.filter(([, end]) => end > from).map(([start, end]) => [Math.max(0, start - from), end - from]))
+        .ranges.map(([start, end]) => [start + from, end + from]);
     }
     return code.some(([start, end]) => start <= at && at < end);
   };
@@ -665,8 +668,25 @@ function nextTickClosers(runs: readonly TickRun[]): number[] {
   return next;
 }
 
-/** Same-line ranges and genuine unpaired opening delimiters, in source columns. */
-export function inlineCodeFacts(text: string): { ranges: [number, number][]; unmatched: boolean } {
+/** Same-line ranges and genuine unpaired delimiters outside consumed document spans. */
+export function inlineCodeFacts(text: string, consumed: readonly (readonly [number, number])[] = []): { ranges: [number, number][]; unmatched: boolean } {
+  if (!consumed.length) return codeSegment(text);
+  const ranges: [number, number][] = [];
+  if (!text.includes("`")) return { ranges, unmatched: false };
+  let from = 0;
+  let unmatched = false;
+  const part = (end: number) => {
+    if (end <= from) return;
+    const result = codeSegment(text.slice(from, end));
+    for (const [start, stop] of result.ranges) ranges.push([from + start, from + stop]);
+    unmatched ||= result.unmatched;
+  };
+  for (const [start, end] of consumed) { part(start); from = Math.max(from, end); }
+  part(text.length);
+  return { ranges, unmatched };
+}
+
+function codeSegment(text: string) {
   const ranges: [number, number][] = [];
   if (!text.includes("`")) return { ranges, unmatched: false };
   const runs: TickRun[] = [];
@@ -800,6 +820,7 @@ export function inlineCodeSpanEnds(
     const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text) && !provisionalHeading?.(text);
     const thematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text) ||
+      (paragraph.length > 0 && emptyItemCandidate(text) && containerFacts(lines).emptyItems?.has(line)) ||
       (paragraph.length > 0 && ORDERED_ITEM.test(text) &&
         (itemStarts ??= orderedItemStarts(lines, (index) => fenced[index] || lines[index]!.trim() === ""))[line] === 1);
     if (fenced[line] || text.trim() === "" || thematicBreak || (heading && !includeHeadings)) {
@@ -853,7 +874,7 @@ function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameL
       const start = end.start ?? at;
       // A tag owns the backticks in its attributes, unless a span that
       // started before the tag already consumed them as literal code.
-      if (includeSameLine && text.includes("<") &&
+      if (text.includes("<") &&
         (tags ??= htmlTagSpans(text, true)).some((tag) => tag.start < start && start < tag.end)) continue;
       through = end;
       if (end.line === line) {
@@ -918,6 +939,7 @@ type ContainerFacts = {
   comments: ReadonlySet<number>; fences: ReadonlySet<number>; relativelyUnindented: ReadonlySet<number>;
   rawHtml: ReadonlySet<number>; rawText: ReadonlySet<number>; closedRawTextFences: ReadonlySet<number>;
   indented?: ReadonlySet<number>;
+  emptyItems?: ReadonlySet<number>;
   origins: ReadonlyMap<number, number>;
 };
 const containerFactCache = new WeakMap<string[], ContainerFacts>();
@@ -1057,7 +1079,7 @@ export function legacyContainerFacts(lines: string[]): ContainerFacts {
 
 /** Detect an ordered-container or top-level block without allocating for ordinary paragraphs. */
 function needsBlockFacts(line: string): boolean {
-  return absoluteCodeIndent.test(line) || leadingFence.test(line) || nestedFenceOpener.test(line) || quoteCodeStart.test(line) ||
+  return absoluteCodeIndent.test(line) || leadingFence.test(line) || nestedFenceOpener.test(line) || quoteCodeStart.test(line) || emptyItemCandidate(line) ||
     (line.includes("<") && (HTML_BLOCK_START.test(line) || nestedHtmlOpener.test(line) || containerHtmlStart.test(line)));
 }
 
@@ -1072,6 +1094,7 @@ export function containerFacts(lines: string[]): ContainerFacts {
   const comments = new Set<number>(), fences = new Set<number>(), relativelyUnindented = new Set<number>();
   const rawHtml = new Set<number>(), rawText = new Set<number>(), closedRawTextFences = new Set<number>();
   const indented = new Set<number>(), origins = new Map<number, number>();
+  let emptyItems: Set<number> | undefined;
   type Block = { depth: number; start: number } & (
     { kind: "fence"; fence: Fence } |
     { kind: "comment" } |
@@ -1085,7 +1108,8 @@ export function containerFacts(lines: string[]): ContainerFacts {
     origins.set(at, start);
   };
   for (const [index, line] of lines.entries()) {
-    const { text, depth, continued, opened } = containers.read(line, paragraph, block?.depth);
+    const { text, depth, continued, opened, emptyItem } = containers.read(line, paragraph, block?.depth);
+    if (emptyItem) (emptyItems ??= new Set()).add(index);
     const blank = /^[ \t]*$/.test(text);
     if (block && continued) {
       const { kind, start } = block;
@@ -1152,7 +1176,7 @@ export function containerFacts(lines: string[]): ContainerFacts {
     }
     paragraph = paragraphText(text, paragraph);
   }
-  const facts = { comments, fences, relativelyUnindented, rawHtml, rawText, closedRawTextFences, indented, origins };
+  const facts = { comments, fences, relativelyUnindented, rawHtml, rawText, closedRawTextFences, indented, emptyItems, origins };
   containerFactCache.set(lines, facts);
   return facts;
 }

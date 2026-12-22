@@ -203,12 +203,11 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     reservations: (ledger) => archiveForReservations(file, ledger),
     allocationArchive: (ledger, reclaim) => {
       let observed = false;
-      const reader = reviewedStampArchive(context, source.loaded.path, reclaim, (path, digest, identity) => {
+      const reader = reviewedStampArchive(context, source.loaded.path, reclaim, (path, digest) => {
         observed = true;
-        if (digest !== "absent") {
-          const [device, inode] = JSON.parse(identity) as [string, string];
-          capturePreviewArchive(context, path, `${digest.slice("sha256:".length)}:${device}:${inode}`);
-        }
+        // Allocation consumes the matching path's content; the reader's guard
+        // also protects the exact entry from changes during this invocation.
+        if (digest !== "absent") capturePreviewArchive(context, path, digest.replace(/^sha256:/u, ""));
       });
       if (reclaim) {
         const read = reader.read();

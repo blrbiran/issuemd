@@ -29,7 +29,7 @@ import { idText as idTextOf, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
 import { closeNoteProblemName, closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
-import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReason } from "../../hash-scan.js";
+import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts } from "../../hash-scan.js";
 import { inCommentSpan } from "../../round-stamps.js";
 import { bodyFences, commentCloseAt, commentOpenAtLineStart, structuralFences } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
@@ -446,6 +446,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     }
   }
 
+  const repairFacts = new Map<number, ReturnType<typeof lineRepairFacts>>();
   const edits: { line: number; column: number; hash: string; id?: string; start: number; end: number }[] = [];
   const skipped: { line: number; column?: number; reason: string }[] = [];
   for (const warning of hashWarnings) {
@@ -474,7 +475,13 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else if (!editableBodyLines.has(warning.line) && !appendixLines.has(warning.line)) {
       reason = allBodyLines.has(warning.line) ? "body is not open" : "outside open bodies and appendix prose";
     } else {
-      reason = hashRepairContextSkipReason(line, warning.line - 1, span, repairRanges) ?? hashRepairSkipReason(line, span);
+      const index = warning.line - 1;
+      let facts = repairFacts.get(index);
+      if (facts === undefined) {
+        facts = lineRepairFacts(line, repairRanges.multilineCode.get(index));
+        repairFacts.set(index, facts);
+      }
+      reason = hashRepairSkipReasonFromFacts(facts, span);
     }
     if (reason) skipped.push({ line: warning.line, column: warning.column, reason });
     else edits.push({ line: warning.line, column: warning.column!, ...span, ...(warning.id ? { id: warning.id } : {}) });

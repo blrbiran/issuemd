@@ -6,6 +6,7 @@ import { run } from "../../src/cli.js";
 
 import { skipOnWin32, tempDir, WIN32, writerInDirs } from "../kit.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
+import { payloadSha } from "../../src/archive-file.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-new-manifest-"), "batch ledger.md", starter);
@@ -55,6 +56,17 @@ test.skipIf(nativeWindows)("manifest avoids a matching companion's historical ow
   const preview = await runJson(...batch(file, [{ title: "New entry" }]), "--dry-run");
   expect(preview).toMatchObject({ rc: 0, view: { ids: ["2"] } });
   expect(preview.view.diff).not.toContain("issuemd:skipped:");
+});
+
+test.skipIf(nativeWindows)("manifest will not allocate from history with a live record's missing member", async () => {
+  const record = ["<!-- issuemd:archived kind=body key=1 sha256=0000000000000000 -->"];
+  const source = starter.replace("## Closed\n\n| # | Status | P | Summary | Criteria |\n|---|---|---|---|---|", `## Closed\n\n| # | Status | P | Summary | Criteria |\n|---|---|---|---|---|\n| 1 | Fixed | P2 | Old | <!-- issuemd:archived kind=record key=1 sha256=${payloadSha(record).slice(0, 16)} --> |`);
+  expect(source).not.toBe(starter);
+  const file = fixture(source);
+  const frame = serializeArchiveFrame({ kind: "record", key: "1", date: "2026-12-22", payload: record });
+  input(file, "batch ledger.archive.md", `${ARCHIVE_HEADER(basename(file)).join("\n")}\n\n${frame.join("\n")}\n`);
+  const preview = await runJson(...batch(file, [{ title: "New entry" }]), "--dry-run");
+  expect(preview).toMatchObject({ rc: 3, view: { error: expect.stringContaining("body") } });
 });
 
 test.skipIf(nativeWindows)("#468: legacy skipped examples do not exhaust manifest marker capacity", async () => {
