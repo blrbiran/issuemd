@@ -293,7 +293,7 @@ function dataRows(rows: string[][], header: string[] | undefined): { cells: stri
 type CommentScan = { hidden: Set<number>; unclosed: Map<number, number>; unclosedOpeners: number[] };
 
 /** Comments may hide example tables within one structural scope. */
-function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<number, boolean>, fenced: boolean[]): CommentScan {
+function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<number, boolean>, fenced: boolean[], inlineCode: ReadonlyMap<number, [number, number][]> | undefined): CommentScan {
   const hidden = new Set<number>();
   const unclosed = new Map<number, number>();
   const unclosedOpeners: number[] = [];
@@ -339,8 +339,11 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
       cursor = close[0].length;
     }
     if (!text.includes("<!--", cursor)) continue;
-    const code = inlineCodeRanges(text.slice(cursor));
     const codeOffset = cursor;
+    const code = [
+      ...inlineCodeRanges(text.slice(cursor)).map(([from, to]) => [from + codeOffset, to + codeOffset] as [number, number]),
+      ...(inlineCode?.get(index) ?? []),
+    ].sort((left, right) => left[0] - right[0] || right[1] - left[1]);
     let range = 0;
     const tags = htmlTagSpans(text, true);
     let tag = 0;
@@ -349,9 +352,9 @@ function commentSpans(lines: string[], unfenced: Set<number>, boundaries: Map<nu
       return tags[tag] !== undefined && tags[tag]!.start < at;
     };
     for (let open = text.indexOf("<!--", cursor); open >= 0; open = text.indexOf("<!--", cursor)) {
-      while (range < code.length && code[range]![1] + codeOffset <= open) range++;
-      if (range < code.length && code[range]![0] + codeOffset <= open) {
-        cursor = code[range]![1] + codeOffset;
+      while (range < code.length && code[range]![1] <= open) range++;
+      if (range < code.length && code[range]![0] <= open) {
+        cursor = code[range]![1];
         continue;
       }
       if (isEscapedMarkdownChar(text, open) || tagContains(open)) {
@@ -402,11 +405,12 @@ function strayRows(
   commentHides: ReadonlyMap<number, number[]>,
   visibleStarts?: ReadonlySet<number>,
 ) {
-  const comments = commentSpans(lines, unfenced, boundaries, fenced);
+  const masks = archiveMasks(lines);
+  const comments = commentSpans(lines, unfenced, boundaries, fenced, masks.inlineCode);
   let hiddenStrayMax = 0;
   const { sectionTitles: names } = ledgerVocabulary(lines);
   const tablesText = `${names.index}/${names.closed}`;
-  const { nestedComments, rawText } = archiveMasks(lines);
+  const { nestedComments, rawText } = masks;
   for (const line of comments.unclosedOpeners) {
     // Keep L1 reservations from the original scan; only the false unclosed warning goes away.
     if (nestedComments.has(line - 1) || rawText.has(line - 1)) continue;

@@ -789,6 +789,7 @@ type CodeSpanEnd = { line: number; end: number; start?: number };
  */
 export function inlineCodeSpanEnds(
   lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean, htmlBlocks = true,
+  breakAt?: (text: string) => boolean,
 ): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: TickRun[] = [];
@@ -833,6 +834,11 @@ export function inlineCodeSpanEnds(
         continue;
       }
       inParagraph = !fenced[line] && paragraphText(text, inParagraph);
+    }
+    if (breakAt?.(text)) {
+      flush();
+      inParagraph = false;
+      continue;
     }
     // With nothing pending, a line without a backtick can only flush an empty
     // paragraph: a no-op, so skip its three block tests (round 68).

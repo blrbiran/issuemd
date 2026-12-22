@@ -68,6 +68,27 @@ test("check: a structural H2 after an empty comment is not hidden; one after a r
   expect(await codes(`${canonical.trimEnd()}\n\n<!-- a\nb --> x <!-- c\n\n## Extra notes\n\n-->\n`)).toContain("W262");
 });
 
+test("paired cross-line code does not turn a literal comment into an appendix blocker", async () => {
+  const literal = ["paragraph `left", "right <!-- literal`"];
+  expect(both([...literal, "", "## Tail"]).masks).toEqual([false, false, false, false]);
+  const text = canonical.replace("## 附录", `${literal.join("\n")}\n\n## 附录`);
+  expect(await codes(text)).not.toContain("W262");
+  const path = makeFixture(dir, "literal-code.md", canonical);
+  const body = makeFixture(dir, "literal-body.md", literal.join("\n") + "\n\n**验收判据**：可读。\n");
+  expect((await run(["new", path, "--title", "Literal comment in code", "--body-file", body, "--dry-run"])).code).toBe(0);
+});
+
+test("a line-start HTML block, a table row, and a true comment after a code closer do not hide their own opener", async () => {
+  for (const text of [
+    "paragraph `left\n<!-- literal`",
+    "| Head |\n| --- |\n| cell `left |\nright <!-- literal`",
+    "paragraph `left\nright` <!-- actually open",
+    "paragraph <!-- comment `\nright `",
+  ]) {
+    expect(await codes(canonical.replace("## 附录", `${text}\n\n## 附录`))).toContain("W262");
+  }
+});
+
 // Code review of round 18: a line that closes a comment and opens another
 // starts inside a comment; it is not an opener line (preambleEnd and the
 // other readers of `commentOpeners` ask exactly that).

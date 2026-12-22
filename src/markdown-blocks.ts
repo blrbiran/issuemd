@@ -12,6 +12,8 @@ export type ArchiveMasks = {
   inlineTagLines: ReadonlySet<number>;
   /** Line-start HTML comment openers owned by this line, not an enclosing block. */
   ownCommentStarts: ReadonlySet<number>;
+  /** Visible code ranges after lexical arbitration, when needed by comments. */
+  inlineCode?: ReadonlyMap<number, [number, number][]>;
 };
 const archiveMaskCache = new WeakMap<string[], ArchiveMasks>();
 
@@ -161,8 +163,11 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
       continue;
     }
     const startsInCode = code?.through !== undefined && index <= code.through.line;
-    if (line.includes("<!--") && !startsInCode && startsCommentBlock(line)) ownCommentStarts.add(index);
-    const literal = startsInCode ? undefined : rawHtmlBlockEnd(line, true);
+    const visibleCode = code && visibleCodeOnLine(line, index, code);
+    const codeRanges = visibleCode ?? code?.ranges.get(index);
+    const codeAt = (at: number) => startsInCode || codeRanges?.some(([from, to]) => from <= at && at < to) === true;
+    if (line.includes("<!--") && !codeAt(0) && startsCommentBlock(line)) ownCommentStarts.add(index);
+    const literal = codeAt(0) ? undefined : rawHtmlBlockEnd(line, true);
     if (literal !== undefined) {
       rawHtml[index] = true;
       opens(index, false);
@@ -170,10 +175,8 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
       paragraph = false;
       continue;
     }
-    const visibleCode = code && visibleCodeOnLine(line, index, code);
-
     if (line.includes("<!--")) {
-      const quoted = visibleCode ?? inlineCodeRanges(line);
+      const quoted = codeRanges ?? inlineCodeRanges(line);
       let range = 0;
       const tags = htmlTagSpans(line, true);
       let tag = 0;
@@ -253,7 +256,12 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
   if (cached) return cached;
   noteProjection("archiveMasks");
   fenced ??= structuralFences(lines).fenced;
-  const masks = { fenced, ...markdownBlockMasks(lines, fenced) };
+  const code = lines.some((line) => line.includes("`")) ? {
+    candidates: inlineCodeSpanEnds(lines, fenced, true, undefined, true, (line) => /^ {0,3}\|/.test(line) ||
+      isIndentedCode(line, false) || line.trim() === "" || !!htmlBlockStart(line)),
+    ranges: new Map<number, [number, number][]>(),
+  } : undefined;
+  const masks = { fenced, ...markdownBlockMasks(lines, fenced, code), ...(code ? { inlineCode: code.ranges } : {}) };
   archiveMaskCache.set(lines, masks);
   return masks;
 }
