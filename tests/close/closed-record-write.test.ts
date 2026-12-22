@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
+import { __setTestHook } from "../../src/io.js";
 import { archiveWrites, printedToken, tempDir, writerInDirs, zhStarter } from "../kit.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
@@ -111,6 +112,34 @@ test.skipIf(!archiveWrites)("a recorded id whose archive is gone refuses writes 
   expect((await run(["reopen", file, "1"])).code).toBe(3);
   expect(readFileSync(file)).toEqual(before);
   expect(existsSync(archiveOf(file))).toBe(false);
+});
+
+test.skipIf(!archiveWrites).each([false, true])("compact parses once when hundreds of closed rows have nothing to migrate (unowned damage: %s)", async (damaged) => {
+  const rows = Array.from({ length: 250 }, (_, i) => `| ${i + 1} | 已修 | P2 | closed ${i + 1} | works |`).join("\n");
+  const source = starter.replace("|---|---|---|---|---|\n\n## 正文", `|---|---|---|---|---|\n${rows}\n\n## 正文`) +
+    (damaged ? "\n<!-- issuemd:close-note:broken -->\n" : "");
+  expect(source).not.toBe(starter);
+  const file = fixture(source);
+  const prior = process.env.ISSUEMD_TEST_HOOKS;
+  process.env.ISSUEMD_TEST_HOOKS = "1";
+  let parses = 0;
+  const hook = __setTestHook((stage) => { if (stage === "parse-ledger") parses++; });
+  try {
+    const preview = await json("compact", file, "--closed-records", "--dry-run");
+    expect(preview).toMatchObject({ code: 0, noChanges: true, migrated: [] });
+    expect(preview.skipped).toHaveLength(damaged ? 250 : 0);
+    if (damaged) {
+      expect(preview.skipped[0]).toMatchObject({ id: "1", reason: expect.stringContaining("W273") });
+      expect(preview.skipped.at(-1)).toMatchObject({ id: "250", reason: preview.skipped[0].reason });
+    }
+    expect(readFileSync(file, "utf8")).toBe(source);
+    expect(existsSync(archiveOf(file))).toBe(false);
+    expect(parses).toBe(1);
+  } finally {
+    __setTestHook(hook);
+    if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;
+    else process.env.ISSUEMD_TEST_HOOKS = prior;
+  }
 });
 
 test.skipIf(!archiveWrites)("compact distinguishes a missing companion from an already complete record", async () => {

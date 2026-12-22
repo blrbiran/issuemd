@@ -6,9 +6,9 @@
  */
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
-import { collapseRecord, mergeRecord, recordsWithLegacyAttachments, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
+import { collapseRecord, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
 import { idText, rowHolding } from "../../issue-id.js";
-import { parseLedger, requireWritableAppendix } from "../../ledger.js";
+import { lostRecordLines, parseLedger, requireWritableAppendix } from "../../ledger.js";
 import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
 import { damagedRegionChange } from "../../close-note-protection.js";
 import { frameIdentityKey, materializedFrameIdentities, payloadSha, type Frame, type FrameInput } from "../../archive-file.js";
@@ -56,8 +56,18 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const migrated: string[] = [];
   const skipped: { id: string; reason: string }[] = ids ? [] : misplaced.map((row) => ({ id: row.record!.id, reason: "a shared row cannot own a closed record (W278)" }));
   const renumbered: Renumbered[] = [];
-  // A record an older writer added attachments next to is merged with them.
-  const mixed = new Set(recordsWithLegacyAttachments(ledger));
+  const notes = inventoryCloseNotes(ledger);
+  const attachments = legacyRecordAttachmentIds(ledger, notes);
+  const lostOwners = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
+  const unownedDamage = notes.problems.findIndex(({ id }) => id === undefined);
+  const firstDamage = new Map<string, number>();
+  for (const [index, { id }] of notes.problems.entries()) if (id !== undefined && !firstDamage.has(id)) firstDamage.set(id, index);
+  const seen = new Set<string>(), duplicate = new Set<string>();
+  for (const row of rows) {
+    const id = idText(row.ids[0]!);
+    if (seen.has(id)) duplicate.add(id);
+    else seen.add(id);
+  }
   // A record replaces 附录 pointers: the first id that would touch them asks
   // the appendix gate, so an ambiguous appendix is its sentence, exit 3, and
   // not a per-id skip (round 14 §2.2).
@@ -67,9 +77,9 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   // collapse would change it is skipped here, so the others still go; the
   // write gate judges the whole write the same way. Every id kept before it
   // kept the region, so the reason names the problem at its line in the file.
-  const bounding = inventoryCloseNotes(ledger).problems[0];
+  const bounding = notes.problems[0];
   const view = (text: readonly string[]) => parseLedger(text.join("\n") + (loaded.doc.finalNewline ? "\n" : ""));
-  let current = bounding && view(lines);
+  let current = bounding && ledger;
   for (const row of rows) {
     const id = idText(row.ids[0]!);
     let members: RecordMember[] | undefined;
@@ -82,8 +92,19 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
         : "problem" in resolved ? resolved.problem
         : resolved.unresolved.length > 0 ? memberProblem(resolved.unresolved[0]!) : undefined;
       if (reason) { skipped.push({ id, reason: `${reason} (W278)` }); continue; }
-      if (!mixed.has(id)) continue;
+      if (!attachments.has(id)) continue;
       if ("members" in resolved) members = resolved.members;
+    } else if (!duplicate.has(id)) {
+      const owned = firstDamage.get(id) ?? Infinity;
+      const problem = notes.problems[Math.min(owned, unownedDamage < 0 ? Infinity : unownedDamage)];
+      if (problem && (unownedDamage >= 0 || current === ledger)) {
+        // An unowned problem blocks every collapse. With owned damage,
+        // preserve source coordinates until an earlier row actually moved.
+        if (!gated) { requireWritableAppendix(ledger); gated = true; }
+        skipped.push({ id, reason: closeNoteProblemText(ledger, problem) });
+        continue;
+      }
+      if (!attachments.has(id) && !lostOwners.has(id)) continue;
     }
     const collapsed: ReturnType<typeof mergeRecord> = members
       ? mergeRecord(lines, id, members, date, verb, () => archive)

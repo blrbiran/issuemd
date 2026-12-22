@@ -315,12 +315,18 @@ export function recordsWithLegacyAttachments(ledger: Ledger): string[] {
     .filter((row) => row.record && singleRecordRow(row) && idText(row.ids[0]!) === row.record.id)
     .map((row) => row.record!.id);
   if (recorded.length === 0) return [];
-  const owners = new Set<string>(archivedPointers(ledger).map(({ id }) => id));
-  const notes = inventoryCloseNotes(ledger);
-  for (const { id } of [...notes.notes, ...notes.pointers]) owners.add(id);
+  const owners = legacyRecordAttachmentIds(ledger);
+  return recorded.filter((id) => owners.has(id));
+}
+
+/** Legacy attachments or owned damage that a record collapse must inspect. */
+export function legacyRecordAttachmentIds(ledger: Ledger, notes = inventoryCloseNotes(ledger)): Set<string> {
+  const owners = new Set(archivedPointers(ledger).map(({ id }) => id));
+  for (const { id } of notes.notes) owners.add(id);
+  for (const { id } of notes.pointers) owners.add(id);
   for (const { id } of notes.problems) if (id) owners.add(id);
   for (const { id } of inventoryCriteriaItemsRecords(ledger).records) owners.add(id);
-  return recorded.filter((id) => owners.has(id));
+  return owners;
 }
 
 /** The merge command for an id `recordsWithLegacyAttachments` names. */
