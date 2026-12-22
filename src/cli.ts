@@ -195,9 +195,11 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   // #403: a single-value option given twice must not silently keep the last
   // value. The same value twice is harmless; two different values are refused.
   const repeated = repeatedOption(parsed.tokens);
-  if (repeated && head != null) {
-    const refusal = err(`issuemd ${head}: --${repeated.name} is given more than once with different values (${repeated.values.map((value) => `'${value}'`).join(", ")}); pass it once\n`, 2);
-    return values.json && Object.hasOwn(COMMANDS, head) && acceptsJson(head)
+  if (repeated) {
+    const where = head == null ? "issuemd" : `issuemd ${head}`;
+    const detail = repeated.values.length ? ` with different values (${repeated.values.map((value) => `'${value}'`).join(", ")})` : "";
+    const refusal = err(`${where}: --${repeated.name} is given more than once${detail}; pass it once\n`, 2);
+    return head != null && values.json && Object.hasOwn(COMMANDS, head) && acceptsJson(head)
       ? renderEnvelope(head, refusal, commandMode(head, values.id != null) === "write" ? "write" : "read") : refusal;
   }
   if (head == null) {
@@ -221,6 +223,10 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   }
   const mode = commandMode(head, values.id != null);
   const isWrite = mode === "write";
+  if (isWrite && values["dry-run"] && values["if-unchanged"] != null) {
+    const refusal = err(`issuemd ${head}: choose --dry-run or --if-unchanged\n`, 2);
+    return values.json ? renderEnvelope(head, refusal, "write", envelopeId(head, positionals[2])) : refusal;
+  }
   // Hex is case-insensitive; snapshots are printed (and compared) in lower case.
   if (typeof values["if-unchanged"] === "string") values["if-unchanged"] = values["if-unchanged"].toLowerCase();
   // The read mode rejects the flag itself, regardless of its value.
@@ -338,13 +344,19 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
 
 // ---- write commands ---------------------------------------------------
 
-/** The first single-value option the command line gives two different values. */
+/** Reject repeated booleans and conflicting single-value options. */
 function repeatedOption(tokens: readonly { kind: string; name?: string; value?: string }[] | undefined): { name: string; values: string[] } | undefined {
   const seen = new Map<string, string[]>();
   for (const token of tokens ?? []) {
-    if (token.kind !== "option" || token.value === undefined || !token.name) continue;
+    if (token.kind !== "option" || !token.name) continue;
     const spec = (OPTIONS as Record<string, { type: string; multiple?: boolean }>)[token.name];
-    if (!spec || spec.type !== "string" || spec.multiple) continue;
+    if (!spec || spec.multiple) continue;
+    if (spec.type === "boolean") {
+      if (seen.has(token.name)) return { name: token.name, values: [] };
+      seen.set(token.name, []);
+      continue;
+    }
+    if (token.value === undefined) continue;
     const values = seen.get(token.name) ?? [];
     if (!values.includes(token.value)) values.push(token.value);
     seen.set(token.name, values);

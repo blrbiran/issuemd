@@ -66,7 +66,7 @@ export function prepareAppend(currentBody: string[], incoming: string[], idText:
   const incomingCriteria = incomingLabels.find(({ label }) => isCriteriaLabel(label));
   if (incomingCriteria) {
     return err(`issuemd body: append contains criteria label **${incomingCriteria.label}** at input L${incomingCriteria.line}; ` +
-      `put quoted criteria inside a code fence, or use issuemd criteria ${LEDGER} ${idText} --criteria-file - to replace the current criteria\n`, 2);
+      `put quoted criteria inside a code fence, or add new criteria one at a time: issuemd criteria ${LEDGER} ${idText} --add-item 'TEXT' --dry-run (replace TEXT)\n`, 2);
   }
   const currentLabels = [...bodyLabels(currentBody, 1, currentBody.length)];
   const lastLabel = currentLabels.at(-1)?.label;

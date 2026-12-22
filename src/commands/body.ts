@@ -32,7 +32,7 @@ function cmdBodyArchive(context: RunContext, rest: string[], v: Values): CliResu
   const mixed = ([
     ["body-file", v["body-file"] != null], ["append", !!v.append], ["before", v.before != null],
     ["move-evidence", v["move-evidence"] != null], ["drop-block", v["drop-block"] != null],
-    ["from-manifest", v["from-manifest"] != null], ["drop-criteria", !!v["drop-criteria"]], ["allow-archived-drop", !!v["allow-archived-drop"]],
+    ["from-manifest", v["from-manifest"] != null], ["relabel", v.relabel != null], ["to", v.to != null], ["drop-criteria", !!v["drop-criteria"]], ["allow-archived-drop", !!v["allow-archived-drop"]],
     ["if-plan", fromArchive && v["if-plan"] != null],
   ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
   if (mixed.length > 0) return err(`issuemd body: ${mode} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);

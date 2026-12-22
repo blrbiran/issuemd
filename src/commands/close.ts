@@ -272,6 +272,7 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   // The planner verifies the reviewed move; the executor handles publication.
   const plan = v["if-plan"];
   if (v["closed-records"]) {
+    if (plan != null && !parsePlanToken(plan)) return err(`${verb} --closed-records: --if-plan expects a v2 or v1 token from the preview\n`, 2);
     if (v.bodies != null || v.keep?.length || v.section?.length || v["criteria-manifest"] != null || v["close-notes"] != null) {
       return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep, --section, --criteria-manifest and --close-notes\n`, 2);
     }

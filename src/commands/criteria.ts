@@ -22,6 +22,7 @@ export function cmdCriteria(context: RunContext, rest: string[], v: Values): Cli
   const item = criteriaItemInput(v);
   if (item) {
     if ("code" in item) return item;
+    if (v["replace-archived-criteria"]) return err("issuemd criteria: --replace-archived-criteria only qualifies --criteria or --criteria-file on a closed issue\n", 2);
     if (file == null || idText == null || rest.length !== 2) return err(`usage: ${COMMANDS.criteria.usage}\n`, 2);
     // A pre-upgrade preview of a pasted marker described a different physical line.
     if (item.prefixed && context.operation != null) context.operation = operationDigest("criteria-item-prefix-v1", [context.operation], {});

@@ -1009,7 +1009,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
 
 `sync FILE --criteria-labels --ids ID --dry-run` 只预演指定开放项的可机械修复标签，应用使用该预演的完整令牌。限定判据仍需审阅后显式改名。W261 会指出唯一可修或竞争来源的行号。详见 [单条判据修复](../skills/issuemd/references/writing.md#fix-a-criteria-label-on-one-issue)。
 
-`criteria` 的局部编辑（#327）接受 `--add-item TEXT`、`--set-item N --item-text TEXT`、`--remove-item N` 之一。`N` 为 `show --json.criteriaItems` 从 1 开始的位置，不是 Markdown 中写的列表号。只改一个开放项的单行条目，保留相邻条目的字节和编号；删完保留判据标题。无法证明边界（例如多行续项、围栏、竞争标签）时拒绝，不按猜测位置改写。必须预演并用完整 `S-I` 应用。文本列明位置和新旧值，JSON 的 `criteriaItemChange` 为 `{index, before?, after?}`，应用用同一结构回执。
+`criteria` 的局部编辑（#327）接受 `--add-item TEXT`、`--set-item N --item-text TEXT`、`--remove-item N` 之一。`N` 为 `show --json.criteriaItems` 从 1 开始的位置，不是 Markdown 中写的列表号。每次只改一个开放项的一个单行条目；多项须逐条预演／应用，或以 `--criteria-file` 预演整块替换。局部编辑保留相邻条目的字节和编号；删完保留判据标题。无法证明边界（例如多行续项、围栏、竞争标签）时拒绝，不按猜测位置改写。必须预演并用完整 `S-I` 应用。文本列明位置和新旧值，JSON 的 `criteriaItemChange` 为 `{index, before?, after?}`，应用用同一结构回执。
 
 ## 9. 命令参考
 

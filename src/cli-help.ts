@@ -226,7 +226,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
   "criteria-file": "--criteria-file <path|->  new/criteria/narrow: one line or a Markdown list (`1. item` or `- item`)\n" +
     "                            close: one criteria line. Use '-' for only one input per invocation.",
-  "add-item": "--add-item <TEXT>          criteria: append one item; a pasted list marker is removed, the target list chooses its own",
+  "add-item": "--add-item <TEXT>          criteria: append one item per invocation; a pasted list marker is removed, the target list chooses its own",
   "set-item": "--set-item <N>             criteria: replace one item identified by the 1-based criteriaItems order",
   "item-text": "--item-text <TEXT>        criteria --set-item: single-line text, with at most one optional pasted list marker",
   "remove-item": "--remove-item <N>       criteria: remove one reviewed item without renumbering adjacent lines",

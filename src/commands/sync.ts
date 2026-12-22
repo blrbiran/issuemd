@@ -44,13 +44,14 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   if (file == null || rest.length !== 1) {
     return err(`usage: ${COMMANDS.sync.usage}\n`, 2);
   }
+  if (v.force && !v["criteria-labels"]) return err("issuemd sync: --force only applies to --criteria-labels\n", 2);
+  if (v.confirm && !v["criteria-items"]) return err("issuemd sync: --confirm only applies to --criteria-items\n", 2);
   if (v["appendix-strays"]) {
     const verb = "issuemd sync --appendix-strays";
     if (Object.keys(v).some((option) => !["appendix-strays", "dry-run", "if-unchanged", "json"].includes(option))) {
       return err(`${verb}: run this repair on its own\n`, 2);
     }
     const dry = !!v["dry-run"];
-    if (dry && context.gate) return err(`${verb}: choose --dry-run or --if-unchanged\n`, 2);
     return executeWrite(context, file, dry, previewRequired(needsPreview(verb), needsFullToken(verb, "repair")), planSyncAppendixStrays, {});
   }
   if (v.skipped) {
@@ -60,7 +61,6 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     }
     const selected = v.ids && parseIdRanges(v.ids.join(","));
     if (!selected) return err(`${verb}: --ids needs an explicit bounded comma list or ranges, e.g. 1-10,15\n`, 2);
-    if (v["dry-run"] && context.gate) return err(`${verb}: choose --dry-run or --if-unchanged\n`, 2);
     context.operation = operationDigest("sync", [], { ...v, ids: [formatIdRanges(selected)] });
     return executeWrite(context, file, !!v["dry-run"], {
       ...previewRequired(needsPreview(verb), needsFullToken(verb, "known unused IDs")), readSet: () => archiveReadSet(file),
@@ -75,7 +75,6 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
       return err(`${repairExportVerb}: run this repair on its own\n`, 2);
     }
     const dry = !!v["dry-run"];
-    if (dry && context.gate) return err(`${repairExportVerb}: choose --dry-run or --if-unchanged\n`, 2);
     const previewOnly = process.platform === "win32" || !archiveWritesSupported();
     if (!dry && previewOnly) return err(`${repairExportVerb}: ${repairPreviewOnly}. Use --dry-run\n`, 2);
     return executeWrite(context, file, dry, {
@@ -132,7 +131,6 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     if (name == null || !validStatusName(name) || (kind !== "open" && kind !== "closed")) {
       return err(`${verb}: use --add NAME --class open|closed with a plain name without commas, markup or control characters\n`, 2);
     }
-    if (v.force || v.confirm) return err(`${verb}: --force and --confirm do not apply to status additions\n`, 2);
     return executeWrite(context, file, dry, previewRequired(
       `${verb}: preview the addition with --dry-run, then run the preview's next command\n`,
       needsFullToken(verb, "status addition"),
@@ -168,7 +166,6 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     if (v["merge-nearby"] && Object.keys(v).some((option) => !["merge-nearby", "ids", "dry-run", "if-unchanged", "json"].includes(option))) {
       return err(`${verb}: run the selected repair on its own\n`, 2);
     }
-    if (v["merge-nearby"] && dry && context.gate) return err(`${verb}: choose --dry-run or --if-unchanged\n`, 2);
     context.operation = operationDigest("sync", [], { ...v, ids: [...selected].sort() });
     const policy = previewRequired(`${verb}: preview the selected repairs with --dry-run, then run the preview's next command\n`, needsFullToken(verb, "repair"));
     return v["merge-nearby"] ? executeWrite(context, file, dry, policy, planSyncMergeNearby, { selected })

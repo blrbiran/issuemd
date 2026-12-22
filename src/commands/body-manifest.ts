@@ -19,6 +19,8 @@ export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Valu
   if (append && (v.occurrence != null || v.relabel != null || v.to != null || v["drop-block"] != null)) {
     return err("issuemd body --append --from-manifest: appends only at the end of existing bodies; nothing written\n", 2);
   }
+  const unsupported = (["relabel", "to", "drop-block", "occurrence"] as const).filter((flag) => v[flag] != null);
+  if (unsupported.length) return err(`issuemd body --from-manifest: do not combine the manifest with ${unsupported.map((flag) => `--${flag}`).join(", ")}\n`, 2);
   if (v["body-file"] != null || v.before != null || v["move-evidence"] != null || v["drop-criteria"] || v["allow-archived-drop"]) {
     return err("issuemd body --from-manifest: use the manifest alone (no ID, --body-file, --append, --before, --move-evidence, --drop-criteria, --allow-archived-drop); " +
       "opt in per item with \"dropCriteria\": true or \"allowRemove\": [labels, \"(archived)\"]\n", 2);

@@ -34,9 +34,10 @@ export function mergeListFilters(argv: string[]): string[] {
   const seen = new Map<string, { index: number; values: string[] }>();
   for (let index = 0; index < argv.length; index++) {
     const token = argv[index]!;
+    if (token === "--") { out.push(...argv.slice(index)); break; }
     let consumed = false;
     for (const name of ["--priority", "--status"] as const) {
-      if (token === name && index + 1 < argv.length) {
+      if (token === name && index + 1 < argv.length && argv[index + 1] !== "--") {
         const entry = seen.get(name);
         if (entry) {
           entry.values.push(argv[index + 1]!);
