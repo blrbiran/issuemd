@@ -205,6 +205,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
   if (itemChanges && !loaded.doc.finalNewline && lines.at(-1) === "") {
     return err(`issuemd narrow: #${idText}: this item edit would remove unselected final blank lines; nothing written\n`, 2);
   }
+  const report = `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`;
   return {
     change: { candidate: lines },
     requiresFullToken: needsFullToken("issuemd narrow", criteria === undefined ? "review note" : "replacement"),
@@ -214,7 +215,7 @@ export const planNarrow: Planner<NarrowInput> = (snap, input) => {
       receipt: criteria === undefined && additions === undefined ? `#${idText} review recorded` : `#${idText} narrowed`,
       previewReceipt: criteria === undefined && additions === undefined ? `record review for #${idText}` : `narrow #${idText}`,
       ...(criteria === undefined ? { preserveTrailingBlanks: true } : {}),
-      report: `${input.note ?? ""}${changes.join("\n")}\n${lossReport.report ?? ""}`,
+      report: itemChanges ? withBackslashPipeNote(idText, itemChanges.changes.map(({ after }) => after!), { report }, itemChanges.changes[0]!.index).report : report,
       writeWarnings: lossReport.writeWarnings,
       ...(lossReport.extra ? { extra: lossReport.extra } : {}),
       ...(itemChanges ? { extra: { criteriaItemChanges: itemChanges.changes } } : {}),

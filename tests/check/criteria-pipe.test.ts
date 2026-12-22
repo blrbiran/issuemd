@@ -33,3 +33,11 @@ for (const verb of ["criteria", "narrow"]) {
   });
 }
 
+test("narrow --add-item warns about '\\|' like criteria --add-item", async () => {
+  const dir = fresh();
+  const path = join(dir, "x.md");
+  const preview = await run(["narrow", path, "2", "--note", "证据。", "--add-item", "a\\|b", "--dry-run", "--json"]);
+  expect(preview.code).toBe(0);
+  expect(JSON.parse(preview.stdout).report).toContain("warning: #2 criteria item 2 contains '\\|'");
+});
+
