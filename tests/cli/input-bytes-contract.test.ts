@@ -41,6 +41,34 @@ test("close distinguishes missing and directory note inputs from invalid UTF-8",
   }
 });
 
+test("stdin preserves invalid byte evidence until the body validator rejects it", () => {
+  const file = fixture();
+  const result = Bun.spawnSync([process.execPath, "run", "bin/issuemd.ts", "new", file, "--title", "Bad stdin", "--body-file", "-", "--dry-run", "--json"], {
+    stdin: Buffer.from([0xff]),
+  });
+  expect(result.exitCode).toBe(2);
+  const preview = JSON.parse(result.stdout.toString("utf8"));
+  expect(preview.error).toContain("--body-file as UTF-8");
+  expect(preview.nextCommand).toBeUndefined();
+  expect(readFileSync(file, "utf8")).toBe(starter);
+});
+
+test("an input changed to malformed bytes invalidates a previously valid exact preview", async () => {
+  const file = fixture();
+  const body = join(dirname(file), "input.md");
+  writeFileSync(body, "valid text\n");
+  const args = ["new", file, "--title", "Changed input", "--body-file", body, "--json"];
+  const preview = await run([...args, "--dry-run"]);
+  expect(preview.code).toBe(0);
+  const token = JSON.parse(preview.stdout).ifUnchanged;
+  expect(typeof token).toBe("string");
+  writeFileSync(body, Buffer.from([0xff]));
+  const applied = await run([...args, "--if-unchanged", token]);
+  expect(applied.code).toBe(4);
+  expect(applied.stderr).toContain("inputs changed since the preview");
+  expect(readFileSync(file, "utf8")).toBe(starter);
+});
+
 test("valid UTF-8 may deliberately contain the replacement character", async () => {
   const file = fixture();
   const body = join(dirname(file), "input.md");
