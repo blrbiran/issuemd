@@ -517,12 +517,15 @@ export function commentEnd(text: string, open: number): number {
   return closerAt(text, open + 2, open + 4);
 }
 
-/** Past the first `-->` from `dash` or `--!>` from `bang`, whichever ends first; -1 if neither. */
+const commentCloser = /--!?>/g;
+
+/** Past the first eligible closer. Never search the full tail for the absent alternative. */
 function closerAt(text: string, dash: number, bang: number): number {
-  const plain = text.indexOf("-->", dash);
-  const banged = text.indexOf("--!>", bang);
-  if (plain < 0) return banged < 0 ? -1 : banged + 4;
-  return banged >= 0 && banged + 4 < plain + 3 ? banged + 4 : plain + 3;
+  commentCloser.lastIndex = dash;
+  for (let match = commentCloser.exec(text); match; match = commentCloser.exec(text)) {
+    if (match[0].length === 3 || match.index >= bang) return commentCloser.lastIndex;
+  }
+  return -1;
 }
 
 /**
@@ -589,28 +592,45 @@ export function scanComments(text: string, openAtStart: boolean, skip?: (at: num
 
 /**
  * The usual `skip` for scanComments on a Markdown line: an escaped `<!--`, or
- * one inside a code span of the scanned text (computed once per `from`, on
- * the text after it) or of a span crossing in from an earlier line.
+ * one inside a code span, or inside a span crossing in from an earlier line.
+ * The lexer walks prospective openers once and ignores spans begun in comments.
  */
 export function openerSkip(line: string, crossLine: readonly (readonly [number, number])[] = []): (at: number, from: number) => boolean {
-  let codeFrom = -1;
-  let code: [number, number][] = [];
   let tags: ReturnType<typeof htmlTagSpans> | undefined;
-  let tag = 0;
+  let tag = 0, span = 0, tick = 0, tickTag = 0, tickSpan = 0;
+  let activeEnd = 0;
+  let runs: TickRun[] | undefined;
+  let next: number[];
   return (at, from) => {
     if (isEscapedMarkdownChar(line, at)) return true;
     tags ??= htmlTagSpans(line, true);
     while (tags[tag] && tags[tag]!.end <= at) tag++;
     if (tags[tag] && tags[tag]!.start < at) return true;
-    if (crossLine.some(([start, end]) => start <= at && at < end)) return true;
-    if (!line.includes("`", from)) return false;
-    if (codeFrom !== from) {
-      codeFrom = from;
-      code = from === 0 ? inlineCodeFacts(line, crossLine).ranges : inlineCodeFacts(line.slice(from),
-        crossLine.filter(([, end]) => end > from).map(([start, end]) => [Math.max(0, start - from), end - from]))
-        .ranges.map(([start, end]) => [start + from, end + from]);
+    while (crossLine[span] && crossLine[span]![1] <= at) span++;
+    if (crossLine[span] && crossLine[span]![0] <= at) return true;
+    if (activeEnd > at) return true;
+    if (!runs) {
+      runs = [];
+      if (line.includes("`", from)) addTickRuns(runs, line, 0);
+      next = nextTickClosers(runs);
     }
-    return code.some(([start, end]) => start <= at && at < end);
+    // scanComments visits openers in source order. A real comment advances
+    // `from`; none of its backticks may start a span in the remaining prose.
+    // Retain one census so long lines with many comments are still linear.
+    while (runs[tick] && runs[tick]!.start < at) {
+      const opening = runs[tick]!;
+      const closingAt = next[tick++]!;
+      if (opening.start < from || closingAt < 0) continue;
+      while (tags[tickTag] && tags[tickTag]!.end <= opening.start) tickTag++;
+      if (tags[tickTag] && tags[tickTag]!.start < opening.start) continue;
+      while (crossLine[tickSpan] && crossLine[tickSpan]![1] <= opening.start) tickSpan++;
+      const closing = runs[closingAt]!;
+      const end = closing.start + closing.length;
+      if (crossLine[tickSpan] && crossLine[tickSpan]![0] < end) continue;
+      tick = closingAt + 1;
+      if (end > at) { activeEnd = end; return true; }
+    }
+    return false;
   };
 }
 

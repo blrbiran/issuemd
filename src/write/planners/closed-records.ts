@@ -91,18 +91,18 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     if (!gated && ("skip" in collapsed || collapsed.members.length > 0)) { requireWritableAppendix(ledger); gated = true; }
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
     if (collapsed.members.length === 0) continue;
-    const pending = collapsed.frames.map(({ kind, key, payload }) => ({ kind, key, sha256: payloadSha(payload) }));
+    const pending = new Map(collapsed.frames.map(({ kind, key, payload }) => [`${kind}:${key}`, payloadSha(payload)]));
     // Publication reuses byte-identical frames, including ones already duplicated.
     // Count the physical identities the resulting pointer would see, not just
     // the fact that the planner proposed to publish a frame with that key.
-    const record = pending.find(({ kind }) => kind === "record")!;
+    const record = pending.get(`record:${id}`)!;
     let missingMember: string | undefined;
-    for (const member of [...collapsed.members, { kind: "record", key: id, sha16: record.sha256.slice(0, 16) }]) {
+    for (const member of [...collapsed.members, { kind: "record", key: id, sha16: record.slice(0, 16) }]) {
       const { kind, key, sha16 } = member;
       const existing = identities?.prefix(kind, key, sha16) ?? [];
-      const fresh = pending.find((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(sha16));
+      const fresh = pending.get(`${kind}:${key}`);
       const count = existing.reduce((total, match) => total + (match.count ?? 1), 0) +
-        Number(!!fresh && !existing.some(({ meta }) => meta.sha256 === fresh.sha256));
+        Number(fresh?.startsWith(sha16) && !existing.some(({ meta }) => meta.sha256 === fresh) || false);
       if (count !== 1) { missingMember = memberProblem({ member, count }); break; }
     }
     if (missingMember) { skipped.push({ id, reason: `${missingMember} (W278)` }); continue; }
