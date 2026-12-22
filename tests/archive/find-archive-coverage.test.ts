@@ -73,6 +73,20 @@ for (const mode of ["missing member", "corrupt member", "missing record", "torn 
   });
 }
 
+test.skipIf(!archiveWrites)("an unusable companion keeps its manifest W277 diagnostics beside pointer gaps", async () => {
+  const { file, archive } = await setup("foreign");
+  const text = readFileSync(archive, "utf8");
+  writeFileSync(archive, text.replace("ledger=ledger.md", "ledger=other.md") + "\n### unfinished frame\n");
+  const check = JSON.parse((await run(["check", file, "--json"])).stdout);
+  const selected = (warnings: { code: string; line?: number; message: string }[]) =>
+    warnings.filter(({ code }) => code === "W277" || code === "W278").map(({ code, line, message }) => ({ code, line, message }));
+  const expected = selected(check.diagnostics.warnings);
+  expect(expected.filter(({ code }: { code: string }) => code === "W277").length).toBeGreaterThanOrEqual(2);
+  const view = await search(file, "search coverage needle");
+  expect(view.scope).toMatchObject({ complete: false, archiveFileSkipped: true });
+  expect(selected(view.diagnostics.warnings)).toEqual(expected);
+});
+
 test.skipIf(!archiveWrites)("merge advice does not report a gap when both records were searched", async () => {
   const { file } = await setup("mixed");
   writeFileSync(file, readFileSync(file, "utf8") + "\n### 关闭复核记录 #2（2026-12-18）\n<!-- issuemd:close-note:v1 key=2.1 lines=1 -->\n~~~\nsearch coverage needle\n~~~\n<!-- issuemd:close-note:end -->\n");

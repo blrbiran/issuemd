@@ -1,4 +1,4 @@
-import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
+import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ArchivePhysicalFacts, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
 import { splitRecordCell } from "./record-pointer.js";
@@ -162,6 +162,32 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
  * against its sha; a materialized caller-supplied `ParsedArchive` gives no
  * such guarantee, so only these may be proven by hash.
  */
+/** Manifest facts for an archive read refused for ownership or header problems. */
+export function unusableArchiveSource(read: {
+  name?: string;
+  problem?: string;
+  foreign?: true;
+  manifest: ArchivePhysicalFacts["manifest"];
+}): CheckFrameSource {
+  const manifest = read.manifest;
+  const frames = manifest.frames.map((frame) => frameHeader(frame, true));
+  return {
+    ...(read.name !== undefined ? { name: read.name } : {}),
+    bytes: manifest.bytes,
+    ...(read.problem !== undefined ? { problem: read.problem } : {}),
+    ...(read.foreign ? { foreign: true as const } : {}),
+    encoding: manifest.encoding,
+    finalNewline: manifest.finalNewline,
+    problems: manifest.problems,
+    ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
+    duplicates: manifest.duplicates,
+    frames,
+    identities: compatibilityFrameIdentities(frames),
+    load: () => undefined,
+    claims: () => new Set<string>(),
+  };
+}
+
 const streamingSources = new WeakSet<object>();
 export function isStreamingSource(source: CheckFrameSource): boolean {
   return streamingSources.has(source);
@@ -225,23 +251,7 @@ export function withArchiveFacts<T>(
   if (!("value" in read) && read.manifest) {
     // An unusable archive (foreign header, damaged header) still reports its
     // encoding, damage and torn tail as W277, exactly like the buffered path.
-    const manifest = read.manifest;
-    const frames = manifest.frames.map((frame) => frameHeader(frame, true));
-    const source: CheckFrameSource = {
-      ...(read.name !== undefined ? { name: read.name } : {}),
-      bytes: manifest.bytes,
-      ...(read.problem !== undefined ? { problem: read.problem } : {}),
-      ...(read.foreign ? { foreign: true as const } : {}),
-      encoding: manifest.encoding,
-      finalNewline: manifest.finalNewline,
-      problems: manifest.problems,
-      ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
-      duplicates: manifest.duplicates,
-      frames,
-      identities: compatibilityFrameIdentities(frames),
-      load: () => undefined,
-      claims: () => new Set<string>(),
-    };
+    const source = unusableArchiveSource({ ...read, manifest: read.manifest });
     return { name: read.name ?? "", value: consume(source), problem: read.problem, ...(read.foreign ? { foreign: true as const } : {}) };
   }
   return read;

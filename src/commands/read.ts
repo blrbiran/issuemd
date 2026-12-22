@@ -23,7 +23,7 @@ import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
 import { trackedArchiveIndexNote } from "../archive-index-tracked.js";
-import { noteFrameSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
+import { noteFrameSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
 import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
@@ -350,7 +350,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
           text: entry.text, column: entry.columns[0]!, columns: entry.columns });
       }
     } else {
-      coverage = findArchiveCoverage(ledger, read);
+      coverage = findArchiveCoverage(ledger, read, read.manifest ? unusableArchiveSource({ ...read, manifest: read.manifest }) : undefined);
     }
   }
   // Recorded exports come last: the ledger, then its archive, then the files
