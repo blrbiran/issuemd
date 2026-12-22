@@ -1,24 +1,24 @@
 // Round 68 rewrote four scanners for speed (scan.ts, hash-scan.ts). Each must
-// return exactly what the round-67 code returned: these are those versions,
-// verbatim, run side by side on the fixtures, the real ledgers that exist on
+// match their independent references (round 67 with round 24 escape semantics),
+// run side by side on the fixtures, the real ledgers that exist on
 // this machine, and generated lines dense in backticks, '<' and quotes.
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fencedLines, inlineCodeRanges, inlineCodeSpanEnds, isEscapedMarkdownChar, multilineInlineCodeRanges, scanFences } from "../../src/scan.js";
 import { htmlTagRanges } from "../../src/hash-scan.js";
 
-type CodeSpanEnd = { line: number; end: number };
+type CodeSpanEnd = { line: number; end: number; start?: number };
 
 function refInlineCodeRanges(text: string): [number, number][] {
   const ticks = [...text.matchAll(/`+/g)];
   const ranges: [number, number][] = [];
   for (let at = 0; at < ticks.length; at++) {
     const opening = ticks[at]!;
-    if (isEscapedMarkdownChar(text, opening.index!)) continue;
-    const closingAt = ticks.findIndex((candidate, index) => index > at && candidate[0].length === opening[0].length);
+    const escapeWidth = Number(isEscapedMarkdownChar(text, opening.index!));
+    const closingAt = ticks.findIndex((candidate, index) => index > at && candidate[0].length === opening[0].length - escapeWidth);
     if (closingAt < 0) continue;
     const closing = ticks[closingAt]!;
-    ranges.push([opening.index!, closing.index! + closing[0].length]);
+    ranges.push([opening.index! + escapeWidth, closing.index! + closing[0].length]);
     at = closingAt;
   }
   return ranges;
@@ -28,16 +28,13 @@ function refInlineCodeSpanEnds(lines: string[], fenced: boolean[]): Map<number, 
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
   let paragraph: { line: number; start: number; length: number }[] = [];
   const flush = () => {
-    const next = new Map<number, CodeSpanEnd>();
-    for (let at = paragraph.length - 1; at >= 0; at--) {
-      const { line, start, length } = paragraph[at]!;
-      const closing = next.get(length);
-      if (closing && !isEscapedMarkdownChar(lines[line]!, start)) {
-        const columns = spans.get(line) ?? new Map<number, CodeSpanEnd>();
-        columns.set(start, closing);
-        spans.set(line, columns);
-      }
-      next.set(length, { line, end: start + length });
+    for (const [at, { line, start, length }] of paragraph.entries()) {
+      const escapeWidth = Number(isEscapedMarkdownChar(lines[line]!, start));
+      const closing = paragraph.slice(at + 1).find((run) => run.length === length - escapeWidth);
+      if (!closing) continue;
+      const columns = spans.get(line) ?? new Map<number, CodeSpanEnd>();
+      columns.set(start, { line: closing.line, end: closing.start + closing.length, ...(escapeWidth ? { start: start + escapeWidth } : {}) });
+      spans.set(line, columns);
     }
     paragraph = [];
   };
@@ -75,7 +72,7 @@ function refMultilineInlineCodeRanges(lines: string[], fenced: boolean[]): Map<n
       if (!end) continue;
       through = end;
       if (end.line === line) continue;
-      add(line, start, text.length);
+      add(line, end.start ?? start, text.length);
       for (let inner = line + 1; inner < end.line; inner++) add(inner, 0, lines[inner]!.length);
       add(end.line, 0, end.end);
     }
@@ -172,9 +169,9 @@ function* generated(seed: number, count: number): Generator<string[]> {
   }
 }
 const all = () => [...documents.map(({ lines }) => lines), ...generated(68, 4000)];
-const plain = <T>(value: T) => JSON.parse(JSON.stringify(value, (_, v) => v instanceof Map ? [...v.entries()].map(([k, x]) => [k, x instanceof Map ? [...x.entries()] : x]).sort((a, b) => a[0] - b[0]) : v));
+const plain = <T>(value: T) => JSON.parse(JSON.stringify(value, (_, v) => v instanceof Map ? [...v.entries()].sort((a, b) => a[0] - b[0]) : v));
 
-test("inlineCodeRanges matches the round-67 pairing on every line", () => {
+test("inlineCodeRanges matches the reference pairing on every line", () => {
   const mismatches: string[] = [];
   for (const lines of all()) for (const line of lines) {
     if (JSON.stringify(inlineCodeRanges(line)) !== JSON.stringify(refInlineCodeRanges(line))) mismatches.push(line);
@@ -184,7 +181,7 @@ test("inlineCodeRanges matches the round-67 pairing on every line", () => {
 
 // Round 19 added HTML blocks as paragraph boundaries (tests/check/comment-lexer.test.ts);
 // this proves the round-68 rewrite against round 67 with that rule off.
-test("inlineCodeSpanEnds and multilineInlineCodeRanges match round 67 with document and body fences", () => {
+test("inlineCodeSpanEnds and multilineInlineCodeRanges match the reference with document and body fences", () => {
   const mismatches: string[] = [];
   for (const lines of all()) {
     for (const fenced of [scanFences(lines).fenced, fencedLines(lines, true), lines.map(() => false)]) {

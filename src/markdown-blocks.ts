@@ -34,8 +34,9 @@ function visibleCodeOnLine(text: string, index: number, code: BoundaryCodeScan):
     let tags: ReturnType<typeof htmlTagSpans> | undefined;
     for (const token of text.matchAll(/`+|<!--/g)) {
       const at = token.index!;
-      if (at < cursor || isEscapedMarkdownChar(text, at)) continue;
+      if (at < cursor) continue;
       if (token[0] === "<!--") {
+        if (isEscapedMarkdownChar(text, at)) continue;
         const end = commentEnd(text, at);
         if (end < 0) break;
         cursor = end;
@@ -45,7 +46,7 @@ function visibleCodeOnLine(text: string, index: number, code: BoundaryCodeScan):
       if (!end || (text.includes("<") && (tags ??= htmlTagSpans(text, true)).some((tag) => tag.start < at && at < tag.end))) continue;
       code.through = end;
       cursor = end.line === index ? end.end : text.length;
-      ranges.push([at, cursor]);
+      ranges.push([end.start ?? at, cursor]);
     }
   }
   if (ranges.length) code.ranges.set(index, ranges);

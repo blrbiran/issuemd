@@ -644,30 +644,49 @@ export function blankComments(line: string, respectInline = false): string {
   return out + line.slice(cursor);
 }
 
-/** Same-line Markdown code spans delimited by equal backtick runs. */
-export function inlineCodeRanges(text: string): [number, number][] {
-  const ranges: [number, number][] = [];
-  if (!text.includes("`")) return ranges;
-  const ticks = [...text.matchAll(/`+/g)];
-  // next[i]: the first later run of the same length (the closer an opener at
-  // i would take), built in one backward pass: O(t), not O(t²) (round 68).
-  const next: number[] = Array(ticks.length).fill(-1);
-  const lastOfLength = new Map<number, number>();
-  for (let index = ticks.length - 1; index >= 0; index--) {
-    const length = ticks[index]![0].length;
-    next[index] = lastOfLength.get(length) ?? -1;
-    lastOfLength.set(length, index);
+type TickRun = { line: number; start: number; length: number; literal: 0 | 1 };
+
+function addTickRuns(runs: TickRun[], text: string, line: number) {
+  for (const tick of text.matchAll(/`+/g)) {
+    const start = tick.index!;
+    runs.push({ line, start, length: tick[0].length, literal: isEscapedMarkdownChar(text, start) ? 1 : 0 });
   }
-  for (let at = 0; at < ticks.length; at++) {
-    const opening = ticks[at]!;
-    if (isEscapedMarkdownChar(text, opening.index!)) continue;
+}
+
+/** An escape affects only the opener's first tick. A closer uses the raw run. */
+function nextTickClosers(runs: readonly TickRun[]): number[] {
+  const next = Array<number>(runs.length).fill(-1);
+  const last = new Map<number, number>();
+  for (let at = runs.length - 1; at >= 0; at--) {
+    const { length, literal } = runs[at]!;
+    if (length > literal) next[at] = last.get(length - literal) ?? -1;
+    last.set(length, at);
+  }
+  return next;
+}
+
+/** Same-line ranges and genuine unpaired opening delimiters, in source columns. */
+export function inlineCodeFacts(text: string): { ranges: [number, number][]; unmatched: boolean } {
+  const ranges: [number, number][] = [];
+  if (!text.includes("`")) return { ranges, unmatched: false };
+  const runs: TickRun[] = [];
+  addTickRuns(runs, text, 0);
+  const next = nextTickClosers(runs);
+  let unmatched = false;
+  for (let at = 0; at < runs.length; at++) {
+    const opening = runs[at]!;
+    if (opening.literal === opening.length) continue;
     const closingAt = next[at]!;
-    if (closingAt < 0) continue;
-    const closing = ticks[closingAt]!;
-    ranges.push([opening.index!, closing.index! + closing[0].length]);
+    if (closingAt < 0) { unmatched = true; continue; }
+    const closing = runs[closingAt]!;
+    ranges.push([opening.start + opening.literal, closing.start + closing.length]);
     at = closingAt;
   }
-  return ranges;
+  return { ranges, unmatched };
+}
+
+export function inlineCodeRanges(text: string): [number, number][] {
+  return inlineCodeFacts(text).ranges;
 }
 
 const ORDERED_ITEM = /^ {0,3}\d{1,9}[.)][ \t]+/;
@@ -721,7 +740,7 @@ export function orderedItemStarts(lines: string[], gap: (index: number) => boole
   return starts;
 }
 
-type CodeSpanEnd = { line: number; end: number };
+type CodeSpanEnd = { line: number; end: number; start?: number };
 
 /**
  * Possible code spans, indexed by opening line and column. A mixed Markdown
@@ -732,19 +751,19 @@ export function inlineCodeSpanEnds(
   lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean, htmlBlocks = true,
 ): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
-  let paragraph: { line: number; start: number; length: number }[] = [];
+  let paragraph: TickRun[] = [];
   let itemStarts: Uint8Array | undefined;
   const flush = () => {
-    const next = new Map<number, CodeSpanEnd>();
+    if (!paragraph.length) return;
+    const next = nextTickClosers(paragraph);
+    // Keep the raw run as the lookup key for consumers walking lexical tokens.
     for (let at = paragraph.length - 1; at >= 0; at--) {
-      const { line, start, length } = paragraph[at]!;
-      const closing = next.get(length);
-      if (closing && !isEscapedMarkdownChar(lines[line]!, start)) {
-        const columns = spans.get(line) ?? new Map<number, CodeSpanEnd>();
-        columns.set(start, closing);
-        spans.set(line, columns);
-      }
-      next.set(length, { line, end: start + length });
+      const { line, start, literal } = paragraph[at]!;
+      const closing = paragraph[next[at]!];
+      if (!closing) continue;
+      const columns = spans.get(line) ?? new Map<number, CodeSpanEnd>();
+      columns.set(start, { line: closing.line, end: closing.start + closing.length, ...(literal ? { start: start + 1 } : {}) });
+      spans.set(line, columns);
     }
     paragraph = [];
   };
@@ -788,7 +807,7 @@ export function inlineCodeSpanEnds(
       continue;
     }
     if (listItem || heading) flush();
-    for (const tick of text.matchAll(/`+/g)) paragraph.push({ line, start: tick.index!, length: tick[0].length });
+    if (text.includes("`")) addTickRuns(paragraph, text, line);
     if (heading) flush();
   }
   flush();
@@ -827,10 +846,11 @@ function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameL
     if (through && line < through.line) continue;
     let tags: ReturnType<typeof htmlTagSpans> | undefined;
     for (const tick of text.matchAll(/`+/g)) {
-      const start = tick.index!;
-      if (through && (line < through.line || (line === through.line && start < through.end))) continue;
-      const end = candidates.get(line)!.get(start);
+      const at = tick.index!;
+      if (through && (line < through.line || (line === through.line && at < through.end))) continue;
+      const end = candidates.get(line)!.get(at);
       if (!end) continue;
+      const start = end.start ?? at;
       // A tag owns the backticks in its attributes, unless a span that
       // started before the tag already consumed them as literal code.
       if (includeSameLine && text.includes("<") &&

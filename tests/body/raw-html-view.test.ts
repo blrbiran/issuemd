@@ -321,6 +321,35 @@ test.each([
   expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
 });
 
+test.each([
+  ["-", "  "], ["10)", "    "], ["> -", ">   "], ["- item\n-", "  "],
+])("#451: empty item %s owns the immediate fenced block", async (item, prefix) => {
+  const content = [item, `${prefix}~~~text`, `${prefix}deadbeef1`, "", "visible cafebabe2", "", "**验收判据**：works"];
+  const { path, result } = await created(content);
+  expect(result.code, result.stderr).toBe(0);
+  expect((await showJson(path)).criteria).toBe("works");
+  const before = readFileSync(path, "utf8");
+  expect((await run(["sync", path, "--fix-hashes", "--require-complete"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
+});
+
+test.each([["-", ""], ["-", "\t"], ["paragraph", "-"]])("#451: %j followed by %j does not own a later fence", async (first, second) => {
+  const { result } = await created([first, second, "  ~~~text", "  deadbeef1", "", "not outside the fence"]);
+  expect(result.code).toBe(2);
+});
+
+test.each([
+  ["the remaining tick opens code", "\\``deadbeef1`"],
+  ["a single escaped tick is literal", "\\`"],
+  ["a backslash inside code does not escape the closer", "``deadbeef1\\``"],
+])("#203: %s without blocking repair of prose on the same line", async (_, prefix) => {
+  const { path, result } = await created([`before ${prefix} and cafebabe2`, "", "**验收判据**：works"]);
+  expect(result.code, result.stderr).toBe(0);
+  const before = readFileSync(path, "utf8");
+  expect((await run(["sync", path, "--fix-hashes", "--require-complete"])).code).toBe(0);
+  expect(readFileSync(path, "utf8")).toBe(before.replace("cafebabe2", "`cafebabe2`"));
+});
+
 test("#451: a same-kind top-level HTML splice cannot adopt the inserted block", () => {
   const prefix = ["<pre>", "old"], incoming = ["<pre>", "new", "</pre>"], suffix = ["</pre>"];
   expect(appendBoundaryRefusal([...prefix, ...suffix], [...prefix, ...incoming, ...suffix], 2, 3, "1")).toMatchObject({ code: 3 });

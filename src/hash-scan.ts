@@ -1,4 +1,4 @@
-import { htmlTagSpans, inlineCodeRanges, multilineInlineCodeRanges, openerSkip, scanComments } from "./scan.js";
+import { htmlTagSpans, inlineCodeFacts, multilineInlineCodeRanges, openerSkip, scanComments } from "./scan.js";
 import { testStage } from "./io.js";
 
 type HashSpan = { hash: string; start: number; end: number };
@@ -175,12 +175,7 @@ export function lineRepairFacts(line: string): LineRepairFacts {
   // Without one of these delimiters only adjacency to an identifier matters.
   // Avoid allocating the position index for ordinary prose, even with many ids.
   if (!/[<\[\]`@]|:\/\/|www\./i.test(line)) return line;
-  const codeRanges = inlineCodeRanges(line);
-  const inCode = (at: number) => codeRanges.some(([start, end]) => start <= at && at < end);
-  let unmatchedCodeDelimiter = false;
-  for (const marker of line.matchAll(/`+/g)) {
-    if (!inCode(marker.index!)) { unmatchedCodeDelimiter = true; break; }
-  }
+  const { ranges: codeRanges, unmatched: unmatchedCodeDelimiter } = inlineCodeFacts(line);
   return {
     line,
     commentSpans: line.includes("<!--") ? commentSpans(line, codeRanges) : [],

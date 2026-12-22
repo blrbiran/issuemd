@@ -327,6 +327,8 @@ Ledger
 
 `^[0-9]+[a-z]?$`（实测有 `393b`）。为正，不自动回收；`new` 从 `max+1` 搜索可用号（区间端点参与 max 计算）。每次 `new` 在 H1 前言写入或推进 `<!-- issuemd:high-water: N -->`，即使已关闭行后来被删，默认取号仍从已分配高水位继续。没有标记的旧台账以首次 `new` 时仍可见的最大编号为起点，无法追溯标记出现前已删除的历史。
 
+同一台账的可验证伴档帧持有其精确归属编号（包括 `body`、`criteria`、`evidence`、`record`、`close-note`），即使已没有活表行或指针。取到同号时自动避让，显式同号拒绝，不发放 `skipped`，不改变分配起点；后缀不会占用同族裸号。看不见的历史不自动补造。带精确预演 token 的新建还须校验该次取号所读的伴档。
+
 默认取号不接走同号的已有散文引用：先考虑已经占用该候选号的编号记录、表格区间与复核历史，再按精确候选号检查现存在台账或已有证据中的非外部引用。跳过已占用区间时不展开区间，也不再给区间内同号另发可回填标记。明确外部引用不参与，远号不抬高水位，只在真正遇到该号时才处理。裸引用的 W271／退休判定范围不因此放宽。新条目的自引用不挡住自己；清单只看当前项之前的逻辑台账。原有可记录的本地散文跳号继续写 `skipped`；超出该次引用上界、归属未明的裸引用只避让、不写成可回填标记，显示来源。写回执 `avoided`（存在这种避让时才出现）每项有数字 `id`；`line` 是输入文件行（单条及清单起始台账用写前行），清单中也可能用 `item` 标明引用来自前一项、`beforeItem` 指这次避让发生前的项；归档来源用 `archived: {kind, key}`。显式 `--id` 不因此免掉 W211。
 
 id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `<!-- issuemd:expunged: 3,5-9 -->`（`expunge` 从表里移除的号）与 `<!-- issuemd:skipped: … -->`（`new` 因正文引用跳过的号）。格式：升序、去重、连续号写成 `a-b`（两个连续号也写 `5-6`），逗号分隔、无空格；只认前言（第一个 H2 之前、围栏外），与高水位同规则。只有工具写：没有高水位 marker 时先补写一个（值为当前最大号，含 expunged）。expunged 号计入取号上限与裸 `#N` 本地上限：`new` 不再分配，`new --id N` exit 2，`reopen N` exit 2（`no such issue: N; #N was expunged …`），`show N` exit 1、stderr `#N was expunged (moved to PATH)` 或 `#N was expunged (destination not recorded)`（`--json` 为失败信封，包含 `expungedTo`（已有去向时））；W265 把 expunged 号视为仍在。marker 格式错或重复是 E133（error），`new` 遇到时 exit 3 不取号。
@@ -720,7 +722,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 **关闭记录（#385，2026-12-18）**：已关闭单 id 行的全部附录附件（正文备份指针、判据指针、关闭判据条目记录、关闭复核记录与其指针块）收拢成一个 `record` 帧，台账只剩该行单元格里一个隐藏指针，附录里这个 id 不再有任何行。
 
 - 写入：`close`（单条与批量）在旧形态上规划完成后再收拢；`close --note`、`prune`、`reopen`、`expunge` 与对已关闭项的 `criteria` 修正都在「记录展开回附录」的旧形态上规划，门禁的历史证明（标记、判据条目、关闭复核）判的是这对旧形态，错误检查判的是实际写入的候选；收拢与展开各自做逐行自证（展开回去后，该 id 的指针键集合与其他非空行都不变），证不出来的 id 保留旧形态。
-- 迁移：`compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN)` 把已关闭项逐个收拢；不能收拢的 id 跳过并列出（显式 `--ids` 里的则整次拒绝）。重复运行为 `(no changes)`。旧版设计里「补回丢失行指针」与「行无指针而归档有记录 → W278」已按独立审阅删除：reopen 后再 `--drop-body` 关闭会合法地留下旧记录，旧记录是上一次关闭的历史。对记录行，旧式搬移动词（`close --criteria-to-archive`、`compact --criteria-manifest`）按「已归档」处理（no changes），不再动行指针；`show` 读不到记录时告警并给 `recordUnavailable`，不显示成空历史。
+- 迁移：`compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN)` 把已关闭项逐个收拢；不能收拢的 id，以及已带记录指针但记录或其直接成员无法唯一验证的 id，跳过并点名原因（显式 `--ids` 里的则整次拒绝）。健康记录的重复运行为 `(no changes)`；该句只表示没有编辑，须同时看 `skipped`。归档原有保护仍生效；预演 token 绑定实际核对的伴档，变化后必须重新预演。旧版设计里「补回丢失行指针」与「行无指针而归档有记录 → W278」已按独立审阅删除：reopen 后再 `--drop-body` 关闭会合法地留下旧记录，旧记录是上一次关闭的历史。对记录行，旧式搬移动词（`close --criteria-to-archive`、`compact --criteria-manifest`）按「已归档」处理（no changes），不再动行指针；`show` 读不到记录时告警并给 `recordUnavailable`，不显示成空历史。
 - 读：`show`、`list --with-body` 先展开再读，读到的与旧形态逐字相同；`find` 不搜记录帧（成员帧照常被搜）。记录帧在 id 仍在表里时免 W279；行指针的键、多指针、多 id 行、记录帧缺失/损坏/成员缺失都报 W278。
 - 平台与降级：Windows（不写伴档）对有记录的行先展开、写回旧形态。记录读不出时需要它的写入 exit 3；归档确实丢失时 `sync --archive-lost` 把行指针改成一条 `kind=record` 丢失记录，`reopen` 随后按丢失正文重建骨架。
 - 记录里的判据成员（2026-12-18 复核修正）：默认关闭把条目记录收进一个 `kind=criteria` 帧（帧里的单元格就是行里的单元格，行不带 `（全文已外移）`）。`closedCriteriaSource` 在附录没有该 id 的条目记录时读这个帧：帧的单元格等于当前单元格、且记录指纹匹配时，`criteriaItems` 用它的条目；读不到则退回启发式（记录本身的 W278 说明原因）。改写这样的单元格（`criteria` 或 `close ID --criteria`；以帧里的单元格等于行单元格为证）不需要 `--replace-archived-criteria`：它只是过期的条目记录，和附录内联记录一样被丢弃，单元格从未外移，旧帧作为历史留下；只有以 `（全文已外移）` 结尾的单元格才要求该标志。`criteria FILE ID --criteria-file` 对已关闭项给出的多项列表按列表项记录条目边界（`；` 连接单元格）。

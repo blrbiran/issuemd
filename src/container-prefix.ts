@@ -51,25 +51,27 @@ class PrefixCursor {
     return false;
   }
 
-  list(canInterrupt: boolean): number | undefined {
+  list(paragraph: boolean): { width: number; empty?: true } | undefined {
     const { at, column, tab } = this;
     const indent = this.space(3);
     item.lastIndex = this.at;
     const marker = !this.tab ? item.exec(this.line)?.[0] : undefined;
-    if (marker && (canInterrupt || !/^\d/.test(marker) || /^1[.)]$/.test(marker)) &&
+    if (marker && (!paragraph || !/^\d/.test(marker) || /^1[.)]$/.test(marker)) &&
         !(marker.length === 1 && marker !== "+" && this.thematic(marker))) {
       this.at += marker.length;
       this.column += marker.length;
       const afterMarkerAt = this.at;
       const afterMarkerCol = this.column;
       const padding = this.space(5);
-      if (padding && !this.blank()) {
-        if (padding <= 4) return indent + marker.length + padding;
+      if (this.blank()) {
+        if (!paragraph) return { width: indent + marker.length + 1, empty: true };
+      } else if (padding) {
+        if (padding <= 4) return { width: indent + marker.length + padding };
         this.at = afterMarkerAt;
         this.column = afterMarkerCol;
         this.tab = 0;
         this.space(1);
-        return indent + marker.length + 1;
+        return { width: indent + marker.length + 1 };
       }
     }
     this.at = at;
@@ -105,21 +107,27 @@ class PrefixCursor {
   }
 }
 
-const item = /(?:[-*+]|\d{1,9}[.)])(?=[ \t])/y;
+const item = /(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/y;
 
 /** The actual order matters: list > quote is not quote > list. */
 export class OrderedContainers {
   private readonly stack: (number | "quote")[] = [];
   private readonly quotes: number[] = [];
+  private pendingEmpty?: number;
 
   read(line: string, paragraph: boolean, literalDepth: number | undefined) {
     const cursor = new PrefixCursor(line);
     let depth = 0;
     let quoted = 0;
+    const pending = this.pendingEmpty;
+    this.pendingEmpty = undefined;
+    // Blank input ends an item that has not received its first block. It
+    // can still leave its enclosing list/quote containers open.
+    const blankDepth = () => Math.min(this.quotes[quoted] ?? this.stack.length, pending ?? this.stack.length);
     for (; depth < this.stack.length; depth++) {
       // At EOF (including a short blank) jump the entire list suffix. Only
       // a missing quote can end such a continuation.
-      if (cursor.blank()) { depth = this.quotes[quoted] ?? this.stack.length; break; }
+      if (cursor.blank()) { depth = blankDepth(); break; }
       const frame = this.stack[depth]!;
       if (frame === "quote") {
         if (!cursor.quote()) break;
@@ -127,11 +135,12 @@ export class OrderedContainers {
       } else {
         // Mismatch must leave the cursor at the previous container's start.
         if (!cursor.listIndent(frame)) {
-          if (cursor.blank()) { depth = this.quotes[quoted] ?? this.stack.length; break; }
+          if (cursor.blank()) { depth = blankDepth(); break; }
           return this.open(cursor, depth, quoted, false);
         }
       }
     }
+    if (pending !== undefined && cursor.blank()) depth = Math.min(depth, pending);
     if (literalDepth !== undefined && depth >= literalDepth) {
       return { text: cursor.text(), depth, continued: true, opened: false };
     }
@@ -147,9 +156,10 @@ export class OrderedContainers {
         this.quotes.push(this.stack.length);
         this.stack.push("quote");
       } else {
-        const width = cursor.list(!paragraph || opened);
-        if (width === undefined) break;
-        this.stack.push(width);
+        const item = cursor.list(paragraph && !opened);
+        if (item === undefined) break;
+        if (item.empty) this.pendingEmpty = this.stack.length;
+        this.stack.push(item.width);
       }
       opened = true;
     }

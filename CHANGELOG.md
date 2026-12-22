@@ -13,6 +13,8 @@ notes** before you upgrade scripts or agents.
 
 ### Markdown boundaries and read views
 
+- Blank list items can contain a following fenced block without taking ownership of the next top-level paragraph. Escaping the first backtick of a run no longer hides its remaining code opener or blocks repair of prose hashes next to literal backticks.
+- A matching archive's historical frames reserve their exact issue numbers, including suffixes. `compact --closed-records` reports unreadable records and members as skips and binds its plan to the companion it inspected.
 - A list item can contain a quoted fence, comment or raw HTML block without making its payload a hash repair target. A closed `<pre>` containing a literal fence delimiter can be supplied as an issue body without hiding the following issue or appendix.
 - Body imports and appends recognize closed list-item fences and literal text in closed `textarea`, `script`, and `style` blocks. Hash repair preserves raw HTML in lists and quotes, and guide checks read real code spans. Allocation errors point to malformed hidden numbering records without releasing old IDs.
 

@@ -29,7 +29,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const { archive, identity, guard } = snap.archive().closedRecordsArchive();
   const options = { closedRecords: ids ? [...ids].sort() : "all", companion: identity };
   const token = compactPlanToken(loaded.snapshot, options, undefined, snap.openedIdentityKey(), date, given != null ? parsePlanToken(given) : undefined);
-  const stale = `${verb}: the ledger or the selection changed since the preview ${planBound()}\n`;
+  const stale = `${verb}: the ledger, companion or selection changed since the preview ${planBound()}\n`;
   if (given != null && given !== token) return snap.retryPreview(stale, "plan-changed");
 
   const rows = ledger.rows.closed.filter((row) => singleRecordRow(row) && (!ids || ids.has(idText(row.ids[0]!))));
