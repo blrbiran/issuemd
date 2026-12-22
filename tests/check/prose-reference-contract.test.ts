@@ -3,8 +3,10 @@
 // a verbatim copy of the round-71 module (tests/oracles/ledger-search-r71.ts).
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
-import { proseScan } from "../../src/ledger-search.js";
-import { parseLedger } from "../../src/ledger.js";
+import { ledgerAllocationReferences, proseScan } from "../../src/ledger-search.js";
+import { archiveInventory, parseLedger } from "../../src/ledger.js";
+import { legacyProseMasks } from "../../src/markdown-blocks.js";
+import { multilineInlineCodeRanges } from "../../src/scan.js";
 import { proseScan as oracleScan } from "../oracles/ledger-search-r71.js";
 import { canonical } from "../kit.js";
 
@@ -50,10 +52,25 @@ function generated(): string {
 }
 
 function same(text: string, where: string) {
-  const fresh = proseScan(parseLedger(text));
+  const ledger = parseLedger(text);
+  const fresh = proseScan(ledger);
   const old = oracleScan(parseLedger(text));
-  expect({ where, references: fresh.references, literalHtml: fresh.literalHtml, tagOpen: [...fresh.tagOpen] })
-    .toEqual({ where, references: old.references, literalHtml: old.literalHtml, tagOpen: [...old.tagOpen] });
+  expect({ where, literalHtml: fresh.literalHtml }).toEqual({ where, literalHtml: old.literalHtml });
+  const masks = legacyProseMasks(ledger.lines, archiveInventory(ledger).masks);
+  const visible = ledger.lines.map((line, i) => masks.fenced[i] || masks.comments[i] || old.literalHtml[i] ? "" : line);
+  if (multilineInlineCodeRanges(visible, masks.fenced).size === 0) {
+    expect({ where, references: fresh.references, tagOpen: [...fresh.tagOpen] })
+      .toEqual({ where, references: old.references, tagOpen: [...old.tagOpen] });
+  } else {
+    // A corrected multiline view can uncover references or improve their
+    // source declarations; no old within-ledger reservation may disappear.
+    const byPosition = new Map(ledgerAllocationReferences(ledger).filter((r) => !r.external).map((r) => [`${r.line}:${r.start}`, r]));
+    for (const r of old.references) if (!r.external) {
+      const retained = byPosition.get(`${r.line}:${r.start}`);
+      expect({ where, id: retained?.id, external: retained?.external, local: r.local ? retained?.local : undefined })
+        .toEqual({ where, id: r.id, external: undefined, local: r.local });
+    }
+  }
   return old.references.length;
 }
 
@@ -91,6 +108,16 @@ test("dense reference lines share visibility and consecutive named references sh
     const prefixes = stages.filter((stage) => stage === "reference-prefix-scan").length;
     expect(prefixes).toBeGreaterThan(0);
     expect(prefixes).toBeLessThanOrEqual(named.split("\n").length);
+
+    const namedLines = Array.from({ length: 120 }, (_, i) => `Orca ledger: #${i + 120}`).join("\n");
+    const projection = (prefix: string) => {
+      stages.length = 0;
+      const source = canonical.replace("\n**现象**：", `\n${prefix}${namedLines}\n\n**现象**：`);
+      const result = proseScan(parseLedger(source));
+      expect(result.references.filter(({ external }) => external === "Orca")).toHaveLength(120);
+      return stages.filter((stage) => stage === "reference-prefix-scan" || stage === "hash-line-scan").length;
+    };
+    expect(projection("lead `open\n` then `closed`\n\n")).toBe(projection(""));
   } finally {
     __setTestHook(undefined);
     if (prior === undefined) delete process.env.ISSUEMD_TEST_HOOKS;

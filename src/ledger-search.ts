@@ -17,7 +17,7 @@ import { resolve } from "node:path";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
-export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; archived?: { kind: string; key: string } };
+export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; historical?: true; archived?: { kind: string; key: string } };
 export type SearchMatch = {
   /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
   /** Absent only for a section frame in the archive file: it belongs to no issue, so to no table. */
@@ -280,7 +280,7 @@ function referenceContext(prose: string, inherited: LedgerContext | undefined) {
  * open on (round 38 §4.4: `check` reads them twice, and the compaction fast
  * path needs where the scanners carry state).
  */
-type ProseScan = { references: ProseReference[]; literalHtml: boolean[]; tagOpen: Set<number> };
+type ProseScan = { references: ProseReference[]; historical?: ProseReference[]; literalHtml: boolean[]; tagOpen: Set<number> };
 const proseScans = new WeakMap<readonly string[], ProseScan>();
 
 export function proseScan(ledger: Ledger): ProseScan {
@@ -290,16 +290,8 @@ export function proseScan(ledger: Ledger): ProseScan {
     scan = scanProse(ledger, sourceRanges(ledger));
     const legacy = round22ReferenceScope(ledger);
     if (legacy) {
-      const old = scanProse(ledger, sourceRanges(ledger, legacy), legacy.inventory.masks).references;
-      const key = ({ line, start }: ProseReference) => `${line}:${start}`;
-      const positions = new Map(scan.references.map((reference, at) => [key(reference), at]));
-      for (const ref of old) {
-        if (ref.external) continue;
-        const at = positions.get(key(ref));
-        if (at === undefined) scan.references.push(ref);
-        else if (scan.references[at]!.external || (ref.local && !scan.references[at]!.local)) scan.references[at] = ref;
-      }
-      scan.references.sort((a, b) => a.line - b.line || a.start - b.start);
+      const old = scanProse(ledger, sourceRanges(ledger, legacy), legacy.inventory.masks, true).references;
+      appendReferenceEvidence(scan.references, old);
     }
     proseScans.set(ledger.lines, scan);
   }
@@ -310,7 +302,32 @@ export function proseReferences(ledger: Ledger, ranges?: SourceRange[]): ProseRe
   return ranges ? scanProse(ledger, ranges).references : proseScan(ledger).references.slice();
 }
 
-function scanProse(ledger: Ledger, ranges: SourceRange[], inventoryMasks = archiveInventory(ledger).masks): ProseScan {
+/** Legacy evidence protects IDs, but never discovers external claims or editing authority. */
+function appendReferenceEvidence(references: ProseReference[], old: readonly ProseReference[]): void {
+  const key = ({ line, start }: ProseReference) => `${line}:${start}`;
+  const positions = new Map(references.map((reference, at) => [key(reference), at]));
+  for (const ref of old) {
+    if (ref.external) continue;
+    const at = positions.get(key(ref));
+    if (at === undefined) { positions.set(key(ref), references.length); references.push(ref); }
+    else if (references[at]!.external || (ref.local && !references[at]!.local)) references[at] = ref;
+  }
+  references.sort((a, b) => a.line - b.line || a.start - b.start);
+}
+
+function blankCode(text: string, ranges: readonly (readonly [number, number])[]): string {
+  let out = "", at = 0;
+  for (const [start, end] of ranges) {
+    if (end <= at) continue;
+    out += text.slice(at, Math.max(at, start)) + " ".repeat(end - Math.max(at, start));
+    at = end;
+  }
+  return at ? out + text.slice(at) : text;
+}
+
+type ProseCodeInput = { protectedLines: string[]; inline: ReturnType<typeof multilineInlineCodeRanges> | undefined };
+
+function scanProse(ledger: Ledger, ranges: SourceRange[], inventoryMasks = archiveInventory(ledger).masks, prior?: true | ProseCodeInput): ProseScan {
   const { lines } = ledger;
   const candidates: ProseReference[] = [];
   const noteLines = closeNoteProtectedLines(ledger);
@@ -324,11 +341,26 @@ function scanProse(ledger: Ledger, ranges: SourceRange[], inventoryMasks = archi
   const dubiousNoteTail = (index: number) => masks.ownCommentStarts.has(index) &&
     /^ {0,3}<!-- issuemd:close-note:/.test(lines[index]!);
   const protectedLine = (index: number) => masks.fenced[index] || masks.comments[index] || (literalHtml[index] && !dubiousNoteTail(index));
-  // The mention scan sees prose only: single-line `<!-- … -->` is not in
-  // `masks.comments`, so blank every comment and inline-code span here once.
-  const proseText = lines.map((text, index) => protectedLine(index)
-    ? ""
-    : blankHtmlTags(blankComments(text, true)).replace(/`[^`]*`/g, (code) => " ".repeat(code.length)));
+  const codeInput = typeof prior === "object" ? prior : (() => {
+    const protectedLines = lines.map((text, index) => protectedLine(index) ? "" : text);
+    const inline = protectedLines.some((text) => text.includes("`")) ? multilineInlineCodeRanges(protectedLines, masks.fenced) : undefined;
+    return { protectedLines, inline };
+  })();
+  const { protectedLines, inline } = codeInput;
+  const corrected = new Map<number, string>();
+  // Restrict the new view to lines owned by a cross-line span. Pair their
+  // remaining ticks only after consuming that span, then use one projection
+  // for both source declarations and actual reference tokens.
+  const proseText = protectedLines.map((text, index) => {
+    const cross = inline?.get(index);
+    if (cross && prior === undefined) {
+      const withoutComments = blankComments(blankCode(text, cross), true);
+      const prose = blankCode(withoutComments, inlineCodeRanges(blankHtmlTags(withoutComments)));
+      corrected.set(index, prose);
+      return blankHtmlTags(prose);
+    }
+    return blankHtmlTags(blankComments(text, true)).replace(/`[^`]*`/g, (code) => " ".repeat(code.length));
+  });
   // Any heading line is a heading, in a ledger section or an issue body; only
   // ordinary prose can declare a source (review B1).
   const proseLine = (line: number) => proseText[line - 1]!.trim() !== "" && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[line - 1]!) &&
@@ -386,14 +418,42 @@ function scanProse(ledger: Ledger, ranges: SourceRange[], inventoryMasks = archi
     }
   }
   const tagOpen = new Set<number>();
-  if (!candidates.length) return { references: candidates, literalHtml, tagOpen };
-  const protectedLines = lines.map((text, index) => protectedLine(index) ? "" : text);
-  const inline = multilineInlineCodeRanges(protectedLines, masks.fenced);
-  const searchable = protectedLines.map((text, index) => {
-    for (const [start, end] of [...inlineCodeRanges(text), ...(inline.get(index) ?? [])]) {
-      text = `${text.slice(0, start)}${" ".repeat(end - start)}${text.slice(end)}`;
+  const retainPriorEvidence = (references: ProseReference[]) => {
+    if (!corrected.size) return undefined;
+    // A source declaration cannot escape its paragraph (or source range).
+    // Revisit only paragraphs whose view changed, not every reference again.
+    const affected: SourceRange[] = [];
+    for (const range of ranges) {
+      let start = range.start, changed = false, hasId = false;
+      for (let line = start; line <= range.end + 1; line++) {
+        if (line > range.end || !lines[line - 1]!.trim() || noteLines.has(line)) {
+          if (changed && hasId) affected.push({ ...range, start, end: line - 1 });
+          start = line + 1; changed = false; hasId = false;
+        } else {
+          changed ||= corrected.has(line - 1);
+          hasId ||= lines[line - 1]!.includes("#");
+        }
+      }
     }
-    return blankComments(text, true);
+    if (!affected.length) return undefined;
+    const old = scanProse(ledger, affected, inventoryMasks, codeInput);
+    for (const line of old.tagOpen) tagOpen.add(line);
+    const visible = new Map(references.map((ref) => [`${ref.line}:${ref.start}`, ref]));
+    return old.references.flatMap((ref) => {
+      const now = visible.get(`${ref.line}:${ref.start}`);
+      return !ref.external && (!now || now.external || (ref.local && !now.local))
+        ? [{ ...ref, historical: true as const }] : [];
+    });
+  };
+  if (!candidates.length) return { references: candidates, historical: retainPriorEvidence(candidates), literalHtml, tagOpen };
+  const searchable = protectedLines.map((text, index) => {
+    const shared = corrected.get(index);
+    if (shared !== undefined) return shared;
+    // Frozen compatibility: merge the prior two projections in source order.
+    const ranges = inlineCodeRanges(text);
+    const multiline = inline?.get(index);
+    if (multiline) ranges.push(...multiline);
+    return blankComments(blankCode(text, ranges.sort((a, b) => a[0] - b[0])), true);
   });
   const context = hashRepairRanges(searchable, masks.fenced, tagOpen);
   // Sort before filtering so repeated references share only the current line's facts.
@@ -412,9 +472,9 @@ function scanProse(ledger: Ledger, ranges: SourceRange[], inventoryMasks = archi
       scannedLine = index;
       facts = lineRepairFacts(source);
     }
-    return !hashRepairSkipReasonFromFacts(facts!, span);
+    return !hashRepairSkipReasonFromFacts(facts!, span, !corrected.has(index));
   });
-  return { references, literalHtml, tagOpen };
+  return { references, historical: retainPriorEvidence(references), literalHtml, tagOpen };
 }
 
 /** The highest number this ledger can plausibly own: a bare `#N` above it is historical/foreign. */
@@ -446,7 +506,16 @@ export function reservedProseReferences(
 
 /** The ordered evidence, before a consumer chooses its cutoff or an exact candidate. */
 export function allocationProseReferences(ledger: Ledger, archive?: ArchivedFrames): ProseReference[] {
-  return [...proseScan(ledger).references, ...archivedReferences(archive, ledger.statuses.classOf)];
+  return [...ledgerAllocationReferences(ledger), ...archivedReferences(archive, ledger.statuses.classOf)];
+}
+
+/** Visible references and protection-only evidence for callers that allocate or move IDs. */
+export function ledgerAllocationReferences(ledger: Ledger): ProseReference[] {
+  return allocationEvidence(proseScan(ledger));
+}
+
+function allocationEvidence({ references, historical }: ProseScan): ProseReference[] {
+  return historical?.length ? [...references, ...historical].sort((a, b) => a.line - b.line || a.start - b.start) : references.slice();
 }
 
 export function reservesProseAt(reference: ProseReference, ceiling: number): boolean {
@@ -498,7 +567,7 @@ function collectArchivedProse(found: ProseReference[], frame: ArchiveIdentity, p
   if (isRetirementControl(frame, payload)) return;
   const { kind, key } = frame;
   const { ledger, first } = framePseudo(kind, payload, statuses);
-  for (const reference of proseReferences(ledger, [{ start: first, end: first + payload.length - 1, where: "archive" }])) {
+  for (const reference of allocationEvidence(scanProse(ledger, [{ start: first, end: first + payload.length - 1, where: "archive" }]))) {
     found.push({ ...reference, line: 0, archived: { kind, key } });
   }
 }
@@ -607,7 +676,8 @@ export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpa
     (known.has({ start: span.start, end: span.start, suffix: "" }) || retired.has(span.start)) &&
     !(families ??= suffixedFamilies(ledger, alsoKnown)).has(span.start);
   const seen = new Set<string>();
-  return reservedProseReferences(ledger).filter(({ id }) => {
+  return reservedProseReferences(ledger).filter(({ id, historical }) => {
+    if (historical) return false;
     const span = parseId(id)!;
     // An expunged id is accounted for; its wording is never W271's business.
     const exact = retired.has(span.suffix === "" ? span.start : id);

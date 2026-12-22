@@ -211,11 +211,11 @@ function matchRanges(line: string, pattern: RegExp): Range[] {
 }
 
 /** `hashRepairSkipReason` against precomputed facts: same reasons, same order. */
-function syntaxSkipReason(facts: Exclude<LineRepairFacts, string>, { start, end }: HashSpan): string | undefined {
+function syntaxSkipReason(facts: Exclude<LineRepairFacts, string>, { start, end }: HashSpan, requireClosedCode: boolean): string | undefined {
   const { line } = facts;
   // Only a hash inside a comment is comment text; a stamp elsewhere on the line is not (round 41 A5).
   if (within(facts.commentSpans, start, start + 1)) return "HTML comment syntax";
-  if (facts.unmatchedCodeDelimiter) return "unmatched inline-code delimiter";
+  if (requireClosedCode && facts.unmatchedCodeDelimiter) return "unmatched inline-code delimiter";
   if (within(facts.destinations ??= coverRanges(markdownLinkDestinations(line)), start, end)) return "Markdown link destination";
   if (facts.referenceDefinition) return "Markdown reference definition";
   if (within(facts.tags ??= htmlTagSpans(line), start, end)) return "raw HTML tag or attribute";
@@ -226,9 +226,9 @@ function syntaxSkipReason(facts: Exclude<LineRepairFacts, string>, { start, end 
   return undefined;
 }
 
-export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: HashSpan): string | undefined {
+export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: HashSpan, requireClosedCode = true): string | undefined {
   if (typeof facts !== "string") {
-    const reason = syntaxSkipReason(facts, span);
+    const reason = syntaxSkipReason(facts, span, requireClosedCode);
     if (reason) return reason;
   }
   // A hash-shaped run inside a longer identifier is not a hash: `g-a4533921`,

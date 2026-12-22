@@ -13,7 +13,7 @@ import { IdSet, idText, parseId } from "../../issue-id.js";
 import { allocatedMax, bodyBlocks, effectiveLimits, ID_MARKER_LIMIT, lostRecordLines, parseLedger, setIdMarker, skippedIds } from "../../ledger.js";
 import { PRIORITIES, summaryKey } from "../../ledger-check.js";
 import { bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, insertLines, tableRange, trimBlank } from "../../ledger-edit.js";
-import { archiveReservationFactsOf, proseReferences, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
+import { archiveReservationFactsOf, ledgerAllocationReferences, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
 import type { NewManifest } from "../../new-manifest.js";
 import { reconcileStamps } from "../../round-stamps.js";
 import { hasRetirementSyntax } from "../../section-retirement-guard.js";
@@ -65,7 +65,7 @@ function archiveInputs(snap: WriteSnapshot) {
   return { facts, owners: archivedIssueOwners([]), retirement: undefined, identity: `${place.path}:absent` };
 }
 
-const referenceFacts = (refs: readonly ProseReference[]) => refs.map(({ id, local, external }) => [id, local ?? false, external ?? ""]);
+const referenceFacts = (refs: readonly ProseReference[]) => refs.map(({ id, local, external, historical }) => [id, local ?? false, external ?? "", historical ?? false]);
 const citedFacts = (rows: readonly { ids?: readonly unknown[] }[]) => rows.map(({ ids }) => ids ?? []);
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -96,7 +96,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
   const bodyAt = bodyEnd === loaded.lines.length + 1 && loaded.lines.at(-1) === "" ? bodyEnd - 1 : bodyEnd;
   const citationPrefix = ledger.cited.filter(({ line }) => line < bodyAt);
   const citationSuffix = ledger.cited.filter(({ line }) => line >= bodyAt);
-  const baseProse = proseReferences(ledger);
+  const baseProse = ledgerAllocationReferences(ledger);
   let refAt = 0;
   while (refAt < baseProse.length && baseProse[refAt]!.line < bodyAt) refAt++;
   const prosePrefix = baseProse.slice(0, refAt), proseSuffix = baseProse.slice(refAt);
@@ -169,7 +169,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     const fragment = parseLedger([...prefix, ...block, "", ...PARSE_FRAME.skeleton(["appendix"])].join("\n"), statuses.classOf, PARSE_FRAME.lang);
     if (bodyBlocks(fragment).length !== 1) return fail("body headings make ownership ambiguous", 3);
     if (new IdSet(fragment.cited.flatMap(({ ids }) => ids ?? [])).has(parsedId)) return fail(`#${id} is reserved by a table in this item`);
-    const refs = proseReferences(fragment);
+    const refs = ledgerAllocationReferences(fragment);
     ownRefs.add(refs.map((ref) => ({ ...ref, item: index + 1, line: ref.line - prefix.length - 3 + firstInputLine })));
     addedRefs.push(...refs);
     citations.add(fragment.cited, 1);
@@ -236,7 +236,7 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
             return err(`${verb}: item ${index + 1}: planned row or body is not independently visible; nothing written\n`, 3);
           }
         }
-        if (!equal(referenceFacts(proseReferences(candidate)), referenceFacts([...prosePrefix, ...addedRefs, ...proseSuffix])) ||
+        if (!equal(referenceFacts(ledgerAllocationReferences(candidate)), referenceFacts([...prosePrefix, ...addedRefs, ...proseSuffix])) ||
             !equal(citedFacts(candidate.cited), citedFacts([...citationPrefix, ...addedCites, ...citationSuffix]))) {
           return err(`${verb}: an insertion changed a reference or table boundary; nothing written\n`, 3);
         }

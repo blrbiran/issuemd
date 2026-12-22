@@ -26,7 +26,7 @@ import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inven
 import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
 import { diagnosticHashSpans, hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
-import { archivedCitations, archivedCitationsOf, missingProseReferences, suffixedFamilies, type ProseReference } from "./ledger-search.js";
+import { archivedCitations, archivedCitationsOf, missingProseReferences, proseScan, referenceCeiling, reservesProseAt, suffixedFamilies, type ProseReference } from "./ledger-search.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
@@ -1675,6 +1675,11 @@ for (const { id, line, start } of proseReferences) {
 // Round 40 Task 3 (spec §3.3, §11 S3): one advisory summary of the ids
 // below the upper bound that no table, marker, citation or note holds.
 const present = new Set(proseReferences.map(({ id }) => Number(id)));
+const retained = proseScan(parsed).historical;
+if (retained?.length) {
+  const ceiling = referenceCeiling(parsed);
+  for (const ref of retained) if (reservesProseAt(ref, ceiling)) present.add(Number(ref.id));
+}
 for (const id of archiveHolders.keys()) if (/^\d+$/.test(id)) present.add(Number(id));
 const missing = missingTableIds(parsed, present, gapFramed);
 if (missing.length > 0) {

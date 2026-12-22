@@ -23,6 +23,46 @@ const read = (file: string) => readFileSync(file);
 const input = (file: string, name: string, text: string) => writeFileSync(join(dirname(file), name), text);
 const nativeWindows = skipOnWin32(WIN32.manifest);
 
+const referenceAfterClose = ["lead `open", "` see #2 `literal` more"];
+const referencedLedger = (lines: string[]) => fixture(starter
+  .replace("|---|---|---|---|\n\n## Closed", "|---|---|---|---|\n| 1 | Open | P2 | Original |\n\n## Closed")
+  .replace("## Appendix", ["### Issue 1: Original", "", ...lines, "", "**Acceptance criteria**: works", "", "## Appendix"].join("\n")));
+
+test.each([
+  [referenceAfterClose, "3", ["2"]],
+  [["lead `open", "` see #2 `"], "3", ["2"]],
+  [["lead `open", "` <!-- ` --> see #2 `literal` more"], "3", ["2"]],
+  [["lead `open", "see #2` then `literal` more"], "2", []],
+  [["lead `open", "` other ledger: #2 `literal` more"], "2", []],
+] as const)("single new and W271 use the visible reference after a cross-line closer (%j)", async (lines, id, w271) => {
+  const file = referencedLedger([...lines]);
+  const check = await runJson("check", file);
+  expect(check.rc, JSON.stringify(check.view.errors)).toBe(0);
+  expect(check.view.warnings.filter(({ code }: { code: string }) => code === "W271").map(({ id }: { id: string }) => id)).toEqual([...w271]);
+  expect((await runJson("new", file, "--title", "Next", "--dry-run")).view.id).toBe(id);
+});
+
+test("a corrected source declaration does not turn an old reservation into a reusable skip", async () => {
+  const file = referencedLedger(["lead `open", "` Orca ledger: `literal`", "see #2"]);
+  const result = await runJson("new", file, "--title", "Next", "--dry-run");
+  expect(result).toMatchObject({ rc: 0, view: { id: "3", skipped: [], avoided: [expect.objectContaining({ id: 2 })] } });
+  const checked = await runJson("check", file);
+  expect(checked.view.warnings.some(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "2")).toBe(false);
+
+  const highWater = "<!-- issuemd:high-water: 2 -->";
+  const belowWater = fixture(readFileSync(file, "utf8").replace("## How to use", `${highWater}\n\n## How to use`));
+  const gaps = (await runJson("check", belowWater)).view.warnings.find(({ code }: { code: string }) => code === "W282");
+  expect(gaps?.missingIds ?? []).not.toContain(2);
+  expect((await runJson("sync", belowWater, "--skipped", "--ids", "2", "--dry-run")).rc).toBe(2);
+  expect((await runJson("sync", belowWater, "--expunged", "--ids", "2", "--dry-run")).rc).toBe(2);
+});
+
+test.skipIf(nativeWindows)("batch new cannot take the visible number after a cross-line closer", async () => {
+  const file = referencedLedger(referenceAfterClose);
+  const result = await runJson(...batch(file, [{ title: "Next" }]), "--dry-run");
+  expect(result).toMatchObject({ rc: 0, view: { ids: ["3"] } });
+});
+
 test.skipIf(!nativeWindows)("native Windows refuses a batch new preview without changing the ledger", async () => {
   const file = fixture();
   const before = read(file);

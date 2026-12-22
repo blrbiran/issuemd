@@ -36,14 +36,15 @@ export function allocationReferences() {
     add(references: readonly AllocationReference[]) {
       for (const ref of references) {
         if (ref.external) continue;
-        if (!first.has(ref.id)) first.set(ref.id, ref);
-        if (ref.local && !explicit.has(ref.id)) explicit.set(ref.id, ref);
+        const prior = first.get(ref.id);
+        if (!prior || (prior.historical && !ref.historical)) first.set(ref.id, ref);
+        if (ref.local && !ref.historical && !explicit.has(ref.id)) explicit.set(ref.id, ref);
       }
     },
     at(id: string, ceiling: number): ReferenceHold | undefined {
       const ref = first.get(id);
       if (!ref) return;
-      if (reservesProseAt(ref, ceiling)) return { reference: ref };
+      if (!ref.historical && reservesProseAt(ref, ceiling)) return { reference: ref };
       const local = explicit.get(id);
       return local ? { reference: local } : { reference: ref, ambiguous: true };
     },
