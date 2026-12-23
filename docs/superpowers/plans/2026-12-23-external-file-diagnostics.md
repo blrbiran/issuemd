@@ -14,16 +14,16 @@
 ## Task 2: Export content is W291
 Files: `src/expunge-proof.ts`, `src/ledger-check.ts`, `src/diagnostic-classes.ts`, `src/ledger.ts` (type), `src/cli-format.ts`, `src/api-types.ts`.
 - [x] RED: `tests/check/external-file-diagnostics.test.ts` (missing, mixed reasons, renamed with intact / missing / damaged export, ledger record damage, mixed v1/v2, writes unaffected).
-- [ ] File-level state wins in `status()`; check verifies under the recorded owner; group by recorded path and reason; one sentence builder shared with W287.
-- [ ] Update tests whose criteria assert E134 for content.
+- [x] File-level state wins in `status()`; check verifies under the recorded owner; group by recorded path and reason; one sentence builder shared with W287.
+- [x] Update tests whose criteria assert E134 for content.
 
 ## Task 3: Companion unavailable is one W278
 Files: `src/ledger-check.ts`, `src/section-retirement-claims.ts`, `src/commands/read.ts`, `src/ledger.ts`.
-- [ ] RED: missing, unreadable, one lost frame, section marker, retirement slot, stdin, `find`.
-- [ ] One collector in `checkArchiveFile`; remove `MISSING_ARCHIVE_ADVICE`; text lists shared causes first.
+- [x] RED: missing, unreadable, one lost frame, section marker, retirement slot, stdin, `find`.
+- [x] One collector in `checkArchiveFile`; remove `MISSING_ARCHIVE_ADVICE`; text lists shared causes first.
 
 ## Task 4: Contracts and gates
-- [ ] Docs: spec.md, check-codes, navigation, writing, reading, CHANGELOG, api snapshot.
-- [ ] Independent code review; dispose findings with tests first.
-- [ ] Full suite, win32 simulation, golden audit and re-record, Node 22/24, growth gate, real-ledger comparison, pack check.
-- [ ] Merge, rebuild, verify on main, push once, check every CI job, handoff.
+- [x] Docs: spec.md, check-codes, navigation, writing, reading, CHANGELOG, api snapshot.
+- [x] Independent code review; dispose findings with tests first.
+- [x] Full suite, win32 simulation, golden audit and re-record, Node 22/24, growth gate, real-ledger comparison, pack check.
+- [x] Merge, rebuild, verify on main, push once, check every CI job, handoff.

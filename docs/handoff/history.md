@@ -1,5 +1,15 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第二十六批，第二十七轮，逐字移自 handoff.md）
+
+## 回执来源与参数契约（第二十五轮）
+
+- **输入。** `src/input-text.ts` 严格验证捕获到的 UTF-8 bytes，不把无效序列替换后写回；真实的 U+FFFD、既有 BOM/CRLF 及 token 字节不变。`close --note-file` 的 I/O 错误分开报告。含伴档的 `new --criteria-file` 延迟返回内容错误直到 archive witness 和预演摘要已核对；合法的旧预演绑定的输入变动仍 exit 4。
+- **读取。** `expandRecordsForRead` 为原账行与合成插入点分开投影；`readRecords`、`projectIssueLines` 用原始字节快照、真实 ledger 行和伴档来源。缺 record 根时出 `recordUnavailable` 和 `closeNotesComplete: false`，不以「没有正文」取代；坏成员独立诊断。`CloseNoteJson.line` 改可选，记录内给 `recordPointerLine`；归档 `criteriaBlocks` 给 `archiveFile/payloadLine`。混合旧附件仍运行原有合并自证，不保证这条例外只有两次解析。
+- **用法。** 共同 token 层拒绝重复布尔与 `--dry-run` 混 `--if-unchanged`；closed-records 非法 token exit 2、合法陈旧 token 仍 exit 4。目标模式校验不能被输入错误分支吞掉。`body --append` 遇判据给单项 `criteria --add-item ... --dry-run`，不引导整块替换；不加批量 API。`archive-index-config.ts` 只承认可见独立配置，仍服从环境覆盖。
+- **本地门禁。** 候选和合入后全量均 4,057 过／6 跳过／0 失败；合入前 win32 策略模拟 3,278 过／775 跳过／0 失败，合入后类型检查、Node 24／22 默认黄金各 9,346/9,346、CI 同款绝对增长门槛通过；候选相对增长通过。旧契约测试先按批准修订；后续默认全量仅规划器纯度测试在本机超过 5 秒，串行复跑 Bun `--timeout=20000` 全绿，未改 CI。
+- **审阅与对比。** 规格和实现各有独立审阅，处置在规格末节。黄金只重录 87 个案例 × 两平台，五个案按新用法改变退出码，所有落盘结果不变。三份真实副本 51 次读对照中 43 次逐字相同，余八次仅补原账 W278；六次预演逐字相同。测试者材料仍不足，不能代替真实迁移。离线打包与 TypeScript 消费者通过；包内 CLI 冒烟确认非法字节拒绝、原账快照、复核 record 指针及归档判据位置。
+
 ## 交接正文旧稿（第二十五批，第二十六轮，逐字移自 handoff.md）
 
 ## 后续切片：引用边界与空迁移性能（已合入本地）
