@@ -30,7 +30,7 @@ import { archivedCitations, archivedCitationsOf, missingProseReferences, proseSc
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
-import { archivedCriteriaPointers, criteriaItemsRecordFor, hasMovedSuffix, movedSuffixOf, inventoryCriteriaItemsRecords, staleCriteriaItemsRecords, unprovenCriteriaItemsRecords, unrecordedSplitableCells } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, criteriaItemsRecordFor, hasMovedSuffix, movedSuffixOf, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "./close-note-protection.js";
 import { bareLabelHint, bodyLabels, bodyStatusLabels, closingCriteriaMismatch, closingCriteriaAdvice, criteriaAddPreview, labelBlocksIn, criteriaBoundaryHints, criteriaCandidates, criteriaContinuation, criteriaItemsFromOccurrences, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, fencedLines, isCriteriaLabel, missingCriteriaHint, unescapeCell } from "./ledger-edit.js";
 import { fencesOf, visibilityOf } from "./body-scope.js";
@@ -1159,7 +1159,7 @@ type ArchiveSearchCoverage = { incomplete: boolean; skipped: boolean; stdin: boo
 function checkRecordFrames(
   ledger: Ledger, archive: ArchiveCheckRead, facts: ArchiveDependencySource | undefined,
   find: ((kind: string, key: string, sha16: string) => ReturnType<ReturnType<typeof indexFrameLookup>>) | undefined,
-  unreachable: (line: number, id: string) => void, recordCriteria?: Map<string, boolean>, search?: ArchiveSearchCoverage,
+  unreachable: (line: number, id: string) => void, search?: ArchiveSearchCoverage,
 ): void {
   const { warnings } = ledger;
   const name = archive.name ?? "the archive file";
@@ -1183,7 +1183,6 @@ function checkRecordFrames(
     if ("ambiguous" in resolved) { w278(`#${id}'s record pointer sha256 ${row.record!.sha16} matches ${resolved.ambiguous} record frames in ${name}`); continue; }
     if ("problem" in resolved) { w278(`#${id}'s record frame in ${name} is not valid: ${resolved.problem}`); continue; }
     const { members, unresolved } = resolved;
-    recordCriteria?.set(id, members.some(({ kind }) => kind === "criteria"));
     for (const { member, count } of unresolved) {
       if (count === 0) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
       else w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${count} frames in ${name}`);
@@ -1205,7 +1204,7 @@ function checkRecordFrames(
  * ledger line they concern; archive-file lines are named in the message.
  */
 function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined,
-  includeUnclaimed: boolean, source?: CheckFrameSource, recordCriteria?: Map<string, boolean>,
+  includeUnclaimed: boolean, source?: CheckFrameSource,
   search?: ArchiveSearchCoverage, searchSource?: ArchiveDependencySource): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
@@ -1291,7 +1290,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     else if ("ambiguous" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`); }
   }
 
-  checkRecordFrames(ledger, archive, facts, find, unreachable, recordCriteria, search);
+  checkRecordFrames(ledger, archive, facts, find, unreachable, search);
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
@@ -1391,7 +1390,7 @@ export function findArchiveCoverage(parsed: Ledger, archive: ArchiveCheckRead, s
   checkMovedCriteriaCells(ledger);
   coverage.incomplete = warnings.length > 0;
   const prior = warnings.length;
-  checkArchiveFile(ledger, ids, archive, inventoryCloseNotes(parsed), false, undefined, undefined, coverage, source);
+  checkArchiveFile(ledger, ids, archive, inventoryCloseNotes(parsed), false, undefined, coverage, source);
   if (archive.missing && (warnings.length > prior && coverage.incomplete || reliedPointers(parsed).length > 0)) {
     coverage.skipped = true;
     if (!coverage.incomplete) {
@@ -1532,51 +1531,9 @@ function checkAppendixAdvice(parsed: Ledger, warnings: Diagnostic[]) {
   }
 }
 
-/**
- * Criteria-items records: a malformed frame is an error (E131); a stale
- * record and an unrecorded flattened cell are advisory (W274). The first read
- * uses the record or the compatibility heuristic, both of which
- * `sync --criteria-items` can settle. E131 runs in every scope, the W274s
- * only in the full scope; the order is unchanged from round 74.
- */
-function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[], warnings: Diagnostic[], full: boolean) {
+/** Criteria-items records: a malformed frame is an error (E131), in every scope. */
+function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[]) {
   for (const problem of inventoryCriteriaItemsRecords(parsed).problems) errors.push({ code: "E131", ...problem });
-  if (!full) return;
-  // errors-scope: skip
-  for (const { id, line } of staleCriteriaItemsRecords(parsed)) {
-    warnings.push({ code: "W274", id, line,
-      message: "Closed criteria items record is stale: the cell was changed after the record was written. " +
-        `Preview a replacement with 'issuemd sync ${LEDGER} --criteria-items' and apply it with --confirm --if-unchanged; ` +
-        `if the corrected cell has no provable split, remove the record with 'issuemd sync ${LEDGER} --criteria-items --drop-record ${id}'`,
-    });
-  }
-  for (const { id, line } of unprovenCriteriaItemsRecords(parsed)) {
-    warnings.push({ code: "W274", id, line,
-      message: "Closed criteria items record matches an unproven split of its cell (a `；` with a list marker inside quotes, code or prose was cut). " +
-        `Check the record against the cell; if the cell is one criterion, remove the record with 'issuemd sync ${LEDGER} --criteria-items --drop-record ${id}' ` +
-        "(preview first, then --confirm --if-unchanged SNAPSHOT)",
-    });
-  }
-  // errors-scope: end
-}
-
-/**
- * Flattened legacy cells are one upgrade task, not one finding per row: a
- * ledger with 60 of them says so once, not burying the rest of check. Run
- * after the archive check, which says whether each closed record keeps a
- * criteria frame (#406); a record it could not read is not guessed about.
- */
-function checkUnrecordedCells(parsed: Ledger, warnings: Diagnostic[], recordCriteria: ReadonlyMap<string, boolean>) {
-  // errors-scope: skip
-  const unrecorded = unrecordedSplitableCells(parsed, (id) => recordCriteria.get(id));
-  if (unrecorded.length > 0) {
-    const ids = unrecorded.slice(0, 8).map(({ id }) => `#${id}`).join(", ") + (unrecorded.length > 8 ? ", …" : "");
-    warnings.push({ code: "W274", line: unrecorded[0]!.line,
-      message: `${unrecorded.length} closed criteria cell(s) look like a flattened list with no item record (${ids}); ` +
-        `item boundaries are guessed. Preview them with 'issuemd sync ${LEDGER} --criteria-items', then apply with --confirm --if-unchanged`,
-    });
-  }
-  // errors-scope: end
 }
 
 /**
@@ -1953,7 +1910,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     checkAppendixAdvice(parsed, warnings);
     // errors-scope: end
   }
-  checkCriteriaItemsRecords(parsed, errors, warnings, full);
+  checkCriteriaItemsRecords(parsed, errors);
 
   const pendingAdvice: { id: string; warning: Diagnostic }[] = [];
   if (!errors.some(({ code }) => code === "E120")) {
@@ -2069,16 +2026,14 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     for (const { rows } of checkedTargets.values()) countedRows += rows ?? 0;
     if (countedRows > 0) notes.push(`the closed table is empty; export tables contain ${countedRows} rows (content not verified)`);
   }
-  const recordCriteria = new Map<string, boolean>();
   if (full) {
     // errors-scope: skip
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource || (file === "-" && hasRetirementSyntax(ledger))
-    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, recordCriteria)
+    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource)
     : undefined;
-  if (full) checkUnrecordedCells(parsed, warnings, recordCriteria);
   if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, referenceCheck.gapFramed, checkSource);
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole

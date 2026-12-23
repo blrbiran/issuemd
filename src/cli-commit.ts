@@ -414,7 +414,7 @@ function gateCandidateIn(
   // A second copy of an error that already exists must still be refused.
   const introduced = diagnosticsBeyond(after, before);
   const refused = tolerate ? introduced.filter((diagnostic) => !tolerate(diagnostic)) : introduced;
-  // Warnings the candidate adds, for the --json receipt: existing noise (W274
+  // Warnings the candidate adds, for the --json receipt: existing noise (W272
   // on every write, W202 on old text) must not be re-reported each time. The
   // baseline is the same ledger re-checked before the change, counted like
   // errors so one pre-existing copy buys exactly one identical candidate copy.

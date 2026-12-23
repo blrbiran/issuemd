@@ -40,6 +40,11 @@ notes** before you upgrade scripts or agents.
 - **`check --json` reports diagnostics once.** The top-level `errors` and
   `warnings` arrays are gone; read `diagnostics.errors` and
   `diagnostics.warnings`, as in every other read view.
+- **`sync --criteria-items` and W274 are gone.** `close` records the item list
+  itself, and `compact --closed-records` files the records an older ledger
+  keeps in its appendix: a valid one unchanged, one whose cell changed since
+  is dropped and named (`staleCriteriaRecords` in `--json`). To change item
+  boundaries, use `close ID --criteria` or reopen the issue.
 - **Exit codes.**
   - `1` now means the named target does not exist (issue ID, section, heading,
     archived frame), and every command decides this before it reads other
@@ -182,7 +187,7 @@ notes** before you upgrade scripts or agents.
 - Text issuemd writes into an English ledger or its companion is English on
   every path: `rename` of a closed issue whose body stays in the Appendix,
   `archive --adopt`'s companion header, `compact --close-notes`' pointer
-  label, `sync --criteria-items`' record, and the frame headings a `close` or
+  label, and the frame headings a `close` or
   `compact` preview shows.
 - A message names a section as the ledger spells it, so a ledger with an
   English declaration and Chinese headings reads `## 附录` in `sync`, `close`
@@ -200,10 +205,10 @@ notes** before you upgrade scripts or agents.
   comment or raw HTML block hides one of the headings, the step first says
   how to unhide it (adopt does not move a hidden heading), then the preview.
 - Every write into the appendix takes its target from one gate: `close`,
-  `reopen`, `prune`, `body --move-evidence`, `sync --archive-lost` and
-  `sync --criteria-items` refuse two appendices, or a hidden one, with the
+  `reopen`, `prune`, `body --move-evidence` and `sync --archive-lost`
+  refuse two appendices, or a hidden one, with the
   same sentence and exit 3 (`reopen`, `prune` and `close --keep-body` used
-  exit 2; the two `sync` modes used to write into the first appendix). A
+  exit 2; `sync` used to write into the first appendix). A
   plain `close` that writes nothing into the appendix is no longer stopped by
   a second one (it used to fail with "Archive pointers need exactly one
   visible ## Appendix").

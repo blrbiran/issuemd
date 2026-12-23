@@ -8,7 +8,7 @@ Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rule
 ```bash
 issuemd check FILE                # exit 0 ok / 2 usage or I/O / 3 found errors (never 1)
 issuemd check FILE --json         # machine-readable
-issuemd check FILE --strict       # warnings fail, except W201/W202/W203/W250/W264/W271/W272/W274/W275/W279/W282/W283/W285/W286/W287/W288/W293 (advisory); the summary's `strict N` group and a `--strict fails on:` line name the blockers
+issuemd check FILE --strict       # warnings fail, except W201/W202/W203/W250/W264/W271/W272/W275/W279/W282/W283/W285/W286/W287/W288/W293 (advisory); the summary's `strict N` group and a `--strict fails on:` line name the blockers
 ```
 
 Exit code **3** means structural errors. Fix them before reporting anything as done.
@@ -20,7 +20,7 @@ For JSON consumers, read `diagnostics.errors` and `diagnostics.warnings`. `check
 - `format N` — W202 (short hashes; advisory).
 - `artifacts N` — W201, W250 and W272 (size and kept-body archives; advisory).
 - `strict N` — every warning **not** in the advisory set: exactly the warnings that make `--strict` fail.
-- `other N` — the rest of the advisory set: W203, W264, W271, W274, W275, W279, W282, W283, W285, W286, W287, W288 and W293. They never fail `--strict`; each still names its own fix below.
+- `other N` — the rest of the advisory set: W203, W264, W271, W275, W279, W282, W283, W285, W286, W287, W288 and W293. They never fail `--strict`; each still names its own fix below.
 
 <a id="manual-recovery"></a>
 ## Recovery when no verb fits
@@ -48,12 +48,6 @@ First try the diagnostic's reviewed command, or recover the matching ledger, com
   A W202 candidate needs at least one digit: all-letter words such as `deadbeef` or `cafebabe` are not reported. A bare short thread id can look identical to a commit; quote it in inline code to mark it as literal evidence.
 <a id="w275"></a>
 - `W275` — an ordinary label (not criteria) appears twice in one body; advisory. `show --label` returns the first copy and `--before`/`--move-evidence`/`--drop-block` refuse it unless given `--occurrence N`. W275 and each refusal name the rename: `issuemd body FILE ID --relabel "NAME" --to "NEW" --occurrence N`. A repeated *criteria* label is still `W206` and fails `--strict`; its message ends `; read as one list of N items` (the item count of the merged read view).
-<a id="w274"></a>
-- `W274` — advisory, about closed-table criteria cells flattened with `；`:
-  - one summary warning when cells could be split but have no criteria-items record (preview with `sync FILE --criteria-items` — without `--confirm` it is the same preview as `--dry-run`, exit `0` — then run the `next:` command it prints, which adds `--confirm --if-unchanged S`);
-  - a cell moved to the archive file (`close --criteria-to-archive`, ending in `（全文已外移）`) is never counted; its items are read from the frame;
-  - per record, a record that is stale (the cell changed after it was written);
-  - per record, "record matches an unproven split of its cell": an older issuemd split a cell the current rule would keep whole. Check the record against the cell; if the cell is one criterion, preview `issuemd sync FILE --criteria-items --drop-record ID --dry-run`, then apply its `nextCommand`.
 <a id="w276"></a>
 - `W276` is never reported by `check`: it exists only in write receipts (see `criteria` / `body --body-file` in [writing.md](writing.md)).
 <a id="w280"></a>
@@ -160,12 +154,7 @@ issuemd sync FILE --fix-tables --dry-run
 issuemd sync FILE --criteria-labels --dry-run
 issuemd sync FILE --fix-hashes --dry-run   # only a hash inside an HTML comment is skipped; one before a round stamp on the same line is wrapped
 issuemd sync FILE --guide --dry-run
-issuemd sync FILE --criteria-items --dry-run   # record item boundaries of flattened closed cells (W274)
 ```
-
-`--criteria-items` only records cells it can prove (see `criteriaItems` in [reading.md](reading.md)) and skips the rest by name. A real write needs `--confirm --if-unchanged S-I` from the preview. Without `--confirm` the command is a preview exactly like `--dry-run`: exit `0`, the same output, and with `--json` the same `ok:true` envelope (`snapshot`, `report`, `diff`, `nextCommand` — the exact apply command). A `--dry-run --json` envelope carries the diff only in `diff`, not again in `stdout`.
-
-A record an older build split wrongly (W274 `matches an unproven split`) is removed with `issuemd sync FILE --criteria-items --drop-record ID` — same protocol: preview (bare or `--dry-run`, exit `0`), then `--confirm --if-unchanged S`; afterwards `criteriaItems` reads the cell as one item. While such a record exists, `--criteria-items --confirm` refuses (exit `2`) and names the id and the cut offset, so the ledger never looks "verified" around a wrong record.
 
 `sync` never moves a row and never changes a status; `--merge-nearby` is the one mode that removes a body block (a merged or pointer criteria block whose text is folded into `验收判据`). `--merge-nearby` folds each criteria supplement after `**验收判据**` into the canonical block: a pointer (no list, no inline condition) or an item-identical block is removed, new list items are appended after a verified re-read, and prose-shaped or contradictory blocks ("labelled unchanged" but adding items not in the canonical block) are skipped by name. Pointers with issue-number references, uncertain conditions, comments, fences, or other markup are retained for review; unsafe blocks cause that issue to be skipped without blocking other issues.
 
@@ -200,6 +189,6 @@ These short entries cover codes with no separate section above; the message on s
 <a id="e123"></a>
 - `E123` (exit 3) — an `Issue` heading sits outside `## 正文`. Move it in or rename the heading.
 <a id="e131"></a>
-- `E131` (exit 3) — a criteria items record in 附录 is malformed, duplicated, outside 附录, or lacks its heading. Remove it with `issuemd sync FILE --criteria-items --drop-record ID` or restore the frame.
+- `E131` (exit 3) — a criteria items record in 附录 is malformed, duplicated, outside 附录, or lacks its heading. Restore the frame from version control, or remove the whole block by hand ([manual recovery](#manual-recovery)); the closed cell then reads as written.
 <a id="w205"></a>
 - `W205` — write-time only: a pipe in a title, criteria or cell was escaped as `\|` so the table stays valid. The stored value is named on stderr; no action is needed.

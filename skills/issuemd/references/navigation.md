@@ -96,7 +96,6 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `W271` | prose cites a missing id | [check-codes.md#w271](check-codes.md#w271) |
 | `W272` | substantial kept-body volume | [check-codes.md#w272](check-codes.md#w272) |
 | `W273` | malformed close-note history | [check-codes.md#w273](check-codes.md#w273) |
-| `W274` | closed criteria items record | [check-codes.md#w274](check-codes.md#w274) |
 | `W275` | duplicate ordinary label | [check-codes.md#w275](check-codes.md#w275) |
 | `W276` | write-time criteria removal | [check-codes.md#w276](check-codes.md#w276) |
 | `W277` | archive file problem | [check-codes.md#w277](check-codes.md#w277) |

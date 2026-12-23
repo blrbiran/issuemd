@@ -22,12 +22,10 @@ async function ledgerWith(body: string): Promise<string> {
 }
 
 // --keep-body writes the criteria-items record like default close.
-test("close --criteria-from-body --keep-body writes the criteria-items record (no W274)", async () => {
+test("close --criteria-from-body --keep-body writes the criteria-items record", async () => {
   const path = await ledgerWith("**现象**\n\nx\n\n**验收判据**\n\n1. 甲\n2. 乙\n");
   const closed = await run(["close", path, "1", "--criteria-from-body", "--keep-body"]);
   expect(closed.code).toBe(0);
-  const checked = await run(["check", path]);
-  expect(checked.stdout + checked.stderr).not.toContain("W274");
   expect(readFileSync(path, "utf8")).toContain("criteria-items");
   // Reopen reclaims both the kept body and the record.
   const reopened = await run(["reopen", path, "1"]);

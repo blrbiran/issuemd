@@ -28,8 +28,6 @@ async function assertCriteria(ledger: string, cell: string, expected: string[]) 
   const shown = JSON.parse((await checked("show", ledger, "1", "--json")).stdout);
   expect(shown.criteria).toBe(cell);
   expect(shown.criteriaItems).toEqual(expected);
-  const check = JSON.parse((await checked("check", ledger, "--json")).stdout);
-  expect(check.diagnostics.warnings.map((warning: {code: string}) => warning.code)).not.toContain("W274");
 }
 
 for (const mode of ["--criteria", "--criteria-file"]) {
@@ -61,24 +59,6 @@ test("an inline separator in quoted or coded text is never a persisted list boun
   await assertCriteria(ledger, cell, ["解释「甲；2. 乙」", "保留 `x；3. y` 原样"]);
 });
 
-test("accept-flat replaces a mistaken record only under its own preview token", async () => {
-  const ledger = await issue();
-  await checked("close", ledger, "1", "--status", "已修", "--criteria", list, "--drop-body");
-  const args = ["sync", ledger, "--criteria-items", "--accept-flat", "1"];
-  const preview = JSON.parse((await checked(...args, "--dry-run", "--json")).stdout);
-  expect(preview.ifUnchanged).toBeTruthy();
-  const before = readFileSync(ledger);
-  const other = await run(["sync", ledger, "--criteria-items", "--drop-record", "1", "--confirm", "--if-unchanged", preview.ifUnchanged]);
-  expect(other.code).toBe(4);
-  expect(readFileSync(ledger)).toEqual(before);
-  await checked(...args, "--confirm", "--if-unchanged", preview.ifUnchanged);
-  await assertCriteria(ledger, list, [list]);
-  const after = readFileSync(ledger);
-  const repeated = JSON.parse((await checked(...args, "--dry-run", "--json")).stdout);
-  expect(repeated.noChanges).toBe(true);
-  expect(readFileSync(ledger)).toEqual(after);
-});
-
 test("an unfinished quote cannot confirm any part of an otherwise list-shaped cell", async () => {
   const ledger = await issue();
   const cell = "1. First.；2. 解释「甲；3. 乙";
@@ -88,18 +68,6 @@ test("an unfinished quote cannot confirm any part of an otherwise list-shaped ce
   expect(shown.criteria).toBe(cell);
   expect(shown.criteriaItems).toEqual(["First.；2. 解释「甲；3. 乙"]);
   expect(shown.criteriaJoined).toBe(true);
-});
-
-test("accept-flat cannot overrule a retained body's exact item evidence", async () => {
-  const ledger = file(template);
-  await checked("new", ledger, "--title", "Keep the real boundaries", "--body-file",
-    file("**验收判据**：\n\n1. Keep blank rows.\n2. Keep their order.\n"));
-  await checked("close", ledger, "1", "--criteria-from-body", "--keep-body");
-  const before = readFileSync(ledger);
-  const refusal = await run(["sync", ledger, "--criteria-items", "--accept-flat", "1", "--dry-run"]);
-  expect(refusal.code).toBe(3);
-  expect(refusal.stderr).toContain("preserved body supplies different item boundaries");
-  expect(readFileSync(ledger)).toEqual(before);
 });
 
 test.skipIf(!archiveWrites)("criteria externalization carries the explicit record and reopen restores the list", async () => {

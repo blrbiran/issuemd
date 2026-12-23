@@ -25,9 +25,8 @@ import { inlineCodeRanges, isEscapedMarkdownChar } from "./scan.js";
  * later `close --criteria` correction invalidates it instead of lying.
  *
  * Legacy cells without a record fall back to a marker heuristic
- * (`criteriaItemsFromCell`). That fallback is compatibility only: `sync
- * --criteria-items` upgrades a ledger explicitly, and the fallback is removed
- * two releases after this record ships.
+ * (`criteriaItemsFromCell`), which says `joined` when it cannot prove a
+ * boundary.
  */
 
 export type CriteriaItemsRecord = {
@@ -60,7 +59,7 @@ const endMarker = "<!-- issuemd:criteria-items:end -->";
 const MAX_ITEMS = 500;
 const MAX_BYTES = 64 * 1024;
 
-// ---- compatibility heuristic (removed two releases after the record ships) ----
+// ---- cells without a record ----
 // A legacy cell closed before records existed, or corrected through
 // `close --criteria`, has no record. Its `；`-separated parts can be split
 // only when a list marker follows the semicolon; otherwise the parts are
@@ -154,68 +153,6 @@ function splitList(cell: string, first: RegExpExecArray, cuts: number[]): string
   return parts;
 }
 
-/** Offsets of legacy cuts excluded by the visible list grammar. */
-export function unprovenCutOffsets(criteria: string): number[] {
-  const cell = criteria.trim();
-  const { all, visible, uncertain } = listCuts(cell);
-  const safe = new Set(visible);
-  const protectedCuts = all.filter((offset) => !safe.has(offset));
-  if (protectedCuts.length > 0) return protectedCuts;
-  return uncertain || !provenCellParts(cell) ? all : [];
-}
-
-/** The pre-#211 splitter: any `；`+marker was a boundary. Used only to recognise records it wrote. */
-export function legacyCriteriaSplit(criteria: string): string[] {
-  const cell = criteria.trim();
-  const parts = cell.split(/；[ \t]*(?=\d{1,9}[.)][ \t]|[-*+][ \t])/u).map((part) => part.trim()).filter((part) => part !== "");
-  return parts.map((part) => part.replace(CELL_ITEM_MARKER, "").trim());
-}
-
-/**
- * Records whose items equal the old splitter's guess while the current rule
- * cannot prove that split: a `sync --criteria-items` before #211 may have
- * frozen a cut inside quotes or code. Advisory; the owner verifies or deletes.
- */
-export function unprovenCriteriaItemsRecords(
-  ledger: ReturnType<typeof parseLedger>,
-): { id: string; line: number; cell: string }[] {
-  const out: { id: string; line: number; cell: string }[] = [];
-  for (const record of inventoryCriteriaItemsRecords(ledger).records) {
-    const span = parseId(record.id);
-    if (!span) continue;
-    const row = ledger.rows.closed.find((candidate) => candidate.ids.some((range) =>
-      range.start <= span.start && span.start <= range.end && range.suffix === span.suffix));
-    if (!row || criteriaCellFingerprint(row.criteria) !== record.cell) continue;
-    const legacy = legacyCriteriaSplit(row.criteria);
-    if (legacy.length < 2 || legacy.length !== record.items.length) continue;
-    if (!legacy.every((item, index) => item === record.items[index])) continue;
-    const current = criteriaItemsFromCell(row.criteria).items;
-    if (current.length === legacy.length && current.every((item, index) => item === legacy[index])) continue;
-    out.push({ id: record.id, line: record.start, cell: row.criteria });
-  }
-  return out;
-}
-
-/**
- * A record whose fingerprint no longer matches the cell is stale: a later
- * `close --criteria` changed the text, so the items describe something else.
- */
-export function staleCriteriaItemsRecords(
-  ledger: ReturnType<typeof parseLedger>,
-): { id: string; line: number }[] {
-  const inventory = inventoryCriteriaItemsRecords(ledger);
-  const stale: { id: string; line: number }[] = [];
-  for (const record of inventory.records) {
-    const span = parseId(record.id);
-    if (!span) continue;
-    const row = ledger.rows.closed.find((candidate) => candidate.ids.some((range) =>
-      range.start <= span.start && span.start <= range.end && range.suffix === span.suffix));
-    if (!row) continue; // the row reopened or was renamed away; not stale, just orphaned
-    if (criteriaCellFingerprint(row.criteria) !== record.cell) stale.push({ id: record.id, line: record.start });
-  }
-  return stale;
-}
-
 // Round 41 E3: `sync --archive-lost` gives a moved cell whose frame went with
 // a lost archive file the vocabulary's lostSuffix tail. The cell is then a
 // summary of criteria that no longer exist anywhere: reads give no items and
@@ -254,40 +191,6 @@ export function archivedCriteriaPointers(ledger: ReturnType<typeof parseLedger>)
     out.set(pointer.id, [...(out.get(pointer.id) ?? []), pointer]);
   }
   return out;
-}
-
-/**
- * Whether a closed record (#385) keeps a criteria frame for an id: `true`
- * or `false` when its record was read, `undefined` when it could not be
- * (no archive at hand, or W278 says why).
- */
-export type RecordCriteria = (id: string) => boolean | undefined;
-
-/**
- * Closed cells that look like they were split and have no record yet. A
- * cell whose items or text sit in a criteria frame is recorded: a 附录
- * criteria pointer (a moved cell, or a kept cell whose frame files the items
- * record), or a closed record with a criteria member (#406). A record that
- * could not be read is not guessed about.
- */
-export function unrecordedSplitableCells(ledger: ReturnType<typeof parseLedger>, recordCriteria?: RecordCriteria): { id: string; line: number }[] {
-  const recorded = new Set(inventoryCriteriaItemsRecords(ledger).records.map((record) => record.id));
-  const framed = criteriaPointerIds(ledger);
-  const out: { id: string; line: number }[] = [];
-  for (const row of ledger.rows.closed) {
-    if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) continue;
-    const id = `${row.ids[0]!.start}${row.ids[0]!.suffix}`;
-    if (recorded.has(id) || framed.has(id)) continue;
-    if (row.record && recordCriteria?.(id) !== false) continue;
-    if (criteriaItemsFromCell(row.criteria).items.length > 1) out.push({ id, line: row.line });
-  }
-  return out;
-}
-
-/** Ids with a `kind=criteria` pointer in 附录, whatever their cell says. */
-export function criteriaPointerIds(ledger: ReturnType<typeof parseLedger>): Set<string> {
-  if (!ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=criteria "))) return new Set();
-  return new Set(archivedPointers(ledger).filter((pointer) => pointer.kind === "criteria").map(({ id }) => id));
 }
 
 /** Fingerprint of the exact cell text a record describes. */

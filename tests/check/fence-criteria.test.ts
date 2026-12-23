@@ -75,7 +75,6 @@ test.each([false, true])("#124 kept close promotes the list and retains fenced b
   expect(view.criteria).toBe("1. 甲。；2. 乙。");
   expect(view.criteriaItems).toEqual(["甲。", "乙。"]);
   expect(view.body.content).toBe(fenceBody.trimEnd());
-  expect((await run(["check", path])).stdout).not.toContain("W274");
 });
 
 test("#124 reopening an exact projected kept close leaves the original criteria and fence together", async () => {

@@ -502,13 +502,6 @@ export function recordMembers(ledger: Ledger, read: Pick<ArchiveRead, "parsed" |
   return out;
 }
 
-/** Whether each recorded row's record keeps a criteria frame (`undefined`: its record could not be read). */
-export function recordCriteria(ledger: Ledger, read: Pick<ArchiveRead, "parsed" | "problem"> | undefined): (id: string) => boolean | undefined {
-  if (!hasRecords(ledger)) return () => undefined;
-  const members = recordMembers(ledger, read);
-  return (id) => members.get(id)?.some(({ kind }) => kind === "criteria");
-}
-
 /** Whether any closed row carries a record pointer (cheap: the parse already split them). */
 export const hasRecords = (ledger: Ledger) => ledger.rows.closed.some((row) => row.record !== undefined);
 

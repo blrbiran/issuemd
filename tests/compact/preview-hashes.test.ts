@@ -27,7 +27,6 @@ const fixture = (text = canonical) => {
 
 const emptyPreviews: [string, (path: string) => string[]][] = [
   ["reopen of an open id", (path) => ["reopen", path, "2", "--dry-run"]],
-  ["sync --criteria-items", (path) => ["sync", path, "--criteria-items", "--dry-run"]],
   ["sync --fix-hashes", (path) => ["sync", path, "--fix-hashes", "--dry-run"]],
   ["adopt", (path) => ["adopt", path, "--dry-run"]],
 ];

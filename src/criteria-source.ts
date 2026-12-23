@@ -7,14 +7,14 @@
  *
  * `closedCriteriaSource` is the one place every read path asks "what are this
  * closed id's criteria": `show --json`, `list --with-body`, `show --archived`,
- * reopen's `**关闭时判据**`, `sync --criteria-items` and W274 all read the
+ * reopen's `**关闭时判据**`, all read the
  * original cell and record through it, so `criteriaItems` and reopen are the
  * same before and after a move (§2 non-goal).
  */
 
 import { ledgerVocabulary } from "./vocabulary.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
-import { archivedCriteriaPointers, criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordFromLines, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords, lostSuffixOf, movedSuffixOf, provenCellParts, type CriteriaItemsRecord, unprovenCriteriaItemsRecords } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordFromLines, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords, lostSuffixOf, movedSuffixOf, provenCellParts, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import {
   criteriaItemsFromOccurrences,
   criteriaOccurrences,
@@ -301,14 +301,9 @@ export function planCriteriaMove(
     return { error: `#${id}'s criteria items record is malformed or duplicated; repair it first (see 'issuemd check' E131)`, code: 3 };
   }
   const record = inventory.records.find((candidate) => candidate.id === id);
-  // A record that no longer fingerprints the cell, or that freezes an
-  // unproven split, would move into the frame as if it were truth.
-  const dropFirst = `review it, then drop it first: issuemd sync ${LEDGER} --criteria-items --drop-record ${id}`;
+  // `compact --closed-records` drops a record of an older cell first.
   if (record && record.cell !== criteriaCellFingerprint(row.criteria)) {
-    return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; ${dropFirst}`, code: 3 };
-  }
-  if (!keepCell && unprovenCriteriaItemsRecords(ledger).some((entry) => entry.id === id)) {
-    return { error: `#${id}'s criteria items record (L${record?.start ?? "?"}) matches an unproven split of its cell; ${dropFirst}`, code: 3 };
+    return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; migrate it first: issuemd compact ${LEDGER} --closed-records --ids ${id} --dry-run`, code: 3 };
   }
   const sourceLine = ledger.lines[row.line - 1]!;
   const raw = rawCellAt(sourceLine, 4);
@@ -330,7 +325,7 @@ export function planCriteriaMove(
   if (!keepCell) lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, next);
   if (record) {
     // The record's own range (one generated blank on each side), as reopen
-    // and `--drop-record` reclaim it; two non-blank neighbours keep a blank.
+    // reclaims it; two non-blank neighbours keep a blank.
     lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
     const above = lines[record.removeStart - 2];
     const below = lines[record.removeStart - 1];

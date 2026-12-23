@@ -187,19 +187,6 @@ test.skipIf(!archiveWrites)("close --criteria-manifest reuses a byte-equivalent 
   expect(again.stdout).toBe("(no changes)\n");
 });
 
-test.skipIf(!archiveWrites)("a recorded cell does not claim a frame without the record: it appends", async () => {
-  const f = await moved();
-  expect((await run(["close", f.path, "1", "--criteria", FLAT, "--replace-archived-criteria"])).code).toBe(0);
-  const sync = await run(["sync", f.path, "--criteria-items", "--dry-run"]);
-  expect(sync.code).toBe(0);
-  expect((await run(["sync", f.path, "--criteria-items", "--confirm", "--if-unchanged", snapshot(sync.stderr)])).code).toBe(0);
-  expect(read(f.path)).toContain("### 关闭判据记录 #1");
-  await moveOut(f.path);
-  expect(criteriaFrames(f.archive)).toHaveLength(2);
-  const found = await codes(f.path);
-  for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
-});
-
 test.skipIf(!archiveWrites)("compact binds the exact criteria cell before publishing a text-preserving frame", async () => {
   const f = await moved();
   const archiveBefore = read(f.archive);

@@ -42,7 +42,7 @@ const checkJson = async (path: string) => JSON.parse((await run(["check", path, 
 const codesOf = (json: { diagnostics: { errors: { code: string }[]; warnings: { code: string; id?: string }[] } }) =>
   [...json.diagnostics.errors, ...json.diagnostics.warnings].map((diagnostic) => diagnostic.code);
 
-/** #1's cell has three provable items and no record (W274 material). */
+/** #1's cell has three provable items and no record. */
 const FLAT = "1. 甲；2. 乙；3. 丙";
 const base = () => canonical
   .replace("| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |", `| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`)
@@ -124,7 +124,7 @@ test.skipIf(!archiveWrites)("criteriaItems unchanged after move (with record, wi
   expect(frames(f.archive).find((candidate) => candidate.kind === "criteria" && candidate.key === "1")!.payload).toEqual([FLAT]);
   for (const id of ids) expect(text).toMatch(new RegExp(`<!-- issuemd:archived kind=criteria key=${id} sha256=[0-9a-f]{16} -->`));
   const codes = codesOf(await checkJson(f.path));
-  for (const code of ["W278", "W279", "W274"]) expect(codes).not.toContain(code);
+  for (const code of ["W278", "W279"]) expect(codes).not.toContain(code);
 });
 
 test.skipIf(!archiveWrites)('cell reads "3 条判据（全文已外移）" with --summary auto; | escaped; newline exit 2; longer warns', async () => {
@@ -168,19 +168,6 @@ test.skipIf(!archiveWrites)("reopen uses original criteria; the criteria marker 
   expect(frames(f.archive).filter((frame) => frame.kind === "criteria")).toHaveLength(3);
   const codes = codesOf(await checkJson(f.path));
   for (const code of ["W278", "W279"]) expect(codes).not.toContain(code);
-});
-
-test.skipIf(!archiveWrites)("sync --criteria-items skips archived cells; W274 does not count them", async () => {
-  const f = fresh(base());
-  const w274 = (json: { diagnostics: { warnings: { code: string; message: string }[] } }) => json.diagnostics.warnings.filter((warning) => warning.code === "W274");
-  expect(w274(await checkJson(f.path))).toHaveLength(1);
-  // A custom summary that itself looks splittable must not be recorded.
-  await moveOut(f.path, "1", "--summary", "1. 甲；2. 乙");
-  expect(w274(await checkJson(f.path))).toHaveLength(0);
-  const sync = await run(["sync", f.path, "--criteria-items", "--dry-run"]);
-  expect(sync.code).toBe(0);
-  expect(sync.stdout).toBe("(no changes)\n");
-  expect(sync.stderr).not.toContain("#1");
 });
 
 test.skipIf(!archiveWrites)("missing archive: criteriaItems [] with criteriaUnavailable; the summary is never split", async () => {
@@ -345,27 +332,6 @@ test.skipIf(!archiveWrites)("review: reopen's unreadable-frame message names the
   // The named escape works.
   expect((await run(["close", f.path, "1", "--criteria", "重写的判据", "--replace-archived-criteria"])).code).toBe(0);
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
-});
-
-test.skipIf(!archiveWrites)("review: a stale or unproven-split record refuses the move (exit 3) and names --drop-record", async () => {
-  const f = await closedLedger();
-  // Stale: the cell changed by hand after the record was written.
-  writeFileSync(f.path, read(f.path).replace("1. 重启后保持宽度；2. 拖拽；松手后生效；3. 双击复位 |", "1. 重启后保持宽度；2. 拖拽 |"));
-  const stale = await run(["close", f.path, "2", "--criteria-to-archive", "--dry-run"]);
-  expect(stale.code).toBe(3);
-  expect(stale.stderr).toContain("stale");
-  expect(stale.stderr).toContain(`issuemd sync ${ledgerArgument(f.path)} --criteria-items --drop-record 2`);
-  // Unproven: a record matching the old splitter's cut inside code.
-  const cell = "1. 用 `a；2. b` 测；2. 第二条";
-  const g = fresh(base().replace(`| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`, `| 1 | 已修 | P3 | 登录页闪烁 | ${cell} |`));
-  const { legacyCriteriaSplit } = await import("../../src/criteria-items-record.js");
-  const { serializeCriteriaItemsRecord } = await import("../zh.js");
-  const record = serializeCriteriaItemsRecord("1", "2026-11-30", cell, legacyCriteriaSplit(cell));
-  writeFileSync(g.path, read(g.path).replace("## 附录\n", `## 附录\n\n${record.join("\n")}\n`));
-  const unproven = await run(["close", g.path, "1", "--criteria-to-archive", "--dry-run"]);
-  expect(unproven.code).toBe(3);
-  expect(unproven.stderr).toContain("unproven split");
-  expect(unproven.stderr).toContain("--drop-record 1");
 });
 
 test.skipIf(!archiveWrites)("review: two criteria pointers for one id are exit 3, not (no changes)", async () => {

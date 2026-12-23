@@ -26,7 +26,7 @@ const WARNINGS: Readonly<Record<string, DiagnosticClass>> = {
   W240: "content", W250: "advisory", W251: "integrity", W252: "integrity", W253: "integrity",
   W260: "content", W261: "content", W262: "integrity", W263: "content", W264: "advisory",
   W265: "integrity", W266: "integrity", W267: "integrity", W268: "content", W269: "integrity",
-  W270: "integrity", W271: "advisory", W272: "advisory", W273: "integrity", W274: "advisory",
+  W270: "integrity", W271: "advisory", W272: "advisory", W273: "integrity",
   W275: "advisory", W276: "write-only", W277: "integrity", W278: "integrity", W279: "advisory",
   W280: "write-only", W281: "content", W282: "advisory", W283: "advisory", W284: "content",
   W285: "advisory", W286: "advisory", W287: "advisory", W288: "advisory", W289: "content",

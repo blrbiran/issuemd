@@ -46,7 +46,7 @@ function criteriaBlockProblem(lines: string[]): string | undefined {
  */
 export function criteriaLines(lines: string[], inline: boolean): { lines: string[]; note?: string } | { problem: string } {
   // The flat `；`-joined form that show/find print is not a list, but when the
-  // #211 rule proves its boundaries (same splitter as sync --criteria-items),
+  // #211 rule proves its boundaries (same splitter as closed cells),
   // write it back as the list it came from instead of collapsing it into one
   // item (round 37 B1, dogfood #220 criterion 3). Unprovable text stays one item.
   let note: string | undefined;

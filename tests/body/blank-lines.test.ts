@@ -96,16 +96,6 @@ test("the seam exception excludes hidden, duplicate, and already-lost note keys"
   }
 });
 
-test("sync --criteria-items leaves no two-blank run in 附录", async () => {
-  const ledger = canonical.replace("| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n",
-    "| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 6 | 已修 | P2 | flat | 1. 甲；2. 乙 |\n| 7 | 已修 | P2 | flat2 | 1. 丙；2. 丁 |\n");
-  const path = fixture(ledger);
-  const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--confirm", "--dry-run", "--json"])).stdout);
-  expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
-  expect(maxBlankRun(readFileSync(path, "utf8"))).toBe(1);
-  expect(await w286(path)).toEqual([]);
-});
-
 test("five blanks between plain prose in 附录 report W286, pass --strict, and collapse", async () => {
   const blanks = ["", " ", "", "\t", ""].join("\n");
   const path = fixture(`${canonical}\nFirst prose line\n${blanks}\nSecond prose line\n`);

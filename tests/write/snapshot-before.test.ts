@@ -84,23 +84,6 @@ test("reopen on an open issue reports both snapshots on apply", async () => {
   expect(readFileSync(path)).toEqual(before);
 });
 
-test("mixed preview is refused and guarded drop-record retry is idempotent", async () => {
-  const path = fixture();
-  const before = readFileSync(path);
-  const snapshot = sha(path);
-  const argv = ["sync", path, "--criteria-items", "--drop-record", "1", "--confirm", "--if-unchanged", snapshot, "--json"];
-  const result = await run([...argv, "--dry-run"]);
-  expect(result.code, result.stderr).toBe(2);
-  const preview = JSON.parse(result.stdout);
-  expect(preview).toMatchObject({ ok: false, error: expect.stringContaining("choose --dry-run or --if-unchanged") });
-  expect(preview).not.toHaveProperty("snapshotBefore");
-  expect(preview).not.toHaveProperty("nextCommand");
-  const applied = await run(argv);
-  expect(applied.code, applied.stderr).toBe(0);
-  expect(JSON.parse(applied.stdout)).toMatchObject({ dryRun: false, noChanges: true, snapshot, snapshotBefore: snapshot });
-  expect(readFileSync(path)).toEqual(before);
-});
-
 test("an already-canonical adopt with no changes carries both snapshots, equal", async () => {
   const path = fixture();
   // Adopt the fixture once, then adopt again: the second is a no-op write.
@@ -120,36 +103,4 @@ test("a text receipt keeps its bytes: no snapshotBefore line", async () => {
   expect(result.code).toBe(0);
   expect(result.stderr).toBe(`wrote ${path} #2 status 未决 → 观察 (snapshot ${sha(path)})\n`);
   expect(result.stderr).not.toContain("snapshotBefore");
-});
-
-// Round 42 B4 (#268): the sync refusals used to print a bare `S`, which a copy
-// of the ledger elsewhere accepts. They now print the preview's `S-I`.
-test.each([
-  ["sync --criteria-items", (path: string) => ["sync", path, "--criteria-items"]],
-  ["sync --criteria-items --drop-record", (path: string) => ["sync", path, "--criteria-items", "--drop-record", "2"]],
-] as const)("%s --confirm without a token names the runnable S-I, and that token applies", async (_name, argvFor) => {
-  const path = fixture();
-  // Recreate a recordless cell from before close itself recorded explicit lists.
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria", "Legacy placeholder", "--drop-body"])).code).toBe(0);
-  const historic = readFileSync(path, "utf8");
-  expect(historic).toContain("| Legacy placeholder |");
-  writeFileSync(path, historic.replace("| Legacy placeholder |", "| 1. 甲；2. 乙 |"));
-  const preview = JSON.parse((await run(["sync", path, "--criteria-items", "--json"])).stdout);
-  if (_name.endsWith("--drop-record")) {
-    // Apply the record first; --drop-record needs one to drop.
-    expect((await run(["sync", path, "--criteria-items", "--confirm", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
-  }
-  const refused = await run([...argvFor(path), "--confirm"]);
-  expect(refused.code).toBe(2);
-  const token = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/.exec(refused.stderr)?.[1];
-  expect(token).toBeDefined();
-  const copy = join(path, "..", "copy.md");
-  copyFileSync(path, copy);
-  const before = readFileSync(copy);
-  const apply = ["--confirm", "--if-unchanged", token!];
-  const wrongFile = await run([...argvFor(copy), ...apply, "--json"]);
-  expect(wrongFile.code).toBe(4);
-  expect(JSON.parse(wrongFile.stdout).reason).toBe("wrong-file");
-  expect(readFileSync(copy)).toEqual(before);
-  expect((await run([...argvFor(path), ...apply])).code).toBe(0);
 });

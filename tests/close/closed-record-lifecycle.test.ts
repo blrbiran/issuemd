@@ -24,57 +24,10 @@ async function apply(...argv: string[]) {
   return applied;
 }
 
-test.skipIf(!archiveWrites)("#406: a record that holds the criteria items is not reported as unrecorded, and sync proposes nothing", async () => {
+test.skipIf(!archiveWrites)("#406: a record that holds the criteria items reads them back", async () => {
   const file = fixture();
   expect((await run(["close", file, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   expect(read(file)).toContain("kind=record key=2 ");
-  const report = await json("check", file);
-  expect(report.diagnostics.warnings.filter((d: any) => d.code === "W274")).toEqual([]);
-  const sync = await run(["sync", file, "--criteria-items", "--dry-run"]);
-  expect(sync.code).toBe(0);
-  expect(sync.stdout).toContain("(no changes)");
-  expect((await json("show", file, "2")).criteriaItems).toEqual(["甲", "乙"]);
-});
-
-test.skipIf(!archiveWrites)("#406: --drop-record drops items kept in a record, and the cell is unrecorded again", async () => {
-  const file = fixture();
-  expect((await run(["close", file, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"])).code).toBe(0);
-  const preview = await json("sync", file, "--criteria-items", "--drop-record", "2", "--dry-run");
-  expect(preview.code).toBe(0);
-  expect((await run(["sync", file, "--criteria-items", "--drop-record", "2", "--confirm", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
-  expect(read(file)).toContain("kind=record key=2 ");
-  expect(read(file).split("## 附录")[1]).not.toContain("kind=criteria");
-  const w274 = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W274");
-  expect(w274.map((d: any) => d.message).join()).toContain("#2");
-  expect((await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W278")).toEqual([]);
-});
-
-test.skipIf(!archiveWrites)("#406: a record without items still gets W274, and sync files the items into the record, not 附录", async () => {
-  const file = fixture();
-  // Legacy close (no record), drop its items record, then migrate: a record with no criteria member.
-  process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
-  try {
-    expect((await run(["close", file, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙"])).code).toBe(0);
-  } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
-  const drop = await json("sync", file, "--criteria-items", "--drop-record", "2", "--dry-run");
-  if (drop.code === 0) {
-    expect((await run(["sync", file, "--criteria-items", "--drop-record", "2", "--confirm", "--if-unchanged", drop.ifUnchanged])).code).toBe(0);
-  }
-  await apply("compact", file, "--closed-records");
-  expect(read(file)).toContain("kind=record key=2 ");
-  const w274 = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W274");
-  expect(w274).toHaveLength(1);
-  expect(w274[0].message).toContain("#2");
-  const preview = await json("sync", file, "--criteria-items", "--dry-run");
-  expect(preview.code).toBe(0);
-  expect(preview.receipt ?? "").toContain("1 closed row");
-  const applied = await run(["sync", file, "--criteria-items", "--confirm", "--if-unchanged", preview.ifUnchanged]);
-  expect(applied.code).toBe(0);
-  const after = read(file);
-  expect(after.split("## 附录")[1]).not.toContain("关闭判据记录");
-  expect(after).toContain("kind=record key=2 ");
-  const check = await json("check", file, "--strict");
-  expect(check.diagnostics.warnings.filter((d: any) => d.code === "W274" || d.code === "W278")).toEqual([]);
   expect((await json("show", file, "2")).criteriaItems).toEqual(["甲", "乙"]);
 });
 

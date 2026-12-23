@@ -198,30 +198,12 @@
     }
   },
   {
-    "old": "round36-criteria-split > check flags an existing record that came from an unproven split",
-    "new": "tests/check/criteria-record.test.ts > B2 W274 for a wrong-split record names the drop command",
-    "mutation": {
-      "file": "src/ledger-check.ts",
-      "find": "message: \"Closed criteria items record matches an unproven split of its cell",
-      "replace": "message: \"Closed criteria items record matches a doubtful split of its cell"
-    }
-  },
-  {
     "old": "round13 > show for a missing id on a broken ledger still notes the check errors",
     "new": "tests/close/cell-criteria-and-noops.test.ts > the note's N is every check error, not only the readable ones",
     "mutation": {
       "file": "src/cli-format.ts",
       "find": "(first: ${first.code} L${first.line}",
       "replace": "(first: L${first.line}"
-    }
-  },
-  {
-    "old": "round36-review > sync preview JSON keeps error short; the dry-run carries nextCommand",
-    "new": "tests/archive/close-note-frame-editing.test.ts > #212 the unconfirmed sync --criteria-items preview carries snapshot and nextCommand",
-    "mutation": {
-      "file": "src/cli-preview.ts",
-      "find": "[\"--confirm\", \"--if-unchanged\", token]",
-      "replace": "[\"--confirm\", \"--if-unchanged\", \"SNAPSHOT\"]"
     }
   },
   {
