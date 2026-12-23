@@ -5,10 +5,13 @@
  * and reopen share.
  */
 import { err, missingIssue, type CliResult } from "../cli-result.js";
-import { countSuffix, expungedIds, highWaterRecords, malformedHighWater, skippedIds, type parseLedger } from "../ledger.js";
+import { countSuffix, expungedIds, highWaterRecords, malformedHighWater, retirementId, skippedIds, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
+import { movedRowOf } from "../archived-row.js";
+import { parseExactId } from "../issue-id.js";
+import { exportedTo, legacyExports } from "../legacy-exports.js";
 import { commentCloseAt } from "../scan.js";
 
 /** Allocation must not guess which history an unreadable marker protects. */
@@ -22,10 +25,27 @@ export function allocationMarkerRefusal(verb: string, ledger: ReturnType<typeof 
 /** The title both single and batch intake render in the row and heading. */
 export const normalizeNewTitle = (title: string) => unescapeCell(title.trim().replace(/\s+/g, " "));
 
+/** No row for this id: it never was, or its row is in the archive file and must come back first. */
+export function missingRow(verb: string, ledger: ReturnType<typeof parseLedger>, idText: string): CliResult {
+  if (movedRowOf(ledger, idText) === undefined) return missingIssue(verb, idText);
+  return err(`issuemd ${verb}: #${idText}'s row is in the archive file; bring it back first: issuemd reopen ${LEDGER} ${idText}\n`, 2);
+}
+
+/** An id whose row left the ledger: `message` gets where it went, in parentheses. `new --id`, `reopen` and `show` share it. */
+export function expungedIssue(ledger: ReturnType<typeof parseLedger>, idText: string, code: number, message: (where: string) => string): CliResult {
+  const id = parseExactId(idText);
+  const path = id && exportedTo(ledger, retirementId(id));
+  const unread = path === undefined ? legacyExports(ledger).problems : [];
+  const where = path !== undefined ? `moved to ${path}`
+    : movedRowOf(ledger, idText) !== undefined ? "its row is in the archive file"
+    : `destination not recorded${unread.length > 0 ? `; L${unread.map(({ line }) => line).join(", L")} cannot be read` : ""}`;
+  return { ...err(`${message(` (${where})`)}\n`, code), ...(path === undefined ? {} : { expungedTo: path }) };
+}
+
 /** The row a per-id write edits, or its refusal: no such issue, or a row it shares (split it first). */
 export function perIdRow(verb: string, ledger: ReturnType<typeof parseLedger>, idText: string): NonNullable<ReturnType<typeof findRow>> | CliResult {
   const found = findRow(ledger, idText);
-  if (!found) return missingIssue(verb, idText);
+  if (!found) return missingRow(verb, ledger, idText);
   return perIdRefusal(verb, idText, found) ?? found;
 }
 

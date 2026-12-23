@@ -2,7 +2,7 @@ import { legacySectionInventory } from "./section-claims.js";
 import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
 import { blankComments, blankHtmlTags, inlineCodeFacts, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveRecovery, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
@@ -21,9 +21,8 @@ import { dependencyProblem, recordMember, resolveDependencies, type FrameDepende
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
 import { archivedIssueOwners, hiddenSkipRecovery } from "./issue-allocation.js";
-import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind } from "./ledger.js";
-import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
-import { inspectVerifiedExport, proofRoutesByPath, WRONG_ROUTE_OWNER, type ExportProofResult } from "./expunge-proof.js";
+import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind } from "./ledger.js";
+import { exportsByPath, legacyExports } from "./legacy-exports.js";
 import { diagnosticHashSpans, hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, archivedCitationsOf, missingProseReferences, proseScan, referenceCeiling, reservesProseAt, suffixedFamilies, type ProseReference } from "./ledger-search.js";
@@ -66,7 +65,7 @@ type Options = {
   /** W288 and its inventory are explicit check output, not read-view diagnostics. */
   includeUnclaimedFrames?: boolean;
   /** Directory of a named ledger for `check` to probe expunge targets. */
-  expungeTargetDir?: string;
+  exportDir?: string;
   /** CLI check can verify whether this open body can move older rounds to its archive. */
   bodySizeAdvice?: (id: string) => string | undefined;
   /**
@@ -737,7 +736,7 @@ function checkDuplicateSummaries(ledger: Ledger) {
  * data, not author-pinned commits, so W202 must not flag them (dogfood #27).
  * A comment with visible text beside it is not metadata and stays covered.
  */
-const ISSUEMD_METADATA = /^ {0,3}<!-- issuemd:(?:[a-z][a-z0-9-]*(?::[a-z0-9-]+)*|expunged-to:)[ \t][^>]*-->[ \t]*$/;
+const ISSUEMD_METADATA = /^ {0,3}<!-- issuemd:[a-z][a-z0-9-]*(?::[a-z0-9-]+)*:?[ \t][^>]*-->[ \t]*$/;
 function isIssuemdMetadataLine(line: string): boolean {
   return ISSUEMD_METADATA.test(line);
 }
@@ -1784,57 +1783,6 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
 
 const idListText = (ids: readonly RetirementId[]) => `#${formatRetirementIds(ids).replaceAll("-", "–")}`;
 
-const foreignExportAdvice = (ledgerName: string) =>
-  `use the export for '${ledgerName}', or check whether this ledger was copied or renamed; do not rewrite a shared export's owner`;
-
-/** One sentence for every export the ledger points to and cannot use. */
-function exportWarning(code: "W287" | "W291", { path, line }: { path: string; line: number }, ids: readonly RetirementId[], problem: string): Diagnostic {
-  return {
-    code, line, file: path, ids: ids.map(String),
-    message: `expunged rows ${idListText(ids)} were moved to '${path}', ${problem}`,
-  };
-}
-
-/**
- * Verify an export under the owner its routes record, as `--relocate` does:
- * after a rename the content is still provable, so a missing or damaged file
- * is reported as that, and only sound content as belonging to another name
- * (`renamed`: relocating it works).
- */
-function inspectRecordedExport(target: string, ledgerName: string, claims: Omit<Parameters<typeof inspectVerifiedExport>[1], "owner">) {
-  const recorded = claims.routes[0]!.owner;
-  const owner = claims.routes.every((route) => route.owner === recorded) ? recorded : ledgerName;
-  const checked = inspectVerifiedExport(target, { ...claims, owner });
-  if (owner === ledgerName) return { ...checked, renamed: false };
-  return { ...checked, renamed: true, proofs: checked.proofs.map((proof): ExportProofResult => proof.state === "verified" || proof.state === "legacy-unverified"
-    ? { id: proof.id, state: "damaged", reason: WRONG_ROUTE_OWNER } : proof) };
-}
-
-/** W291 (v2, provable) and W287 (legacy, advisory): one per recorded path and reason, not one per id. */
-function unverifiedExports({ proofs, renamed }: { proofs: readonly ExportProofResult[]; renamed: boolean }, ledgerName: string, routes: ReadonlyMap<string, { path: string; line: number; owner: string }>,
-  legacy: ReadonlyMap<string, { path: string; line: number }>): Diagnostic[] {
-  const groups = new Map<string, { code: "W287" | "W291"; record: { path: string; line: number }; ids: RetirementId[]; problem: string }>();
-  const owner = renamed ? routes.values().next().value!.owner : undefined;
-  for (const { id, state, reason } of proofs) {
-    if (state === "verified" || state === "legacy-unverified") continue;
-    const route = routes.get(id);
-    if (!route && state === "not-checked") continue;
-    const record = route ?? legacy.get(id)!;
-    const problem = state === "missing" ? "which is missing; restore it (for example from git)"
-      : state === "not-checked" ? `which was not checked: ${reason}`
-      : owner !== undefined && reason === WRONG_ROUTE_OWNER ? !route ? `which names ledger '${owner}', not '${ledgerName}'; ${foreignExportAdvice(ledgerName)}`
-        : `which is recorded for ledger '${owner}'; if this ledger was copied or renamed, ` +
-        `preview issuemd expunge ${LEDGER} ID… --relocate --to NEW.md --dry-run`
-      : `but ${reason}; restore the matching copy (for example from git)`;
-    const code = route ? "W291" : "W287";
-    const key = `${code}\0${record.path}\0${problem}`;
-    const group = groups.get(key);
-    if (group) { group.ids.push(retirementId(parseExactId(id)!)); group.record = record.line < group.record.line ? record : group.record; }
-    else groups.set(key, { code, record, ids: [retirementId(parseExactId(id)!)], problem });
-  }
-  return [...groups.values()].map(({ code, record, ids, problem }) => exportWarning(code, record, ids, problem));
-}
-
 export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan, scope: CheckScope = "full") {
   testStage("check-parsed-ledger");
   // Round 69: the "errors" scope (W201 advice, which reads only the
@@ -1844,7 +1792,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const full = scope === "full";
   // The errors scope is for an in-memory candidate only: archive reads, expunge
   // targets and W201 advice would be silently dropped with the warnings.
-  if (!full && (options.archive || options.archiveSource || options.expungeTargetDir !== undefined || options.bodySizeAdvice || options.bodySizeAdviceWithBaseline)) {
+  if (!full && (options.archive || options.archiveSource || options.exportDir !== undefined || options.bodySizeAdvice || options.bodySizeAdviceWithBaseline)) {
     throw new Error("checkLedgerWithIndex: the errors scope takes no archive, expunge-target or advice options");
   }
   const ledger = {
@@ -1945,102 +1893,17 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
   }
-  const inventory = inventoryExpungeTo(ledger);
-  const { proofErrors, proofRoutes } = inventory;
-  const notes = [...inventory.notes];
-  const destinations = legacyExportRecords(inventory);
-  for (const problem of proofErrors) errors.push({ code: "E134", ...problem });
-  const targetDir = options.expungeTargetDir;
-  const checkedTargets = new Map<string, ReturnType<typeof inspectExpungeTarget>>();
-  const ledgerName = targetDir !== undefined && file !== "-" && (destinations.length || proofRoutes.size)
-    ? (() => { try { return basename(realpathSync(file)); } catch { return basename(file); } })()
-    : basename(file);
-  const emptyClosedRows = closedPhysicalRows(ledger) === 0;
-  const closedTableEmpty = destinations.length > 0 && emptyClosedRows;
-  const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
-  const readPath = targetDir !== undefined && proofRoutes.size ? exportReadPaths(targetDir) : (path: string) => resolve(targetDir ?? ".", path);
-  const recordedTargets = new Map<string, Set<RetirementId>>();
-  const legacyRecords = new Map<string, { path: string; line: number }>();
-  const legacyAliases = new Map<string, Set<string>>();
-  if (targetDir !== undefined && file !== "-") for (const { path, ids, line } of destinations) {
-    const target = readPath(path);
-    if (proofRoutes.size) {
-      for (const id of ids) legacyRecords.set(String(id), { path, line });
-      const aliases = legacyAliases.get(target) ?? new Set<string>();
-      aliases.add(resolve(targetDir, path));
-      legacyAliases.set(target, aliases);
-    }
-    let wanted = recordedTargets.get(target);
-    if (!wanted) recordedTargets.set(target, wanted = new Set());
-    for (const id of ids) wanted.add(id);
-  }
-  const proofTargets = new Map<string, ReturnType<typeof inspectVerifiedExport>>();
-  const proofExports: { path: string; ids: RetirementId[]; exists?: boolean; rows?: number; budget?: string; proofs: ExportProofResult[] }[] = [];
-  if (file === "-" || targetDir !== undefined) for (const [target, routes] of proofRoutesByPath(proofRoutes.values(), readPath)) {
-    const path = routes[0]!.path;
-    if (targetDir === undefined) {
-      const reason = "stdin has no ledger directory";
-      const ids = routes.map(({ id }) => retirementId(parseExactId(id)!));
-      warnings.push(exportWarning("W291", routes[0]!, ids, `which was not checked: ${reason}`));
-      proofExports.push({ path, ids, proofs: routes.map(({ id }) => ({ id, state: "not-checked", reason })) });
-      continue;
-    }
-    const legacy = new Set(Array.from(recordedTargets.get(target) ?? [], String));
-    const aliases = [...routes.map((route) => resolve(targetDir, route.path)), ...(legacyAliases.get(target) ?? [])];
-    const checked = inspectRecordedExport(target, ledgerName, { routes, legacy, aliases });
-    proofTargets.set(target, checked);
-    if (checked.budget) warnings.push({ code: "W291", line: routes[0]!.line, file: path, message: `v2 export '${path}' was not checked: ${checked.budget}` });
-    warnings.push(...unverifiedExports(checked, ledgerName, new Map(routes.map((route) => [route.id, route])), legacyRecords));
-    const alternate = targetDir !== dirname(resolve(file)) ? differentExpungeAliasPath(file, target, path) : undefined;
-    if (alternate !== undefined) notes.push(`v2 export ${JSON.stringify(path)} resolves to ${JSON.stringify(target)} from the real ledger directory and to ${JSON.stringify(alternate)} from the supplied directory; issuemd uses the real ledger directory`);
-    proofExports.push({ path, ids: [...routes.map(({ id }) => id), ...legacy].map((id) => retirementId(parseExactId(id)!)), exists: checked.exists,
-      proofs: checked.proofs, ...(checked.budget ? { budget: checked.budget } : {}), ...(checked.rows !== undefined ? { rows: checked.rows } : {}) });
-  }
-  const compareAlias = targetDir !== undefined && targetDir !== dirname(resolve(file));
-  const aliasPaths = new Set<string>();
-  const missingByTarget = new Map<string, Set<RetirementId>>();
-  // Several v1 records may share one export: one warning per path, like v2.
-  const unusable = new Map<string, { path: string; line: number; ids: RetirementId[]; missingIds: RetirementId[]; problem?: string; recovery: string }>();
-  const expunged = targetDir === undefined || file === "-" ? [] : destinations.filter(({ path }) => !proofTargets.has(readPath(path))).map(({ ids, path, line }) => {
-    const target = readPath(path);
-    let checked = checkedTargets.get(target);
-    if (!checked) {
-      checkedTargets.set(target, checked = inspectExpungeTarget(target, ledgerName, countTargets.has(path), recordedTargets.get(target)));
-      if (checked.missingIds?.length) missingByTarget.set(target, new Set(checked.missingIds));
-    }
-    const { exists, problem, rows, rowScan, owner, expectedOwner } = checked;
-    const missing = missingByTarget.get(target);
-    const missingIds = missing && ids.filter((id) => missing.has(id));
-    if (!exists || problem || missingIds?.length) {
-      const recovery = owner !== undefined && expectedOwner !== undefined
-        ? foreignExportAdvice(expectedOwner)
-        : "restore it (for example from git)";
-      const group = unusable.get(path);
-      if (group) { for (const id of ids) group.ids.push(id); for (const id of missingIds ?? []) group.missingIds.push(id); }
-      else unusable.set(path, { path, line, ids: [...ids], missingIds: [...missingIds ?? []], problem, recovery });
-    }
-    if (compareAlias && !aliasPaths.has(path)) {
-      aliasPaths.add(path);
-      const alternate = differentExpungeAliasPath(file, target, path);
-      if (alternate !== undefined) warnings.push({ code: "W287", line,
-        message: `expunge destination ${JSON.stringify(path)} resolves to ${JSON.stringify(target)} from the real ledger directory and to ${JSON.stringify(alternate)} from the supplied directory; issuemd uses the real ledger directory` });
-    }
-    return { ids, path, exists, ...(rows != null ? { rows } : {}), ...(missingIds?.length ? { missingIds } : {}),
-      ...(rowScan ? { rowScan } : {}), ...(owner !== undefined ? { owner, expectedOwner } : {}) };
+  const notes: string[] = [];
+  for (const { line, message } of legacyExports(ledger).problems) warnings.push({ code: "W287", line, message });
+  const { exportDir } = options;
+  const expunged = exportDir === undefined || file === "-" ? [] : exportsByPath(ledger).map(({ ids, path, line }) => {
+    const exists = existsSync(resolve(exportDir, path));
+    if (!exists) warnings.push({
+      code: "W287", line, file: path, ids: ids.map(String),
+      message: `expunged rows ${idListText(ids)} were moved to '${path}', which is missing; restore it (for example from git)`,
+    });
+    return { ids, path, exists };
   });
-  for (const { path, line, ids, missingIds, problem, recovery } of unusable.values()) {
-    const shown = missingIds.slice(0, 5).map((id) => `#${id}`).join(", ") + (missingIds.length > 5 ? ` and ${missingIds.length - 5} more` : "");
-    warnings.push(exportWarning("W287", { path, line }, ids, `which ${problem ?? (missingIds.length ? `is missing recorded export rows (${shown})` : "is missing")}; ${recovery}`));
-  }
-  if (emptyClosedRows) {
-    const verified = proofExports.reduce((total, { proofs }) => total + proofs.filter(({ state }) => state === "verified").length, 0);
-    if (verified > 0) notes.push(`the closed table is empty; ${verified} retired IDs have verified export content`);
-  }
-  if (closedTableEmpty) {
-    let countedRows = 0;
-    for (const { rows } of checkedTargets.values()) countedRows += rows ?? 0;
-    if (countedRows > 0) notes.push(`the closed table is empty; export tables contain ${countedRows} rows (content not verified)`);
-  }
   if (full) {
     // errors-scope: skip
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);
@@ -2063,7 +1926,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // permanently red, so it is reported but does not affect `ok`.
   return {
     file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures(warnings).length === 0),
-    expunged: [...expunged, ...proofExports],
+    expunged,
     ...(notes.length > 0 ? { notes } : {}),
     ...(archive ? { archive } : {}),
   };

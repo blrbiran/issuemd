@@ -240,7 +240,7 @@ const APPENDIX_WRITERS: [(path: string) => string[], boolean][] = [
   [(path) => ["close", path, "2", "--note", "Third"], false],
   [(path) => ["reopen", path, "2"], false],
   [(path) => ["prune", path, "2", "--to-archive"], true],
-  [(path) => ["expunge", path, "2", "--to", join(dirname(path), "out.md")], false],
+  [(path) => ["expunge", path, "2"], false],
   [(path) => ["section", path, "### Notes", "--to-archive"], true],
   [(path) => ["body", path, "1", "--move-evidence", "Evidence"], true],
 ];
@@ -262,7 +262,7 @@ test("D: with one visible appendix a damaged close note is still W273 in every c
   const path = await contentFixture(undefined, true);
   const writers = [["close", path, "2", "--note", "Third"], ...(archiveWrites ? [
     ["compact", path, "--closed-records", "--ids", "2"],
-  ] : []), ["expunge", path, "2", "--to", join(dirname(path), "out.md")]];
+  ] : []), ["expunge", path, "2"]];
   for (const args of writers) {
     const result = await run([...args, "--dry-run"]);
     expect(result.code, args.join(" ")).toBe(3);
@@ -274,10 +274,10 @@ test.skipIf(!archiveWrites)("N7: expunge is not held up by another issue's damag
   const path = await contentFixture(undefined, true);
   expect((await run(["close", path, "1"])).code).toBe(0);
   const before = readFileSync(path, "utf8");
-  const result = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"]);
+  const result = await run(["expunge", path, "1", "--dry-run"]);
   expect(result.code, result.stderr).toBe(0);
   // The write gate protects #2's damaged history, not #1's removal.
-  const applied = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--if-unchanged", printedToken(result.stdout + result.stderr)]);
+  const applied = await run(["expunge", path, "1", "--if-unchanged", printedToken(result.stdout + result.stderr)]);
   expect(applied.code, applied.stderr).toBe(0);
   const after = readFileSync(path, "utf8");
   expect(after).not.toBe(before);
@@ -293,12 +293,6 @@ async function movedEvidence(): Promise<string> {
 }
 
 for (const [kind, { edit, says }] of Object.entries(AMBIGUOUS)) {
-  test.skipIf(!archiveWrites)(`#442: expunge with moved evidence under a ${kind} appendix gives the gate's sentence`, async () => {
-    const path = await movedEvidence();
-    writeFileSync(path, edit(readFileSync(path, "utf8")));
-    await refused(path, ["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"], says);
-  });
-
   test(`#442: sync --appendix-strays under a ${kind} appendix gives the gate's sentence`, async () => {
     const path = await base();
     writeFileSync(path, edit(readFileSync(path, "utf8").replace("<!-- issuemd:close-note:end -->\n", "<!-- issuemd:close-note:end -->\nstray line\n")));
@@ -306,15 +300,16 @@ for (const [kind, { edit, says }] of Object.entries(AMBIGUOUS)) {
   });
 }
 
-test.skipIf(!archiveWrites)("#442: after the merge, expunge moves the evidence and --appendix-strays wraps", async () => {
+test.skipIf(!archiveWrites)("#442: after the merge, --appendix-strays wraps and expunge says the evidence keeps the row", async () => {
   const path = await movedEvidence();
   writeFileSync(path, AMBIGUOUS.duplicate!.edit(readFileSync(path, "utf8").replace("<!-- issuemd:close-note:end -->\n", "<!-- issuemd:close-note:end -->\nstray line\n")));
   expect((await run(["adopt", path])).code).toBe(0);
   const strays = await run(["sync", path, "--appendix-strays", "--dry-run", "--json"]);
   expect(strays.code, strays.stderr).toBe(0);
   expect(JSON.parse(strays.stdout).appendixStrays.wrapped).toHaveLength(1);
-  const expunged = await run(["expunge", path, "1", "--to", join(dirname(path), "out.md"), "--dry-run"]);
-  expect(expunged.code, expunged.stderr).toBe(0);
+  const expunged = await run(["expunge", path, "1", "--dry-run"]);
+  expect(expunged.code).toBe(3);
+  expect(expunged.stderr).toContain("its evidence is written out at");
 });
 
 for (const kind of ["pre", "comment"]) {
@@ -413,7 +408,7 @@ test.skipIf(!archiveWrites)("review 6: planning on a closed record's expanded vi
   writeFileSync(path, AMBIGUOUS.duplicate!.edit(`${readFileSync(path, "utf8").trimEnd()}\n\n<!-- issuemd:close-note:v1 key=?.1 lines=1 -->\n`));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   const lines = checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W266").map(({ line }: { line: number }) => `L${line}`).join(", ");
-  for (const args of [["close", path, "1", "--note", "x"], ["reopen", path, "1"], ["expunge", path, "1", "--to", join(dirname(path), "out.md")]]) {
+  for (const args of [["close", path, "1", "--note", "x"], ["reopen", path, "1"], ["expunge", path, "1"]]) {
     const result = await run([...args, "--dry-run"]);
     expect(result.code, args.join(" ")).toBe(3);
     expect(result.stderr).toContain(`W266 multiple ## Appendix sections (${lines})`);
@@ -437,21 +432,6 @@ test.skipIf(!archiveWrites)("review 5: an unreadable closed record is never show
   expect(lost.stdout).toContain("its closed record cannot be read");
   expect(lost.stderr).toContain("(W278)");
   expect(lost.stderr).toContain("restore the archive file");
-});
-
-test.skipIf(!archiveWrites)("D: moved evidence that does not prove itself yields to the gate while the appendix is ambiguous", async () => {
-  const path = await movedEvidence();
-  const text = readFileSync(path, "utf8");
-  const fence = text.indexOf("~~~", text.indexOf("### Evidence from Issue #1"));
-  const close = text.indexOf("~~~\n", fence + 3) + 4;
-  const damaged = `${text.slice(0, close)}unowned text\n${text.slice(close)}`;
-  writeFileSync(path, damaged);
-  const out = join(dirname(path), "out.md");
-  const plain = await run(["expunge", path, "1", "--to", out, "--dry-run"]);
-  expect(plain.code).toBe(3);
-  expect(plain.stderr).toContain("there is unowned text after the evidence fence");
-  writeFileSync(path, AMBIGUOUS.duplicate!.edit(damaged));
-  await refused(path, ["expunge", path, "1", "--to", out, "--dry-run"], AMBIGUOUS.duplicate!.says);
 });
 
 // ---- Code review of round 15 ----
@@ -484,10 +464,9 @@ test.skipIf(!archiveWrites)("code review 2: a note whose last line is the bounda
 test.skipIf(!archiveWrites)("code review 3: N7 holds for an expunged id with close notes of its own", async () => {
   const path = await contentFixture(undefined, true);
   expect((await run(["close", path, "1", "--status", "Fixed", "--no-criteria", "--note", "mine"])).code).toBe(0);
-  const out = join(dirname(path), "out.md");
-  const preview = await run(["expunge", path, "1", "--to", out, "--dry-run"]);
+  const preview = await run(["expunge", path, "1", "--dry-run"]);
   expect(preview.code, preview.stderr).toBe(0);
-  const applied = await run(["expunge", path, "1", "--to", out, "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
+  const applied = await run(["expunge", path, "1", "--if-unchanged", printedToken(preview.stdout + preview.stderr)]);
   expect(applied.code, applied.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(DAMAGED_FRAME);
 });
@@ -651,12 +630,12 @@ test.skipIf(!archiveWrites)("round 16 review: a pointer after a frame raw HTML h
   expect(result.stderr).not.toContain("W273");
 });
 
-test.skipIf(!archiveWrites)("round 16 review: expunging an id whose pointer is after another id's damage is the gate's W273, nothing written", async () => {
+test.skipIf(!archiveWrites)("round 16 review: expunging an id whose pointer is after another id's damage is refused with that W273, nothing written", async () => {
   const path = await pointerAfterDamage("note");
   const before = readFileSync(path, "utf8");
-  const result = await run(["expunge", path, "2", "--to", join(dirname(path), "out.md"), "--dry-run"]);
+  const result = await run(["expunge", path, "2", "--dry-run"]);
   expect(result.code, result.stderr).toBe(3);
-  expect(result.stderr).toMatch(new RegExp(`issuemd: refusing to write; ${W273_9.source}`, "u"));
+  expect(result.stderr).toMatch(W273_9);
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 
@@ -693,8 +672,7 @@ test.skipIf(!archiveWrites)("code review 16 I1: a line written into the blank ga
 
 test.skipIf(!archiveWrites)("code review 16 I2: expunging the id whose frame ends on the boundary is allowed, as moving it out is", async () => {
   const path = await afterBoundary("\n### Close review #2 (2026-12-21)\n\nhand written\n");
-  const out = join(dirname(path), "out.md");
-  await applyPreview(["expunge", path, "3", "--to", out]);
+  await applyPreview(["expunge", path, "3"]);
   expect(readFileSync(path, "utf8")).toContain("\n### Close review #2 (2026-12-21)\n\nhand written\n");
   expect(await codes(path)).toContain("W273");
 });

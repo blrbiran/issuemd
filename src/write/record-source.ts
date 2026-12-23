@@ -15,6 +15,7 @@ import { registerLedgerView, sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
 import type { WriteSnapshot } from "./snapshot.js";
 import type { WritePlan } from "./types.js";
+import { archivedRows, movedRowOf, putRowBack, setRetiredRows, withoutRetired } from "../archived-row.js";
 
 export type ExpandedPlanning = { snap: WriteSnapshot; members: Map<string, RecordMember[]> };
 
@@ -43,12 +44,48 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
     return err(`${verb}: #${mixed} has a closed record and also close notes or pointers in ${sectionName(snap.source.ledger, "appendix")} that an older issuemd (or a hand edit) added; ` +
       `${mixedRecordAdvice(mixed, blocker, LEDGER)}; nothing written\n`, 3);
   }
-  const lines = expandRecords(loaded.lines, members);
+  return { snap: onLines(snap, expandRecords(loaded.lines, members)), members };
+}
+
+/** `snap` planning on `lines` instead of the file's own text. */
+function onLines(snap: WriteSnapshot, lines: string[]): WriteSnapshot {
+  const { loaded, ledger } = snap.source;
   const text = lines.join("\n") + (loaded.doc.finalNewline ? "\n" : "");
   const parsed = parseLedger(text);
   registerLedgerView(parsed, ledger);
   const source: EditSource = { ...snap.source, loaded: { ...loaded, lines, doc: { ...loaded.doc, text } }, ledger: parsed };
-  return { snap: { ...snap, source }, members };
+  return { ...snap, source };
+}
+
+const LINE_NOTE = "note: line numbers above count ";
+
+/**
+ * Run `inner` with #id's row back in the closed table and the id out of both
+ * retirement markers, when its row is only in the archive file (round 31);
+ * otherwise this is `inner(snap)`. The row frame stays as history.
+ */
+export function planOnMovedRow(
+  snap: WriteSnapshot, verb: string, given: string, inner: (snap: WriteSnapshot) => WritePlan | CliResult | { done: CliResult },
+): WritePlan | CliResult | { done: CliResult } {
+  const { ledger, loaded } = snap.source;
+  const moved = movedRowOf(ledger, given);
+  if (!moved) return inner(snap);
+  const back = putRowBack(ledger, moved, loaded.path, snap.archive().archiveForCheck(false));
+  if ("problem" in back) {
+    return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${back.problem}; restore the archive file (for example from git); nothing written\n`, 3);
+  }
+  const only = new Set([moved.id]);
+  const rows = new Map([...archivedRows(ledger).rows].filter(([id]) => id !== moved.id));
+  const planning = onLines(snap, setRetiredRows(back.lines, withoutRetired(ledger, only), rows));
+  const plan = inner(planning);
+  if ("code" in plan && plan.code !== 0 && /\bL\d+/u.test(plan.stderr) && !plan.stderr.includes(LINE_NOTE)) {
+    return { ...plan, stderr: `${plan.stderr}${LINE_NOTE}#${moved.id}'s row put back into the closed table\n` };
+  }
+  if ("done" in plan || "code" in plan) return plan;
+  if (!("gate" in plan) || "none" in plan.gate || "unchanged" in plan.change) return err(`${verb}: internal error: a moved row cannot be planned for this write\n`, 3);
+  const candidate = materializeEdits({ source: planning.source, ...plan.change });
+  const judged = plan.gate.judged ?? { source: planning.source.loaded.lines, candidate };
+  return { ...plan, change: { candidate }, gate: { ...plan.gate, judged } } as WritePlan;
 }
 
 /**
@@ -70,7 +107,7 @@ export function planOnLegacyForm(
   if ("code" in plan && expanded && plan.code !== 0 && /\bL\d+/u.test(plan.stderr)) {
     // The inner plan read the expanded view: say so where it cites lines.
     const ids = [...expanded.members.keys()].map((id) => `#${id}`).join(", ");
-    return { ...plan, stderr: `${plan.stderr}note: line numbers above count ${ids}'s closed record expanded into ${sectionName(expanded.snap.source.ledger, "appendix")} (as reopen would write it)\n` };
+    return { ...plan, stderr: `${plan.stderr}${LINE_NOTE}${ids}'s closed record expanded into ${sectionName(expanded.snap.source.ledger, "appendix")} (as reopen would write it)\n` };
   }
   if ("done" in plan || "code" in plan) return plan;
   if (!("gate" in plan) || "none" in plan.gate) return expanded ? err(`${verb}: internal error: a closed record cannot be planned for this write\n`, 3) : plan;
@@ -79,8 +116,7 @@ export function planOnLegacyForm(
   let lines = legacy;
   const frames: FrameInput[] = [];
   const stale: string[] = [];
-  // A plan with a target (expunge --to) writes no frames: it never collapses.
-  if (snap.archive().writesSupported() && !plan.target) {
+  if (snap.archive().writesSupported()) {
     const dates = snap.dates();
     for (const id of new Set(collapse)) {
       const collapsed = collapseRecord(lines, id, dates.given ?? dates.today, verb, () => snap.archive().archiveForCheck());

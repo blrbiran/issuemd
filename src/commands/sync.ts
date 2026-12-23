@@ -11,9 +11,6 @@ import {
   planSyncMergeNearby, planSyncTitles,
 } from "../write/planners/sync.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
-import { archiveWritesSupported } from "../archive-file.js";
-import { planRepairExport, repairExportVerb, repairPreviewOnly } from "../expunge-repair.js";
-import { prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { planSyncStatusAdd } from "../write/planners/status-add.js";
 import { planSyncSkipped } from "../write/planners/skipped.js";
 import { planSyncAppendixStrays } from "../write/planners/appendix-strays.js";
@@ -63,27 +60,6 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     return executeWrite(context, file, !!v["dry-run"], {
       ...previewRequired(needsPreview(verb), needsFullToken(verb, "known unused IDs")), readSet: () => archiveReadSet(file),
     }, planSyncSkipped, { selected });
-  }
-  if (v["repair-export"] !== undefined) {
-    const [id] = v["repair-export"];
-    if (v["repair-export"].length !== 1 || id == null || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
-      return err(`${repairExportVerb}: expected one positive integer ID\n`, 2);
-    }
-    if (Object.keys(v).some((option) => !["repair-export", "dry-run", "if-unchanged", "json"].includes(option))) {
-      return err(`${repairExportVerb}: run this repair on its own\n`, 2);
-    }
-    const dry = !!v["dry-run"];
-    const previewOnly = process.platform === "win32" || !archiveWritesSupported();
-    if (!dry && previewOnly) return err(`${repairExportVerb}: ${repairPreviewOnly}. Use --dry-run\n`, 2);
-    return executeWrite(context, file, dry, {
-      ...previewRequired(needsPreview(repairExportVerb), needsFullToken(repairExportVerb, "repair")),
-      // The planner derives its read set from the opened ledger. The target
-      // branch compares the resulting full token before publication.
-      sourceGate: false,
-      ...(!dry ? { stalePlanning: `${repairExportVerb}: the reviewed repair no longer fits; re-run --dry-run\n` } : {}),
-      ...(previewOnly ? { apply: { kind: "preview-only" } } : {}),
-      peek: { expungeTarget: { prepare: prepareExpungeTarget, publish: publishExpungeTarget } },
-    }, planRepairExport, { id, previewOnly });
   }
   if (v["require-complete"] && !v["fix-hashes"]) {
     return err("issuemd sync: --require-complete requires --fix-hashes\n", 2);

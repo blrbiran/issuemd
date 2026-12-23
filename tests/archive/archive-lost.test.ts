@@ -276,16 +276,14 @@ test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --ar
   expect(after.compaction.blocked).toBeUndefined();
 });
 
-test.skipIf(!archiveWrites)("v2 expunge preserves the row and recorded loss when original evidence is unavailable", async () => {
-  const { dir, path } = await lostFixture();
+test.skipIf(!archiveWrites)("expunge keeps the row and the recorded loss together when original evidence is unavailable", async () => {
+  const { path } = await lostFixture();
   await applied(["sync", path, "--archive-lost"]);
-  const target = join(dir, "expunged.md");
   const before = readFileSync(path, "utf8");
   for (const id of ["4", "1"]) {
-    const preview = await run(["expunge", path, id, "--to", target, "--dry-run"]);
+    const preview = await run(["expunge", path, id, "--dry-run"]);
     expect(preview.code).toBe(3);
-    expect(preview.stderr).toContain("archive loss");
+    expect(preview.stderr).toContain(`part of #${id} was lost`);
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(existsSync(target)).toBe(false);
   }
 });

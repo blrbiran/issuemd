@@ -33,7 +33,7 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
       bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, undefined),
       archiveSource: source,
       includeUnclaimedFrames: true,
-      expungeTargetDir: dirname(realpathSync(file)),
+      exportDir: dirname(realpathSync(file)),
     }));
     if ("value" in read) {
       const report = read.value;
@@ -60,7 +60,7 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
       bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
       archive,
       includeUnclaimedFrames: true,
-      expungeTargetDir: dirname(realpathSync(file)),
+      exportDir: dirname(realpathSync(file)),
     });
     return { ledger, archive, siblings, report, notes: [...missingIdsNotes(ledger), ...(report.notes ?? [])] };
   }
@@ -71,7 +71,7 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
     bodySizeAdvice: file === "-" ? undefined : input.bodySizeAdvice?.(ledger, document.raw, siblings),
     bodySizeAdviceWithBaseline: file === "-" ? undefined : input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
     ...(archive ? { archive, includeUnclaimedFrames: true } : {}),
-    expungeTargetDir: file === "-" ? undefined : dirname(realpathSync(file)),
+    exportDir: file === "-" ? undefined : dirname(realpathSync(file)),
   });
   return { ledger, archive, siblings, report, notes: [...missingIdsNotes(ledger), ...(report.notes ?? [])] };
 }

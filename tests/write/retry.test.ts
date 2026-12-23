@@ -135,11 +135,11 @@ test.skipIf(!archiveWrites)("a publication race with an unreadable ledger stays 
   });
 });
 
-// close backs #2 up to the archive; expunge writes no archive.
-for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites && verb === "close")(`${verb} reads the lock-lost snapshot after lock cleanup`, async () => {
-  const { dir, path } = fixture();
+// close backs #2 up to the archive; expunge moves its row there.
+for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites)(`${verb} reads the lock-lost snapshot after lock cleanup`, async () => {
+  const { path } = fixture();
   const lock = lockPath(path);
-  const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5", "--to", join(dir, "moved.md")];
+  const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5"];
   if (verb === "expunge") args.push("--if-unchanged", (await preview(args)).ifUnchanged);
   const snapshot = diskSnapshot(path);
   const ledger = fs.realpathSync(path);
@@ -270,9 +270,9 @@ test.skipIf(skipOnWin32(WIN32.manifest)).each(["input-unstable", "ledger-changed
   }
 });
 
-for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites && verb === "close")(`${verb} maps io's readRaw E130 to a ledger-changed retry`, async () => {
-  const { dir, path } = fixture();
-  const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5", "--to", join(dir, "moved.md")];
+for (const verb of ["close", "expunge"] as const) test.skipIf(!archiveWrites)(`${verb} maps io's readRaw E130 to a ledger-changed retry`, async () => {
+  const { path } = fixture();
+  const args = verb === "close" ? [verb, path, "2"] : [verb, path, "5"];
   if (verb === "expunge") args.push("--if-unchanged", (await preview(args)).ifUnchanged);
   let reads = 0;
   await withHook((stage) => {

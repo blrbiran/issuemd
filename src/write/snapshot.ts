@@ -11,7 +11,7 @@
  * command lends (`ApplyPolicy.peek`), so this shared module never loads a
  * verb's own modules.
  */
-import { loadWritable, manifestRetryReason, openLedger, writeBlockReason, writeFailure } from "../cli-commit.js";
+import { loadWritable, manifestRetryReason, openLedger, writeBlockReason } from "../cli-commit.js";
 import { applyToken, readInputBytes, readSetRefusal, type InputFlag, type RunContext } from "../cli-preview.js";
 import { err, type CliResult, type RetryDetail, type RetryReason } from "../cli-result.js";
 import { retryPreview } from "../cli-token.js";
@@ -28,14 +28,12 @@ import {
 } from "../body-manifest.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
-import type { Attachment, prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { nextStampSeq, stampSequenceLookup } from "../stamp-advice.js";
 import type { CommitOptions } from "../cli-commit.js";
 import { reviewedStampArchive } from "./reviewed-ledger.js";
-import { identifyExpungeTarget, readRelocationSources, type PeekedExpungeTarget } from "./target-snapshot.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
-import { archiveForCheck, archiveNameHint, readArchiveOrProblem, requireIntactExportRoutes, unusableLedger } from "../cli-shared.js";
+import { archiveForCheck, archiveNameHint, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ArchivePointers = NonNullable<NonNullable<Parameters<typeof prepareArchive>[1]>["pointers"]>;
@@ -89,15 +87,12 @@ interface InputPolicy { flag: InputFlag; verb: string }
 interface ManifestInput { manifest: true }
 type CapturedManifest = ReturnType<typeof captureManifest>;
 type InputFile = Buffer | CliResult;
-interface ExpungeTargetPeek { expungeTarget: { header: readonly string[]; rows: readonly string[]; attachments: readonly Attachment[] } }
 interface ReportTargetPeek { reportTarget: true }
-type PeekedExpungeRefusal = { refusal: string; code: 2 | 3 };
 /**
  * The verb's readers behind `peek` (ApplyPolicy.peek): the command lends
  * them, so the shared executor never loads the verb's modules.
  */
 export type PeekReaders = {
-  expungeTarget?: { prepare: typeof prepareExpungeTarget; publish: typeof publishExpungeTarget };
   reportTarget?: (ledgerPath: string, reportPath: string) => string | null;
 };
 /** What an in-lock hook reads again, never memoized: each call reads anew. */
@@ -115,15 +110,12 @@ export interface WriteSnapshot {
   /** Whether this run previews (`--dry-run`); set by executeWrite. */
   readonly dryRun: boolean;
   archive(): ArchiveView;
-  readRelocationSources(ids: readonly string[], to: string): ReturnType<typeof readRelocationSources>;
   input(path: string, how: InputPolicy): InputFile;
   input(path: string, how: ManifestInput): CapturedManifest;
   /**
    * A non-token read of a path the write names but does not bind (spec §13
-   * I7): `expunge --to` (the target planned for these rows; its refusal; or
-   * the read's failure as a write failure on the path), `adopt --report`.
+   * I7): `adopt --report`.
    */
-  peek(path: string, how: ExpungeTargetPeek): PeekedExpungeTarget | PeekedExpungeRefusal | CliResult;
   peek(path: string, how: ReportTargetPeek): string | null;
   /** The ledger identity digest bound into preview tokens. */
   identity(): string;
@@ -169,7 +161,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     : { source: openLedger(context, file, how.ifUnchanged, how.deferDigest) };
   if ("code" in opened) return opened;
   const { captured } = opened;
-  const source = requireIntactExportRoutes(opened.source);
+  const source = opened.source;
   if ("code" in source) return source;
   let identity: string | undefined;
   let identityKey: { real: string; parent: string } | undefined;
@@ -206,23 +198,9 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     if (!captured || path !== manifest?.path) throw new Error(`the snapshot was not opened with the manifest '${path}'`);
     return captured;
   }
-  const expungeSource: EditSource = source;
-  function peek(path: string, what: ExpungeTargetPeek): PeekedExpungeTarget | PeekedExpungeRefusal | CliResult;
-  function peek(path: string, what: ReportTargetPeek): string | null;
-  function peek(path: string, what: ExpungeTargetPeek | ReportTargetPeek): PeekedExpungeTarget | PeekedExpungeRefusal | CliResult | string | null {
-    if ("reportTarget" in what) {
-      if (!how.peek?.reportTarget) throw new Error("the command lent no report-target reader");
-      return how.peek.reportTarget(file, path);
-    }
-    const readers = how.peek?.expungeTarget;
-    if (!readers) throw new Error("the command lent no expunge-target reader");
-    const { header, rows, attachments } = what.expungeTarget;
-    try {
-      const prepared = readers.prepare(expungeSource.loaded.path, path, header, rows, attachments);
-      return "refusal" in prepared ? prepared : identifyExpungeTarget(expungeSource, prepared);
-    } catch (error) {
-      return writeFailure(path, error);
-    }
+  function peek(path: string, _what: ReportTargetPeek): string | null {
+    if (!how.peek?.reportTarget) throw new Error("the command lent no report-target reader");
+    return how.peek.reportTarget(file, path);
   }
   const ledgerPath = captured ? captured.ledger.path : file;
   return {
@@ -231,7 +209,6 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     source,
     dryRun,
     archive: () => archive,
-    readRelocationSources: (ids, to) => readRelocationSources(context, source, ids, to),
     input,
     peek,
     identity: () => identity ??= ledgerIdentityDigest(file),

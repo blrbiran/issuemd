@@ -10,13 +10,13 @@ import { bodyVocabulary } from "../../vocabulary.js";
  * - `reopen`: move a closed row back to the open table and rebuild its body (from a backup frame, a kept body in 附录,
  *   or a skeleton). An id already open is a no-op, or a plain status update when `--status` names another open status.
  */
-import { statusCategory, expungedRefusal, isExpunged } from "../../cli-shared.js";
-import { err, missingIssue, type CliResult } from "../../cli-result.js";
+import { statusCategory, isExpunged } from "../../cli-shared.js";
+import { err, type CliResult } from "../../cli-result.js";
 import { type LineEdit, renameEdits } from "../../edit-plan.js";
 import { replaceCell, bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, insertLines, removeLines, tableRange, extractCriteria } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
 import { createParseIndex } from "../../parse-index.js";
-import { allocationMarkerRefusal, perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
+import { allocationMarkerRefusal, expungedIssue, missingRow, perIdRefusal, perIdRow, titleProblem } from "../refusals.js";
 import type { CellReceiptFacts, Planner } from "../types.js";
 import { checkGapArchive } from "../../archive-gap-proof.js";
 import { summaryKey, checkParsedLedger } from "../../ledger-check.js";
@@ -25,7 +25,6 @@ import { LEDGER } from "../../cli-text.js";
 import { DEFAULT_STATUSES, malformedStatusMessage, statusChoices } from "../../statuses.js";
 import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
-import { expungedDestination } from "../../expunge-to.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
 import { allocatedMax, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
 import { allocationProseReferences, archivedCitations, reservedProseReferences } from "../../ledger-search.js";
@@ -36,7 +35,7 @@ import { criteriaAliasWriteHint, escapedTitleNotice, normaliseBodyInput, withBod
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
 import { planReopenCandidate, unreadableReopenNotes } from "../../reopen-workflow.js";
-import { planOnLegacyForm } from "../record-source.js";
+import { planOnLegacyForm, planOnMovedRow } from "../record-source.js";
 
 type CellInput = {
   verb: "priority" | "status";
@@ -61,7 +60,7 @@ export const planCell: Planner<CellInput> = (snap, { verb, ids, next }) => {
   const skipped: string[] = [];
   for (const id of ids) {
     const found = index ? index.findRow(id) : findRow(ledger, id);
-    if (!found) { problems.push(missingIssue(verb, id)); continue; }
+    if (!found) { problems.push(missingRow(verb, ledger, id)); continue; }
     const refused = perIdRefusal(verb, id, found);
     if (refused) { problems.push(refused); continue; }
     if (to) {
@@ -213,8 +212,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     }
     if (findRow(ledger, wantedId)) return err(`issuemd new: id ${wantedId} already exists\n`, 2);
     if (isExpunged(ledger, wantedId)) {
-      const { path, suffix, notes } = expungedDestination(ledger, wantedId);
-      return expungedRefusal(`issuemd new: id ${wantedId} was expunged${suffix}; expunged ids are never reused, pick another id`, 2, path, notes);
+      return expungedIssue(ledger, wantedId, 2, (where) => `issuemd new: id ${wantedId} was expunged${where}; expunged ids are never reused, pick another id`);
     }
     if (noteReservations.has(wantedId)) return err(`issuemd new: id ${wantedId} is reserved by close note history\n`, 2);
     const bad = unreadableHolding(ledger, wantedId);
@@ -457,7 +455,7 @@ export const planSplit: Planner<SplitInput> = (snap, { idText }) => {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const found = findRow(ledger, idText);
-  if (!found) return missingIssue("split", idText);
+  if (!found) return missingRow("split", ledger, idText);
   if (!found.inRange && found.row.ids.length === 1) {
     return err(`issuemd split: #${idText} already has a row of its own\n`, 2);
   }
@@ -592,7 +590,8 @@ type ReopenInput = {
 
 /** Reopen plans on the legacy form of a closed record (#385); the reopened id keeps its history in 附录 pointers. */
 export const planReopen: Planner<ReopenInput> = (snap, input) =>
-  planOnLegacyForm(snap, "issuemd reopen", [input.idText], [], (legacy) => planReopenLegacy(legacy, input));
+  planOnMovedRow(snap, "issuemd reopen", input.idText, (settled) =>
+    planOnLegacyForm(settled, "issuemd reopen", [input.idText], [], (legacy) => planReopenLegacy(legacy, input)));
 
 const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton, allowDuplicateTitle, archiveHint }) => {
   const { file, dryRun } = snap;
@@ -605,10 +604,9 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
   }
   const found = findRow(ledger, idText);
   if (!found && isExpunged(ledger, idText)) {
-    const { path, suffix, notes } = expungedDestination(ledger, idText);
-    return expungedRefusal(`issuemd reopen: no such issue: ${idText}; #${idText} was expunged${suffix} and cannot be reopened`, 2, path, notes);
+    return expungedIssue(ledger, idText, 2, (where) => `issuemd reopen: no such issue: ${idText}; #${idText} was expunged${where} and cannot be reopened`);
   }
-  if (!found) return missingIssue("reopen", idText);
+  if (!found) return missingRow("reopen", ledger, idText);
   const refused = perIdRefusal("reopen", idText, found);
   if (refused) return refused;
   if (found.table === "open") {

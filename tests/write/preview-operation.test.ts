@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { __setTestHook } from "../../src/io.js";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
 
 const root = tempDir("issuemd-operation-preview-");
-const cwd = process.cwd();
 let next = 0;
 function fixture(text = canonical) {
   const dir = join(root, `${++next}`);
@@ -48,27 +47,6 @@ for (const name of ["target", "criteria", "block", "verb"] as const) {
   });
 }
 
-test("same relative expunge destination spelling cannot resolve to an unreviewed file", async () => {
-  const f = fixture();
-  const other = join(f.dir, "other");
-  mkdirSync(other);
-  const args = ["expunge", f.file, "1", "--to", "target.md"];
-  try {
-    process.chdir(f.dir);
-    const token = await plan(args);
-    process.chdir(other);
-    const rejected = await json([...args, "--if-unchanged", token]);
-    expect(rejected.code, rejected.stderr).toBe(4);
-    expect(rejected.data.reason).toBe("plan-changed");
-    expect(existsSync(join(f.dir, "target.md"))).toBe(false);
-    expect(existsSync(join(other, "target.md"))).toBe(false);
-    expect(readFileSync(f.file, "utf8")).toBe(canonical);
-    process.chdir(f.dir);
-    expect((await json([...args, "--if-unchanged", token])).code).toBe(0);
-    expect(existsSync(join(f.dir, "target.md"))).toBe(true);
-  } finally { process.chdir(cwd); }
-});
-
 test("full token cannot override another plan gate and both legacy suffixes ask for a new preview", async () => {
   const f = fixture();
   const args = ["close", f.file, "1", "--note-file", f.body];
@@ -88,43 +66,3 @@ test("full token cannot override another plan gate and both legacy suffixes ask 
   expect((await json([...args, "--if-unchanged", pre.data.ifUnchanged])).code).toBe(0);
 });
 
-test("expunge refuses a canonical parent replaced while taking the ledger lock", async () => {
-  const f = fixture();
-  const dir = join(f.dir, "target-dir"), originalDir = join(f.dir, "target-dir-before"), impostor = join(f.dir, "replacement");
-  mkdirSync(dir); mkdirSync(impostor);
-  const args = ["expunge", f.file, "1", "--to", join(dir, "rows.md")];
-  const token = await plan(args);
-  process.env.ISSUEMD_TEST_HOOKS = "1";
-  __setTestHook(stage => {
-    if (stage !== "expunge-locked") return;
-    renameSync(dir, originalDir);
-    symlinkSync(impostor, dir, "dir");
-  });
-  try {
-    const result = await json([...args, "--if-unchanged", token]);
-    expect(result.code, result.stderr).toBe(4);
-    expect(readFileSync(f.file, "utf8")).toBe(canonical);
-    expect(existsSync(join(impostor, "rows.md"))).toBe(false);
-    expect(existsSync(join(originalDir, "rows.md"))).toBe(false);
-  } finally { __setTestHook(undefined); delete process.env.ISSUEMD_TEST_HOOKS; }
-});
-
-test("new destination spelling through a different resolved parent is rejected", async () => {
-  const f = fixture();
-  const a = join(f.dir, "a"), b = join(f.dir, "b"), link = join(f.dir, "linked");
-  mkdirSync(a); mkdirSync(b); symlinkSync(a, link, "dir");
-  const args = ["expunge", f.file, "1", "--to", join(link, "target.md")];
-  const token = await plan(args);
-  const before = "write must not touch this existing destination\n";
-  writeFileSync(join(b, "target.md"), before);
-  // The synthetic alias is recreated with the same path spelling. unlink
-  // removes the link itself on every platform (bun's rmSync is EFAULT on a
-  // Windows directory link).
-  unlinkSync(link);
-  symlinkSync(b, link, "dir");
-  const result = await json([...args, "--if-unchanged", token]);
-  expect(result.code).toBe(4);
-  expect(result.data.reason).toBe("plan-changed");
-  expect(existsSync(join(a, "target.md"))).toBe(false);
-  expect(readFileSync(join(b, "target.md"), "utf8")).toBe(before);
-});

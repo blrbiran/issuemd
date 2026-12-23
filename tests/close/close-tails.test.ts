@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites, pinnedDate, printedToken as gateOf } from "../kit.js";
@@ -46,7 +46,7 @@ test.skipIf(!archiveWrites)("find: a hit in an expunged number's archived frame 
   // Close #3 and #4 with their bodies backed up to the archive file, then expunge #3.
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   await applyWith(["close", f.path, "4", "--status", "已修", "--criteria", "ok"]);
-  await applyWith(["expunge", f.path, "3", "--to", f.target]);
+  await applyWith(["expunge", f.path, "3"]);
   const json = JSON.parse((await run(["find", f.path, "--json", "--", "导出"])).stdout);
   const hits: { id: string | null; table?: string; where: string }[] = json.hits ?? json.matches ?? json;
   const archived = hits.filter((hit) => hit.where === "archive-file");
@@ -143,18 +143,16 @@ test.skipIf(!archiveWrites)("new --id: a CLOSED owner keeps the original wording
 });
 
 test.skipIf(!archiveWrites)("G4 fix: forged expunge S-I refuses without writes; the full preview token works", async () => {
-  // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
-  const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
+  const f = fresh(canonical);
   await applyWith(["close", f.path, "3", "--status", "已修", "--criteria", "ok"]);
   const before = sha(f.path);
-  const expunge = ["expunge", f.path, "3", "--to", f.target];
+  const expunge = ["expunge", f.path, "3"];
   const forged = await run([...expunge, "--if-unchanged", await forgedInput(expunge)]);
   expect(forged.code).toBe(4);
   expect(forged.stderr).toContain("E132");
   expect(sha(f.path)).toBe(before);
-  expect(existsSync(f.target)).toBe(false);
   const real = await applyWith(expunge);
   expect(real.code).toBe(0);
-  expect(existsSync(f.target)).toBe(true);
+  expect(sha(f.path)).not.toBe(before);
 });
 

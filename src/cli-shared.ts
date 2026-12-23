@@ -16,7 +16,6 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 import { archiveFileFor, archiveHeaderLedger, archiveNameOf, readArchiveFor, type ArchiveRead } from "./archive-file.js";
 import { readSetIdentity, type ReadSetEntry } from "./cli-preview.js";
 import { cannotOpen, err, type CliResult } from "./cli-result.js";
-import { inventoryExpungeTo } from "./expunge-to.js";
 import { LEDGER } from "./cli-text.js";
 import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
@@ -94,17 +93,9 @@ export function unusableLedger(ledger: ReturnType<typeof parseLedger>): CliResul
   return err(missing.map(({ code, message }) => `${code}: ${message}`).join("\n") + "\n", 3);
 }
 
-/** Every writer opens through this check; it requires no export file I/O. */
-export function requireIntactExportRoutes<S extends { ledger: ReturnType<typeof parseLedger> }>(source: S | CliResult): S | CliResult {
-  if ("code" in source) return source;
-  const damaged = inventoryExpungeTo(source.ledger).proofErrors[0];
-  return damaged ? err(`issuemd: E134 at L${damaged.line}: ${damaged.message}; restore the export route record before writing\n`, 3) : source;
-}
-
 export const OPTIONS = {
   json: { type: "boolean" },
   positions: { type: "boolean" },
-  "include-expunged": { type: "boolean" },
   "help": { type: "boolean", short: "h" },
   version: { type: "boolean" },
   strict: { type: "boolean" },
@@ -126,7 +117,6 @@ export const OPTIONS = {
   label: { type: "string" },
   occurrence: { type: "string" },
   archived: { type: "boolean" },
-  relocate: { type: "boolean" },
   "body-only": { type: "boolean" },
   // shared write options
   "dry-run": { type: "boolean" },
@@ -196,7 +186,6 @@ export const OPTIONS = {
   relations: { type: "boolean" },
   remove: { type: "boolean" },
   "archive-lost": { type: "boolean" },
-  "repair-export": { type: "string", multiple: true },
   "blank-lines": { type: "boolean" },
   "appendix-strays": { type: "boolean" },
   "require-complete": { type: "boolean" },
@@ -309,11 +298,6 @@ export function statusCategory(statuses: StatusDeclaration, status: string): "op
 export function isExpunged(ledger: ReturnType<typeof parseLedger>, id: string): boolean {
   const exact = parseExactId(id);
   return exact !== undefined && exactKey(exact) === id && expungedIds(ledger).ids.has(retirementId(exact));
-}
-
-/** A failure can carry the decoded destination alongside its human-readable message. */
-export function expungedRefusal(message: string, code: number, expungedTo?: string, notes: string[] = []): CliResult {
-  return { ...err(`${message}\n${notes.map((note) => `note: ${note}\n`).join("")}`, code), ...(expungedTo === undefined ? {} : { expungedTo }) };
 }
 
 /** Last nonblank body line, or the heading line for an empty body. */

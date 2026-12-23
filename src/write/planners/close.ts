@@ -19,7 +19,7 @@ import { materializedFrameIdentities } from "../../archive-file.js";
 import { ledgerVocabulary, sectionHeading } from "../../vocabulary.js";
 import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
-import { appendixRefusal, err, missingIssue, type CliResult } from "../../cli-result.js";
+import { appendixRefusal, err, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { closeNoteHistoryRefusal, inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
 import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInventory as discoverArchives, locateArchivePayload, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix } from "../../ledger.js";
@@ -33,7 +33,7 @@ import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
 import { criteriaOccurrences, criteriaTextFromOccurrences, endsInFence, escapeCell, reclaimEmptyAutoAppendix, removeArchivedPointer, replaceCell, unescapeCell } from "../../ledger-edit.js";
 import { findRow, spanText, type FoundRow } from "../../ledger-read.js";
 import { planBound } from "../text.js";
-import { perIdRefusal, perIdRow } from "../refusals.js";
+import { missingRow, perIdRefusal, perIdRow } from "../refusals.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { createHash } from "node:crypto";
 import { parsePlanToken, planTokenFor } from "../../body-manifest.js";
@@ -125,7 +125,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   const { loaded, ledger } = snap.source;
   const { idText, v, note, cellCriteria, supersedes } = input;
   const found = findRow(ledger, idText);
-  if (!found) return v["if-plan"] ? snap.retryPreview("issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingIssue("close", idText);
+  if (!found) return v["if-plan"] ? snap.retryPreview("issuemd close: --if-plan no longer matches the ledger\n", "plan-changed") : missingRow("close", ledger, idText);
   // Same row, same diagnosis for every per-id verb: check the row shape
   // before "already closed", or a multi-id closed row reads as a state error.
   const refused = perIdRefusal("close", idText, found);
@@ -226,7 +226,7 @@ function planClosedIssue(snap: WriteSnapshot, input: CloseInput, found: FoundRow
   const recorded = found.row.record ? [idText] : [];
   return planOnLegacyForm(snap, input.verb ?? "issuemd close", recorded, recorded, (legacy) => {
     const row = findRow(legacy.source.ledger, idText);
-    if (!row) return missingIssue(input.verb === "issuemd criteria" ? "criteria" : "close", idText);
+    if (!row) return missingRow(input.verb === "issuemd criteria" ? "criteria" : "close", legacy.source.ledger, idText);
     return note ? planClosedNote(legacy, { ...input, note }, row, closeDate) : planClosedRow(legacy, input, row);
   });
 }
@@ -238,7 +238,7 @@ function planClosedIssue(snap: WriteSnapshot, input: CloseInput, found: FoundRow
  */
 export function planClosedCriteria(snap: WriteSnapshot, idText: string, items: string[], replaceArchived: boolean): WritePlan | CliResult | { done: CliResult } {
   const found = findRow(snap.source.ledger, idText);
-  if (!found) return missingIssue("criteria", idText);
+  if (!found) return missingRow("criteria", snap.source.ledger, idText);
   const dates = snap.dates();
   return planClosedIssue(snap, { idText, v: (replaceArchived ? { "replace-archived-criteria": true } : {}) as Values, note: undefined, cellCriteria: items.join("；"), criteriaFileLines: undefined, supersedes: undefined, cellItems: items, verb: "issuemd criteria" },
     found, dates.given ?? dates.today);

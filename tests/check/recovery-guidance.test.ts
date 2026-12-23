@@ -5,12 +5,12 @@ import { ledgerArgument } from "../../src/cli-text.js";
 
 const fixture = writer(tempDir("issuemd-readable-recovery-"));
 
-test.skipIf(!archiveWrites)("expunge asks the user to choose a closed status, not to copy a literal placeholder", async () => {
+test.skipIf(!archiveWrites)("expunge of an open issue prints a runnable close command, no literal placeholder", async () => {
   const path = fixture(canonical);
-  const result = await run(["expunge", path, "2", "--to", `${path}.export.md`, "--dry-run"]);
+  const result = await run(["expunge", path, "2", "--dry-run"]);
   expect(result.code).toBe(2);
   expect(result.stderr).not.toContain("--status S");
-  expect(result.stderr).toContain("close --help");
+  expect(result.stderr).toContain(`issuemd close ${ledgerArgument(path)} 2 --dry-run`);
 });
 
 test("a repeated review conclusion suggests a name accepted by the same append path", async () => {

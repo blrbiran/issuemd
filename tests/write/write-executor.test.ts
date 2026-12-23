@@ -10,7 +10,7 @@ import { ledgerArgument } from "../../src/cli-text.js";
 import { executeWrite } from "../../src/write/executor.js";
 import { openWriteSnapshot } from "../../src/write/snapshot.js";
 import { planCell } from "../../src/write/planners/issue.js";
-import type { ApplyPolicy, ExpungeToTarget, FileTarget, WritePlan } from "../../src/write/types.js";
+import type { ApplyPolicy, FileTarget, WritePlan } from "../../src/write/types.js";
 import { payloadSha, type FrameInput } from "../../src/archive-file.js";
 import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { Transcript, likeLf, maskPaths } from "../cli-transcript.js";
@@ -393,14 +393,6 @@ const withOption = (argv: readonly string[], option: string, value: string) => {
   return at < 0 ? [...argv, option, value] : [...argv.slice(0, at + 1), value, ...argv.slice(at + 2)];
 };
 
-test("expunge --to an archive file is refused", async () => {
-  const { path } = fresh("canonical-clean.md");
-  const before = readFileSync(path);
-  const refused = await run(["expunge", path, "1", "--to", join(dirname(path), "x.archive.md"), "--dry-run"]);
-  expect(refused.code).toBe(2);
-  expect(refused.stderr).toContain("it is an archive file (*.archive.md), which holds issuemd frames");
-  expect(readFileSync(path)).toEqual(before);
-});
 
 test.skipIf(skipOnWin32(POSIX_SESSION))("prune's guard refusals", async () => {
   const out = new Transcript(run);
@@ -958,10 +950,8 @@ test("compact's identity binding comes from the opened path, as before", () => {
   expect(snap.identityKey().real).toBe(join(realpathSync(dir), "link.md"));
 });
 
-// expunge publishes its --to target before the ledger (phase
-// "before-ledger"); adopt has no commit gate and writes its --report after the
-// ledger and on a preview. The transcript shows the target and report files.
-const toOf = (path: string) => join(dirname(path), "gone.md");
+// adopt has no commit gate and writes its --report after the ledger and on a
+// preview. The transcript shows the report file.
 const reportPathOf = (path: string, name = "report.txt") => join(dirname(path), name);
 /** Preview (plain and --json), then apply with the preview's token. */
 const previewThenApply = (argv: Argv) => async (runner: Runner, path: string): Promise<CliResult[]> => {
@@ -971,25 +961,21 @@ const previewThenApply = (argv: Argv) => async (runner: Runner, path: string): P
   return [dry, json, ...(token ? [await runner([...argv(path), "--if-unchanged", token])] : [])];
 };
 
-const expungeOf = (...ids: string[]) => (path: string) => ["expunge", path, ...ids, "--to", toOf(path)];
+const expungeOf = (...ids: string[]) => (path: string) => ["expunge", path, ...ids];
 const expunged = (...ids: string[]): Setup => async (path) => applied(expungeOf(...ids)(path));
 const EXPUNGE_CASES: [string, Argv, Setup?][] = [
-  ["expunge creating the --to file", expungeOf("1")],
+  ["expunge of one id", expungeOf("1")],
   ["expunge of two ids", expungeOf("1", "5")],
-  ["expunge appending to the --to file", expungeOf("5"), expunged("1")],
-  ["expunge with its rows already in the --to file (a rerun after a crash)", expungeOf("1"), async (path) => {
+  ["expunge after another expunge", expungeOf("5"), expunged("1")],
+  ["expunge with its row already in the archive file (a rerun after a crash)", expungeOf("1"), async (path) => {
     const before = readFileSync(path);
     await expunged("1")(path);
     writeFileSync(path, before);
   }],
-  ["expunge of a closed id with a kept body (attachments)", expungeOf("2"), closed("2", "--keep-body")],
+  ["expunge of a closed id with a kept body", expungeOf("2"), closed("2", "--keep-body")],
   ["expunge of an open id (refusal)", expungeOf("2")],
   ["expunge of a missing id (refusal)", expungeOf("99")],
-  ["expunge of an expunged id (refusal)", expungeOf("1"), then(expunged("1"), async (path) => rmSync(toOf(path)))],
-  ["expunge --to the ledger itself (refusal)", (path) => ["expunge", path, "1", "--to", path]],
-  ["expunge --to a ledger (refusal)", (path) => ["expunge", path, "1", "--to", beside(path, "other.md", fixture("canonical-clean.md").toString("utf8"))]],
-  ["expunge --to a file with another table (refusal)", (path) => ["expunge", path, "1", "--to", beside(path, "gone.md", "# x\n\n| a | b |\n|---|---|\n")]],
-  ["expunge --to in a missing directory (refusal)", (path) => ["expunge", path, "1", "--to", join(dirname(path), "nope", "gone.md")]],
+  ["expunge of an expunged id (refusal)", expungeOf("1"), expunged("1")],
 ];
 /** Record `steps` on a fresh copy. */
 async function recorded(out: Transcript, fixtureName: string, steps: Steps, setup?: Setup): Promise<void> {
@@ -998,7 +984,7 @@ async function recorded(out: Transcript, fixtureName: string, steps: Steps, setu
   await steps((argv) => out.run(path, argv), path);
 }
 for (const [label, argv, setup] of EXPUNGE_CASES) {
-  test.skipIf(skipOnWin32(POSIX_SESSION) || setup != null && !archiveWrites)(label, async () => {
+  test.skipIf(skipOnWin32(POSIX_SESSION) || !archiveWrites)(label, async () => {
     const out = new Transcript(run);
     await recorded(out, "canonical-clean.md", previewThenApply(argv), setup);
     expect(out.toString()).toMatchSnapshot();
@@ -1010,58 +996,13 @@ test.skipIf(skipOnWin32(POSIX_SESSION))("expunge's pre-open refusals and --json 
     const at = expungeOf("1")(path);
     const token = tokenOf((await run([...at, "--dry-run"])).stderr)!;
     const results: CliResult[] = [];
-    for (const argv of [["expunge", path], ["expunge", path, "1"], ["expunge", path, "1", "--to", ""], at, [...at, "--json"], [...at, "--if-unchanged", token, "--json"]]) results.push(await runner(argv));
+    for (const argv of [["expunge", path], at, [...at, "--json"], [...at, "--if-unchanged", token, "--json"]]) results.push(await runner(argv));
     return results;
   });
   out.note("a CRLF ledger with a byte order mark");
   await recorded(out, "crlf-bom.md", previewThenApply(expungeOf("5")));
   expect(out.toString()).toMatchSnapshot();
 });
-
-// A target write that lands before the ledger write may be durable, but the
-// export is checked again immediately before the source rename. The user must
-// inspect it and re-preview rather than assume a rerun is harmless.
-const touched = (path: string) => writeFileSync(path, readFileSync(path, "utf8") + "\n");
-for (const [label, stage, act, outcome] of [
-  ["throws", "ledger-write", () => { throw Object.assign(new Error("disk on fire"), { code: "EIO" }); },
-    { code: 2, reason: undefined, target: true, says: "the ledger was not changed: EIO: disk on fire" }],
-  ["meets a changed ledger", "ledger-write", touched,
-    { code: 4, reason: "ledger-changed", target: true, says: "changed after it was read; the ledger was not changed; inspect the export" }],
-  ["meets a ledger changed before the target", "expunge-locked", touched,
-    { code: 4, reason: "ledger-changed", target: false, says: "changed after it was read" }],
-  // A lost lock before the target writes nothing; after the target landed it names where the rows are.
-  ["loses its lock before the target", "expunge-locked", (path: string) => rmSync(lockPath(path)),
-    { code: 4, reason: "lock-lost", target: false, says: "nothing written" }],
-  ["loses its lock after the target landed", "ledger-write", (path: string) => rmSync(lockPath(path)),
-    { code: 4, reason: "lock-lost", target: true, says: "the ledger was not changed; inspect the export" }],
-] as const) {
-  test.skipIf(skipOnWin32(POSIX_SESSION))(`expunge whose ledger write ${label}`, async () => {
-    const { path } = fresh("canonical-clean.md");
-    const argv = expungeOf("1")(path);
-    const token = tokenOf((await run([...argv, "--dry-run"])).stderr)!;
-    let hit = 0;
-    const failed = await withHook((at) => { if (at === stage && ++hit === 1) act(path); }, () => run([...argv, "--if-unchanged", token]));
-    expect(hit).toBe(1);
-    expect({ code: failed.code, stdout: failed.stdout, reason: failed.meta?.retry?.reason }).toEqual({ code: outcome.code, stdout: "", reason: outcome.reason });
-    expect(failed.stderr).toContain(outcome.says);
-    // The ledger holds #1 still, plus the other writer's edit if there was one; the target exists only when it landed.
-    const ledger = fixture("canonical-clean.md").toString("utf8");
-    expect(readFileSync(path, "utf8")).toBe(act === touched ? `${ledger}\n` : ledger);
-    const target = fileText(toOf(path));
-    if (outcome.target) {
-      expect(target).toContain("| 1 |");
-      expect(failed.stderr).toContain(toOf(path));
-    } else expect(target).toBeNull();
-    // A rerun from a fresh preview lands, and does not append rows it finds in the target.
-    const again = tokenOf((await run([...argv, "--dry-run"])).stderr);
-    expect(again).toBeDefined();
-    const rerun = await run([...argv, "--if-unchanged", again!]);
-    expect({ code: rerun.code, stderr: rerun.code === 0 ? "" : rerun.stderr }).toEqual({ code: 0, stderr: "" });
-    expect(readFileSync(path, "utf8")).not.toContain("| 1 | 已修 |");
-    expect(fileText(toOf(path))!.match(/^\| 1 \|/gm)).toHaveLength(1);
-    expect(existsSync(lockPath(path))).toBe(false);
-  });
-}
 
 const DUPLICATED = (text: string) => text.replace("| 22 | 输入框焦点丢失 |", "| 1 | 输入框焦点丢失 |");
 const ADOPT_FIXTURES = ["orca-shaped.md", "cafe-shaped.md", "canonical-clean.md", "crlf-bom.md"];
@@ -1129,21 +1070,6 @@ test("snap.peek reads through the readers the command lent", () => {
   if ("code" in snap) throw new Error(snap.stderr);
   expect(snap.peek("r.txt", { reportTarget: true })).toBe("taken");
   expect(seen).toEqual([`${path} r.txt`]);
-  expect(() => snap.peek("gone.md", { expungeTarget: { header: [], rows: [], attachments: [] } })).toThrow("the command lent no expunge-target reader");
-});
-
-test("snap.peek hands a planner the prepared --to target only; the executor publishes it", () => {
-  const { dir, path } = fresh("canonical-clean.md");
-  const context: RunContext = { argv: [], reads: [], file: path };
-  let published = 0;
-  const prepared = { shown: "t.md", path: join(dir, "t.md"), recordedPath: "t.md" };
-  const snap = openWriteSnapshot(context, path, true, {
-    peek: { expungeTarget: { prepare: (() => prepared) as never, publish: (() => (published++, { refusal: "x", code: 2 })) as never } },
-  });
-  if ("code" in snap) throw new Error(snap.stderr);
-  const peeked = snap.peek("t.md", { expungeTarget: { header: [], rows: [], attachments: [] } });
-  expect(peeked).toEqual({ prepared, owner: "x.md", existing: [], legacy: new Set() } as never);
-  expect(published).toBe(0);
 });
 
 // The executor's commit branches differ in where their checks sit and in the
@@ -1159,7 +1085,7 @@ async function samePinned(name: string, fixtureName: string, steps: Steps, setup
   if (setup) await setup(path);
   let verb: string | undefined;
   const results = await steps((argv) => run(argv).finally(() => { verb = argv[0]; }), path);
-  const files = [readFileSync(path, "utf8"), archiveText(path), fileText(toOf(path)), fileText(reportPathOf(path)), fileText(reportPathOf(path, "r2.txt"))];
+  const files = [readFileSync(path, "utf8"), archiveText(path), fileText(reportPathOf(path)), fileText(reportPathOf(path, "r2.txt"))];
   const actual = JSON.parse(maskPaths(JSON.stringify([...results, files]), path, verb));
   if (recordPins) appendFileSync(recordPins, `${JSON.stringify({ [name]: actual })}\n`);
   else {
@@ -1175,8 +1101,8 @@ const twinned: Setup = async (path) => linkSync(path, join(dirname(path), "twin.
 const readOnly: Setup = async (path) => chmodSync(path, 0o444);
 
 // R3: ledger-only and ungated print the hard-link warning before the
-// durability note. A frame-writing close and an expunge --to refuse a
-// hard-linked ledger, so their durability notes are pinned without one.
+// durability note. A frame-writing close refuses a hard-linked
+// ledger, so its durability note is pinned without one.
 /** Preview, then apply with the preview's token (or plainly when it has none) under `hook`. */
 const applyHooked = (argv: Argv, hook: TestHook): Steps => async (runner, path) => {
   const dry = await runner([...argv(path), "--dry-run"]);
@@ -1196,58 +1122,12 @@ for (const [label, fixtureName, argv, twin, frames] of [
     expect(seen[1]!.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
   });
 }
-test.skipIf(skipOnWin32(POSIX_PINS))("before-ledger target (expunge --to): a hard-linked ledger is refused; a failed directory fsync leaves the export only", async () => {
-  const linked = fresh("canonical-clean.md");
-  await twinned(linked.path);
-  const preview = await run([...expungeOf("1")(linked.path), "--dry-run"]);
-  expect(preview.code).toBe(3);
-  expect(preview.stderr).toContain("a hard-linked ledger cannot own an archive file");
-  expect(Buffer.compare(readFileSync(linked.path), fixture("canonical-clean.md"))).toBe(0);
-  expect(fileText(toOf(linked.path))).toBeNull();
-  // Preserve the durability test on a ledger that can prove its own archive identity.
-  const clean = fresh("canonical-clean.md");
-  const [dry, landed] = await applyHooked(expungeOf("1"), einval)(run, clean.path);
-  expect([dry?.code, landed?.code]).toEqual([0, 3]);
-  expect(landed?.stderr).toContain("durability not confirmed (directory fsync: EINVAL)");
-  expect(Buffer.compare(readFileSync(clean.path), fixture("canonical-clean.md"))).toBe(0);
-  expect(fileText(toOf(clean.path))).toContain("| 1 |");
-});
 test.skipIf(skipOnWin32(POSIX_PINS) || !archiveWrites)("a frame-writing close refuses a hard-linked ledger", async () => {
   const seen = await samePinned("a frame-writing close refuses a hard-linked ledger", "canonical-clean.md", applyHooked((path) => ["close", path, "2", "--criteria-from-body"], einval), twinned);
   expect(seen[1]!.stderr).toContain("has 1 other hard link(s); one ledger lock would not cover every writer of its archive file");
 });
 
-// R2: where the input and read-only checks sit. expunge --to checks them on
-// the apply only, after its gate; adopt skips both when nothing changes.
-test.skipIf(process.getuid?.() === 0 /* root ignores the mode */ || skipOnWin32(POSIX_PINS))("expunge --to on a read-only ledger previews, then refuses the apply", async () => {
-  const seen = await samePinned("expunge --to on a read-only ledger previews, then refuses the apply", "canonical-clean.md",
-    async (runner, path) => [...await previewThenApply(expungeOf("1"))(runner, path), await runner(expungeOf("1")(path))], readOnly);
-  expect(seen.map((result) => result.code)).toEqual([0, 0, 2, 2]);
-});
-test.skipIf(skipOnWin32(POSIX_PINS))("expunge --to applied with another operation's token is refused", async () => {
-  const seen = await samePinned("expunge --to applied with another operation's token is refused", "canonical-clean.md", async (runner, path) => {
-    const token = tokenOf((await runner([...expungeOf("1")(path), "--dry-run"])).stderr);
-    expect(token).toBeDefined();
-    return [await runner([...expungeOf("5")(path), "--if-unchanged", token!]), await runner([...expungeOf("1", "5")(path), "--if-unchanged", token!, "--json"])];
-  });
-  for (const result of seen) expect({ code: result.code, refusal: result.stderr.includes("E132 operation or target changed since the preview") }).toEqual({ code: 4, refusal: true });
-});
-// The preview token binds the --to target as the preview saw it (owner
-// decision 2026-12-09); tests/archive's expunge target binding tests cover
-// created, replaced and edited targets.
-test.skipIf(!archiveWrites)("expunge --to whose target was removed after the preview is refused", async () => {
-  const { path } = fresh("canonical-clean.md");
-  await expunged("1")(path);
-  const token = tokenOf((await run([...expungeOf("5")(path), "--dry-run"])).stderr)!;
-  rmSync(toOf(path));
-  const before = readFileSync(path);
-  const result = await run([...expungeOf("5")(path), "--if-unchanged", token]);
-  expect({ code: result.code, stdout: result.stdout }).toEqual({ code: 4, stdout: "" });
-  expect(result.stderr).toMatch(/^issuemd: E132 operation or target changed since the preview; re-run --dry-run\nsnapshot: [a-f0-9]{16} \(current; re-run the preview\)\n$/u);
-  expect(result.meta?.retry?.reason).toBe("plan-changed");
-  expect(readFileSync(path)).toEqual(before);
-  expect(fileText(toOf(path))).toBeNull();
-});
+// R2: where the input and read-only checks sit: adopt skips both when nothing changes.
 for (const [label, fixtureName, codes] of [
   ["an unchanged adopt skips the read-only check", "canonical-clean.md", [0, 0]],
   ["a converting adopt refuses the read-only ledger on the apply only", "orca-shaped.md", [0, 2]],
@@ -1289,12 +1169,10 @@ for (const [label, fixtureName] of [
 }
 
 // R1: the ledger-only and ungated branches name the opened (real) path when
-// their lock is lost, the target branch the path it was given; a symlinked
-// ledger makes the two differ.
+// their lock is lost, also when the ledger is given as a symlink.
 for (const [label, fixtureName, argv, named] of [
   ["ledger-only (status)", "canonical-clean.md", (path: string) => ["status", path, "2", "观察"], "x.md"],
   ["ungated (adopt)", "orca-shaped.md", (path: string) => ["adopt", path], "x.md"],
-  ["before-ledger target (expunge --to)", "canonical-clean.md", expungeOf("1"), "link.md"],
 ] as const) {
   test.skipIf(skipOnWin32(POSIX_PINS))(`${label}: a lock lost through a symlinked ledger is reported`, async () => {
     const seen = await samePinned(`${label}: a lock lost through a symlinked ledger is reported`, fixtureName, async (runner, path) => {
@@ -1360,25 +1238,18 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   const gate = {};
   const none = { none: true as const, refuse: () => undefined, report: "", receipt: "" };
   const frames: FrameInput[] = [];
-  const target = {} as ExpungeToTarget;
   const files: FileTarget[] = [];
   const change = { candidate: [] };
   const archiveReceipt = { extra: { items: [] } };
   const receiptFacts = { verb: "status" as const, next: "观察", changes: [], skipped: [] };
   const fits: WritePlan[] = [
     { change, gate }, { change, gate, frames, archiveReceipt, replan: { attempts: 3 } },
-    { change, gate, target }, { change, gate: none, files }, { change, gate, receiptFacts },
+    { change, gate: none, files }, { change, gate, receiptFacts },
   ];
-  // @ts-expect-error a before-ledger target never comes with frames
-  const targetAndFrames: WritePlan = { change, gate, target, frames };
-  // @ts-expect-error only the frame branch replans
-  const targetReplans: WritePlan = { change, gate, target, replan: { attempts: 3 } };
   // @ts-expect-error file targets belong to the ungated branch
   const gatedFiles: WritePlan = { change, gate, files };
   // @ts-expect-error the ungated branch has no frames
   const ungatedFrames: WritePlan = { change, gate: none, frames };
-  // @ts-expect-error nor a before-ledger target
-  const ungatedTarget: WritePlan = { change, gate: none, target };
   // @ts-expect-error nor an unchanged plan
   const ungatedUnchanged: WritePlan = { change: { unchanged: { preview: false, diff: false, snapshotNote: false } }, gate: none };
   // @ts-expect-error nor a planner token
@@ -1392,9 +1263,9 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   // @ts-expect-error an ungated preview skips cell receipt rendering
   const ungatedCell: WritePlan = { change, gate, receiptFacts, ungatedPreview: { report: "", warnings: [] } };
   expect([
-    ...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken,
+    ...fits, gatedFiles, ungatedFrames, ungatedUnchanged, ungatedToken,
     ungatedPreview, receiptWithoutFrames, unchangedCell, ungatedCell,
-  ]).toHaveLength(16);
+  ]).toHaveLength(12);
 });
 
 test("cell changes stay structured in the plan and the executor renders the batch", () => {

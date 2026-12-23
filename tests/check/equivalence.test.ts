@@ -209,7 +209,7 @@ test("the errors scope matches on generated ledgers dense in error shapes", () =
 // Outside ledger.ts and ledger-check.ts no runtime module writes `.errors`.
 test("the errors scope refuses options whose output it would drop", () => {
   const ledger = parseLedger(canonical);
-  for (const options of [{ expungeTargetDir: "." }, { bodySizeAdvice: () => undefined }, { bodySizeAdviceWithBaseline: () => undefined }]) {
+  for (const options of [{ exportDir: "." }, { bodySizeAdvice: () => undefined }, { bodySizeAdviceWithBaseline: () => undefined }]) {
     expect(() => checkLedgerWithIndex(ledger, "ledger.md", options, undefined, "errors")).toThrow("errors scope");
     expect(() => checkLedgerWithIndex(ledger, "ledger.md", options, undefined, "full")).not.toThrow();
   }

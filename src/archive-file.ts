@@ -41,7 +41,7 @@ export type DirEntry = { name: string; ino: number | bigint };
  * as a double, so two files created side by side can share one Number `ino`
  * there; that made a ledger look hard-linked to its own archive (round 74).
  */
-export function fileId(path: string): bigint {
+function fileId(path: string): bigint {
   return lstatSync(path, { bigint: true }).ino;
 }
 
@@ -457,7 +457,7 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
 }
 
 /** Validate one exact embedded frame with the archive grammar and no payload materialization. */
-export function readEmbeddedArchiveFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number): FrameIdentity | { problem: string } {
+function readEmbeddedArchiveFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number): FrameIdentity | { problem: string } {
   if (!heading.text.startsWith("### ")) return { problem: "embedded frame heading is missing" };
   const read = readFrame(cursor, heading, line, false);
   if ("problem" in read) return read;

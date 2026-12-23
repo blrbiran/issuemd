@@ -31,16 +31,13 @@ test.skipIf(!archiveWrites)("#406: a record that holds the criteria items reads 
   expect((await json("show", file, "2")).criteriaItems).toEqual(["甲", "乙"]);
 });
 
-test.skipIf(!archiveWrites)("#408: expunge exports the record frame with the member frames", async () => {
+test.skipIf(!archiveWrites)("expunge leaves the record frame and its members in the archive file, claimed", async () => {
   const file = fixture();
   expect((await run(["close", file, "2", "--status", "已修", "--criteria-from-body"])).code).toBe(0);
-  const out = join(dirname(file), "exp.md");
-  await apply("expunge", file, "2", "--to", out);
-  const exported = read(out);
-  expect(exported).toContain("kind=record key=2 ");
-  expect(exported).toContain("kind=body key=2 ");
-  const again = await json("expunge", file, "2", "--to", out, "--dry-run");
-  expect([0, 1, 2]).toContain(again.code);
+  await apply("expunge", file, "2");
+  const archive = read(file.replace(/\.md$/u, ".archive.md"));
+  for (const kind of ["row", "record", "body"]) expect(archive).toContain(`kind=${kind} key=2 `);
+  expect((await json("expunge", file, "2", "--dry-run")).code).toBe(2);
   expect((await json("check", file)).archive?.orphanFrames ?? []).toEqual([]);
 });
 

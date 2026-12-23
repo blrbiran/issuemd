@@ -30,7 +30,7 @@ const cases: { name: string; argv: (path: string) => string[] }[] = [
   { name: "rename", argv: (path) => ["rename", path, "2", "新标题"] },
   {
     name: "expunge",
-    argv: (path) => ["expunge", path, "5", "--to", join(path, "..", "expunged.md")],
+    argv: (path) => ["expunge", path, "5"],
   },
 ];
 

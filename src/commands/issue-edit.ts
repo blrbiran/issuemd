@@ -16,8 +16,8 @@ import { unescapeCell } from "../ledger-edit.js";
 import { findRow } from "../ledger-read.js";
 import { COMMANDS } from "../cli-help.js";
 import { jsonPayload } from "../cli-envelope.js";
-import { badIdText, err, missingIssue, ok, CliResult } from "../cli-result.js";
-import { normalizeNewTitle, titleProblem } from "../write/refusals.js";
+import { badIdText, err, ok, CliResult } from "../cli-result.js";
+import { missingRow, normalizeNewTitle, titleProblem } from "../write/refusals.js";
 import { extraArguments } from "./write-shared.js";
 import { cmdNewManifest } from "./new-manifest.js";
 
@@ -38,7 +38,7 @@ function cmdLimitsForId(file: string, id: string, v: Values): CliResult {
     // A missing target is 1 on every verb (#393); a closed one has no body to measure.
     return found
       ? { ...err(`issuemd limits: #${id} has no open body\n`, 2), meta: { id } }
-      : { ...missingIssue("limits", id), meta: { id } };
+      : { ...missingRow("limits", ledger, id), meta: { id } };
   }
   const { bodyBytes, bodyLines } = measureBody(ledger.lines, block.line, block.end);
   const { bodyBytes: maxBytes, bodyLines: maxLines } = effectiveLimits(ledger);

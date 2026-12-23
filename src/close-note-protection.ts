@@ -45,8 +45,8 @@ export function closeNoteProtectedLines(ledger: Ledger): Set<number> {
  * history keeps its bytes: the union proof and the damaged region, both.
  * The write gate runs the two halves on different views (round 16 §2.2).
  */
-export function closeNotesPreserved(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
-  return closeNoteHistoryKept(before, after, expunged, lostNotes) && damagedRegionChange(before, after) === undefined;
+export function closeNotesPreserved(before: Ledger, after: Ledger): boolean {
+  return closeNoteHistoryKept(before, after) && damagedRegionChange(before, after) === undefined;
 }
 
 /** A problem as itself, wherever it moved: its owner, its message and the text of its line. */
@@ -78,7 +78,7 @@ export function introducedProblems(before: Ledger, after: Ledger): Problem[] {
  * reserves stay reserved (a set: the inventory's order means nothing,
  * round 16 §2.4). Where the damaged bytes sit is `damagedRegionChange`'s.
  */
-export function closeNoteHistoryKept(before: Ledger, after: Ledger, expunged?: ReadonlySet<string>, lostNotes?: ReadonlySet<string>): boolean {
+export function closeNoteHistoryKept(before: Ledger, after: Ledger, lostNotes?: ReadonlySet<string>): boolean {
   const recorded = inventoryCloseNotes(before);
   const next = inventoryCloseNotes(after);
   // Round 41 E3: `sync --archive-lost` turns exactly these pointers into
@@ -87,19 +87,9 @@ export function closeNoteHistoryKept(before: Ledger, after: Ledger, expunged?: R
     const records = new Set(next.lost.map(({ key }) => key));
     if (![...lostNotes].every((key) => records.has(key) && recorded.pointers.some((pointer) => pointer.key === key))) return false;
   }
-  const all = lostNotes && lostNotes.size > 0
+  const old = lostNotes && lostNotes.size > 0
     ? { ...recorded, pointers: recorded.pointers.filter((pointer) => !lostNotes.has(pointer.key)) }
     : recorded;
-  // Round 40 Task 2: `expunge` takes exactly the notes and note pointers of
-  // the ids it expunges (an explicit allow-list); every other note must stay.
-  // Damage to their history (W273) is refused by expunge before it gets here
-  // (round 15 §2.2); another id's damage is protected as for any write.
-  const old = expunged && expunged.size > 0
-    ? { ...all, notes: all.notes.filter((note) => !expunged.has(note.id)), pointers: all.pointers.filter((pointer) => !expunged.has(pointer.id)),
-      // Their ids are no longer reserved by notes either (round 15, N7).
-      reservedIds: all.reservedIds.filter((id) => !expunged.has(id)) }
-    : all;
-  if (expunged && expunged.size > 0 && (all.problems.some(({ id }) => id === undefined || expunged.has(id)) || next.notes.some((note) => expunged.has(note.id)) || next.pointers.some((pointer) => expunged.has(pointer.id)))) return false;
   if (!historyPreserved(before, old, after, next)) return false;
   if (JSON.stringify(problemKeys(before, old)) !== JSON.stringify(problemKeys(after, next))) return false;
   if (!old.problems.length) return true;

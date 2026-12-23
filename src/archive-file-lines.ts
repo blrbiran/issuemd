@@ -36,7 +36,7 @@ export function readArchiveBytes(fd: number, start: number, length: number): Buf
   return bytes;
 }
 
-export class ArchiveLineLimit extends Error {}
+class ArchiveLineLimit extends Error {}
 
 /** A fixed read window; a line crossing windows retains only its own fragments. */
 export class ArchiveFileLines implements ArchiveCursor {

@@ -170,12 +170,14 @@ test.each([code, "    first\n\n \tsecond", "    first\n\n    second"])("expunge 
   expect((await run(["close", path, "5", "--note", "reviewed"])).code).toBe(0);
   const before = readFileSync(path, "utf8").replace("## 附录\n\n", `## 附录\n\n${code}\n\n \n\n`);
   writeFileSync(path, before);
-  const args = ["expunge", path, "5", "--to", `${path}.moved.md`];
+  const args = ["expunge", path, "5"];
   const preview = await run([...args, "--dry-run", "--json"]);
   expect(preview.code, preview.stderr).toBe(0);
   const applied = await run([...args, "--if-unchanged", JSON.parse(preview.stdout).ifUnchanged]);
   expect(applied.code, applied.stderr).toBe(0);
-  expect(readFileSync(path, "utf8")).toContain(`${code}\n \n### 2026-11-20 复核记录`);
+  const after = readFileSync(path, "utf8");
+  expect(after).toContain(`\n${code}\n`);
+  expect(after).not.toContain("issuemd:close-note:");
 });
 
 test("reopen then close --keep-body preserves a counted archive and its trailing blanks byte for byte", async () => {

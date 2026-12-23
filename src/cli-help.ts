@@ -26,7 +26,7 @@ export const COMMANDS = {
   list: { mode: "read", usage: "issuemd list    FILE [--status S] [--priority P] [--open | --closed | --all] [--expand] [--json [--ids-only | [--relations] [--with-body [--fields LIST|all]]]]", options: ["status", "priority", "open", "closed", "all", "expand", "json", "ids-only", "relations", "with-body", "fields"] },
   show: { mode: "read", usage: "issuemd show    FILE ID [--body-only | --archived | [--json] [--label NAME [--occurrence N] [--archived]]]", options: ["json", "label", "occurrence", "archived", "body-only"] },
   counts: { mode: "read", usage: "issuemd counts  FILE [--json | --markdown]", options: ["json", "markdown"] },
-  find: { mode: "read", usage: "issuemd find    FILE PATTERN [--json] [--positions] [--include-expunged]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions", "include-expunged"] },
+  find: { mode: "read", usage: "issuemd find    FILE PATTERN [--json] [--positions]  (a pattern with a leading dash goes after '--': issuemd find FILE -- '-x')", options: ["json", "positions"] },
   limits: {
     mode: "by-id",
     usage: `issuemd limits  FILE [--body-bytes N] [--body-lines N] [--clear] ${LEDGER_PREVIEW} [--json]\n` +
@@ -61,11 +61,11 @@ export const COMMANDS = {
   priority: { mode: "write", tagId: true, usage: `issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: `issuemd split   FILE ID ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
-  expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "relocate", "dry-run", "if-unchanged", "json"] },
-  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S-I) | --archive-lost (--dry-run | --if-unchanged S-I) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
+  expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I) [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S-I) | --archive-lost (--dry-run | --if-unchanged S-I) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]" +
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]" +
-    "\n                or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]", options: ["skipped", "statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "appendix-strays", "titles", "criteria-labels", "force", "merge-nearby", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
+    "\n                or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]", options: ["skipped", "statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "blank-lines", "appendix-strays", "titles", "criteria-labels", "force", "merge-nearby", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
   section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]",
     options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
@@ -113,7 +113,6 @@ export const LIST_BODY_FIELDS = ["labels", "labelBlocks", "criteriaBlocks", "pre
 const OPTION_HELP: Record<string, string> = {
   json: "--json                    machine-readable JSON: read views, and a one-line receipt envelope for write commands",
   positions: "--positions               find: include source column numbers in text output",
-  "include-expunged": "--include-expunged        find: also search recorded exports whose owner and exported rows can be verified",
   version: "--version                 print the installed package version and the running build directory",
   // Built from the one advisory set so help cannot drift from check (dogfood #207).
   strict: `--strict                  check: fail on warnings except the advisory set (${[...STRICT_EXEMPT_WARNINGS].sort().join(", ")})`,
@@ -225,16 +224,6 @@ const OPTION_HELP: Record<string, string> = {
     "                            section: move a custom H2 (with its H3/H4) or a 附录 \"### TITLE\" into <stem>.archive.md;\n" +
     "                            the heading stays, followed by one **外移记录** pointer block; a later run moves only\n" +
     "                            what follows the last pointer block (**外移记录 k**)",
-  relocate: "--relocate                expunge: move recorded v2 IDs to a distinct target, including after a copy or rename",
-  to: "--to <PATH>               expunge: the plain Markdown file the closed rows move to (created with\n" +
-    "                            '# Expunged rows from <ledger>' and the closed table's header, else rows join its table;\n" +
-    "                            not the ledger, not *.archive.md, not another ledger). Each id's pointers, close notes,\n" +
-    "                            criteria items record, kept body and referenced archive frames follow under\n" +
-    "                            '## Attachments of #ID' (verbatim, fenced), so the export can be read on its own.\n" +
-    "                            Closed singleton IDs may have a suffix, e.g. 27b. Source archive frames stay.\n" +
-    "                            The ledger records the exact retired IDs and per-ID v2 export proofs. Relative --to\n" +
-    "                            starts at the working directory; the record is relative to the resolved ledger.\n" +
-    "                            body --relabel: the new name of the label line (no '**', one line)",
   "from-archive": "--from-archive            body: put every evidence pointer block of an open body back from <stem>.archive.md\n" +
     "                            (the frames stay there); needs --dry-run or --if-unchanged\n" +
     "                            section: put every pointer block of the section back in place",
@@ -283,10 +272,7 @@ const OPTION_HELP: Record<string, string> = {
     "                            Refused when the file exists or a sibling *.archive.md holds the frames (copy that).\n" +
     "                            Preview with --dry-run. Apply with --if-unchanged and the preview's ifUnchanged\n" +
     "                            token (S-I), or run its nextCommand.",
-  "repair-export":
-    "--repair-export ID        sync: preview moving one retired integer ID's W289 evidence into a trusted local\n" +
-    "                            recorded export. The source companion archive is retained. Apply with the\n" +
-    "                            preview's S-I token; on Windows only --dry-run is available.",
+  to: "--to <TEXT>               body --relabel: the new name of the label line (no '**', one line)",
   "appendix-strays": "--appendix-strays        sync: wrap safe W284 runs in the appendix without moving their contents (preview required)",
   "blank-lines":
     "--blank-lines             sync: collapse W286 blank runs in ## 附录 to one (plain prose or complete close-note frames);\n" +

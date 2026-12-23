@@ -24,11 +24,13 @@
  */
 import { ledgerVocabulary } from "./vocabulary.js";
 import { inventoryCloseNotes } from "./close-notes.js";
+import { archivedRows, movedRows, setRetiredRows } from "./archived-row.js";
 import { insertAtAppendixTop, setRowRecord, singleRecordRow } from "./closed-record.js";
 import { hasMovedSuffix, movedSuffixOf } from "./criteria-items-record.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";
 import { checkParsedLedger, misplacedSectionMarkers } from "./ledger-check.js";
 import {
+  expungedIds,
   archivedPointers, archiveInventory, bodyBlocks, inPlacePointerLabels, parseLedger, inPlaceMarkers, lostRecordLine, lostRecordLines, lostRecordOwner, POINTER_LABEL_LINE,
   sectionName, strayEvidenceMarkers,
   requireWritableAppendix,
@@ -204,6 +206,14 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
   if (recordLines.length > 0) {
     const parsed = parseLedger(out.join("\n"));
     out = insertAtAppendixTop(out, parsed, recordLines, requireWritableAppendix(ledger, parsed));
+  }
+  // Rows in the archive file went with it: nothing in the ledger can carry a
+  // lost-record line for them, so the marker goes, the ids stay retired, and
+  // the report names each one.
+  const { rows: rowsThere, line: markerLine } = archivedRows(ledger);
+  if (rowsThere.size > 0) {
+    for (const [id, sha256] of movedRows(ledger)) lost.push({ id, kind: "row", key: id, sha256, line: markerLine! });
+    out = setRetiredRows(out, expungedIds(ledger).ownedIds, new Map());
   }
   const byLine = (a: { line: number }, b: { line: number }) => a.line - b.line;
   return {

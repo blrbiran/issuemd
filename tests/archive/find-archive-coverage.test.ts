@@ -26,19 +26,17 @@ test("an ordinary ledger needs no companion", async () => {
   expect((await search(file, "needle")).scope).toMatchObject({ complete: true, archiveFrames: 0, archiveFileSkipped: false });
 });
 
-test.skipIf(!archiveWrites)("a missing claimed archive is incomplete even when searching exports", async () => {
+test.skipIf(!archiveWrites)("a missing claimed archive makes find incomplete", async () => {
   const { file } = await setup("missing");
   // Copy only the ledger, to a directory where there never was an archive.
   const dir = join(root, "missing-copy");
   mkdirSync(dir);
   const copy = join(dir, "ledger.md");
   writeFileSync(copy, readFileSync(file));
-  for (const flags of [[], ["--include-expunged"]]) {
-    const view = await search(copy, "search coverage needle", ...flags);
-    expect(view.matches).toEqual([]);
-    expect(view.scope).toMatchObject({ complete: false, archiveFrames: 0, archiveFileSkipped: true });
-    expect(codes(view)).toContain("W278");
-  }
+  const view = await search(copy, "search coverage needle");
+  expect(view.matches).toEqual([]);
+  expect(view.scope).toMatchObject({ complete: false, archiveFrames: 0, archiveFileSkipped: true });
+  expect(codes(view)).toContain("W278");
   const text = await run(["find", copy, "search coverage needle"]);
   expect(text.stdout).toContain("skipped 1");
   expect(text.stderr).toMatch(/W278.*missing/);

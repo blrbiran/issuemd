@@ -7,10 +7,12 @@
  * ledger once.
  */
 import { INPUT_FLAGS } from "./cli-preview.js";
-import { missingIssue, type CliResult } from "./cli-result.js";
+import type { CliResult } from "./cli-result.js";
 import { isExpunged, loadFile, unusableLedger } from "./cli-shared.js";
+import { movedRowOf } from "./archived-row.js";
 import { parseId } from "./issue-id.js";
 import { findRow } from "./ledger-read.js";
+import { missingRow } from "./write/refusals.js";
 
 /** The write verbs whose positionals after FILE are issue ids and that read input files. */
 const TARGETED = new Set(["close", "body", "criteria", "narrow"]);
@@ -25,6 +27,6 @@ export function targetBeforeInput(head: string, positionals: readonly string[], 
   if ("code" in loaded) return result;
   const ledger = loaded.parsed();
   if (unusableLedger(ledger)) return result;
-  const missing = ids.find((id) => !findRow(ledger, id) && !isExpunged(ledger, id));
-  return missing === undefined ? result : missingIssue(head, missing);
+  const missing = ids.find((id) => !findRow(ledger, id) && (movedRowOf(ledger, id) !== undefined || !isExpunged(ledger, id)));
+  return missing === undefined ? result : missingRow(head, ledger, missing);
 }

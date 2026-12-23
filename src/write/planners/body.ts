@@ -11,7 +11,7 @@
  *   without the gate, as before.
  */
 import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, ledgerVocabulary } from "../../vocabulary.js";
-import { err, type CliResult, missingIssue } from "../../cli-result.js";
+import { err, type CliResult } from "../../cli-result.js";
 import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
 import { numberedCopiesHint, occurrenceOutOfRange } from "../../label-selection.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
@@ -23,7 +23,7 @@ import {
   criteriaAliasRepair, criteriaOccurrencesFromLabelBlocks, criteriaTextFromOccurrences, historicalCriteriaLabel, insertBlock, insertLines, isProseCriteriaSupplement, isSentenceLikeLabel, labelName, padBlock, removeLines, relabelLine, trimBlank,
 } from "../../ledger-edit.js";
 import { findRow, spanText } from "../../ledger-read.js";
-import { perIdRow } from "../refusals.js";
+import { missingRow, perIdRow } from "../refusals.js";
 import { LEDGER } from "../../cli-text.js";
 import { criteriaReplacementPreview } from "../../ledger-edit.js";
 import { criteriaCutNote, receiptIds } from "../../cli-format.js";
@@ -745,7 +745,7 @@ export const planBodyFromArchive: Planner<FromArchiveInput> = (snap, { idText })
   const { dryRun } = snap;
   const { loaded, ledger } = snap.source;
   const found = findRow(ledger, idText);
-  if (!found) return missingIssue("body", idText);
+  if (!found) return missingRow("body", ledger, idText);
   if (found.table === "closed") {
     return err(`${verb}: #${idText} is closed; its body, pointer blocks included, is in its body frame. ` +
       `Reopen it first (issuemd reopen ${LEDGER} ${idText}), then run --from-archive\n`, 2);
@@ -823,7 +823,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
   const notes: string[] = [];
   if (idText !== undefined) {
     const found = findRow(ledger, idText);
-    if (!found) return compare([]) ?? missingIssue("body", idText);
+    if (!found) return compare([]) ?? missingRow("body", ledger, idText);
     if (found.table === "closed") {
       return compare([]) ?? err(`${verb}: #${idText} is closed; old rounds move out of open bodies only (a closed body is already in ${snap.archiveNameHint()} or ${sectionName(snap.source.ledger, "appendix")})\n`, 2);
     }

@@ -207,8 +207,6 @@ export type CommitOptions = {
      * The executor's frame branch adds its frame payloads to `intoFrames` itself.
      */
     archivedMarkers?: MarkerAllowance & { warn?: string; hint?: string };
-    /** `expunge` (round 40 Task 2): the ids whose close notes and note pointers this write may remove, and no others. */
-    expunged?: ReadonlySet<string>;
     /** `sync --archive-lost` (round 41 E3): the close-note pointer keys this write turns into lost-record lines. */
     lostNotes?: ReadonlySet<string>;
 };
@@ -309,7 +307,7 @@ function gateCandidateIn(
   loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, sectionTransfer, neutralSectionClaims, relationBlock, judged }: CommitOptions,
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, lostNotes, sectionTransfer, neutralSectionClaims, relationBlock, judged }: CommitOptions,
 ): GatedCandidate | CliResult {
   const writtenLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (writtenLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -393,7 +391,7 @@ function gateCandidateIn(
           !(closeNoteHistoryKept(source, strip(1)) || closeNoteHistoryKept(source, strip(0)))) {
         return closeNoteRefusal(loaded.lines, candidateLines);
       }
-    } else if (!closeNoteHistoryKept(source, candidateParsed, expunged, lostNotes)) {
+    } else if (!closeNoteHistoryKept(source, candidateParsed, lostNotes)) {
       return closeNoteRefusal(loaded.lines, candidateLines);
     }
     // Damaged history the write proved untouched is named, not passed silently

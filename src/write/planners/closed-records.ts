@@ -1,8 +1,9 @@
 /**
  * `compact --closed-records` (#385): migrate closed issues to record
  * pointers (src/write/collapse-closed.ts). Ids that cannot take a record are
- * skipped and named; an explicitly selected one refuses the run. One preview,
- * one plan token.
+ * skipped and named; an explicitly selected one refuses the run. A run over
+ * every row also shortens old export records (src/legacy-exports.ts). One
+ * preview, one plan token.
  */
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
@@ -10,6 +11,7 @@ import { LEDGER } from "../../cli-text.js";
 import { legacyRecordAttachmentIds, singleRecordRow, staleCriteriaNote } from "../../closed-record.js";
 import { idText, rowHolding } from "../../issue-id.js";
 import { sectionName } from "../../ledger.js";
+import { compactExportMarkers } from "../../legacy-exports.js";
 import { collapseClosedRows, type SkippedRow } from "../collapse-closed.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
@@ -49,7 +51,10 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     for (const id of legacyRecordAttachmentIds(ledger)) if (rowHolding(shared, id)) skipped.push({ id, reason: splitFirst(id) });
   }
   const collapsed = collapseClosedRows(snap.source, rows, archive, date, verb);
-  const { lines, frames, migrated, leftBodies, renumbered, staleCriteriaRecords } = collapsed;
+  // The records sit below the preamble, so the ledger's own line numbers still fit.
+  const compacted = ids ? undefined : compactExportMarkers(ledger, collapsed.lines);
+  const lines = compacted ?? collapsed.lines;
+  const { frames, migrated, leftBodies, renumbered, staleCriteriaRecords } = collapsed;
   skipped.push(...collapsed.skipped);
   if (ids && skipped.length > 0) {
     return err(`${verb}: ${skipped.map(({ id, reason }) => `#${id}: ${reason}`).join("; ")}; nothing written\n`, 3);
@@ -59,9 +64,10 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     ...(leftBodies.length > 0 ? [`kept bodies left in ${sectionName(ledger, "appendix")}: ${leftBodies.map(({ id, reason }) => `#${id} (${reason})`).join("; ")}`] : []),
     ...(renumbered.length > 0 ? [`renumbered close notes an older issuemd added: ${renumbered.map(({ id, from, to }) => `#${id} ${from} → ${to}`).join(", ")}`] : []),
     ...(staleCriteriaRecords.length > 0 ? [staleCriteriaNote(staleCriteriaRecords.map((id) => `#${id}`))] : []),
+    ...(compacted ? ["expunged-to:v2 records rewritten as one line per export file; the export files themselves were not read or changed"] : []),
   ].map((line) => `${line}\n`).join("");
-  const extra = { migrated, skipped, leftBodies, renumbered, staleCriteriaRecords };
-  if (migrated.length === 0 && staleCriteriaRecords.length === 0) {
+  const extra = { migrated, skipped, leftBodies, renumbered, staleCriteriaRecords, ...(compacted ? { exportRecords: "compacted" as const } : {}) };
+  if (migrated.length === 0 && staleCriteriaRecords.length === 0 && !compacted) {
     const drift = identity.length === 4 ? guard?.recheck() : undefined;
     if (drift) return drift;
     const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: report, snapshotNote: true }, context, loaded, { kind: "if-plan", token });

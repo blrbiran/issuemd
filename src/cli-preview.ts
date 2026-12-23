@@ -117,7 +117,7 @@ export function captureArchiveWitness(context: RunContext, path: string, witness
 }
 
 /** Use the actual file the domain verifier read, rather than hashing a later open. */
-export function captureVerifiedRead(context: RunContext, name: string, path: string, witness?: { stat: BigIntStats; sha256: string }): void {
+function captureVerifiedRead(context: RunContext, name: string, path: string, witness?: { stat: BigIntStats; sha256: string }): void {
   context.reads.push({ flag: `${READ_SET_PREFIX}${name}`, spec: path,
     bytes: Buffer.from(witness ? `sha256:${witness.sha256}` : "absent"),
     stamp: witness ? readStamp(witness.stat) : "absent",
@@ -185,7 +185,6 @@ export type RunContext = {
   /** A second operation before source selection. The open gate checks only
    * the derived operation, never this provisional value. */
   operationBeforeLedger?: string;
-  readonly destination?: string;
   readonly rejectOperation?: string;
   /**
    * The reads a plan's *selection* depends on besides the ledger and the CLI

@@ -9,7 +9,7 @@
 // appends one {"<test name>": <session>} line per pinned test; this file is
 // the merged lines as JSON.stringify(pins, null, 2).
 // Paths are $DIR, ledger identities <ID>, and the token segments that hash
-// them <OP> (expunge), <HASH> and <PLAN> (maskPaths in tests/cli-transcript.ts).
+// them <HASH> and <PLAN> (maskPaths in tests/cli-transcript.ts).
 export const BASE_PINS: Record<string, unknown[]> = {
   "ledger-only (status): a hard-linked ledger whose directory fsync fails; the notes come in order": [
     {
@@ -40,7 +40,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
     },
     [
       "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 观察 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
-      null,
       null,
       null,
       null
@@ -77,7 +76,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
     },
     [
       "# Demo Orca 型台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 查看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n| 改状态 | `issuemd status FILE ID 状态` |\n| 重命名 | `issuemd rename FILE ID \"新标题\"` |\n| 校验 | `issuemd check FILE` |\n<!-- issuemd:guide:end -->\n\n修改后复核编号与正文。\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 21 | 未决 |  | 草稿不会自动保存 |\n| 22 | 未决 |  | 输入框焦点丢失 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 / 20 | 已修 |  | 历史工作项 1 | 示例复核通过 |\n| 2 | 延后 |  | 历史工作项 2 | 示例复核通过 |\n| 3 | 决定不改 |  | 历史工作项 3 | 示例复核通过 |\n| 4 | 不是缺陷 |  | 历史工作项 4 | 示例复核通过 |\n| 5 | 范围外 |  | 历史工作项 5 | 示例复核通过 |\n| 6 | 撤回 |  | 历史工作项 6 | 示例复核通过 |\n| 7 | 并入 |  | 历史工作项 7 | 并入 #21 |\n| 8 | 未分类 |  | 历史工作项 8 | 示例复核通过 |\n| 9 | 已修 |  | 历史工作项 9 | 示例复核通过 |\n| 10 | 已修 |  | 历史工作项 10 | 示例复核通过 |\n\n## 正文\n\n### Issue 21: 草稿不会自动保存\n\n**验收判据**：刷新后仍可读取草稿。\n\n**原表格判据**：保存后刷新复查\n\n### Issue 22: 输入框焦点丢失\n\n**验收判据**：关闭提示后焦点回到输入框。\n\n**原表格判据**：确认焦点能恢复\n",
-      null,
       null,
       null,
       null
@@ -143,7 +141,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
       "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |\n\n## 正文\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n<!-- issuemd:archived kind=body key=2 sha256=0deaef39177b649a -->\n\n### 关闭判据记录 #2（2026-12-08）\n<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->\n~~~\n重启后保持上次宽度。\n~~~\n<!-- issuemd:criteria-items:end -->\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
       "# x.md 归档\n<!-- issuemd:archive-file:v1 ledger=x.md -->\n\n### #2 关闭正文（issuemd 外置，勿手改）\n<!-- issuemd:archive:v1 kind=body key=2 sha256=0deaef39177b649ad9164ccc9ffdc1a113a664ab8e1c49034ed1e25cb0e624c1 lines=6 date=2026-12-08 -->\n~~~\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n~~~\n<!-- issuemd:archive:end -->\n",
       null,
-      null,
       null
     ]
   ],
@@ -192,88 +189,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
       "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
       null,
       null,
-      null,
-      null
-    ]
-  ],
-  "expunge --to on a read-only ledger previews, then refuses the apply": [
-    {
-      "code": 0,
-      "stdout": "--- a$DIR/x.md\n+++ b$DIR/x.md\n@@ -2,6 +2,10 @@\n \n > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n > 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n+<!-- issuemd:high-water: 20 -->\n+<!-- issuemd:expunged: 1 -->\n+<!-- issuemd:expunged-proof-required:v2 1 -->\n+<!-- issuemd:expunged-to:v2 owner=\"x.md\" path=\"gone.md\" count=1 proofs=\"1:a67d80109a232daa216de719ee48ab6a94ab8c15168f2088584793072696cddf\" -->\n \n ## 怎么用\n \n@@ -44,7 +48,6 @@\n \n | # | 状态 | P | 摘要 | 判据 |\n |---|---|---|---|---|\n-| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n | 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n--- /dev/null\n+++ b/$DIR/gone.md\n@@ -0,0 +1,5 @@\n+# Expunged rows from x.md\n+\n+| # | 状态 | P | 摘要 | 判据 |\n+|---|---|---|---|---|\n+| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n",
-      "stderr": "preview: expunge #1: 1 row(s) → $DIR/gone.md (+157 bytes, creates the file)\n  | 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n  records the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\nsnapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>)\nnext: issuemd expunge $DIR/x.md 1 --to $DIR/gone.md --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>\n",
-      "meta": {
-        "dryRun": true,
-        "snapshot": "9982ff0f21b60ba4",
-        "diff": "--- a$DIR/x.md\n+++ b$DIR/x.md\n@@ -2,6 +2,10 @@\n \n > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n > 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n+<!-- issuemd:high-water: 20 -->\n+<!-- issuemd:expunged: 1 -->\n+<!-- issuemd:expunged-proof-required:v2 1 -->\n+<!-- issuemd:expunged-to:v2 owner=\"x.md\" path=\"gone.md\" count=1 proofs=\"1:a67d80109a232daa216de719ee48ab6a94ab8c15168f2088584793072696cddf\" -->\n \n ## 怎么用\n \n@@ -44,7 +48,6 @@\n \n | # | 状态 | P | 摘要 | 判据 |\n |---|---|---|---|---|\n-| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n | 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n--- /dev/null\n+++ b/$DIR/gone.md\n@@ -0,0 +1,5 @@\n+# Expunged rows from x.md\n+\n+| # | 状态 | P | 摘要 | 判据 |\n+|---|---|---|---|---|\n+| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n",
-        "receipt": "preview: expunge #1 → $DIR/gone.md (record verified destination in issuemd:expunged-to:v2)",
-        "report": "preview: expunge #1: 1 row(s) → $DIR/gone.md (+157 bytes, creates the file)\n  | 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n  records the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n",
-        "warnings": [],
-        "ids": [
-          "1"
-        ],
-        "extra": {
-          "expunged": [
-            "1"
-          ],
-          "attachments": [],
-          "target": {
-            "file": "$DIR/gone.md",
-            "appendedRows": 1,
-            "appendedAttachments": 0,
-            "created": true,
-            "format": "v2"
-          }
-        },
-        "inputs": "62148a7a523e40ed",
-        "ifUnchanged": "9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>",
-        "nextCommand": "issuemd expunge $DIR/x.md 1 --to $DIR/gone.md --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>"
-      }
-    },
-    {
-      "code": 0,
-      "stdout": "{\"ok\":true,\"code\":0,\"command\":\"expunge\",\"ids\":[\"1\"],\"dryRun\":true,\"snapshot\":\"9982ff0f21b60ba4\",\"inputs\":\"62148a7a523e40ed\",\"ifUnchanged\":\"9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>\",\"receipt\":\"preview: expunge #1 → $DIR/gone.md (record verified destination in issuemd:expunged-to:v2)\",\"report\":\"preview: expunge #1: 1 row(s) → $DIR/gone.md (+157 bytes, creates the file)\\n  | 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\\n  records the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\\n\",\"nextCommand\":\"issuemd expunge $DIR/x.md 1 --to $DIR/gone.md --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>\",\"diff\":\"--- a$DIR/x.md\\n+++ b$DIR/x.md\\n@@ -2,6 +2,10 @@\\n \\n > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\\n > 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\\n+<!-- issuemd:high-water: 20 -->\\n+<!-- issuemd:expunged: 1 -->\\n+<!-- issuemd:expunged-proof-required:v2 1 -->\\n+<!-- issuemd:expunged-to:v2 owner=\\\"x.md\\\" path=\\\"gone.md\\\" count=1 proofs=\\\"1:a67d80109a232daa216de719ee48ab6a94ab8c15168f2088584793072696cddf\\\" -->\\n \\n ## 怎么用\\n \\n@@ -44,7 +48,6 @@\\n \\n | # | 状态 | P | 摘要 | 判据 |\\n |---|---|---|---|---|\\n-| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\\n | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\\n | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\\n | 6 | 并入 | | 重复的导出问题 | 并入 #3 |\\n--- /dev/null\\n+++ b/$DIR/gone.md\\n@@ -0,0 +1,5 @@\\n+# Expunged rows from x.md\\n+\\n+| # | 状态 | P | 摘要 | 判据 |\\n+|---|---|---|---|---|\\n+| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\\n\",\"expunged\":[\"1\"],\"attachments\":[],\"target\":{\"file\":\"$DIR/gone.md\",\"appendedRows\":1,\"appendedAttachments\":0,\"created\":true,\"format\":\"v2\"},\"warnings\":[]}\n",
-      "stderr": ""
-    },
-    {
-      "code": 2,
-      "stdout": "",
-      "stderr": "issuemd: cannot write '$DIR/x.md': EACCES: the file is read-only or write permission was denied (if you own it, check whether chmod u+w is appropriate) (EACCES: permission denied, access '$DIR/x.md'); nothing written\n"
-    },
-    {
-      "code": 2,
-      "stdout": "",
-      "stderr": "issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply\n"
-    },
-    [
-      "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
-      null,
-      null,
-      null,
-      null
-    ]
-  ],
-  "expunge --to applied with another operation's token is refused": [
-    {
-      "code": 4,
-      "stdout": "",
-      "stderr": "issuemd: E132 operation or target changed since the preview; re-run --dry-run\nsnapshot: 9982ff0f21b60ba4 (current; re-run the preview)\n",
-      "meta": {
-        "retry": {
-          "reason": "plan-changed",
-          "snapshot": "9982ff0f21b60ba4"
-        }
-      }
-    },
-    {
-      "code": 4,
-      "stdout": "{\"ok\":false,\"code\":4,\"command\":\"expunge\",\"error\":\"issuemd: E132 operation or target changed since the preview; re-run --dry-run\",\"reason\":\"plan-changed\",\"snapshot\":\"9982ff0f21b60ba4\"}\n",
-      "stderr": "issuemd: E132 operation or target changed since the preview; re-run --dry-run\n"
-    },
-    [
-      "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
-      null,
-      null,
-      null,
       null
     ]
   ],
@@ -309,7 +224,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
       "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
       null,
       null,
-      null,
       null
     ]
   ],
@@ -338,7 +252,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
       "# Demo Orca 型台账\n\n## 怎么用\n\n修改后复核编号与正文。\n\n## 待处理（2）\n\n### 未决（2）\n\n| 21 | 草稿不会自动保存 | 保存后刷新复查 |\n| 22 | 输入框焦点丢失 | 确认焦点能恢复 |\n\n## 已关闭\n\n### 已修（1）\n\n| 1 / 20 | 历史工作项 1 | 示例复核通过 |\n\n### 延后（1）\n\n| 2 | 历史工作项 2 | 示例复核通过 |\n\n### 决定不改（1）\n\n| 3 | 历史工作项 3 | 示例复核通过 |\n\n### 不是缺陷（1）\n\n| 4 | 历史工作项 4 | 示例复核通过 |\n\n### 范围外（1）\n\n| 5 | 历史工作项 5 | 示例复核通过 |\n\n### 撤回（1）\n\n| 6 | 历史工作项 6 | 示例复核通过 |\n\n### 并入（1）\n\n| 7 | 历史工作项 7 | 并入 #21 |\n\n### 未分类（1）\n\n| 8 | 历史工作项 8 | 示例复核通过 |\n\n### 已修续第八轮（1）\n\n| 9 | 历史工作项 9 | 示例复核通过 |\n\n### 已修续第九轮（1）\n\n| 10 | 历史工作项 10 | 示例复核通过 |\n\n## 正文\n\n### Issue 21: 草稿不会自动保存\n\n**验收判据**：刷新后仍可读取草稿。\n\n### Issue 22: 输入框焦点丢失\n\n**验收判据**：关闭提示后焦点回到输入框。\n",
       null,
       null,
-      null,
       null
     ]
   ],
@@ -358,7 +271,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
       "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
       null,
       null,
-      null,
       null
     ]
   ],
@@ -376,7 +288,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
     },
     [
       "# Demo Orca 型台账\n\n## 怎么用\n\n修改后复核编号与正文。\n\n## 待处理（2）\n\n### 未决（2）\n\n| 21 | 草稿不会自动保存 | 保存后刷新复查 |\n| 22 | 输入框焦点丢失 | 确认焦点能恢复 |\n\n## 已关闭\n\n### 已修（1）\n\n| 1 / 20 | 历史工作项 1 | 示例复核通过 |\n\n### 延后（1）\n\n| 2 | 历史工作项 2 | 示例复核通过 |\n\n### 决定不改（1）\n\n| 3 | 历史工作项 3 | 示例复核通过 |\n\n### 不是缺陷（1）\n\n| 4 | 历史工作项 4 | 示例复核通过 |\n\n### 范围外（1）\n\n| 5 | 历史工作项 5 | 示例复核通过 |\n\n### 撤回（1）\n\n| 6 | 历史工作项 6 | 示例复核通过 |\n\n### 并入（1）\n\n| 7 | 历史工作项 7 | 并入 #21 |\n\n### 未分类（1）\n\n| 8 | 历史工作项 8 | 示例复核通过 |\n\n### 已修续第八轮（1）\n\n| 9 | 历史工作项 9 | 示例复核通过 |\n\n### 已修续第九轮（1）\n\n| 10 | 历史工作项 10 | 示例复核通过 |\n\n## 正文\n\n### Issue 21: 草稿不会自动保存\n\n**验收判据**：刷新后仍可读取草稿。\n\n### Issue 22: 输入框焦点丢失\n\n**验收判据**：关闭提示后焦点回到输入框。\n",
-      null,
       null,
       null,
       null
@@ -412,7 +323,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
       "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
       null,
       null,
-      null,
       null
     ]
   ],
@@ -445,59 +355,6 @@ export const BASE_PINS: Record<string, unknown[]> = {
     },
     [
       "# Demo Orca 型台账\n\n## 怎么用\n\n修改后复核编号与正文。\n\n## 待处理（2）\n\n### 未决（2）\n\n| 21 | 草稿不会自动保存 | 保存后刷新复查 |\n| 22 | 输入框焦点丢失 | 确认焦点能恢复 |\n\n## 已关闭\n\n### 已修（1）\n\n| 1 / 20 | 历史工作项 1 | 示例复核通过 |\n\n### 延后（1）\n\n| 2 | 历史工作项 2 | 示例复核通过 |\n\n### 决定不改（1）\n\n| 3 | 历史工作项 3 | 示例复核通过 |\n\n### 不是缺陷（1）\n\n| 4 | 历史工作项 4 | 示例复核通过 |\n\n### 范围外（1）\n\n| 5 | 历史工作项 5 | 示例复核通过 |\n\n### 撤回（1）\n\n| 6 | 历史工作项 6 | 示例复核通过 |\n\n### 并入（1）\n\n| 7 | 历史工作项 7 | 并入 #21 |\n\n### 未分类（1）\n\n| 8 | 历史工作项 8 | 示例复核通过 |\n\n### 已修续第八轮（1）\n\n| 9 | 历史工作项 9 | 示例复核通过 |\n\n### 已修续第九轮（1）\n\n| 10 | 历史工作项 10 | 示例复核通过 |\n\n## 正文\n\n### Issue 21: 草稿不会自动保存\n\n**验收判据**：刷新后仍可读取草稿。\n\n### Issue 22: 输入框焦点丢失\n\n**验收判据**：关闭提示后焦点回到输入框。\n",
-      null,
-      null,
-      null,
-      null
-    ]
-  ],
-  "before-ledger target (expunge --to): a lock lost through a symlinked ledger is reported": [
-    {
-      "code": 0,
-      "stdout": "--- a$DIR/link.md\n+++ b$DIR/link.md\n@@ -2,6 +2,10 @@\n \n > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n > 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n+<!-- issuemd:high-water: 20 -->\n+<!-- issuemd:expunged: 1 -->\n+<!-- issuemd:expunged-proof-required:v2 1 -->\n+<!-- issuemd:expunged-to:v2 owner=\"x.md\" path=\"gone.md\" count=1 proofs=\"1:a67d80109a232daa216de719ee48ab6a94ab8c15168f2088584793072696cddf\" -->\n \n ## 怎么用\n \n@@ -44,7 +48,6 @@\n \n | # | 状态 | P | 摘要 | 判据 |\n |---|---|---|---|---|\n-| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n | 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n--- /dev/null\n+++ b/$DIR/gone.md\n@@ -0,0 +1,5 @@\n+# Expunged rows from x.md\n+\n+| # | 状态 | P | 摘要 | 判据 |\n+|---|---|---|---|---|\n+| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n",
-      "stderr": "preview: expunge #1: 1 row(s) → $DIR/gone.md (+157 bytes, creates the file)\n  | 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n  records the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\nsnapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>)\nnext: issuemd expunge $DIR/link.md 1 --to $DIR/gone.md --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>\n",
-      "meta": {
-        "dryRun": true,
-        "snapshot": "9982ff0f21b60ba4",
-        "diff": "--- a$DIR/link.md\n+++ b$DIR/link.md\n@@ -2,6 +2,10 @@\n \n > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n > 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n+<!-- issuemd:high-water: 20 -->\n+<!-- issuemd:expunged: 1 -->\n+<!-- issuemd:expunged-proof-required:v2 1 -->\n+<!-- issuemd:expunged-to:v2 owner=\"x.md\" path=\"gone.md\" count=1 proofs=\"1:a67d80109a232daa216de719ee48ab6a94ab8c15168f2088584793072696cddf\" -->\n \n ## 怎么用\n \n@@ -44,7 +48,6 @@\n \n | # | 状态 | P | 摘要 | 判据 |\n |---|---|---|---|---|\n-| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n | 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n--- /dev/null\n+++ b/$DIR/gone.md\n@@ -0,0 +1,5 @@\n+# Expunged rows from x.md\n+\n+| # | 状态 | P | 摘要 | 判据 |\n+|---|---|---|---|---|\n+| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n",
-        "receipt": "preview: expunge #1 → $DIR/gone.md (record verified destination in issuemd:expunged-to:v2)",
-        "report": "preview: expunge #1: 1 row(s) → $DIR/gone.md (+157 bytes, creates the file)\n  | 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n  records the destination relative to the resolved ledger's directory (--to is resolved from the current working directory)\n",
-        "warnings": [],
-        "ids": [
-          "1"
-        ],
-        "extra": {
-          "expunged": [
-            "1"
-          ],
-          "attachments": [],
-          "target": {
-            "file": "$DIR/gone.md",
-            "appendedRows": 1,
-            "appendedAttachments": 0,
-            "created": true,
-            "format": "v2"
-          }
-        },
-        "inputs": "62148a7a523e40ed",
-        "ifUnchanged": "9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>",
-        "nextCommand": "issuemd expunge $DIR/link.md 1 --to $DIR/gone.md --if-unchanged 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>"
-      }
-    },
-    {
-      "code": 4,
-      "stdout": "",
-      "stderr": "issuemd: the write lost its lock on '$DIR/link.md' (removed or replaced by another process); nothing written. Re-read and retry\nissuemd: could not release lock '$DIR/.x.md.issuemd-lock': ENOENT: no such file or directory, open '$DIR/.x.md.issuemd-lock'; re-read the ledger and stop all writers before resolving the lock\n",
-      "meta": {
-        "retry": {
-          "reason": "lock-lost",
-          "snapshot": "9982ff0f21b60ba4"
-        }
-      }
-    },
-    [
-      "# Demo Issue 台账\n\n> 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。\n> 读法：`issuemd list <file>` / `issuemd show <file> <id>` / `issuemd check <file>`\n\n## 怎么用\n\n<!-- issuemd:guide:begin -->\n| 你想做什么 | 命令 |\n|---|---|\n| 看开放项 | `issuemd list FILE` |\n| 读一条 | `issuemd show FILE ID` |\n| 新增 | `issuemd new FILE --title \"…\"` |\n| 关闭 | `issuemd close FILE ID --criteria-from-body` |\n<!-- issuemd:guide:end -->\n\n## 状态口径\n\n<!-- issuemd:statuses:begin -->\n| 状态 | 分类 |\n|---|---|\n| 未决 | open |\n| 部分解决 | open |\n| 观察 | open |\n| 已修 | closed |\n| 延后 | closed |\n| 决定不改 | closed |\n| 不是缺陷 | closed |\n| 范围外 | closed |\n| 撤回 | closed |\n| 并入 | closed |\n| 未分类 | closed |\n<!-- issuemd:statuses:end -->\n\n## 索引\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 2 | 未决 | P1 | 侧栏宽度不可调 |\n| 3 | 部分解决 | P2 | 导出 CSV 丢空行 |\n| 4 | 观察 | P3 | 长列表滚动掉帧 |\n\n## 已关闭\n\n| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |\n| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |\n| 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |\n| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n\n**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死在 CSS 变量。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n\n### Issue 3: 导出 CSV 丢空行\n\n**现象**：导出时连续空行被折叠成一行。\n**根因**：写入前对行数组做了去空。\n**期望**：保留原样。\n**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。\n\n### Issue 4: 长列表滚动掉帧\n\n**现象**：2000 行列表滚动时降至 20fps。\n**根因**：未做虚拟滚动。\n**期望**：60fps 稳定。\n**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n\n## 附录\n\n### 2026-11-20 复核记录\n\n| 命令 | 结果 |\n|---|---|\n| `npm test` | 128/128 |",
-      null,
       null,
       null,
       null

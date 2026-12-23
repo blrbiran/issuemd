@@ -1,5 +1,6 @@
 import { maskRecordPointers } from "./record-pointer.js";
 import type { StatusClass } from "./statuses.js";
+import { exportsByPath } from "./legacy-exports.js";
 import { PARSE_FRAME } from "./vocabulary.js";
 import { sectionFrameTitle } from "./archive-file.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
@@ -7,13 +8,10 @@ import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, round22ReferenceScope, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { legacyProseMasks } from "./markdown-blocks.js";
-import { exportReadPaths, inventoryExpungeTo, legacyExportRecords, visitExpungeExport } from "./expunge-to.js";
-import { inspectVerifiedExport, proofRoutesByPath } from "./expunge-proof.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { blankComments, blankHtmlTags, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
 import { testStage } from "./io.js";
-import { resolve } from "node:path";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
@@ -22,7 +20,7 @@ export type SearchMatch = {
   /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
   /** Absent only for a section frame in the archive file: it belongs to no issue, so to no table. */
   id: string | null; table?: TableKind | "expunged"; line: number;
-  where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file" | "expunge";
+  where: "id" | "summary" | "criteria" | "body" | "archive" | "evidence" | "close-note" | "reference" | "archive-file";
   text: string; column: number; columns: number[];
   /** archive-file hits only: the frame kind and the archive file name; `line` is a line of that file. */
   kind?: string; file?: string;
@@ -687,7 +685,7 @@ export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpa
 }
 
 /** Non-overlapping matches mapped to 1-based Unicode code-point columns. */
-export function findColumns(text: string, pattern: string, source: string, offsets?: number[], all = true): number[] {
+function findColumns(text: string, pattern: string, source: string, offsets?: number[], all = true): number[] {
   if (pattern === "") return [];
   const columns: number[] = [];
   let search = 0;
@@ -838,119 +836,22 @@ export type FindScope = {
   archiveFrames: number; archiveFileSkipped: boolean;
   /** The companion search did not cover some expected content, without skipping the whole file. */
   archiveFilePartial?: true;
-  /** Per-target outcome when --include-expunged was requested. */
-  expungeTargets?: { path: string; status: "searched" | "missing" | "skipped" | "not-searched"; reason?: string; matches?: number }[];
-  /** Count of recorded exports outside the search scope, when nonzero. */
+  /** Files older builds exported closed rows to; find never opens them. */
   expungedTargetsNotSearched?: number;
   complete: boolean;
 };
-
-type ExpungeTargetHits = { targets: NonNullable<FindScope["expungeTargets"]>; matches: SearchMatch[]; frames: ReadonlyMap<SearchMatch, string> };
-
-const V2_SEARCH_BYTES = 8 * 1024 * 1024;
-const V2_SEARCH_POSITIONS = 250_000;
-
-/** Charge retained text and positions before a verified export's hits can be emitted. */
-function exportSearchBudget(pattern: string, allPositions: boolean, bytes: number, positions: number) {
-  const match = (text: string): boolean | "budget" => {
-    const first = text.indexOf(pattern);
-    if (first < 0) return false;
-    bytes -= Buffer.byteLength(text) + 128;
-    if (bytes < 0) return "budget";
-    for (let at = first; at !== -1;) {
-      if (--positions < 0) return "budget";
-      at = allPositions && pattern.length ? text.indexOf(pattern, at + pattern.length) : -1;
-    }
-    return true;
-  };
-  return { match, remaining: () => ({ bytes, positions }) };
-}
-
-/** Scan each distinct recorded path once, withholding hits until the read is verified. */
-export function findExpungeExports(ledger: Ledger, location: { dir: string; name: string } | undefined, pattern: string, allPositions: boolean): ExpungeTargetHits {
-  const paths = new Map<string, { path: string; ids: Set<string>; aliases: Set<string> }>();
-  const unretired = new Set<string>();
-  const retired = expungedIds(ledger).ids;
-  const inventory = inventoryExpungeTo(ledger);
-  const { proofRoutes } = inventory;
-  const targets: ExpungeTargetHits["targets"] = [];
-  const readPath = proofRoutes.size && location ? exportReadPaths(location.dir) : (path: string) => path;
-  const v2 = proofRoutesByPath(proofRoutes.values(), readPath);
-  for (const { path, ids } of legacyExportRecords(inventory)) {
-    const key = readPath(path);
-    const known = paths.get(key) ?? { path, ids: new Set<string>(), aliases: new Set<string>() };
-    if (v2.has(key) && location) known.aliases.add(resolve(location.dir, path));
-    for (const id of ids) {
-      if (typeof id === "string" && !retired.has(id)) unretired.add(key);
-      else known.ids.add(String(id));
-    }
-    paths.set(key, known);
-  }
-  for (const [key, routes] of v2) {
-    const known = paths.get(key) ?? { path: routes[0]!.path, ids: new Set<string>(), aliases: new Set<string>() };
-    if (location) for (const route of routes) known.aliases.add(resolve(location.dir, route.path));
-    paths.set(key, { ...known, path: routes[0]!.path });
-  }
-  const matches: SearchMatch[] = [];
-  const frames = new Map<SearchMatch, string>();
-  let remaining = { bytes: V2_SEARCH_BYTES, positions: V2_SEARCH_POSITIONS };
-  const add = (path: string, text: string, line: number, id: string): SearchMatch => {
-    const columns = findColumns(text, pattern, text, undefined, allPositions);
-    const hit: SearchMatch = { id, table: "expunged", line, where: "expunge", file: path, text, column: columns[0]!, columns };
-    matches.push(hit);
-    return hit;
-  };
-  for (const [key, { path, ids, aliases }] of paths) {
-    if (!location) {
-      targets.push({ path, status: "not-searched", reason: "stdin has no ledger directory" });
-      continue;
-    }
-    if (unretired.has(key)) {
-      targets.push({ path, status: "skipped", reason: "a recorded suffix id is not retired" });
-      continue;
-    }
-    const routes = v2.get(key);
-    if (routes) {
-      const budget = exportSearchBudget(pattern, allPositions, remaining.bytes, remaining.positions);
-      const verified = inspectVerifiedExport(key, { owner: location.name, routes, legacy: ids, aliases: [...aliases], match: budget.match });
-      for (const { id, line, text, frame } of verified.hits) {
-        const hit = add(path, text, line, id);
-        if (frame) frames.set(hit, `${frame.kind}\0${frame.key}\0${frame.sha256}`);
-      }
-      if (verified.hits.length) remaining = budget.remaining();
-      const incomplete = verified.proofs.find(({ state }) => state !== "verified" && state !== "legacy-unverified");
-      if (verified.budget) targets.push({ path, status: "not-searched", reason: verified.budget });
-      else targets.push(incomplete ? { path, status: incomplete.state === "not-checked" ? "not-searched" : incomplete.state === "missing" ? "missing" : "skipped", reason: incomplete.reason, matches: verified.hits.length }
-        : { path, status: "searched", matches: verified.hits.length });
-      continue;
-    }
-    const start = matches.length;
-    const result = visitExpungeExport(resolve(location.dir, key), location.name, ids, (text, line, id) => {
-      if (text.includes(pattern)) add(path, text, line, id);
-    });
-    if (result.status === "searched") targets.push({ path, ...result, matches: matches.length - start });
-    else {
-      matches.length = start;
-      targets.push({ path, ...result });
-    }
-  }
-  return { targets, matches, frames };
-}
 
 /**
  * What `find` searched, so an empty result can be told apart from "the place
  * you meant was never searched" (dogfood #181). `complete` is not "every line
  * of the file": appendix prose, the preamble and the guide sections are out of
  * find's scope by design. It is "every region find intends to search was
- * searched" — an unreadable row, an unowned archive or an unreadable expunge
- * export makes it false.
- *
- * Requested exports must all be verified and searched for the scope to be complete.
+ * searched" — an unreadable row, an unowned archive or an old export file
+ * makes it false.
  */
 export function findScope(
   ledger: Ledger,
   archive: { frames: number; skipped: boolean; incomplete?: boolean } = { frames: 0, skipped: false },
-  exports?: FindScope["expungeTargets"],
 ): FindScope {
   const ranges = sourceRanges(ledger);
   const bodies = ranges.filter((range) => range.where === "body" && range.id).length;
@@ -968,10 +869,7 @@ export function findScope(
   const tableParsed = (table: "open" | "closed") =>
     ledger.sections.some((section) => section.role === (table === "open" ? "index" : "closed"));
   const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
-  const destinations = inventoryExpungeTo(ledger);
-  const notSearched = exports === undefined
-    ? new Set([...legacyExportRecords(destinations).map(({ path }) => path), ...Array.from(destinations.proofRoutes.values(), ({ path }) => path)]).size
-    : exports.filter(({ status }) => status === "not-searched").length;
+  const notSearched = exportsByPath(ledger).length;
   return {
     summaries: ledger.rows.open.length,
     criteria: ledger.rows.closed.length,
@@ -983,9 +881,8 @@ export function findScope(
     archiveFrames: archive.frames,
     archiveFileSkipped: archive.skipped,
     ...(archive.incomplete && !archive.skipped ? { archiveFilePartial: true } : {}),
-    ...(exports !== undefined ? { expungeTargets: exports } : {}),
     ...(notSearched ? { expungedTargetsNotSearched: notSearched } : {}),
-    complete: notSearched === 0 && (exports === undefined || (destinations.proofErrors.length === 0 && exports.every(({ status }) => status === "searched"))) &&
+    complete: notSearched === 0 &&
       ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 &&
       tableParsed("open") && tableParsed("closed") && !archive.skipped && !archive.incomplete,
   };

@@ -119,10 +119,9 @@ test.skipIf(!archiveWrites)("a note that does not collide merges with its key un
 
 test.skipIf(!archiveWrites)("expunging a recorded issue leaves its record as history, not an orphan (W279)", async () => {
   const file = await recorded();
-  const to = join(dirname(file), "closed.md");
-  const preview = await run(["expunge", file, "1", "--to", to, "--dry-run"]);
+  const preview = await run(["expunge", file, "1", "--dry-run"]);
   expect(preview.code).toBe(0);
-  expect((await run(["expunge", file, "1", "--to", to, "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
+  expect((await run(["expunge", file, "1", "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
   const report = await json("check", file);
   expect(report.diagnostics.warnings.filter((d: any) => d.code === "W279")).toEqual([]);
 });

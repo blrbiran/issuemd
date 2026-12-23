@@ -1,7 +1,7 @@
 /**
  * Shared write orchestration. Planners read through a WriteSnapshot and return
  * a WritePlan. The executor checks the source and preview, then commits through
- * the branch for a ledger-only write, archive frames, or a separate target.
+ * the branch for a ledger-only write or archive frames.
  * Adopt's ungated branch also handles report files. Each branch preserves its
  * publication order and receipts. Only policies that declare a bounded replan
  * may restart after a race before publication.
@@ -25,20 +25,19 @@ import { parseLedger, type Diagnostic } from "../ledger.js";
 import { previewEvidencePointers } from "../evidence-workflow.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
-import { joinDocument, testStage, writeAtomically } from "../io.js";
+import { joinDocument, testStage } from "../io.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import {
   archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, publishFrames,
   type FrameInput, type PreparedPublication, type ArchiveRefusal, type PublishedArchive, type PublishedFrame,
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
-import { targetPublicationGuards } from "./target-dependency.js";
 import { archivePublicationGuard } from "./archive-publication-guard.js";
 import { replaceAfterArchiveFrames } from "./archive-replace.js";
 import { liveSectionRefusal } from "../section-guard.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
-import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
+import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
 import { LEDGER } from "../cli-text.js";
 
 /** No guard: the verb applies directly, or through `--if-unchanged`. */
@@ -151,7 +150,7 @@ function renderCellReceipt({ verb, next, changes, skipped }: CellReceiptFacts): 
 function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: ApplyPolicy, snap: WriteSnapshot, plan: WritePlan, wrap: (result: CliResult) => CliResult): CliResult {
   const finish = (result: CliResult, published: { archive?: PublishedArchive; preview?: ArchivePreview } = {}) =>
     wrap(plan.finish ? plan.finish(result, published) : result);
-  if (policy.reviewedLedger && (ungated(plan) || plan.frames || plan.target || plan.files || plan.ungatedPreview || policy.planToken || policy.sourceGate === false)) {
+  if (policy.reviewedLedger && (ungated(plan) || plan.frames || plan.files || plan.ungatedPreview || policy.planToken || policy.sourceGate === false)) {
     misconfigured("a reviewed ledger effect requires a gated ledger-only plan");
   }
   if (ungated(plan)) {
@@ -212,11 +211,6 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     const withPlan = planned(result);
     const completed = plan.archiveReceipt ? renderArchiveReceipt(withPlan, plan.archiveReceipt, archive, preview) : withPlan;
     return shown(finish(completed, { ...(archive ? { archive } : {}), ...(preview ? { preview } : {}) }));
-  }
-  if (plan.target) {
-    const publish = policy.peek?.expungeTarget?.publish;
-    if (!publish) misconfigured("a before-ledger target needs the publisher the command lent (ApplyPolicy.peek.expungeTarget)");
-    return shown(finish(planned(commitWithTarget(context, file, loaded, errors, candidate, dryRun, plan.target, publish, options))));
   }
   const dates = policy.reviewedLedger && (dryRun || context.gate) ? snap.dates() : undefined;
   return shown(finish(planned(commitLedgerOnly(context, file, snap.source, candidate, dryRun, options, dates?.given ?? dates?.today, plan.localAppend))));
@@ -280,7 +274,7 @@ function writeLedger(context: RunContext, file: string, loaded: Loaded, content:
   }
 }
 
-/** What a locked publication returned, or its refusal (the lock's release warning appended); the target and frame branches. */
+/** What a locked publication returned, or its refusal (the lock's release warning appended). */
 function lockedValue<T extends object>(locked: { locked: CliResult } | { value: T | LockedRefusal; releaseWarning: string }): { value: T; releaseWarning: string } | CliResult {
   if ("locked" in locked) return locked.locked;
   const value = locked.value;
@@ -339,70 +333,6 @@ function commitLedgerOnly(
   // --if-unchanged, without a second `show` (dogfood #122).
   const receiptLine = receipt ? writeReceipt(file, receipt, content) : "";
   return applied(loaded, content, (report ?? "") + receiptLine + hardLinkNote(file, loaded) + releaseWarning, meta);
-}
-
-/** Preview both files or publish the export under the lock before replacing the ledger. */
-function commitWithTarget(
-  context: RunContext, file: string, loaded: Loaded, before: Diagnostic[], candidate: string[], dryRun: boolean,
-  target: ExpungeToTarget, publish: NonNullable<NonNullable<ApplyPolicy["peek"]>["expungeTarget"]>["publish"], options: CommitOptions,
-): CliResult {
-  const gated = gateCandidate(file, loaded, before, candidate, options);
-  if ("code" in gated) return gated;
-  const { newLines, content, introducedWarnings } = gated;
-  const { receipt } = options;
-  const meta = { receipt, previewReceipt: options.previewReceipt, report: gated.report, warnings: introducedWarnings, extra: options.extra };
-  if (dryRun) {
-    const diff = ledgerDiff(file, loaded, newLines) + target.previewDiff;
-    return previewed(loaded, diff, diff, (gated.report ?? "") + snapshotNote(context, loaded, options.apply), meta);
-  }
-  const changedInputs = inputsRefusal(context, file, loaded.path);
-  if (changedInputs) return changedInputs;
-  const readOnly = readOnlyRefusal(context, file, loaded);
-  if (readOnly) return readOnly;
-  const sourceSha = loaded.doc.stat.sha256;
-  let landed = false, verified = false, ledgerReplaced = false;
-  let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { targetNote: string; ledgerNote: string }>>;
-  try {
-    locked = withLedgerLock(context, loaded.path, (ownsLock) => {
-      testStage(target.stage);
-      const changed = lockedLedgerChange(context, file, loaded.path, sourceSha);
-      if (changed) return changed;
-      // Same read-set re-check as the frames branch, before the target publishes.
-      const drift = readSetRefusal(context, true);
-      if (drift) return { refusal: () => drift };
-      if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
-      const guards = targetPublicationGuards(context, target, options.beforeReplace);
-      const published = publish(target.prepared, ownsLock, guards?.beforePublish, () => { landed = true; });
-      const before = guards?.refused();
-      if (before) return before;
-      if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
-      if ("refusal" in published) return { refusal: () => publicationRefusal(file, loaded.snapshot, published.code, { stderr: target.refused(published.refusal) }) };
-      verified = true;
-      const targetNote = published.durable ? "" : target.notDurable(published.code ?? "unknown");
-      if (guards && !published.durable) return { refusal: () => err(`${targetNote}the ledger was not changed; ${target.kept}\n`, 3) };
-      testStage("ledger-write");
-      const written = writeAtomically(loaded.path, content, loaded.doc.stat, ownsLock, guards?.beforeLedger(published.verified), guards?.finalLedger);
-      const after = guards?.refused();
-      if (after) return after;
-      if (!written.ok && "lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${target.kept}`) };
-      if (!written.ok) return { refusal: () => retryPreview(context, `issuemd: E130 '${file}' changed after it was read; the ledger was not changed; ${target.kept}. Re-read and retry\n`, "ledger-changed") };
-      ledgerReplaced = true;
-      return { targetNote, ledgerNote: durabilityNote(syncDirectoryAfterWrite(loaded.path)) };
-    });
-  } catch (error) {
-    const { code, message } = error as NodeJS.ErrnoException;
-    const detail = `${code ? `${code}: ` : ""}${message}`;
-    if (ledgerReplaced) return err(`issuemd: the ledger was already replaced after export verification; ${detail}\n`, 2);
-    if (landed) return target.crashed(detail);
-    if (verified) return err(`issuemd: the ledger was not changed; the existing export was reused; ${detail}\n`, 2);
-    return writeFailure(file, error);
-  }
-  const unlocked = lockedValue(locked);
-  if ("code" in unlocked) return unlocked;
-  const { value, releaseWarning } = unlocked;
-  const created = target.prepared.current ? "" : target.created;
-  return applied(loaded, content,
-    (gated.report ?? "") + (receipt ? writeReceipt(file, receipt, content) : "") + created + value.targetNote + value.ledgerNote + hardLinkNote(file, loaded) + releaseWarning, meta);
 }
 
 /**

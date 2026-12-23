@@ -1,4 +1,4 @@
-import { bodyVisibility, historicalFences, legacyStructuralFences, plainBodyFences, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scan, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, structuralFences, type Heading } from "./scan.js";
+import { bodyVisibility, historicalFences, legacyStructuralFences, plainBodyFences, scanFences, htmlTagSpans, inlineCodeRanges, inlineCodeRangesInDocument, inlineCodeSpanEnds, isEscapedMarkdownChar, matchHeading, multilineInlineCodeRanges, scanHeadings, isIndentedCode, paragraphText, rawHtmlBlockEnd, commentCloseAt, commentEnd, scanComments, openerSkip, startsCommentBlock, structuralFences, type Heading } from "./scan.js";
 import { noteParseLedger } from "./io.js";
 import { buildSections, ledgerLines, lowerBound, type LineSpan, type Section } from "./sections.js";
 import { exactKey, frameIssueId, idText, parseExactId, parseId, parseIds, spanCovers, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "./issue-id.js";
@@ -490,19 +490,6 @@ function strayRows(
 type PipeBlock = { line: number; rows: string[][]; header: boolean; separator: boolean };
 export type BodyBlock = { id: IdSpan; title: string; line: number; end: number };
 export const ISSUE_HEADING = /^Issue\s+([^:\s]+)\s*:\s*([\s\S]*)$/;
-
-export function closedPhysicalRows(ledger: Pick<ReturnType<typeof parseLedger>, "rows" | "unreadable">): number {
-  if (ledger.unreadable.length === 0) return ledger.rows.closed.length;
-  const lines = new Set(ledger.rows.closed.map((row) => row.line));
-  for (const row of ledger.unreadable) if (row.table === "closed") lines.add(row.line);
-  return lines.size;
-}
-
-/** The vocabulary whose core sections `src` has, when it is a ledger in either language. */
-export function ledgerSpelling(src: string): Vocabulary | undefined {
-  const titles = new Set(scan(src).filter((heading) => heading.level === 2).map((heading) => heading.title));
-  return Object.values(VOCABULARIES).find(({ sectionTitles }) => CORE.every((role) => titles.has(sectionTitles[role])));
-}
 
 /** Decode a pipe row while retaining each decoded UTF-16 unit's source offset. */
 function scanPipeCells(line: string, trackOffsets: boolean): { text: string; offsets: number[] }[] {

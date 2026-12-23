@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, printedToken, tempDir } from "../kit.js";
@@ -56,15 +56,12 @@ test("expunge refuses a bare snapshot and accepts S-I", async () => {
   const path = ledger();
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--keep-body"])).code).toBe(0);
   const before = bytes(path);
-  const to = join(dir, "rows.md");
-  const preview = await run(["expunge", path, "2", "--to", to, "--dry-run"]);
+  const preview = await run(["expunge", path, "2", "--dry-run"]);
   expect(preview.code).toBe(0);
   const { full, bare } = tokenOf(preview.stdout + preview.stderr);
-  expect((await run(["expunge", path, "2", "--to", to, "--if-unchanged", bare])).code).toBe(4);
+  expect((await run(["expunge", path, "2", "--if-unchanged", bare])).code).toBe(4);
   expect(bytes(path)).toBe(before);
-  expect(existsSync(to)).toBe(false);
-  expect((await run(["expunge", path, "2", "--to", to, "--if-unchanged", full])).code).toBe(0);
-  expect(existsSync(to)).toBe(true);
+  expect((await run(["expunge", path, "2", "--if-unchanged", full])).code).toBe(0);
 });
 
 test("prune --confirm refuses a bare snapshot and accepts S-I", async () => {

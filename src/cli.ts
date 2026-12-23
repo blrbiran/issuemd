@@ -32,7 +32,6 @@ import { parseArgs } from "node:util";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expungeOperationDestination, expungeTargetState, resolveExpungeDestination } from "./expunge-destination.js";
 import { operationDigest } from "./preview-operation.js";
 import { acceptsJson, COMMANDS, commandHelp, commandMode, envelopeId, HELP } from "./cli-help.js";
 import { err, ok, type CliResult } from "./cli-result.js";
@@ -257,12 +256,9 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     const refusal = err(`issuemd ${head}: the ledger is the first argument, followed by the issue ID. Use 'issuemd ${head} ${ledgerArgument(positionals[2]!)} ${positionals[1]} ...'.\n`, 2);
     return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;
   }
-  const expungeDestination = head === "expunge" && typeof values.to === "string" ? resolveExpungeDestination(values.to) : undefined;
-  const destination = expungeDestination && !("refusal" in expungeDestination) ? expungeDestination : undefined;
-  const canonicalTo = destination && expungeOperationDestination(destination.path, destination.dirStat, expungeTargetState(destination.path));
   const context: RunContext = {
-    argv, reads: [], gate, dryRun: values["dry-run"] === true, file: positionals[1], destination: canonicalTo,
-    operation: isWrite ? operationDigest(head, positionals.slice(2), canonicalTo === undefined ? values : { ...values, to: canonicalTo }) : undefined,
+    argv, reads: [], gate, dryRun: values["dry-run"] === true, file: positionals[1],
+    operation: isWrite ? operationDigest(head, positionals.slice(2), values) : undefined,
     rejectOperation: gate?.operation && (values["if-plan"] != null || (head === "adopt" && !values["dry-run"] && values.report != null))
       ? "use a single preview gate and do not add a report to an apply command" : undefined,
   };

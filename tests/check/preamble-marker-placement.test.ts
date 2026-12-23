@@ -167,7 +167,7 @@ test("#468: a hidden retirement protects the exact ID while another issue is exp
   const { issues } = await json("list", file, "--closed");
   const id = String(issues.find((issue: { id: string }) => /^[0-9]+$/.test(issue.id))?.id);
   expect(id).not.toBe("undefined");
-  const result = await json("expunge", file, id, "--to", `${file}.export.md`, "--dry-run");
+  const result = await json("expunge", file, id, "--dry-run");
   expect(result).toMatchObject({ ok: true });
   expect(result.diff).toContain(`+<!-- issuemd:expunged: ${id} -->`);
   expect(result.diff).not.toContain("-<!-- issuemd:expunged: 27b -->");

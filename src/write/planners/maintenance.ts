@@ -11,6 +11,8 @@ import { keptBodyAdvice } from "../../kept-body-advice.js";
 import { moveKeptBody, withoutKeptBody } from "../../kept-body-move.js";
 import type { Planner, WritePlan, WriteSnapshot } from "../types.js";
 import { planOnLegacyForm } from "../record-source.js";
+import { missingRow } from "../refusals.js";
+import { movedRowOf } from "../../archived-row.js";
 
 type PruneInput = { idText: string; toArchive: boolean };
 
@@ -21,6 +23,7 @@ const errorIdentity = (diagnostics: Diagnostic[]) => diagnostics
 
 /** #385: a recorded id prunes on its legacy form; its kept body joins the record as a member (or is dropped). */
 export const planPrune: Planner<PruneInput> = (snap, input) => {
+  if (movedRowOf(snap.source.ledger, input.idText) !== undefined) return missingRow("prune", snap.source.ledger, input.idText);
   const recorded = snap.source.ledger.rows.closed.some((row) => row.record?.id === input.idText) ? [input.idText] : [];
   return planOnLegacyForm(snap, "issuemd prune", recorded, recorded, (legacy) => planPruneLegacy(legacy, input));
 };

@@ -34,7 +34,7 @@ import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS, LIST_BODY_FIELDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
 import {
-  archiveForCheck, archiveNameHint, archiveReadThrew, expungedRefusal, isExpunged, ledgerFilePath,
+  archiveForCheck, archiveNameHint, archiveReadThrew, isExpunged, ledgerFilePath,
   isFindPattern, loadFile, nearestMatch, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
 } from "../cli-shared.js";
 import { LEDGER, shellQuote } from "../cli-text.js";
@@ -43,8 +43,9 @@ import { reliedPointers } from "../archive-edit-plans.js";
 import { closedCriteriaSource } from "../criteria-source.js";
 import { locateSection } from "../drop.js";
 import { evidencePayloadBytes, FREED_REASON, planAllOpenEvidence } from "../evidence-workflow.js";
-import { expungedDestination } from "../expunge-to.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
+import { exportsByPath } from "../legacy-exports.js";
+import { expungedIssue } from "../write/refusals.js";
 import { parseId, spanCovers } from "../issue-id.js";
 import {
   AppendixRefusal, archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
@@ -60,8 +61,8 @@ import {
   type ListedIssue,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
-import { movedRows } from "../archived-row.js";
-import { archivedCitations, archiveLineColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
+import { movedRowOf, movedRows, putRowBack } from "../archived-row.js";
+import { archivedCitations, archiveLineColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
 import { expandRecordsForRead, hasRecords, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
 import { mayContainFence } from "../scan.js";
@@ -281,10 +282,6 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   let matches: SearchMatch[];
   let frames = 0;
   let coverage: ReturnType<typeof findArchiveCoverage>;
-  const ledgerPath = v["include-expunged"] && file !== "-" ? realpathSync(file) : undefined;
-  const exportHits = v["include-expunged"] ? findExpungeExports(ledger,
-    ledgerPath === undefined ? undefined : { dir: dirname(ledgerPath), name: basename(ledgerPath) }, pattern, !!v.json || !!v.positions) : undefined;
-  let sourceArchiveHits: Set<string> | undefined;
   if (file === "-") {
     matches = findLedgerText(ledger, pattern, !!v.json || !!v.positions, undefined);
     coverage = findArchiveCoverage(ledger, { missing: true }, undefined, true);
@@ -297,7 +294,6 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     const allPositions = !!v.json || !!v.positions;
     matches = findLedgerText(ledger, pattern, allPositions);
     const seen = new Set<string>();
-    const matchingFrames = exportHits?.frames.size ? new Set<string>() : undefined;
     const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
     const read = withArchivePhysicalFacts(ledgerFilePath(file), (facts) => {
       const { manifest } = facts;
@@ -312,7 +308,6 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
         const identity = frameIdentityKey(frame);
         // The manifest keeps only a frame's first occurrence; mirror that.
         if (seen.has(identity)) return;
-        matchingFrames?.add(identity);
         if (frame.kind === "section") {
           late.push({ key: frame.key, sha256: frame.sha256, line: frame.line, index, text, columns });
           return;
@@ -323,7 +318,6 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       frame(frame) { seen.add(frameIdentityKey(frame)); },
     } });
     if ("value" in read) {
-      sourceArchiveHits = matchingFrames;
       ({ frames, coverage } = read.value);
       for (const entry of late) {
         if ("hit" in entry) { entry.hit.file = read.name; matches.push(entry.hit); continue; }
@@ -335,19 +329,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       coverage = findArchiveCoverage(ledger, read, read.manifest ? unusableArchiveSource({ ...read, manifest: read.manifest }) : undefined);
     }
   }
-  // Recorded exports come last: the ledger, then its archive, then the files
-  // the ledger says it retired rows into (dogfood #340).
-  if (exportHits) {
-    const byPath = sourceArchiveHits?.size ? new Map(exportHits.targets.map((target) => [target.path, target])) : undefined;
-    for (const hit of exportHits.matches) {
-      const frame = exportHits.frames.get(hit);
-      if (frame !== undefined && sourceArchiveHits?.has(frame)) {
-        const target = byPath?.get(hit.file!);
-        if (target?.matches != null) target.matches--;
-      } else matches.push(hit);
-    }
-  }
-  const scope = findScope(ledger, { frames, ...coverage }, exportHits?.targets);
+  const scope = findScope(ledger, { frames, ...coverage });
   const { errors, warnings } = v.json ? checkParsedLedger(ledger, file) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
   const diagnosticKey = ({ code, line, message }: Diagnostic) => `${code}\0${line}\0${message}`;
   if (v.json && coverage.warnings.length) {
@@ -362,13 +344,8 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       stderr += `note: archive search incomplete${first ? ` (${first.code} at L${first.line}): ${first.message}` : ""}` +
         `${coverage.warnings.length > 1 ? ` (${coverage.warnings.length - 1} more; use --json)` : ""}\n`;
     }
-    if (exportHits) {
-      for (const target of exportHits.targets) {
-        const detail = target.status === "searched" ? ` (${target.matches} matches)` : target.reason ? ` (${target.reason})` : "";
-        stderr += `note: expunge destination ${JSON.stringify(target.path)}: ${target.status}${detail}\n`;
-      }
-    } else if (scope.expungedTargetsNotSearched) {
-      stderr += `note: ${scope.expungedTargetsNotSearched} recorded expunge destination(s) not searched; pass --include-expunged to search verified exports\n`;
+    if (scope.expungedTargetsNotSearched) {
+      stderr += `note: ${scope.expungedTargetsNotSearched} old export file(s) not searched: ${exportsByPath(ledger).map(({ path }) => path).join(", ")}; they are plain Markdown\n`;
     }
   }
   const chunks = streamOutput ? findOutputChunks(output, !!v.json, !!v.positions) : undefined;
@@ -611,6 +588,8 @@ type RecordRead = {
   archive?: ReturnType<typeof archiveForCheck>;
   positions?: ReturnType<typeof expandRecordsForRead>["positions"];
   unreadable: Map<string, UnreadableRecord>;
+  /** Set when the issue's row itself was read from this archive file (round 31). */
+  moved?: string;
 };
 
 /** The synthetic appendix is only a read view. Diagnostics and snapshots use the original. */
@@ -636,6 +615,33 @@ function readRecords(document: LedgerDocument, file: string): RecordRead | undef
     for (const id of members.keys()) unreadable.set(id, { reason: error.message.replace(/, then retry$/u, ""), restoreArchive: false });
     return context;
   }
+}
+
+/**
+ * What `show ID` reads: when #id's row is only in the archive file, the ledger
+ * with that row back in its closed table, so it reads like any closed issue.
+ * Every line that stands for the row is then its line in the archive file.
+ */
+function readShownRecords(document: LedgerDocument, file: string, given: string): RecordRead | { problem: string } | undefined {
+  const ledger = document.parsed();
+  const moved = movedRowOf(ledger, given);
+  if (!moved) return readRecords(document, file);
+  if (file === "-") return { problem: "the ledger was read from stdin; pass its path to locate the archive file" };
+  const archive = archiveForCheck(file, false);
+  const back = putRowBack(ledger, moved, file, archive);
+  if ("problem" in back) return { problem: `${back.problem} (W278); restore the archive file (for example from git)` };
+  const { at, archiveFile, archiveLine } = back;
+  const whole = ledgerDocument(document.raw, back.lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
+  const records: RecordRead = readRecords(whole, file) ?? { document: whole, archive, unreadable: new Map() };
+  const inner = records.positions;
+  const real = (line: number) => line < at ? line : line === at ? archiveLine : line - 1;
+  return {
+    ...records, moved: archiveFile,
+    positions: {
+      ledgerLine: (line) => real(inner?.ledgerLine(line) ?? line),
+      recordPointerLine: (line) => { const pointer = inner?.recordPointerLine(line); return pointer === undefined ? undefined : real(pointer); },
+    },
+  };
 }
 
 function unavailableFields(unavailable?: UnreadableRecord) {
@@ -670,7 +676,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  const records = readRecords(opened, file);
+  const records = readShownRecords(opened, file, id);
+  if (records && "problem" in records) {
+    const error = `issuemd show: #${id}'s row is in the archive file and cannot be read: ${records.problem}`;
+    return { ...err(`${error}\n`, 3), stdout: v.json ? jsonPayload({ ok: false, code: 3, command: "show", id, error, snapshot: opened.byteSnapshot() }) : "" };
+  }
   const loaded = records?.document ?? opened;
   const ledger = loaded.parsed();
   const physical = opened.parsed();
@@ -697,11 +707,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // Round 40: an expunged id left the tables on purpose; say so instead of
     // "no such issue" (spec §3.2).
     if (isExpunged(ledger, id)) {
-      const { path, suffix, notes } = expungedDestination(ledger, id);
-      const error = `issuemd show: #${id} was expunged${suffix}`;
-      const gone = expungedRefusal(error, 1, path, notes);
+      const gone = expungedIssue(ledger, id, 1, (where) => `issuemd show: #${id} was expunged${where}`);
       return v.json
-        ? { ...gone, stdout: jsonPayload({ ok: false, code: 1, command: "show", id, error, snapshot: loaded.byteSnapshot(), expungedTo: path, ...(notes.length ? { notes } : {}) }) }
+        ? { ...gone, stdout: jsonPayload({ ok: false, code: 1, command: "show", id, error: gone.stderr.trimEnd(), snapshot: loaded.byteSnapshot(), ...(gone.expungedTo !== undefined ? { expungedTo: gone.expungedTo } : {}) }) }
         : gone;
     }
     // Cited by a W225 table: not tracked, but say where the number is used.
@@ -764,7 +772,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const mixedMessage = mixed ? report.warnings.find(({ code, id, message }) => code === "W278" && id === view.id && message.includes("an older issuemd"))?.message : undefined;
   const mixedNote = !mixed ? "" : `warning: ${mixedMessage ?? `#${view.id} has a closed record and attachments added by an older issuemd (or a hand edit); check for missing or unreadable members before merging`}\n` +
     (index.closeNotes().problems.some((problem) => problem.id === view.id) ? "note: some of its close notes are not shown until they are merged\n" : "");
-  const shown = { ...projectIssueLines(view, positions), ...unavailableFields(unavailable), ...(mixed ? { recordNeedsMerge: true } : {}) };
+  const shown = { ...projectIssueLines(view, positions), ...(records?.moved ? { table: "expunged" as const, archiveFile: records.moved } : {}), ...unavailableFields(unavailable), ...(mixed ? { recordNeedsMerge: true } : {}) };
   const baseNote = recordWarning(view.id, unavailable) + mixedNote + structureNote(report.errors, new Set(physical.unreadable.map((row) => row.line))) + inheritedNote +
     criteriaCutNote(report.warnings, new Set([view.id])) + externalNote + criteriaNote + lostNote;
   const withNote = (result: CliResult): CliResult =>
@@ -990,9 +998,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
 
   const lines = [`#${view.id}  ${view.status}  ${view.priority || "-"}  ${view.summary}`];
+  const rowAt = records?.moved ? `${records.moved} ` : "";
   lines.push(shown.body?.source === "archive-file"
-    ? `L${shown.line}-${shown.end}; body ${shown.body.archiveFile} L${shown.body.line}-${shown.body.end}`
-    : `L${shown.body?.line ?? shown.line}-${shown.body?.end ?? shown.end}`);
+    ? `${rowAt}L${shown.line}-${shown.end}; body ${shown.body.archiveFile} L${shown.body.line}-${shown.body.end}`
+    : `${rowAt}L${shown.body?.line ?? shown.line}-${shown.body?.end ?? shown.end}`);
   const words = ledgerVocabulary(ledger.lines);
   if (view.body?.inherited) lines.push(words.display.inheritedBody(view.body.id));
   // An open issue's own body already displays its source criteria in full.

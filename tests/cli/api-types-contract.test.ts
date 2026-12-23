@@ -128,14 +128,12 @@ async function builtLedgers(): Promise<string[]> {
     .replace("### Issue 4: 长列表滚动掉帧", "### Issue 4: 长列表滚动卡顿")
     .replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", "| 2 | 未决 | P1 | 侧栏宽度不可调 | 多一列 |");
   writeFileSync(rich, edited);
-  // An export the ledger names but this directory lacks: one strict W291 with `file` and `ids`.
-  const exported = makeFixture(dir, "exported.md",
-    `<!-- issuemd:expunged: 40 -->\n<!-- issuemd:expunged-proof-required:v2 40 -->\n` +
-    `<!-- issuemd:expunged-to:v2 owner="exported.md" path="absent.md" count=1 proofs="40:${"5".repeat(64)}" -->\n${fixtureText("canonical-clean.md")}`);
-  if (!archiveWrites) return [rich, exported];
+  if (!archiveWrites) return [rich];
   const archived = makeFixture(dir, "archived.md", fixtureText("canonical-clean.md"));
   expect((await run(["close", archived, "3", "--note", "复核通过", "--status", "已修"])).code).toBe(0);
-  return [rich, exported, archived];
+  // The same ledger without its archive file: one strict W278 with `file` and `ids`.
+  const alone = makeFixture(dir, "alone.md", readFileSync(archived, "utf8"));
+  return [rich, archived, alone];
 }
 
 /**
@@ -150,6 +148,8 @@ const UNPRODUCIBLE = new Set([
   // An archive-file hit needs a body closed into the archive file, which this
   // platform cannot write (round 70).
     "FindMatchJson.file", "CloseNoteJson.recordPointerLine",
+    // So does the one strict warning that names a file (W278).
+    "CheckJson.strict.failures[].file", "CheckJson.strict.failures[].ids",
   ]),
 ]);
 

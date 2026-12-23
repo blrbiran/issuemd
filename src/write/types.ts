@@ -13,7 +13,6 @@ import type { Diagnostic } from "../ledger.js";
 import type { NoChangesVariant } from "./noop.js";
 import type { FrameInput, PublishedArchive, PublishedFrame } from "../archive-file.js";
 import type { PeekReaders, WriteSnapshot } from "./snapshot.js";
-import type { PreparedTarget } from "../expunge.js";
 import type { TailAppendScope } from "./local-append-effect.js";
 
 export type { WriteSnapshot } from "./snapshot.js";
@@ -87,8 +86,8 @@ export type ApplyPolicy = {
    */
   loadOnly?: true;
   /**
-   * The verb's own non-token readers behind `snap.peek` (`expunge --to`,
-   * `adopt --report`), lent by the command so the shared executor never
+   * The verb's own non-token readers behind `snap.peek`
+   * (`adopt --report`), lent by the command so the shared executor never
    * loads the verb's modules (round 68: one chunk per verb family).
    */
   peek?: PeekReaders;
@@ -125,37 +124,6 @@ type PlanTokenPolicy = (
 };
 
 /**
- * `expunge --to`, a before-ledger target (spec §13 B3/I10): published under the ledger lock
- * after the ledger's bytes are proved unchanged and before the ledger is
- * written; never on a preview, which shows `previewDiff` after the ledger's
- * diff. A ledger write that fails after it landed keeps it (a rerun reuses it).
- * Its one user is `expunge`; the executor publishes it with the reader the
- * command lent (`ApplyPolicy.peek.expungeTarget.publish`), so no planner can write.
- */
-export type ExpungeToTarget = {
-  /** What `snap.peek` prepared. */
-  prepared: PreparedTarget;
-  previewDiff: string;
-  /** Under the lock, before anything else (a test stage name). */
-  stage: string;
-  /** The stderr of a refusal to publish it. */
-  refused: (reason: string) => string;
-  /** What a failed ledger write (lost lock, E130) says about it. */
-  kept: string;
-  /** The result when the ledger write throws after it landed. */
-  crashed: (detail: string) => CliResult;
-  /** Notes on success: it was created, and its directory fsync could not be confirmed. */
-  created: string;
-  notDurable: (code: string) => string;
-  /** The target remains a verified dependency of the final ledger replacement. */
-  durableDependency?: {
-    stage: string;
-    replacedReads: readonly string[];
-    guardPublished: (prepared: PreparedTarget, identity: { dev: number; ino: number }) => (() => boolean) | undefined;
-  };
-};
-
-/**
  * A new file written with `wx` (`adopt --report`): "after-ledger", after a
  * successful apply; "preview-too", on a preview as well. Its failure follows
  * the apply's receipt line.
@@ -187,14 +155,13 @@ type Change = { edits: readonly LineEdit[] } | { candidate: string[] };
 
 /**
  * A plan, in one of the executor's commit branches (round 74: the types admit
- * only the parts each branch reads): ledger only, or with archive `frames`,
- * or with a before-ledger `target` (expunge --to); or ungated (adopt) with
+ * only the parts each branch reads): ledger only, or with archive `frames`;
+ * or ungated (adopt) with
  * its `files`, no plan token and nothing unchanged.
  */
 export type WritePlan = GatedPlan & (
-  | { frames: FrameInput[]; archiveReceipt?: ArchiveReceiptFacts; target?: never }
-  | { frames?: never; archiveReceipt?: never; target?: never }
-  | { target: ExpungeToTarget; frames?: never; archiveReceipt?: never; replan?: never }
+  | { frames: FrameInput[]; archiveReceipt?: ArchiveReceiptFacts }
+  | { frames?: never; archiveReceipt?: never }
 ) | UngatedPlan;
 
 type UngatedPlan = {
@@ -202,7 +169,7 @@ type UngatedPlan = {
   gate: NoGate;
   /** Files other than the ledger and its archive that the write produces. */
   files?: FileTarget[];
-  frames?: never; archiveReceipt?: never; target?: never; replan?: never; ungatedPreview?: never; token?: never;
+  frames?: never; archiveReceipt?: never; replan?: never; ungatedPreview?: never; token?: never;
   finish?: GatedPlan["finish"];
 };
 

@@ -12,6 +12,8 @@
  * logic every closed row has. A row standing in a table always wins over the
  * marker, so the markers need not change for that.
  */
+import { archiveNameOf, findFrame, type ArchiveRead } from "./archive-file.js";
+import { parseRowPayload } from "./frame-dependencies.js";
 import { compareIds, exactKey, IdSet, idText, parseExactId, parseId, singletonSpan } from "./issue-id.js";
 import { boundedRetirementList, expungedIds, ID_MARKER_LIMIT, numberedPreambleLines, parseLedger, retirementId, setIdMarker, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
 import { insertLines, tableRange } from "./ledger-edit.js";
@@ -109,6 +111,33 @@ export function insertRows(ledger: Ledger, rows: readonly string[]): { lines: st
   if (!table) return { problem: "the ledger has no closed table to put the row back into" };
   const at = table.end + 1;
   return { lines: insertLines(ledger.lines, at, [...rows]), at };
+}
+
+/** The row frame that holds #given's row, when the row is only there. */
+export function movedRowOf(ledger: Ledger, given: string): { id: string; sha16: string } | undefined {
+  const span = parseId(given);
+  const id = span && idText(span);
+  const sha16 = id && movedRows(ledger).get(id);
+  return sha16 ? { id: id!, sha16 } : undefined;
+}
+
+/**
+ * The ledger with #id's moved row back, read from the archive file. `at` is
+ * its line there and `archiveLine` its line in `archiveFile`, so a reader can
+ * name the place that exists.
+ */
+export function putRowBack(ledger: Ledger, { id, sha16 }: { id: string; sha16: string }, file: string, archive: ArchiveRead | undefined):
+  { lines: string[]; at: number; archiveFile: string; archiveLine: number } | { problem: string } {
+  const archiveFile = archive?.name ?? archiveNameOf(file) ?? "the archive file";
+  if (archive?.problem && !archive.missing) return { problem: archive.problem };
+  if (!archive?.parsed) return { problem: `'${archiveFile}' is missing` };
+  const found = findFrame(archive.parsed, "row", id, sha16);
+  if (!("frame" in found)) return { problem: `row frame ${id} sha256 ${sha16} ${"missing" in found ? "is missing or damaged" : "is not unique"} in ${archiveFile}` };
+  const payload = parseRowPayload(id, found.frame.payload);
+  if ("problem" in payload) return payload;
+  const back = insertRows(ledger, [payload.row]);
+  // Heading, marker, fence, then the row.
+  return "problem" in back ? back : { ...back, archiveFile, archiveLine: found.frame.line + 3 };
 }
 
 /** `ids` without those of `drop` (reopen takes an id out of retirement). */
