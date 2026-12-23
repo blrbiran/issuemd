@@ -191,10 +191,6 @@ export function planCriteriaMove(
   archive?: () => ArchiveRead | undefined,
 ): { candidate: string[]; frame: FrameInput; /** The frame is already in the archive file. */ claimed: boolean } | { error: string } {
   if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move` };
-  // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not criteria.
-  if (row.status === ledger.statuses.defaults.merged) {
-    return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move` };
-  }
   const payload = [rawCellAt(ledger.lines[row.line - 1]!, 4), "", ...ledger.lines.slice(record.start - 1, record.end)];
   if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first` };
   // An id whose pointer was dropped claims its newest criteria frame with the

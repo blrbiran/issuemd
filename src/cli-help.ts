@@ -168,7 +168,7 @@ const OPTION_HELP: Record<string, string> = {
   "replace-archived-criteria": "--replace-archived-criteria\n" +
     "                            close --criteria/--criteria-file on a closed id whose criteria moved to <stem>.archive.md:\n" +
     "                            write the new cell and drop the criteria pointer (the frame stays; check reports it as\n" +
-    "                            W279 until the text is restored or moved again). Without it such a rewrite exits 2;\n" +
+    "                            W279 until reopen restores the text). Without it such a rewrite exits 2;\n" +
     "                            show FILE ID --archived reads the archived text, reopen puts it back into the body",
   "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan; body/new --from-manifest,\n" +
     "                            compact: apply the reviewed intent (v3; unaffected by unrelated edits).\n" +

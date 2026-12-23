@@ -6,6 +6,7 @@
  */
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
+import { LEDGER } from "../../cli-text.js";
 import { collapseRecord, staleCriteriaNote, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
 import { idText, rowHolding } from "../../issue-id.js";
 import { lostRecordLines, parseLedger, requireWritableAppendix } from "../../ledger.js";
@@ -34,11 +35,15 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
 
   const rows = ledger.rows.closed.filter((row) => singleRecordRow(row) && (!ids || ids.has(idText(row.ids[0]!))));
   const misplaced = ledger.rows.closed.filter((row) => row.record && !singleRecordRow(row));
+  const shared = ledger.rows.closed.filter((row) => !row.record && !singleRecordRow(row));
+  const splitFirst = (id: string) => `shares a closed row with other ids; give it its own row first: issuemd split ${LEDGER} ${id} --dry-run`;
   if (ids) {
     const present = new Set(rows.map((row) => idText(row.ids[0]!)));
     const misplacedSelection = [...ids].find((id) => rowHolding(misplaced, id));
     if (misplacedSelection) return err(`${verb}: #${misplacedSelection}: a shared row cannot own a closed record (W278); nothing written\n`, 3);
     const absent = [...ids].filter((id) => !present.has(id));
+    const sharing = absent.find((id) => rowHolding(shared, id));
+    if (sharing) return err(`${verb}: #${sharing} ${splitFirst(sharing)}; nothing written\n`, 2);
     if (absent.length > 0) return err(`${verb}: no single-id closed row for ${absent.map((id) => `#${id}`).join(", ")}; nothing written\n`, 2);
   }
   const parsed = archive.problem ? undefined : archive.parsed;
@@ -59,6 +64,9 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const staleCriteriaRecords: string[] = [];
   const notes = inventoryCloseNotes(ledger);
   const attachments = legacyRecordAttachmentIds(ledger, notes);
+  if (!ids && shared.length > 0) {
+    for (const id of attachments) if (rowHolding(shared, id)) skipped.push({ id, reason: splitFirst(id) });
+  }
   const lostOwners = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
   const unownedDamage = notes.problems.findIndex(({ id }) => id === undefined);
   const firstDamage = new Map<string, number>();

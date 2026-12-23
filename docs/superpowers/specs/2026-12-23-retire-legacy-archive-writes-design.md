@@ -47,7 +47,7 @@
 ## 6. 内部收敛
 
 - `planCriteriaMove` 去掉 `summary`／`keepCell` 参数，只剩「保留单元格」一种；`planCloseNoteArchive` 去掉 `keepLatest`，只剩全部外移。
-- `compact` 的意图与令牌只剩 section／evidence 两类；旧令牌按 `plan-changed` 拒绝（exit 4），重新预演即可。
+- `compact` 的意图与令牌只剩 section／evidence 两类；含已删意图的旧 v3 令牌不再是合法令牌，按用法错误拒绝（exit 2，不落盘），重新预演即可（实现审阅后改口径：令牌用完即弃，不为它保留旧种类）。
 - 删除随之失去调用方的函数、快照打开方式、词表字段与帮助；不留空壳。
 
 ## 7. 测试与语料
@@ -69,3 +69,13 @@
 - I3：`drop.ts` 等处的建议改为 `compact --closed-records`，开放项改说「关闭时随之外移」；加「不出现退役选项」的测试。
 - I4：夹具用旧构建生成的字面字节。
 - Minor：`refactor-probe.mjs` 兼容新旧两种形状；补 round72 基线；`retirements.json` 改指；`find` 命中范围随内容位置变化，不在不变量内；随之失去调用方的函数一并删除。
+
+## 10. 实现审阅处置（独立审阅，0 Blocker／3 Important／7 Minor）
+
+1. 合并行（并入）的有效条目记录拒绝迁移：接受。去掉 `planCriteriaMove` 的合并行拒绝，照常归档；新版默认 `close` 也因此不再把这种行留成旧形态。
+2. 迁移后 W278 消失：接受。关闭记录不含判据帧而单元格仍写着“已外移”时，`checkRecordFrames` 继续报 W278；附录里还留着条目记录的，跳过不丢弃（可能是唯一副本）。
+3. `claimableFrame` 无有效测试：接受。补三条测试，停用认领、去掉单元格比较、去掉条目比较各有一条会失败。显式记录（v2）比较这一项仍没有单独的测试。
+4. 旧令牌退出码：改规格（§6），不加代码。
+5. 共享行、区间行静默略过：接受。`skipped` 点名并给 `split` 命令，`--ids` 的拒绝同样给出。
+6. 帮助文本、`docs/spec.md`、CHANGELOG 旧说法与多余导出：全部改正。
+7. 其余无失败测试的守卫：合并行拒绝已删；`planCloseNoteArchive` 内的未标注指针拒绝被上游挡住，留作不变量；`planOnLegacyForm` 的说明行未补测试。

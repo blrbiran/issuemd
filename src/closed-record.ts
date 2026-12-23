@@ -170,6 +170,10 @@ export function collapseRecord(
   const record = items.records.find((candidate) => candidate.id === id);
   let staleCriteria: true | undefined;
   if (record) {
+    // The frame such a cell promises is unreachable, so this may be the only copy of the items.
+    if (hasMovedSuffix(row.criteria) && !archivedCriteriaPointers(ledger).has(id)) {
+      return { skip: `#${id}'s criteria moved to the archive file but no criteria pointer leads there (W278), and the item record left in ${sectionName(ledger, "appendix")} may be the only copy` };
+    }
     const reads = JSON.stringify(closedCriteriaItems(closedCriteriaSource(ledger, archive, id, row.criteria)));
     let after: ClosedCriteriaSource;
     // A moved, lost or rewritten cell is never read through this record. It

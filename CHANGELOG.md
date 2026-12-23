@@ -47,7 +47,9 @@ notes** before you upgrade scripts or agents.
   boundaries, use `close ID --criteria` or reopen the issue.
 - **`close --notes-to-archive` and `compact --close-notes` are gone.** `close`
   files every note of a closed issue in its record, and `compact
-  --closed-records` does so for issues closed earlier. Notes an older build
+  --closed-records` does so for issues closed earlier. An ID that shares its
+  closed row with others is skipped and named with the `split` command that
+  gives it a row of its own; one with lost-archive lines is skipped too. Notes an older build
   moved on their own stay readable and are merged by the same command.
 - **`close --criteria-to-archive`, `--criteria-manifest` and `--summary`, and
   `compact --criteria-manifest` are gone.** A closed row keeps its criteria
@@ -195,8 +197,7 @@ notes** before you upgrade scripts or agents.
   label or column name in either spelling.
 - Text issuemd writes into an English ledger or its companion is English on
   every path: `rename` of a closed issue whose body stays in the Appendix,
-  `archive --adopt`'s companion header, `compact --close-notes`' pointer
-  label, and the frame headings a `close` or
+  `archive --adopt`'s companion header, and the frame headings a `close` or
   `compact` preview shows.
 - A message names a section as the ledger spells it, so a ledger with an
   English declaration and Chinese headings reads `## 附录` in `sync`, `close`

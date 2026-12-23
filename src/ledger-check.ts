@@ -870,19 +870,19 @@ function checkMovedCriteriaCells(ledger: Ledger) {
   const criteriaPointers = archivedCriteriaPointers(ledger);
   const appendixName = sectionName(ledger, "appendix");
   for (const row of ledger.rows.closed) {
-    // A record carries the criteria frame; checkRecordFrames proves it.
+    // A record names the criteria frame; checkRecordFrames, which reads it, reports one that does not.
     if (row.record) continue;
     if (!hasMovedSuffix(row.criteria)) continue;
     const single = row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end;
     const id = idText(row.ids[0]!);
     if (single && criteriaPointers.has(id)) continue;
-    warnings.push({
-      code: "W278", id, line: row.line,
-      message: `#${row.ids.map(idText).join(", ")}'s criteria cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${appendixName} has no criteria pointer for it, so the full criteria cannot be read and reopen refuses. ` +
-        `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in ${appendixName} (for example from git), or rewrite the cell: issuemd close ${LEDGER} ${id} --criteria "TEXT"`,
-    });
+    warnings.push({ code: "W278", id, line: row.line, message: movedCellWithoutPointer(row, id, appendixName) });
   }
 }
+
+const movedCellWithoutPointer = (row: Ledger["rows"]["closed"][number], id: string, appendixName: string) =>
+  `#${row.ids.map(idText).join(", ")}'s criteria cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${row.record ? "its closed record names no criteria frame" : `${appendixName} has no criteria pointer for it`}, so the full criteria cannot be read and reopen refuses. ` +
+  `Put the \`<!-- issuemd:archived kind=criteria key=${id} sha256=… -->\` line back in ${appendixName} (for example from git), or rewrite the cell: issuemd close ${LEDGER} ${id} --criteria "TEXT"`;
 
 type EvidenceFrameSource<F extends FrameHeader> = Pick<CheckFrameSource, "problem"> & {
   frames: readonly F[];
@@ -1168,6 +1168,7 @@ function checkRecordFrames(
   // an older record for its id: reopen and a later close leave exactly that
   // (the record is history of the earlier closure; review 2026-12-18).
   const mixed = !search && recorded.length > 0 ? new Set(recordsWithLegacyAttachments(ledger)) : new Set<string>();
+  const criteriaPointers = archivedCriteriaPointers(ledger);
   for (const row of recorded) {
     const id = row.record!.id;
     if (!find || !facts) { unreachable(row.line, id); continue; }
@@ -1186,6 +1187,9 @@ function checkRecordFrames(
     for (const { member, count } of unresolved) {
       if (count === 0) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
       else w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${count} frames in ${name}`);
+    }
+    if (hasMovedSuffix(row.criteria) && !criteriaPointers.has(id) && !members.some(({ kind }) => kind === "criteria")) {
+      w278(movedCellWithoutPointer(row, id, sectionName(ledger, "appendix")));
     }
     // The merge reads the record, so it is advised only once the record reads
     // whole, and only as the merge itself (run dry) would do it (#411, #414).

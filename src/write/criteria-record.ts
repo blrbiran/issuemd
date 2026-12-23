@@ -10,7 +10,7 @@ import type { WriteSnapshot } from "./types.js";
 type Ledger = ReturnType<typeof parseLedger>;
 
 /** Resolve kept and external evidence once per selected set, with no archive read for unbacked rows. */
-export function criteriaEvidenceReader(snap: WriteSnapshot, ids: ReadonlySet<string>) {
+function criteriaEvidenceReader(snap: WriteSnapshot, ids: ReadonlySet<string>) {
   const { ledger } = snap.source;
   const kept = archiveBodies(ledger, ids);
   const external = archiveBodyResolver(ledger, () => snap.archive().readOrProblem());

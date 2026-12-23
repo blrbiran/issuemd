@@ -75,9 +75,9 @@ const endGroups = new Set(Object.values(groups));
 const endQuotes = new Set(Object.values(quotes));
 
 /** Classify each potential cut in one scan; a broken context defeats the whole split. */
-function listCuts(cell: string): { all: number[]; visible: number[]; uncertain: boolean } {
+function listCuts(cell: string): { visible: number[]; uncertain: boolean } {
   const all = Array.from(cell.matchAll(CELL_ITEM_SPLIT), (match) => match.index!);
-  if (all.length === 0) return { all, visible: [], uncertain: false };
+  if (all.length === 0) return { visible: [], uncertain: false };
   const code = inlineCodeRanges(cell);
   const stack: string[] = [];
   let quote: string | undefined;
@@ -114,7 +114,7 @@ function listCuts(cell: string): { all: number[]; visible: number[]; uncertain: 
       if (stack.pop() !== ch) uncertain = true;
     } else if (endQuotes.has(ch) || ch === "`") uncertain = true;
   }
-  return { all, visible, uncertain: uncertain || quote !== undefined || stack.length > 0 };
+  return { visible, uncertain: uncertain || quote !== undefined || stack.length > 0 };
 }
 
 export function criteriaItemsFromCell(criteria: string): { items: string[]; joined?: true } {
@@ -165,10 +165,9 @@ const endsWithTail = (cell: string, tail: string) => cell.trimEnd().endsWith(tai
 export const movedSuffixOf = (cell: string): Vocabulary | undefined =>
   Object.values(VOCABULARIES).find(({ movedSuffix }) => endsWithTail(cell, movedSuffix));
 export const hasMovedSuffix = (cell: string) => movedSuffixOf(cell) !== undefined;
-/** The vocabulary whose lost-cell tail `cell` ends with. */
-export const lostSuffixOf = (cell: string): Vocabulary | undefined =>
-  Object.values(VOCABULARIES).find(({ lostSuffix }) => endsWithTail(cell, lostSuffix));
-export const hasLostSuffix = (cell: string) => lostSuffixOf(cell) !== undefined;
+/** `cell` ends with a lost-cell tail, in either spelling. */
+export const hasLostSuffix = (cell: string) =>
+  Object.values(VOCABULARIES).some(({ lostSuffix }) => endsWithTail(cell, lostSuffix));
 
 /**
  * Closed ids whose criteria cell moved to the archive file (round 37 §4.3):
