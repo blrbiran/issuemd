@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-23（第二十七轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
+最近更新：2026-12-23（第二十八轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -16,25 +16,26 @@
 
 ## 一句话现状
 
-`issuemd` 开发线 `0.2.0`；第二十七轮从 `fix/round27-external-file-diagnostics` 完成规格、独立审阅、实现与修复，快进合入 `main` 并重建全局 CLI。一个不可用的伴档或导出文件只报一条诊断，E134 只留给台账内的记录损坏；真实迁移和 npm 发布仍等测试者带齐原件。
+`issuemd` 开发线 `0.2.0`，未发布 npm。第二十八轮退役了旧的单独外移写入口、`sync --criteria-items`/W274 和 `check --json` 顶层别名；旧格式全部继续可读，由 `compact FILE --closed-records` 一条命令迁移。
 
-- 本地合入与全局 CLI：本分支快进合入 `main` 后运行 `npm run build`；全局 `issuemd`（npm link 到本 checkout 的 `dist/`）只有 build 后才用新代码。测试者台账保持只读。
-- 远端：第二十七轮经用户临时授权推送 `origin/main`；此后恢复由用户手工推送。远端状态需现查。推送后按实际 SHA 核对 Linux `test`、原生 `windows`、`node-min`；定时和手动另查，不以此前远端运行代替。
+- 本地合入与全局 CLI：分支快进合入 `main` 后运行 `npm run build`；全局 `issuemd`（npm link 到本 checkout 的 `dist/`）只有 build 后才用新代码。测试者台账保持只读。
+- 远端：第二十八轮经用户授权推送 `origin/main`；授权只限该轮，此后恢复由用户手工推送。推送后按实际 SHA 核对 `test`、`windows`、`node-min` 三个 job；定时任务另查。
 
 ## 等人的事（当前）
 
-1. **测试者台账**：不代改。请测试者在含第二十七轮修复的最新构建上复测 #475/#476/#482/#488，以及 #451 的跨行行内代码判据（特别是表格行、缩进续行和 type-7 标签）；#477/#482 的既有读取路径也可一并复测。测试者复测后才更新台账状态。#285 的机器消费者复开条件已满足，建议测试者复测单台账 depends-on/blocks；通用 supersedes 不做。第二十七轮新行为也请看一眼：缺伴档或缺导出时 `check` 只剩一条 W278／W291 且 exit 0，`--strict` 仍 exit 3；脚本若靠普通 `check` 的退出码发现导出缺失，要改用 `--strict`。
-2. **真实迁移与发布**：主反馈副本仍缺原伴档及导出。按原名带齐先 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`，核对确有迁移项且所有跳过可解释，才讨论发布 0.2.0；第二阶段退役旧外移入口及 W274 继续等真实迁移。
-3. **不做**：不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建及缺根帧/缺伴档时强行部分发布。
+1. **测试者台账**：不代改。请测试者在最新构建上复测 #475/#476/#482/#488，以及 #451 的跨行行内代码判据（特别是表格行、缩进续行和 type-7 标签）；#477/#482 的既有读取路径也可一并复测。测试者复测后才更新台账状态。#285 的机器消费者复开条件已满足，建议测试者复测单台账 depends-on/blocks；通用 supersedes 不做。第二十七轮新行为也请看一眼：缺伴档或缺导出时 `check` 只剩一条 W278／W291 且 exit 0，`--strict` 仍 exit 3；脚本若靠普通 `check` 的退出码发现导出缺失，要改用 `--strict`。
+2. **真实迁移与发布**：主反馈副本仍缺原伴档及导出。按原名带齐先 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`，核对确有迁移项且所有跳过可解释，才讨论发布 0.2.0。npm 发布始终由用户做。
+3. **机器消费者**：`check --json` 只剩 `diagnostics.errors`／`diagnostics.warnings`；读顶层 `errors`／`warnings` 的脚本要改。
+4. **待用户判断**：(a) 退役去掉了两项能力（把长判据单元格单独缩成摘要并保留原文；单独外移重开后开放行上的旧复核记录），当时的选项文字误称“已被取代”，请确认接受；(b) `scripts/retirements.json` 有 75 行探测已失效的旧条目（本轮前就有，CI 不跑），是否另开一轮清理。
+5. **不做**：不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建及缺根帧/缺伴档时强行部分发布。
 
-## 搜索覆盖、跨行代码与复核追加（第二十六轮）
+## 退役旧外移写入口（第二十八轮）
 
-- **#488 搜索覆盖。** `ledger-check.ts` 的 `findArchiveCoverage` 复用归档读取事实，`commands/read.ts` 的 `cmdFind` 仍只做一次 `withArchivePhysicalFacts` 扫描；命中在最终描述符核对成功后才发布。缺档、缺记录成员、坏帧和截断尾分别给出 `archiveFileSkipped`／`archiveFilePartial`，有命中仍 exit 0 但在文本 stderr 和 JSON `diagnostics` 报 W277/W278；外来或坏头伴档保留 manifest 的编码、损坏和截断尾 W277（`archive-check-facts.ts` 的 `unusableArchiveSource`）。`find-archive-coverage.test.ts`、`find-single-pass.test.ts`。
-- **#451 Markdown。** `scan.ts` 的 `inlineCodeSpanEnds` 用 `isolateLine` 让 pipe 表格行只拥有本行代码跨度，`markdown-blocks.ts` 的 `archiveMasks` 不再跳过该行同行代码，缩进续行和 type-7 标签继续保留段落内跨行代码；共享 `masks.inlineCode` 供 `ledger.ts` 的 `commentSpans` 使用。表格内字面 `<!--` 不再制造 W262/W266，真实未闭合注释仍报。`comment-lexer.test.ts`。
-- **#475/#476 批量追加与复核追加。** `ledger-edit.ts` 的 `editOpenCriteriaItems` 共享判据项解析、编号和插入；重复 `criteria --add-item` 按给定顺序一次原子追加（空块、有序/无序列表、终端编号上限与异常输入明确拒绝；单条保留 `criteriaItemChange`，多条给有序 `criteriaItemChanges`）。`narrow --note/--note-file --add-item ...` 要求非空严格复核，用 r1 绑定最终候选（拒绝裸快照、r2–r4 和直接应用），并校验复核、判据与可选的开放状态一起落地；`\|` 提示与 `criteria` 一致。`criteria-batch-append.test.ts`、`criteria-pipe.test.ts`。
-- **#482 show 回执。** `commands/read.ts` 的 `selectorFailure` 覆盖 `--label` occurrence 超界（含 `--archived`），失败 JSON 仍带原始字节快照、id 与 label 并保留物理位置和 exit 2；`read-envelope.test.ts`。
-- **审阅与门禁。** 独立整分支审阅的三项重要问题和一项一致性问题（表格内联代码遮罩、段落续行代码边界、外来伴档 W277、narrow 追加 `\|` 提示）均先红后绿并提交。黄金仅重录 4 例 × 两平台（三个帮助 retired oracle 与 `expunge-to` 的一个 check 不再误报 W262），清单、输入和落盘结果不变；[审计](../superpowers/audits/2026-12-23-round26-summary.md)。三份真实副本 51 项读取比较中 45 项逐字相同，6 项为预期的 `find` 伴档覆盖/W278 差异，六次 `adopt`／`compact` 预演逐字一致且台账不变。
-- **性能。** #488 的 100 MB 单次扫描探针中，候选与基线同样只开一个伴档描述符，各读 100,024,254 字节；健康路径的输出逐字相同。CI 同款增长门禁在本机通过，17,600 项档位中位数为 `check` 1,427 ms、`list` 1,160 ms、`close-dry` 8,669 ms、`body-all-open` 2,775 ms；本机墙钟样本有波动，未降低门槛。
+- **删了什么。** `close --criteria-to-archive/--summary/--criteria-manifest/--notes-to-archive`、`compact --criteria-manifest/--close-notes`、`sync --criteria-items`、W274、`check --json` 顶层别名。不留兼容别名，一律用法错误 exit 2；`tests/cli/retired-options.test.ts` 钉住零写入，并禁止源码和 skill 文字再提这些选项。
+- **读取全保留。** 旧 `criteria`／`close-note` 指针、`（全文已外移）` 单元格照常读；冻结字节在 `tests/fixtures/legacy-archive/`，测试造旧形态用 `tests/legacy-archive.ts` 或 `ISSUEMD_TEST_CLOSED_RECORDS=off`。
+- **迁移只有一条路。** 单元格已变的条目记录丢弃并列在 `staleCriteriaRecords`；合并行的有效记录照常归档；共享行点名并给 `split` 命令。单元格写着“已外移”却没有判据指针时，附录里还有条目记录的跳过（可能是唯一副本），没有的照迁，W278 一直报到单元格改写为止。
+- **没做。** 导出永久丢失的登记命令（等真实案例）、TypeScript 7 升级。
+- **审阅与门禁。** 独立审阅 0 Blocker／3 Important／7 Minor，处置在[规格](../superpowers/specs/2026-12-23-retire-legacy-archive-writes-design.md)第 10 节。全量 4,023 过／4 跳过／0 失败；win32 策略模拟与增长门禁通过；黄金删 517 例、剩 8,829 例，Node 24／22 全过，[审计](../superpowers/audits/2026-12-23-round28-summary.md)确认退出码和落盘字节零差异。三份真实副本除已删别名和新 JSON 字段外输出不变。
 
 ## 外部文件诊断（第二十七轮）
 
@@ -43,41 +44,17 @@
 - **建议必须走得通。** `inspectRecordedExport` 按路由登记的属主验证，与 `--relocate` 同口径：内容完好且台账已改名才给 `--relocate`，否则报真实原因。有退休小节时 `missingArchiveRecovery` 不给必然被拒的 `--archive-lost`，仍给 `--adopt`。
 - **#475 措辞。** `body --append` 遇判据标签时点名能一次写完的 `narrow --note-file … --add-item …`，纯判据用可重复的 `criteria --add-item`。
 - **原生 Windows 教训。** 首次推送后只有 `windows` job 失败：新测试用裸路径比对打印出的命令，而含反斜杠的路径会加引号。断言命令里的路径一律用 `ledgerArgument`／`pathArgument`；本地可把 `TMPDIR` 指到带空格的目录复现，win32 策略模拟测不出。
-- **没做。** 导出并入伴档、导出永久丢失的登记命令（等真实案例）、删除 `check --json` 顶层 `errors`/`warnings` 别名。
+- **没做。** 导出并入伴档、导出永久丢失的登记命令（等真实案例）。
 - **审阅、门禁与对照。** 规格与实现各经独立审阅，处置在规格末两节。全量 4,105 过／6 跳过／0 失败；win32 策略模拟 3,313 过／788 跳过／0 失败；Node 24／22 黄金各 9,346/9,346（重录 43 例，仅文字）；增长与打包门禁通过。三份真实副本的诊断从 241／213／200 条降到 2／5／5 条，[审计](../superpowers/audits/2026-12-23-round27-summary.md)。
 
 ## 权威资料在哪
 
 - 行为与格式：`docs/spec.md`（唯一规格）、`docs/adr/`、`skills/issuemd/SKILL.md` 与 `skills/issuemd/references/`；命令以 `issuemd <verb> --help` 为准。
+- 代码里每条规则归哪个模块：[docs/architecture.md](../architecture.md)。改行为前先查这里。
 - 设计与计划：`docs/superpowers/specs/`、`docs/superpowers/plans/`（按日期）。
-- 第二十七轮：见上节；契约测试 `tests/check/external-file-diagnostics.test.ts`。
-- 第二十六轮：`findArchiveCoverage`（`ledger-check.ts`）与 `unusableArchiveSource`（`archive-check-facts.ts`）为 `find` 单次扫描提供 W277/W278 和覆盖标志；`inlineCodeSpanEnds` 的 `isolateLine` 与 `archiveMasks.inlineCode`（`scan.ts`／`markdown-blocks.ts`）统一表格行内代码和跨行注释遮罩；`editOpenCriteriaItems`（`ledger-edit.ts`）与 `planNarrow`／`reviewNoteLanded` 校验批量与复核追加；`selectorFailure`（`commands/read.ts`）保留 `show` 失败回执的原始快照与 selector。
 - 历史决定、架构要点、踩过的坑：`docs/handoff/history.md`（逐字保留，按节标题检索）。
 - 运行环境：Node 22 起（`engines`），CI 主跑 Node 24，`node-min` job 在 Node 22 上回放黄金。
-- 诊断分类：`src/diagnostic-classes.ts`（`--strict`、写入门禁、写入文本输出都从这里推出；加新码先定类别）。
-- 开账：`src/start-ledger.ts`（`startBlocker` 是「这里能不能开账」的唯一判定：目录形路径、父目录、保留名、已有伴档，在任何规划之前；缺失文件不论带不带 `--create` 都由 `absentLedger` 在虚拟空源上规划并置 `context.startsLedger.absent`（每次 load 重置）；不带 `--create` 的应用由 `cli-commit.ts` 的 `readOnlyRefusal`（三条提交路径共用的写前检查）调 `uncreatedRefusal` 拒绝；`--create` 在 `cli-preview.ts` 的 `APPLY_GATE_SWITCHES` 与 `preview-operation.ts` 的 `PRESENTATION` 里，`nextCommandFor` 按 `absent` 补回；`startedLedger` 只给成功时的 note 与 `creates: true`；空文件/缺失文件按 `starterLines(lang)` 由词表生成起始台账，`inputLanguage` 按标题/`--criteria`/`--status` 是否含中文选语言，`TEMPLATE.md` 只是英文起始台账的副本、测试保证逐字节相同），缺失台账的伴档按名定位（`archive-file.ts` 的 `archiveLocation` 对 ENOENT 返回同名伴档、`cli-shared.ts` 的 `archiveReadSet` 经真实父目录解析），`src/package-root.ts`（包根，`--version` 用），`src/io.ts` 的 `writeAtomically`（`ABSENT_STAT` 时 `wx` 占名再原子替换）；adopt 的状态词规则只在 `src/adopt.ts` 的 `readCell`（读格：词 + 是否丢信息）与 `resolveStatuses`（决定行 → 新词分类 → 最终状态/表 → 「原状态」备注与决定），改类提示 `reclassHint`（按模式渲染，`write/planners/adopt.ts` 只调用）；起始词表 `starterWord`、常见词表 `commonWordClass` 在 `src/statuses.ts`；首次转换按表头认 issue 表的唯一判定是 `issueTableHeadings`（在源文件上算一次，后续步骤都用它的 `reads`）。
-- 错表行的移动命令：`src/ledger-check.ts` 的 `misplacedRowMove`（E112 的 `next`：多号/区间先 split、合并状态带 `#N`、单号 close 时按 `bodyCriteria`——与 W261 同一判定——决定是否 `--no-criteria`、reopen）；`next` 由 `cli-format.ts` 的 `diagnosticText` 统一渲染，`--json` 读字段有 `next`，`diagnostic-key.ts` 不看它；`split` 的 `tolerate` 放过本行 id 的 E102/E112。adopt 改类提示 `reclassHint` 写入后只指向 `check`。无摘要列的 issue 表：`pipeBlocks` 的 `summaryless`（只在「有摘要列就会被读」的标题下收集），成功时出 `titleless-table` 决定，无行时与「没被读的表」两个原因一并报。
-- 散文引用：`src/ledger-search.ts` 的 `missingProseReferences`（「未登记引用」唯一判定，W271 与 `sync --expunged` 共用；含 expunged 跳过与 #320 子部分规则）、`suffixedFamilies`（「这一族有后缀编号」，`registeredRemovedIds` 也读它）；保留号是另一件事，走 `reservedProseReferences`（`new`/`drop`）。
-- 正文可见性：`src/scan.ts` 的 `walkBody`/`bodyView`/`bodyFences`/`bodyVisibility`（正文语义用 `bodyFences`，结构与整本台账用 `fencedLines`/`scanFences`）；诊断消息不写自身行号（守卫测试 `tests/check/diagnostic-message-location.test.ts`）。
-- 标题：`src/scan.ts` 的 `scanHeadings`（唯一标题来源，围栏 = `plainBodyFences`，按数组缓存）；渲染遮挡：`src/markdown-blocks.ts` 的 `archiveMasks`（含 `rawOpeners`、7 型不打断段落），`src/ledger.ts` 的 `renderHiddenStructure`/`namedHeadings`、`preambleEnd`；受管权威（退休槽、kept-body 帧）额外要求标题在渲染中可见。规格 `docs/superpowers/specs/2026-12-19-heading-model-design.md`（含两次审阅与黄金审计的修订）。
-- 台账词表（第十轮）：`src/vocabulary.ts` 是格式词与生成文字的唯一拼写处（`ZH_VOCABULARY`/`EN_VOCABULARY`；`ledgerVocabulary(lines)` 按 WeakMap 缓存；`declareLanguage` 给合成片段；`bothSpellings`/`anySpelling`/`spellingsOf` 给读取；`display` 给 list/show 文字）。H2 角色在 `src/ledger.ts` 的 `withRoles`（英文台账缺英文小节时回退中文小节），代码比角色不比字面。W293 在 `ledger-check.ts` 的 `checkSpelling`，改结构拼写在 `src/respell.ts`，adopt 输出语言在 `adopt.ts` 的 `outputLanguage`。`tests/tools/vocabulary-literals.test.ts` 冻结其余源文件 CJK 字面量个数（只降不升，新中文词进词表）。伴档最小化：`close-workflow.ts`（`generatedSkeleton`、`cellStandsAlone`）、`reopen-workflow.ts`（`restoreArchivedBody`/`promoteTableCriteria`；`fixed` = 已修或 open 类错表行，#424）、`archive-index-config.ts` 的 `archiveIndexMinBytes`（测试接缝 `ISSUEMD_ARCHIVE_INDEX_MIN_BYTES`，测试用 `kit.ts` 的 `indexSmallArchives()`）；`ISSUEMD_TEST_CLOSED_RECORDS=off` 同时关掉本轮的最小化（冻结基线比对测试依赖它）。测试夹具：`kit.ts` 的 `zhStarter`（中文起始台账）、`starter1214`（12-14 起的英文状态 + 中文结构）。
-- 台账语言（第十一轮）：规格 `docs/superpowers/specs/2026-12-20-ledger-language-design.md`（§12 规格审阅、§13 代码审阅），`docs/spec.md` §3.6。`ledger.ts` 的 `sectionName`（消息里称呼小节的唯一入口）与 `withRoles`（`vocabulary.ts` 的 `sectionRoleOf`，两种拼写一张表）；`statuses.ts` 的 `closedCellIsCriteria`；`start-ledger.ts` 的 `inputLanguage(items)`；`foreign-spellings.ts`（W293 与 adopt 共用）；`vocabulary.ts` 的 `LEXICON`（只读同义词）、`display()`（list/show 英文叙述，只有列名/关闭复核记录随台账）。门禁 `tests/tools/vocabulary-literals.test.ts`：TypeScript AST 计数，含汉字的字符串字面量只在词表、`cli-help.ts` 与两个中文散文解析器（`compaction.ts`、`ledger-search.ts`）里且精确计数；含汉字的正则字面量按文件精确计数——新增中文词必须进词表，新增中文正则必须在这里改白名单。adopt 的报告比对：基线构建比较里 `write-executor.test.ts` 的 `maskAdoptReports` 遮掉报告（黄金钉住报告本身）。
-- 词从台账来、一个角色一个小节（第十二轮）：规格 `docs/superpowers/specs/2026-12-20-words-from-the-ledger-design.md`（§6 规格审阅修订、§7 代码审阅修订），`docs/spec.md` §3.7。生成函数的词表必填：`archive-file.ts` 的 `serializeArchiveFrame(frame, words)`，只做校验用 `assertArchiveFrame`，`prepareArchiveForPublish(path, words, …)` 返回带 `vocabulary` 的新对象；读路径的 `PreparedArchive` 不带词表，模拟追加的 `archiveAfterAppend`/`framesAfterAppend`/`reuseAfter` 显式收词表。`vocabulary.ts` 有 `LEGACY_LANG`（未声明即中文的唯一定义）、`MARKED_LANG`、`PARSE_FRAME`（解析用固定框架：`criteriaHead`、`skeleton`、`lang`）、`criteriaVocabulary(label)`、`sectionHeading(words, role)`；词表字段 `sectionTitles` 只用来写新标题，消息一律 `sectionName`。测试侧的中文默认值在 `tests/zh.ts`（旧签名包装，测试可以引用 `ZH_VOCABULARY`）。门禁 `tests/tools/vocabulary-literals.test.ts` 多两条：src 里点名单一语言词表为零；`sectionTitles` 按文件精确计数（adopt 6、foreign-spellings 2、ledger 7）。重复小节：`src/merge-sections.ts` 的 `mergeDuplicateSections`（`origin`/`kept`）；`adopt.ts` 的 `mergedInput`/`userLine`（报告里的 `source L` 都经它）；`AdoptResult.source` 是 planner 的不变量基准；`ledger.ts` 的 `duplicateAppendixProblem`/`MERGE_SECTIONS_NEXT`（所有重复附录拒写与 W266/E112 的 `next`）；`diagnostic-classes.ts` 的 `strictFailures`（`check --strict` 与 adopt 报告共用）。
-- 遮住的重复小节与附录写入门（第十三轮）：规格 `docs/superpowers/specs/2026-12-20-hidden-duplicates-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.8。`ledger.ts`：`unfenced`（原 `visible`，结构可见）、`contentHidden`（内容遮挡，全仓唯一写法）、`isAutoMarker`、`renderHiddenStructure`（按 sections+masks 缓存，`by` = 标题行 → 遮挡块）、`unhideStep`（解除遮挡的唯一说法，`named=false` 给 W262/W292 的短句）、`duplicateSectionsNext`（E112/W266 的 `next`）、`writableAppendix`/`requireWritableAppendix`/`AppendixRefusal`（附录写入门；`hiddenAppendixHeadings` 按 lines 缓存）。`write/policy.ts` 的 `planRefusingAppendix`（执行器调用 planner 时接住 `AppendixRefusal`）。`closed-record.ts` 的 `insertAtAppendixTop` 收目标附录参数：`expandRecords` 是内存展开（读路径也用），故意取第一个附录、不过门。回归 `tests/cli/hidden-duplicates.test.ts`。
-- 附录有歧义时读照常认、写只拦一处、原因只说一次（第十四轮）：规格 `docs/superpowers/specs/2026-12-20-appendix-one-reading-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.9。`ledger.ts` 的 `appendixWriteRefusal`（提交时守卫：source 无歧义时只查两个缓存；否则按 `source.finalNewline` 解析候选，比较全部结构附录行；原地改真实正文块标题放行）与 `namedHiddenHeadings`（W262/W292 点名的结构标题，E120 时为空，`checkAppendix` 共用）；`write/marker-provenance.ts` 的 `appendixWriteGuard`；`cli-result.ts` 的 `appendixRefusal`（附录拒绝 exit 3 的唯一写法）；`close-notes.ts` 的 `closeNoteProblemText`（写入方被复核历史挡住时的唯一说法）与 `wholeFrameHidden`。「恰好一个附录」的判断只剩写入落点（`appendixIntroEnd`、`reclaimEmptyAutoAppendix`、move-evidence 写后复核、W284）与门本身。回归 `tests/cli/appendix-ambiguity.test.ts`。
-- 先结构后内容（第十五轮）：规格 `docs/superpowers/specs/2026-12-21-appendix-content-refusals-design.md`（§5 规格审阅、§6 代码审阅），计划同名在 `plans/`；`docs/spec.md` §3.10。`ledger.ts` 的 `appendixContentRefusal`（内容拒绝让位给门，调用方只有复核历史与 expunge 证据）、`AMBIGUOUS_APPENDIX_SEE`（短引用：`--fix-hashes` 跳过理由与 `mergeBlocker`）、`registerLedgerView`（展开视图 → 文件，`writableAppendix` 据此报文件行号）；`close-notes.ts` 的 `closeNoteHistoryRefusal`（六个调用点的唯一范围规则，`moves` 时按位置判）与 `damagedHistoryStart`（提交门 `closeNotesPreserved` 与 `--fix-hashes` 共用的保护区起点）；`closed-record.ts` 的 `recordLanding`（展开落点避开遮挡，遮到附录末尾抛 `AppendixRefusal`）；`commands/read.ts` 的 `Unreadable`（`archive` 区分 W278 与附录被遮住）。回归仍在 `tests/cli/appendix-ambiguity.test.ts`（第十五轮一节含写入方矩阵：4 种歧义 × 完好/损坏）。
-- 损坏历史的保护区（第十六轮）：规格 `docs/superpowers/specs/2026-12-21-damaged-region-design.md`（§6 规格审阅、§7 代码审阅，以 §6 为准），计划同名在 `plans/`；`docs/spec.md` §3.11。`close-notes.ts` 的 `damagedHistoryStart`（起点 = 最后一个完好边界之后的第一个非空行；末端证明不了的旧式归档 `uncertainEnds` 不当边界）、`closeNoteHistoryRefusal`（只剩本号/无主，三参数）、`closeNoteProblemName`（W273/W262/W292 与行号，回执与 `--fix-hashes` 用）；`close-note-protection.ts` 的 `damagedRegionChange`（返回划界问题；区随划界问题按「同号同消息同行文字」平移；区内逐字节 + 掩码 + 区前后空行）、`closeNoteHistoryKept`（并集、问题多重集合、`reservedIds` 集合）、`closeNotesPreserved`（二者之和，只剩 adopt 用）、`damagedRegionText`/`untouchedDamageNotes`/`introducedProblems`；`cli-commit.ts` 门：先 `damagedRegionChange(diskSource, writtenParsed)`，再在 `judged` 视图上 `closeNoteHistoryKept`；唯一的写入方自查在 `write/planners/closed-records.ts`（逐号跳过）。回归在 `tests/cli/appendix-ambiguity.test.ts` 第十六轮与「Code review of round 16」两节。
-- 第十九轮：规格 `docs/superpowers/specs/2026-12-21-blocks-in-containers-design.md`（§4 规格审阅与范围修订为准、§5 代码审阅），计划 `docs/superpowers/plans/2026-12-21-blocks-in-containers.md`。
-  - 围栏：`scan.ts` 的 `fenceOpener(line, at)`、`closesFence(line, at, fence)`、`FenceTracker`（`scanFences` 与 `walkBody` 共用）、`openTopLevelFence`/`closesTopLevelFence`。
-  - 注释结束：`commentEnd`（`-->` 从开头偏移 +2 找，`--!>` 从 +4 找），`commentCloseAt`（接续关闭，也是所有「本行有没有结束符」的预过滤）。
-  - 第 2 类块：`commentBlockEnd(line)`，行首注释的块到含 `-->` 的行。`--!>` 结束了注释而块仍开着时，两处遍历把余下部分当原始 HTML 块，开头记在结束行，W292 的块名是 `<!--`。
-  - 侧枝新增 `htmlBlockAt`（`inlineCodeSpanEnds` 的词法块状态）。
-- 第十八轮：规格 `docs/superpowers/specs/2026-12-21-comment-lexer-design.md`（§5 规格审阅修订为准、§6 代码审阅），计划 `docs/superpowers/plans/2026-12-21-comment-lexer.md`。
-  - 注释在哪开、在哪关只看 `scan.ts`：`commentEnd(text, open)`（`-->` 从开头偏移 +2 找）、`scanComments(text, openAtStart, skip?, visit?)`（零分配；返回 -1、`CONTINUED_OPEN` 或行末仍开着的 `<!--`；`skip(at, from)` 按位置递增、每个候选只问一次）、`openerSkip(line, crossLine?)`（转义 + 同行代码按 `from` 之后算 + 跨行代码）、`withoutComments`（跨行剥已闭合注释，未闭合的保留）、`blankComments`（按行抹成空格）。
-  - 「这一行从注释里开始」的判据是 `comments[i] && !commentOpeners.has(i)`：重开行不是 opener 行。
-  - 回归测试在 `tests/check/comment-lexer.test.ts`。
-- 第十七轮：规格 `docs/superpowers/specs/2026-12-21-round17-nightly-and-comment-blocks-design.md`（§4 规格审阅、§5 已知的语料盲点、§6 代码审阅；改动小，计划并入规格，没有单独的 plan 文件）。`scan.ts` 的 `startsCommentBlock`：行首注释 = 第 2 类 HTML 块，两处遍历共用；`walkBody` 用 `commentBlock` 记住这一位，`markdownBlockMasks` 用 `state.block`。规则写在 spec.md W292 一行末尾。测试退役工具已删，要恢复就从删除提交（`chore(golden): remove the test-retirement pipeline`）的父提交取回；`golden.mjs` 全部子命令、`scripts/retirements.json`、`retirement-probe.mjs` 都保留。
-- 门禁：`npm test`（全量）、`npm run golden`（黄金 9,346 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
+- 门禁：`npm test`（全量）、`npm run golden`（黄金 8,829 例；有意改变时用 `golden.mjs audit OLD NEW --report R --out DIR` 逐例审计，再 `record --rebless-retired`，流程见记忆 `golden-retired-rerecord`）、`scripts/growth-gate.mjs`（增长门禁）、`ISSUEMD_TEST_PLATFORM=win32`（Windows 策略模拟）；报 CI 用 `gh run view RUN --json jobs` 逐个 job 看。
 
 ## 工作流约定（用户明确要求）
 

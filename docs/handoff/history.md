@@ -1,5 +1,16 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第二十七批，第二十八轮，逐字移自 handoff.md）
+
+## 搜索覆盖、跨行代码与复核追加（第二十六轮）
+
+- **#488 搜索覆盖。** `ledger-check.ts` 的 `findArchiveCoverage` 复用归档读取事实，`commands/read.ts` 的 `cmdFind` 仍只做一次 `withArchivePhysicalFacts` 扫描；命中在最终描述符核对成功后才发布。缺档、缺记录成员、坏帧和截断尾分别给出 `archiveFileSkipped`／`archiveFilePartial`，有命中仍 exit 0 但在文本 stderr 和 JSON `diagnostics` 报 W277/W278；外来或坏头伴档保留 manifest 的编码、损坏和截断尾 W277（`archive-check-facts.ts` 的 `unusableArchiveSource`）。`find-archive-coverage.test.ts`、`find-single-pass.test.ts`。
+- **#451 Markdown。** `scan.ts` 的 `inlineCodeSpanEnds` 用 `isolateLine` 让 pipe 表格行只拥有本行代码跨度，`markdown-blocks.ts` 的 `archiveMasks` 不再跳过该行同行代码，缩进续行和 type-7 标签继续保留段落内跨行代码；共享 `masks.inlineCode` 供 `ledger.ts` 的 `commentSpans` 使用。表格内字面 `<!--` 不再制造 W262/W266，真实未闭合注释仍报。`comment-lexer.test.ts`。
+- **#475/#476 批量追加与复核追加。** `ledger-edit.ts` 的 `editOpenCriteriaItems` 共享判据项解析、编号和插入；重复 `criteria --add-item` 按给定顺序一次原子追加（空块、有序/无序列表、终端编号上限与异常输入明确拒绝；单条保留 `criteriaItemChange`，多条给有序 `criteriaItemChanges`）。`narrow --note/--note-file --add-item ...` 要求非空严格复核，用 r1 绑定最终候选（拒绝裸快照、r2–r4 和直接应用），并校验复核、判据与可选的开放状态一起落地；`\|` 提示与 `criteria` 一致。`criteria-batch-append.test.ts`、`criteria-pipe.test.ts`。
+- **#482 show 回执。** `commands/read.ts` 的 `selectorFailure` 覆盖 `--label` occurrence 超界（含 `--archived`），失败 JSON 仍带原始字节快照、id 与 label 并保留物理位置和 exit 2；`read-envelope.test.ts`。
+- **审阅与门禁。** 独立整分支审阅的三项重要问题和一项一致性问题（表格内联代码遮罩、段落续行代码边界、外来伴档 W277、narrow 追加 `\|` 提示）均先红后绿并提交。黄金仅重录 4 例 × 两平台（三个帮助 retired oracle 与 `expunge-to` 的一个 check 不再误报 W262），清单、输入和落盘结果不变；[审计](../superpowers/audits/2026-12-23-round26-summary.md)。三份真实副本 51 项读取比较中 45 项逐字相同，6 项为预期的 `find` 伴档覆盖/W278 差异，六次 `adopt`／`compact` 预演逐字一致且台账不变。
+- **性能。** #488 的 100 MB 单次扫描探针中，候选与基线同样只开一个伴档描述符，各读 100,024,254 字节；健康路径的输出逐字相同。CI 同款增长门禁在本机通过，17,600 项档位中位数为 `check` 1,427 ms、`list` 1,160 ms、`close-dry` 8,669 ms、`body-all-open` 2,775 ms；本机墙钟样本有波动，未降低门槛。
+
 ## 交接正文旧稿（第二十六批，第二十七轮，逐字移自 handoff.md）
 
 ## 回执来源与参数契约（第二十五轮）
