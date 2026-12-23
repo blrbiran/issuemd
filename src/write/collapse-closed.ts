@@ -1,0 +1,145 @@
+/**
+ * Closed rows into their finished form: whatever each id still has in 附录 (a
+ * kept body, close notes, pointers, a criteria items record) becomes archive
+ * frames and one record, through the same `collapseRecord` a close uses.
+ * `compact --closed-records` runs it over every closed row and names what it
+ * skips; `expunge` runs it over the rows it is about to move.
+ */
+import type { EditSource } from "../edit-plan.js";
+import { collapseRecord, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, type Renumbered } from "../closed-record.js";
+import type { FrameLookup, RecordMember } from "../frame-dependencies.js";
+import { idText } from "../issue-id.js";
+import { archiveInventory, lostRecordLines, parseLedger, requireWritableAppendix, type LedgerRow } from "../ledger.js";
+import { closeNoteProblemText, inventoryCloseNotes } from "../close-notes.js";
+import { damagedRegionChange } from "../close-note-protection.js";
+import { frameIdentityKey, materializedFrameIdentities, payloadSha, type ArchiveRead, type Frame, type FrameInput } from "../archive-file.js";
+import { moveKeptBody } from "../kept-body-move.js";
+import { archiveReservationFactsOf, type ArchiveReservationFacts } from "../ledger-search.js";
+
+export type SkippedRow = { id: string; reason: string };
+
+/** `rows` are closed single-id rows of `source`, in table order. */
+export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonly LedgerRow[], archive: ArchiveRead, date: string, verb: string) {
+  const parsed = archive.problem ? undefined : archive.parsed;
+  const identities = parsed && materializedFrameIdentities(parsed);
+  const payloads = parsed && new Map(parsed.frames.map((frame) => [frameIdentityKey(frame), frame]));
+  const find: FrameLookup<Frame> = (kind, key, sha) => {
+    const matches = identities?.prefix(kind, key, sha) ?? [];
+    const count = matches.reduce((total, match) => total + (match.count ?? 1), 0);
+    if (count > 1) return { ambiguous: count } as const;
+    const frame = matches[0] && payloads?.get(frameIdentityKey(matches[0].meta));
+    return frame ? { frame } : { missing: true };
+  };
+  let lines = [...loaded.lines];
+  const frames: FrameInput[] = [];
+  const migrated: string[] = [];
+  const skipped: SkippedRow[] = [];
+  const leftBodies: SkippedRow[] = [];
+  const renumbered: Renumbered[] = [];
+  const staleCriteriaRecords: string[] = [];
+  const notes = inventoryCloseNotes(ledger);
+  const attachments = legacyRecordAttachmentIds(ledger, notes);
+  const inventory = archiveInventory(ledger);
+  const kept = new Set([...inventory.archives, ...inventory.hiddenArchives].map(({ id }) => id));
+  let facts: ArchiveReservationFacts | undefined;
+  const reserved = () => facts ??= archiveReservationFactsOf(parsed?.frames ?? [], ({ payload }) => payload, ledger.statuses.classOf);
+  const lostOwners = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
+  const unownedDamage = notes.problems.findIndex(({ id }) => id === undefined);
+  const firstDamage = new Map<string, number>();
+  for (const [index, { id }] of notes.problems.entries()) if (id !== undefined && !firstDamage.has(id)) firstDamage.set(id, index);
+  const seen = new Set<string>(), duplicate = new Set<string>();
+  for (const row of rows) {
+    const id = idText(row.ids[0]!);
+    if (seen.has(id)) duplicate.add(id);
+    else seen.add(id);
+  }
+  // A record replaces 附录 pointers: the first id that would touch them asks
+  // the appendix gate, so an ambiguous appendix is its sentence, exit 3, and
+  // not a per-id skip (round 14 §2.2).
+  let gated = false;
+
+  // Damaged close-note history is read-only (round 16 §2.3): an id whose
+  // collapse would change it is skipped here, so the others still go; the
+  // write gate judges the whole write the same way. Every id kept before it
+  // kept the region, so the reason names the problem at its line in the file.
+  const bounding = notes.problems[0];
+  const view = (text: readonly string[]) => parseLedger(text.join("\n") + (loaded.doc.finalNewline ? "\n" : ""));
+  let current = bounding && ledger;
+  for (const row of rows) {
+    const id = idText(row.ids[0]!);
+    let members: RecordMember[] | undefined;
+    if (row.record) {
+      const resolved = resolveRecordFrames(id, row.record.sha16, find, (frame) => frame.payload);
+      const reason = row.record.id !== id || row.record.count !== 1 ? "the closed row does not own a unique record pointer"
+        : archive.problem ? archive.problem
+        : "missing" in resolved ? `record ${id} is missing from the companion`
+        : "ambiguous" in resolved ? `record ${id} matches ${resolved.ambiguous} frames in the companion`
+        : "problem" in resolved ? resolved.problem
+        : resolved.unresolved.length > 0 ? memberProblem(resolved.unresolved[0]!) : undefined;
+      if (reason) { skipped.push({ id, reason: `${reason} (W278)` }); continue; }
+      if (!attachments.has(id) && !kept.has(id)) continue;
+      if ("members" in resolved) members = resolved.members;
+    } else if (!duplicate.has(id)) {
+      const owned = firstDamage.get(id) ?? Infinity;
+      const problem = notes.problems[Math.min(owned, unownedDamage < 0 ? Infinity : unownedDamage)];
+      if (problem && (unownedDamage >= 0 || current === ledger)) {
+        // An unowned problem blocks every collapse. With owned damage,
+        // preserve source coordinates until an earlier row actually moved.
+        if (!gated) { requireWritableAppendix(ledger); gated = true; }
+        skipped.push({ id, reason: closeNoteProblemText(ledger, problem) });
+        continue;
+      }
+      if (!attachments.has(id) && !kept.has(id) && !lostOwners.has(id)) continue;
+    }
+    /** This id's finished form from `from`, or why it keeps the one it has; undefined when it has nothing to collapse. */
+    const settle = (from: string[], body?: FrameInput) => {
+      const collapsed: ReturnType<typeof mergeRecord> = members
+        ? mergeRecord(from, id, members, date, verb, () => archive)
+        : (() => { const plain = collapseRecord(from, id, date, verb, () => archive); return "skip" in plain ? plain : { ...plain, renumbered: [] }; })();
+      if (!gated && ("skip" in collapsed || collapsed.members.length > 0 || collapsed.staleCriteria)) { requireWritableAppendix(ledger); gated = true; }
+      if ("skip" in collapsed) return collapsed;
+      const recorded = collapsed.members.length > 0;
+      if (!recorded && !collapsed.staleCriteria) return undefined;
+      const fresh = [...(body ? [body] : []), ...collapsed.frames];
+      const pending = new Map(fresh.map(({ kind, key, payload }) => [`${kind}:${key}`, payloadSha(payload)]));
+      // Publication reuses byte-identical frames, including ones already duplicated.
+      // Count the physical identities the resulting pointer would see, not just
+      // the fact that the planner proposed to publish a frame with that key.
+      for (const member of recorded ? [...collapsed.members, { kind: "record", key: id, sha16: pending.get(`record:${id}`)!.slice(0, 16) }] : []) {
+        const { kind, key, sha16 } = member;
+        const existing = identities?.prefix(kind, key, sha16) ?? [];
+        const added = pending.get(`${kind}:${key}`);
+        const count = existing.reduce((total, match) => total + (match.count ?? 1), 0) +
+          Number(added?.startsWith(sha16) && !existing.some(({ meta }) => meta.sha256 === added) || false);
+        if (count !== 1) return { skip: `${memberProblem({ member, count })} (W278)` };
+      }
+      const next = current && view(collapsed.lines);
+      if (next && damagedRegionChange(current!, next)) return { skip: closeNoteProblemText(ledger, bounding!) };
+      return { ...collapsed, frames: fresh, recorded, next };
+    };
+    let settled: ReturnType<typeof settle>;
+    let blocked: string | undefined;
+    if (kept.has(id) && !duplicate.has(id)) {
+      if (!gated) { requireWritableAppendix(ledger); gated = true; }
+      const body = moveKeptBody(parseLedger(lines.join("\n")), id, date, reserved);
+      if (!("problem" in body)) settled = settle(body.lines, body.frame);
+      blocked = "problem" in body ? body.problem : settled && "skip" in settled ? settled.skip : undefined;
+      // The body stays where it can be read; the rest of the issue still moves.
+      if (blocked !== undefined) leftBodies.push({ id, reason: blocked });
+    }
+    if (blocked !== undefined || !kept.has(id) || duplicate.has(id)) settled = settle(lines);
+    if (!settled) continue;
+    if ("skip" in settled) { skipped.push({ id, reason: settled.skip }); continue; }
+    lines = settled.lines;
+    frames.push(...settled.frames);
+    if (settled.next) current = settled.next;
+    if (settled.recorded) migrated.push(id);
+    if (settled.staleCriteria) staleCriteriaRecords.push(id);
+    renumbered.push(...settled.renumbered);
+  }
+  return { lines, frames, migrated, skipped, leftBodies, renumbered, staleCriteriaRecords };
+}
+
+function memberProblem({ member, count }: { member: { kind: string; key: string; sha16: string }; count: number }): string {
+  return `${member.kind} frame ${member.key} sha256 ${member.sha16} ${count === 0 ? "is missing from the companion" : `matches ${count} companion frames`}`;
+}

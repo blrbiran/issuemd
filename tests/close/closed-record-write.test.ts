@@ -215,7 +215,7 @@ test.skipIf(!archiveWrites)("compact --closed-records migrates the legacy form l
   expect(rowOf(file, "1")).toContain("kind=record key=1 ");
   expect(appendix(file)).not.toContain("issuemd:close-note");
   expect(appendix(file)).not.toContain("关闭判据记录");
-  expect(appendix(file)).toContain("正文保留");
+  expect(appendix(file)).not.toContain("正文保留");
   expect({ one: await view(file, "1"), two: await view(file, "2") }).toEqual(before);
   expect((await run(["compact", file, "--closed-records", "--dry-run"])).stdout).toContain("(no changes)");
   expect((await run(["check", file])).code).toBe(0);
