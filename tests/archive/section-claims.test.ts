@@ -22,7 +22,7 @@ const candidateOf = (ledger: ReturnType<typeof parseLedger>) => structuralView(l
 function kept(ledger: ReturnType<typeof parseLedger>) {
   const { archives, masks } = archiveInventory(ledger);
   expect(archives.map(({ id }) => id)).toEqual(["1"]);
-  const { range } = locateArchivePayload(ledger, archives[0]!.section, masks);
+  const { range } = locateArchivePayload(ledger, { ...archives[0]!.section, line_end: archives[0]!.appendix.line_end }, masks);
   expect(range).toBeDefined();
   return { ...range!, payload: ledger.lines.slice(range!.start - 1, range!.end) };
 }
