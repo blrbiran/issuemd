@@ -1,4 +1,3 @@
-import { isRetirementControl } from "./section-retirement-proof.js";
 import { indexFrameLookup, type FrameIdentity } from "./archive-file.js";
 import { reliedPointers } from "./archive-edit-plans.js";
 import { appendixContentRefusal, contentHidden, archiveInventory, archivedPointers, evidenceHeadingId, locateArchivePayload, prunableArchive, type parseLedger } from "./ledger.js";
@@ -153,9 +152,7 @@ export function expungeEvidence<F extends FrameIdentity>(ledger: Ledger, selecte
   }
   for (const frame of frames) {
     const links = frameLinks.get(frame);
-    const payload = load(frame);
-    if (isRetirementControl(frame, payload)) continue;
-    for (const [index, line] of payload.entries()) {
+    for (const [index, line] of load(frame).entries()) {
       for (const anchor of possibleAnchors(line)) {
         const item = byAnchor.get(anchor);
         if (item && links?.get(index) !== anchor) return refuse(ledger, item, `another reference in archive ${frame.kind} ${frame.key} prevents an exclusive move`);

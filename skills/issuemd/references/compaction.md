@@ -188,13 +188,6 @@ Before 0.2.0 a verb could move an id's older `### 关闭复核记录 #ID（日�
 - Keys stay reserved: the next `close --note` is max + 1 over inline and moved keys, and `--supersedes` may name a moved key. While a moved note cannot be read (W278), `--supersedes` is exit `3`: restore the archive file first.
 - If the archive file is gone, `check` reports one W278 naming every affected issue and `show` says `关闭复核记录不完整`. A moved frame no pointer names is W279.
 
-<a id="retiring-pointer-only-appendix-subsections"></a>
-### Retiring pointer-only appendix subsections
-
-`issuemd section FILE "### TITLE" --retire [--occurrence N] --dry-run` previews replacing a pointer-only appendix H3 with one managed line in its original position. The same companion archive stores its layout proof and keeps the original content frames. Use the emitted `--if-plan` command and commit both files together. `check --json` shows the exact active proof, title and line. `read FILE "### TITLE" --archived` can read a unique retired title without a write; use `read FILE --retired-section KEY SHA256` to pick one exact proof.
-
-`issuemd section FILE KEY SHA256 --restore-retired --dry-run` previews putting the original heading, labels, pointers and whitespace back. Apply the printed plan token. This changes only the ledger; `section --from-archive` can subsequently put the prose inline. Windows can read and restore with the companion open for reading, while retirement needs the archive-write platform support. A missing, damaged or ambiguous dependency blocks unsafe restoration. After an interrupted retirement, preview again and the same proved layout can be reused.
-
 <a id="compacting-in-one-commit"></a>
 ## Compacting in one commit
 

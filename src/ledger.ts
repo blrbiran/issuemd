@@ -727,7 +727,7 @@ export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, Sta
   const lines = ledgerLines(src);
   if (language) declareLanguage(lines, language);
   const unfenced = new Set<number>();
-  const sections = ledgerSections(lines, finalNewline, unfenced);
+  const sections = ledgerSections(lines, unfenced);
   const h2s = sections.filter((section) => section.level === 2);
   const errors: Diagnostic[] = [];
   const warnings: Diagnostic[] = [];
@@ -1302,25 +1302,6 @@ export function namedHeadings(lines: readonly string[], heads: readonly number[]
   return shown.join(", ") + (heads.length > 3 ? ` and ${heads.length - 3} more` : "");
 }
 
-// A candidate's grammar is deliberately wider than the exact slot spelling.
-// An exposed reserved opener is still a boundary when its own comment is broken.
-const retirementComment = String.raw`<!--[ \t]*issuemd:section-retired(?=[: \t]|-->|$)`;
-const sectionRetirementOpener = new RegExp(String.raw`^[ \t]*###[ \t]+.*?(${retirementComment})`, "u");
-const retirementCommentAtStart = new RegExp(`^${retirementComment}`, "u");
-/** A line shaped like a managed retirement slot (`### … <!-- issuemd:section-retired…`), managed or not. */
-export const retirementShape = (text: string) => sectionRetirementOpener.test(text);
-function hasVisibleRetirementOpener(text: string, code: readonly [number, number][]): boolean {
-  let comment = false;
-  let range = 0;
-  for (const token of text.matchAll(/<!--|-->/gu)) {
-    const at = token.index!;
-    while (code[range] && code[range]![1] <= at) range++;
-    if (code[range] && code[range]![0] <= at || isEscapedMarkdownChar(text, at)) continue;
-    if (token[0] === "<!--" && !comment && retirementCommentAtStart.test(text.slice(at))) return true;
-    comment = token[0] === "<!--";
-  }
-  return false;
-}
 /**
  * Content (markers, payload lines) that a fence, comment or raw HTML block
  * hides. Never used for headings: a heading is structure unless fenced
@@ -1340,19 +1321,14 @@ export const isAutoMarker = (lines: readonly string[], masks: ArchiveMasks, line
 type LedgerText = { lines: string[]; finalNewline: boolean };
 type PhysicalSectionLayout = {
   sections: Section[];
-  managedSlots: ReadonlySet<number>;
-  envelopes: ReadonlyMap<number, ArchivePayloadRange>;
   uncertain: readonly (LineSpan & { reason: string })[];
   masks: ArchiveMasks;
   inlineCode: ReadonlyMap<number, [number, number][]>;
 };
 const physicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
-const legacyPhysicalLayouts = new WeakMap<readonly string[], PhysicalSectionLayout>();
 
-function ledgerSections(lines: string[], finalNewline: boolean, unfenced: Set<number>): Section[] {
-  // Preserve the legacy parser and its diagnostics for ledgers without managed retirement syntax.
+function ledgerSections(lines: string[], unfenced: Set<number>): Section[] {
   const { headings } = scanHeadings(lines, (line) => unfenced.add(line));
-  if (lines.some(retirementShape)) return physicalSectionLayout({ lines, finalNewline }).sections;
   return withRoles(buildSections(headings, lines.length));
 }
 
@@ -1370,63 +1346,33 @@ export function withRoles(sections: Section[]): Section[] {
 }
 
 /** Shared physical walk for appendix discovery, selectors and claim inventory. */
-export function physicalSectionLayout(ledger: LedgerText, round22 = false): PhysicalSectionLayout {
+export function physicalSectionLayout(ledger: LedgerText): PhysicalSectionLayout {
   const { lines } = ledger;
-  const cache = round22 ? legacyPhysicalLayouts : physicalLayouts;
-  const cached = cache.get(lines);
+  const cached = physicalLayouts.get(lines);
   if (cached) return cached;
-  const fenceView = round22 ? legacyStructuralFences(lines) : undefined;
-  const legacyMasks = fenceView
-    ? { fenced: fenceView.fenced, ...markdownBlockMasks(lines, fenceView.fenced, undefined, false, true) }
-    : archiveMasks(lines);
-  const { fenced } = legacyMasks;
+  const plainMasks = archiveMasks(lines);
+  const { fenced } = plainMasks;
   const inlineCode = new Map<number, [number, number][]>();
-  const candidates = lines.some((text) => text.includes("`")) ? inlineCodeSpanEnds(lines, fenced, true, retirementShape) : undefined;
-  const masks = candidates?.size ? { fenced, ...markdownBlockMasks(lines, fenced, { candidates, ranges: inlineCode }, false, round22) } : legacyMasks;
+  const candidates = lines.some((text) => text.includes("`")) ? inlineCodeSpanEnds(lines, fenced, true) : undefined;
+  const masks = candidates?.size ? { fenced, ...markdownBlockMasks(lines, fenced, { candidates, ranges: inlineCode }) } : plainMasks;
   const provisional: Heading[] = [];
   const topLines: number[] = [];
   const cutLines: number[] = [];
   const endMarkers: number[] = [];
-  const slotLines = new Set<number>();
-  const openSlotComments = new Set<number>();
   // Headings are the main parse's (spec 2026-12-19 heading model D1): an ATX
   // heading outside a code fence. This walk only finds what rendering decides:
-  // managed slots (authority, so they must be visible) and kept-body end markers.
-  const scanned = [...scanHeadings(lines, undefined, fenceView).headings];
-  const scannedLines = new Set(scanned.map(({ line }) => line));
+  // kept-body end markers.
   for (const [index, text] of lines.entries()) {
-    const line = index + 1;
-    if (masks.fenced[index] || masks.rawHtml[index] || (masks.comments[index] && !masks.commentOpeners.has(index))) continue;
-    const code = inlineCode.get(index) ?? [];
-    if (code[0]?.[0] === 0) continue;
-    const opener = retirementShape(text);
-    // The first reserved example may already be closed; use the lexer's actual
-    // unclosed opener to attribute the comment that reaches the frame tail.
-    const open = masks.commentOpeners.get(index);
-    const openSlotComment = opener && open !== undefined && retirementCommentAtStart.test(text.slice(open));
-    const prospective = openSlotComment || (opener && hasVisibleRetirementOpener(text, code));
-    if (prospective) {
-      slotLines.add(line);
-      if (openSlotComment) openSlotComments.add(line);
-    }
-    if (masks.comments[index] && !prospective) continue;
-    if (text.trim() === KEPT_BODY_END) endMarkers.push(line);
-    // An indented slot is still the slot (its own refusal names the indent).
-    if (prospective && !scannedLines.has(line)) {
-      const heading = matchHeading(text.trimStart(), line);
-      if (heading) scanned.push(heading);
-    }
+    if (masks.fenced[index] || masks.rawHtml[index] || masks.comments[index] || inlineCode.get(index)?.[0]?.[0] === 0) continue;
+    if (text.trim() === KEPT_BODY_END) endMarkers.push(index + 1);
   }
-  scanned.sort((a, b) => a.line - b.line);
-  for (const heading of scanned) {
+  for (const heading of scanHeadings(lines).headings) {
     provisional.push(heading);
     if (heading.level <= 2) topLines.push(heading.line);
     if (heading.level <= 3) cutLines.push(heading.line);
   }
 
   const headings: Heading[] = [];
-  const managedSlots = new Set<number>();
-  const envelopes = new Map<number, ArchivePayloadRange>();
   const uncertain: (LineSpan & { reason: string })[] = [];
   let appendix = false;
   let frozenThrough = 0;
@@ -1434,7 +1380,6 @@ export function physicalSectionLayout(ledger: LedgerText, round22 = false): Phys
     const { line, level, title } = heading;
     if (line <= frozenThrough) continue;
     headings.push(heading);
-    if (slotLines.has(line)) managedSlots.add(line);
     if (level <= 2) appendix = level === 2 && sectionRoleOf(title) === "appendix";
     if (!appendix || level !== 3 || !ARCHIVE_HEADING.test(lines[line - 1]!)) continue;
     const version = lines[line]?.trim();
@@ -1453,13 +1398,9 @@ export function physicalSectionLayout(ledger: LedgerText, round22 = false): Phys
     }, masks);
     const { range, refusal } = extent;
     // Keep the close-note rule for a hidden tail crossing a provisional heading.
-    // An unterminated retirement example on the last counted payload line is
-    // itself inside the proven frame; its own comment cannot dispute the extent.
     const disputedTail = range?.version === "v3" && range.framingEnd >= nextCut &&
-      !openSlotComments.has(range.end) &&
       (masks.comments[range.framingEnd - 2] || masks.comments[range.framingEnd - 1]);
     if (range && range.version !== "legacy" && !disputedTail) {
-      envelopes.set(line, range);
       if (range.version === "v3") frozenThrough = range.framingEnd;
     } else if (refusal?.recognized || disputedTail) {
       const nextTop = topLines[lowerBound(topLines, line + 1, Number)] ?? lines.length + 1;
@@ -1476,8 +1417,8 @@ export function physicalSectionLayout(ledger: LedgerText, round22 = false): Phys
         reason: refusal?.reason ?? "v3 archive has a hidden tail beyond a visible heading" });
     }
   }
-  const layout = { sections: withRoles(buildSections(headings, lines.length)), managedSlots, envelopes, uncertain, masks, inlineCode };
-  cache.set(lines, layout);
+  const layout = { sections: withRoles(buildSections(headings, lines.length)), uncertain, masks, inlineCode };
+  physicalLayouts.set(lines, layout);
   return layout;
 }
 
@@ -1698,8 +1639,7 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly =
   const scope = liveOnly ? archiveMarkerScope(ledger) : undefined;
   const inventory = scope?.inventory ?? archiveInventory(ledger);
   const backupHeadings = scope && new Set(inventory.archives.map(({ section }) => section.line_start));
-  const physical = liveOnly || ledger.lines.some(retirementShape) ? physicalSectionLayout(ledger) : undefined;
-  const headings = physical?.sections ?? ledger.sections;
+  const headings = liveOnly ? physicalSectionLayout(ledger).sections : ledger.sections;
   // Any structural 附录: how many there are is the write gate's question (round 14 §2.1).
   const appendixLines = new Set(inventory.appendices.map(({ line_start }) => line_start));
   const boundaries: { line: number; owner?: OwnerHeading }[] = [];
@@ -1708,7 +1648,7 @@ export function sectionOwners(ledger: ReturnType<typeof parseLedger>, liveOnly =
     if (level > 3 || scope?.inPayload(line)) continue;
     if (level <= 2) inAppendix = appendixLines.has(line);
     if (level <= 2 || inAppendix) {
-      boundaries.push(level === 1 || physical?.managedSlots.has(line) || backupHeadings?.has(line) ? { line } : { line, owner: { line, level, title } });
+      boundaries.push(level === 1 || backupHeadings?.has(line) ? { line } : { line, owner: { line, level, title } });
     }
   }
   return (line) => {
@@ -1741,23 +1681,21 @@ export function archiveInventory(ledger: ReturnType<typeof parseLedger>): Archiv
 
 function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>, round22 = false): ArchiveInventory {
   const { lines } = ledger;
-  const strict = lines.some(retirementShape) ? physicalSectionLayout(ledger, round22) : undefined;
   const prior = round22 ? legacyStructuralFences(lines) : undefined;
-  const masks = strict?.masks ?? (prior
+  const masks = prior
     ? { fenced: prior.fenced, ...markdownBlockMasks(lines, prior.fenced, undefined, false, true) }
-    : archiveMasks(lines));
-  const sections = strict?.sections ?? ledger.sections;
+    : archiveMasks(lines);
   const appendices: Section[] = [];
   const archives: ArchiveSection[] = [];
   const payloads: KeptPayload[] = [];
-  for (const section of sections) {
+  for (const section of ledger.sections) {
     if (section.role === "appendix") appendices.push(section);
     const appendix = section.parent;
     if (section.level !== 3 || appendix?.role !== "appendix") continue;
     const match = ARCHIVE_HEADING.exec(lines[section.line_start - 1]!);
     // A frame is authority, so rendering must show its heading: one under a
     // comment or raw HTML is a section boundary (structure) but no frame; it
-    // is listed in hiddenArchives below (heading model D2, like managed slots).
+    // is listed in hiddenArchives below (heading model D2).
     if (!match || contentHidden(masks, section.line_start - 1)) continue;
     const id = match[1]!;
     archives.push({ appendix, section, id });
@@ -1765,7 +1703,7 @@ function computeArchiveInventory(ledger: ReturnType<typeof parseLedger>, round22
     // cannot establish ownership across a provisional heading.
     const counted = lines[section.line_start]?.trim() === KEPT_BODY_VERSION_V3;
     const limit = counted ? { ...section, line_end: appendix.line_end } : section;
-    const range = strict?.envelopes.get(section.line_start) ?? locateArchivePayload(ledger, limit, masks).range;
+    const range = locateArchivePayload(ledger, limit, masks).range;
     if (!range) continue;
     const start = Math.max(range.start, (payloads.at(-1)?.end ?? 0) + 1);
     if (start <= range.end) payloads.push({ id, start, end: range.end, version: range.version, disputed: range.framingEnd > section.line_end });
@@ -2541,7 +2479,7 @@ export function structuralView(lines: string[], finalNewline: boolean) {
   // the array ends with a blank. Match that extent exactly.
   const text = lines.join("\n") + (finalNewline ? "\n" : "");
   lines = ledgerLines(text);
-  const sections = ledgerSections(lines, finalNewline, unfenced);
+  const sections = ledgerSections(lines, unfenced);
   const masks = archiveMasks(lines);
   const blocks = pipeBlocks(lines, (text, index) => visiblePipeLine(text, masks, index));
   const errors: Diagnostic[] = [];

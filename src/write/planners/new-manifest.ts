@@ -16,11 +16,9 @@ import { bodyInsertAt, bodySkeleton, editOpenCriteria, formatRow, insertBlock, i
 import { archiveReservationFactsOf, ledgerAllocationReferences, type ArchiveReservationFacts, type ProseReference } from "../../ledger-search.js";
 import type { NewManifest } from "../../new-manifest.js";
 import { reconcileStamps } from "../../round-stamps.js";
-import { hasRetirementSyntax } from "../../section-retirement-guard.js";
 import { malformedStatusMessage } from "../../statuses.js";
 import { statusCategory } from "../../cli-shared.js";
 import { allocationMarkerRefusal, normalizeNewTitle, titleProblem } from "../refusals.js";
-import { retirementDependencyOf } from "../retirement-dependency.js";
 import { bodyBudgetNotice, bodyEndProblem, escapedTitleNotice, inspectBodyInput, measuredBodyBudget } from "../text.js";
 import type { Planner, WriteSnapshot } from "../types.js";
 import { writeHighWaterMark } from "./issue.js";
@@ -48,21 +46,19 @@ function archiveInputs(snap: WriteSnapshot) {
       return count > 1 ? { ambiguous: count } : frames.length ? { frame: frames[0]!.meta } : { missing: true };
     }, facts.loadPayload);
     if (historyProblem) return err(`${verb}: ${historyProblem}; nothing written\n`, 3);
-    const retirement = hasRetirementSyntax(ledger) ? retirementDependencyOf(ledger, facts) : undefined;
-    if (retirement && "code" in retirement) return retirement;
-    return { witness, retirement, owners: archivedIssueOwners(manifest.frames), facts: archiveReservationFactsOf(manifest.frames, facts.loadPayload, ledger.statuses.classOf) };
+    return { witness, owners: archivedIssueOwners(manifest.frames), facts: archiveReservationFactsOf(manifest.frames, facts.loadPayload, ledger.statuses.classOf) };
   }, { witness: true });
   if ("value" in archive) {
     if ("code" in archive.value) return archive.value;
     captureArchiveWitness(snap.context, place.path, archive.value.witness);
     return { ...archive.value, identity: `${place.path}:${archive.value.witness.stat.dev}:${archive.value.witness.stat.ino}` };
   }
-  if (!archive.missing || claims.length || hasRetirementSyntax(ledger)) {
+  if (!archive.missing || claims.length) {
     return err(`${verb}: cannot verify companion allocation history (${archive.problem ?? "matching archive missing"}); nothing written\n`, 3);
   }
   captureArchiveWitness(snap.context, place.path);
   const facts: ArchiveReservationFacts = { cited: [], notes: [], prose: [] };
-  return { facts, owners: archivedIssueOwners([]), retirement: undefined, identity: `${place.path}:absent` };
+  return { facts, owners: archivedIssueOwners([]), identity: `${place.path}:absent` };
 }
 
 const referenceFacts = (refs: readonly ProseReference[]) => refs.map(({ id, local, external, historical }) => [id, local ?? false, external ?? "", historical ?? false]);
@@ -215,7 +211,6 @@ export const planNewManifest: Planner<{ manifest: NewManifest }> = (snap, { mani
     gate: {
       receipt: `new: ${ids.length} issues`,
       report: additions.map(({ id, status, priority, title }) => `#${id} ${status}${priority ? ` ${priority}` : ""} ${title}\n`).join(""),
-      ...(archive.retirement ? { retirementArchive: archive.retirement } : {}),
       beforeReplace: { verify: () => checkInput(true), recheck: () => checkInput(false) },
       observeCheck(report, candidate) {
         const additions = new Set(ids);

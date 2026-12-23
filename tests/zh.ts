@@ -14,7 +14,6 @@ import * as ledgerRead from "../src/ledger-read.js";
 import * as ledgerSearch from "../src/ledger-search.js";
 import * as reservations from "../src/archive-reservations.js";
 import * as archivePlans from "../src/archive-edit-plans.js";
-import * as layout from "../src/section-retirement-layout.js";
 import * as statuses from "../src/statuses.js";
 import { ZH_VOCABULARY as ZH, type Vocabulary } from "../src/vocabulary.js";
 
@@ -52,7 +51,6 @@ export const lostRecordLine = (kind: string, key: string, sha16: string, archive
 export const memberLines = (id: string, members: Parameters<typeof closedRecord.memberLines>[1], words: Vocabulary = ZH) => closedRecord.memberLines(id, members, words);
 export const serializeCriteriaItemsRecord = (id: string, date: string, cell: string, items: string[], explicit = false, words: Vocabulary = ZH) =>
   criteriaRecord.serializeCriteriaItemsRecord(id, date, cell, items, explicit, words);
-export const retirementSlot = (ref: Parameters<typeof layout.retirementSlot>[0], words: Vocabulary = ZH) => layout.retirementSlot(ref, words);
 export const formatListedIssue = (issue: Parameters<typeof ledgerRead.formatListedIssue>[0], words: Vocabulary = ZH) => ledgerRead.formatListedIssue(issue, words);
 
 export const archivedCitations = (frames?: Parameters<typeof ledgerSearch.archivedCitations>[0], statusClasses = classes) => ledgerSearch.archivedCitations(frames, statusClasses);

@@ -24,7 +24,6 @@ const marker = `<!-- issuemd:archived kind=section key=${frame.key} sha256=${sha
 const block = `**外移记录**：test\n${marker}`;
 const live = `${selector}\n\n${block}`;
 const text = (...parts: string[]) => `${canonical.trimEnd()}\n\n${parts.join("\n\n")}\n`;
-const orphanArgs = (file: string) => ["read", file, "--orphan-section", frame.key, sha];
 const payload = `${frame.payload.join("\n")}\n`;
 
 function setup(ledger: string, frames: FrameInput[], tail = "") {
@@ -39,7 +38,6 @@ function setup(ledger: string, frames: FrameInput[], tail = "") {
 test("sameFullIdentityCountsTwiceWithoutChangingLegacyReads", async () => {
   const { file, raw } = setup(text(live), [frame, { ...frame, date: "2026-12-15" }]);
   expect(await run(["read", file, selector, "--archived"])).toMatchObject({ code: 0, stdout: payload });
-  expect(await run(orphanArgs(file))).toMatchObject({ code: 3, stderr: expect.stringContaining("2 physical frames share that identity") });
   const expected = { count: 2, length: 1, payloadBytes: Buffer.byteLength(payload) - 1 };
   const project = (source: ReturnType<typeof materializedSource>) => {
     const chosen = source.identities?.exact("section", frame.key, sha);
@@ -58,34 +56,7 @@ test("legacyPrefixCollisionStaysAmbiguous", () => {
   expect(identities?.exact("section", frame.key, sha)?.count).toBeUndefined();
   expect(identities?.prefix("section", frame.key, sha.slice(0, 16)).map(({ meta }) => meta.sha256)).toEqual([sha, other.sha256]);
   const inventory = claims.sectionClaimInventory(parseLedger(text(live)));
-  const resolved = claims.resolveLiveSections(inventory, identities!);
-  expect(resolved.claims.size).toBe(0);
-  expect(resolved.unresolved.get(inventory.pointers[0]!.line)?.reason).toBe("ambiguous-prefix");
-});
-
-test("orphanReadToleratesUnrelatedDuplicateAndTornTail", async () => {
-  const unrelated = { ...frame, payload: ["Another version"] };
-  const { file, path, raw } = setup(text(live, `### Copied snapshot\n\n${block}`), [frame, unrelated, unrelated], "\n### Torn\n");
-  expect(await run(orphanArgs(file))).toMatchObject({ code: 0, stdout: payload });
-  expect(readFileSync(path)).toEqual(raw);
-  const owned = setup(text(live), [frame, unrelated, unrelated], "\n### Torn\n");
-  expect(await run(orphanArgs(owned.file))).toMatchObject({ code: 3, stderr: expect.stringContaining("use read --archived") });
-  const count = ({ identities }: ReturnType<typeof materializedSource>) => identities.exact("section", frame.key, payloadSha(unrelated.payload))?.count;
-  expect(count(materializedSource({ parsed: parseArchive(raw) }))).toBe(2);
-  expect(withArchiveFacts(file, count)).toMatchObject({ value: 2 });
-});
-
-test("a bounded control prefix is recorded with the encoded payload byte length", () => {
-  const prefix = '{"issuemd:section-retirement":';
-  const proof = { ...frame, payload: [prefix + '1,"value":"' + "字".repeat(300) + '"}'] };
-  const { file, raw } = setup(canonical, [proof]);
-  const project = ({ identities }: ReturnType<typeof materializedSource>) => {
-    const meta = identities.exact("section", frame.key, payloadSha(proof.payload))?.meta;
-    return { payloadBytes: meta?.payloadBytes, proofTagPrefix: meta?.proofTagPrefix };
-  };
-  const buffered = project(materializedSource({ parsed: parseArchive(raw) }));
-  expect(buffered).toMatchObject({ payloadBytes: Buffer.byteLength(proof.payload[0]!), proofTagPrefix: prefix });
-  expect(withArchiveFacts(file, project)).toMatchObject({ value: buffered });
+  expect(claims.sectionClaimants(inventory, identities!).size).toBe(0);
 });
 
 test("restoring a section requires one physical frame and no competing live pointer", async () => {
@@ -122,11 +93,10 @@ const references = {
   literal: `\`\`\`md\n${live}\n\`\`\``,
 };
 
-test("legacy references veto reuse and suppress orphans without claiming exact reads", async () => {
+test("legacy references veto reuse and suppress orphans", async () => {
   for (const [name, reference] of Object.entries(references)) {
     const ledger = name === "misplaced" ? canonical.replace("## 附录", reference) : text(reference);
     const { file } = setup(ledger, [frame]);
-    expect(await run(orphanArgs(file)), name).toMatchObject({ code: 0, stdout: payload });
     expect(JSON.parse((await run(["check", file, "--json"])).stdout).archive.orphanFrames, name).toEqual([]);
     expect(foldClaims(parseLedger(ledger), [], false, "reuse"), name).toContain(`section\0${frame.key}\0${sha.slice(0, 16)}`);
   }
@@ -182,9 +152,7 @@ test.skipIf(!archiveIndexOn)("indexed compatibility facts do not imply physical 
   expect(source.frames).toHaveLength(1);
   expect(source.identities.prefix("section", frame.key, sha.slice(0, 16))).toHaveLength(1);
   expect(source.identities.exact("section", frame.key, sha)?.count).toBeUndefined();
-  expect(claims.resolveLiveSections(claims.sectionClaimInventory(parseLedger(text(live))), source.identities).claims.size).toBe(0);
   expect(await run(["read", file, selector, "--archived"])).toMatchObject({ code: 0, stdout: payload });
-  expect(await run(orphanArgs(file))).toMatchObject({ code: 3, stderr: expect.stringContaining("2 physical frames share that identity") });
 });
 
 test.skipIf(!archiveWrites)("a section reuses only a unique, unclaimed physical prefix", async () => {

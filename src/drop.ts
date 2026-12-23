@@ -519,9 +519,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   // too (round 40 §4: the two refusals used to point at each other).
   const protectedHeading = managed.get(wanted);
   if (matches.length === 0 && protectedHeading) {
-    return protectedHeading.managed === "retired"
-      ? { code: 2, error: `L${protectedHeading.line} is a managed section retirement marker` }
-      : { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
+    return { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
   }
   // A bare title that names both a custom H2 and an 附录 H3 is ambiguous:
   // picking the H2 silently would drop or move the wrong text (dogfood #214
@@ -564,7 +562,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   const { line: from, physicalEnd } = matches[0]!;
   let to = physicalEnd;
   // Keep the ordinary section locator's historical footer rule independent of
-  // the strict retirement span. A footer after a masked line stays in range.
+  // the strict section span. A footer after a masked line stays in range.
   if (level === 3) {
     let last = to - 1;
     while (last > from && ledger.lines[last - 1]!.trim() === "") last--;

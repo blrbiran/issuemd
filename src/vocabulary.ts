@@ -83,10 +83,8 @@ type Words = {
   readonly lostRecordPrefix: string;
   readonly lostRecordOpen: string;
   readonly lostRecordTail: (archiveName: string, date: string) => string;
-  readonly retiredSection: string;
   readonly evidenceLink: string;
   readonly unsortedAppendix: string;
-  readonly retiredLayoutTitle: string;
   /** The archive file's title line suffix after the ledger name (`归档` / `archive`). */
   readonly archiveTitleWord: string;
   /** Frame heading lines (the marker under them is the frame's identity). */
@@ -188,10 +186,8 @@ const ZH_WORDS: Omit<Words, "display"> = {
   lostRecordPrefix: "外移内容已丢失：",
   lostRecordOpen: "（",
   lostRecordTail: (archive, date) => `（${archive} 缺失，${date} 由 issuemd sync --archive-lost 记录）`,
-  retiredSection: "已退休小节",
   evidenceLink: "移动证据",
   unsortedAppendix: "未归类附录",
-  retiredLayoutTitle: "退休小节布局 v1",
   archiveTitleWord: "归档",
   frameHeadings: {
     body: (key) => `### #${key} 关闭正文（issuemd 外置，勿手改）`,
@@ -270,10 +266,8 @@ const EN_WORDS: Omit<Words, "display"> = {
   lostRecordPrefix: "Archived content lost: ",
   lostRecordOpen: " (",
   lostRecordTail: (archive, date) => ` (${archive} missing; recorded on ${date} by issuemd sync --archive-lost)`,
-  retiredSection: "Retired section",
   evidenceLink: "moved evidence",
   unsortedAppendix: "Unsorted appendix",
-  retiredLayoutTitle: "Retired section layout v1",
   archiveTitleWord: "archive",
   frameHeadings: {
     body: (key) => `### #${key} closed body (managed by issuemd; do not edit)`,

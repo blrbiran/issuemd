@@ -143,20 +143,6 @@ issuemd list FILE --all --json --relations | node scripts/dependency-graph.mjs |
 
 Run the example from the issuemd checkout (or copy the script beside your project). Graphviz is optional and is not part of issuemd. `--relations` adds `relations` and `relationNodes` to the same `snapshot`; it does not require `--expand` and works with large shared rows. Status and priority filters apply to rows; edges stay visible, and their exact endpoints say whether they were selected. A damaged block or cycle is refused; see E135 in `check --json`. Edges come only from `relate`, not prose `#ID` references or priority.
 
-## Read an orphaned section frame
-
-When `check --json` lists a section in `archive.orphanFrames`, use its `key` and full `sha256`:
-
-```bash
-issuemd read FILE --orphan-section KEY SHA256 --json
-```
-
-JSON returns `payloadLines` and the archive location. Without `--json`, stdout is the payload itself, with a final LF. The frame heading supplies `title` as a hint; it does not prove where the section used to sit. This is read-only: no pointer is created or removed. A duplicate frame or a live section pointer with that identity is refused; for the latter use `read FILE "TITLE" --archived`.
-
-### Read retired sections
-
-`check --json` lists verified slots in `archive.retiredSections`, with their original titles, current lines, and exact proof keys and digests. Read the archived prose with `issuemd read FILE --retired-section KEY SHA256 [--json]`; JSON returns the ordered payload arrays in `parts`. For a unique title, `issuemd read FILE "### TITLE" --archived` also reads the retired content when there is no ordinary H3 match. With duplicate retired titles, it prints the exact choices. Ordinary headings and their `--occurrence` behavior retain priority.
-
 <a id="counts"></a>
 ## Counts, filters and versions
 

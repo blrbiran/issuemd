@@ -788,7 +788,7 @@ type CodeSpanEnd = { line: number; end: number; start?: number };
  * comment or an HTML block never claim later lines as code.
  */
 export function inlineCodeSpanEnds(
-  lines: string[], fenced: boolean[], includeHeadings = false, provisionalHeading?: (text: string) => boolean, htmlBlocks = true,
+  lines: string[], fenced: boolean[], includeHeadings = false, htmlBlocks = true,
   isolateLine?: (text: string) => boolean,
 ): Map<number, Map<number, CodeSpanEnd>> {
   const spans = new Map<number, Map<number, CodeSpanEnd>>();
@@ -846,7 +846,7 @@ export function inlineCodeSpanEnds(
     // With nothing pending, a line without a backtick can only flush an empty
     // paragraph: a no-op, so skip its three block tests (round 68).
     if (paragraph.length === 0 && !text.includes("`")) continue;
-    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text) && !provisionalHeading?.(text);
+    const heading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(text);
     const thematicBreak = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(text);
     const listItem = /^ {0,3}(?:[-+*]|1[.)])[ \t]+/.test(text) ||
       (paragraph.length > 0 && emptyItemCandidate(text) && containerFacts(lines).emptyItems?.has(line)) ||
@@ -881,7 +881,7 @@ export function sameLineCodeRangesInDocument(lines: string[], masked: boolean[])
 
 function documentCodeSpanRanges(lines: string[], masked: boolean[], includeSameLine: boolean, htmlBlocks = !includeSameLine, includeMultiline = true): Map<number, [number, number][]> {
   // The document view's callers pass text whose HTML is already masked.
-  const candidates = inlineCodeSpanEnds(lines, masked, includeSameLine, undefined, htmlBlocks);
+  const candidates = inlineCodeSpanEnds(lines, masked, includeSameLine, htmlBlocks);
   const ranges = new Map<number, [number, number][]>();
   const add = (line: number, start: number, end: number) => {
     const current = ranges.get(line) ?? [];

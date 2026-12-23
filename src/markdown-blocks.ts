@@ -257,7 +257,7 @@ export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks 
   noteProjection("archiveMasks");
   fenced ??= structuralFences(lines).fenced;
   const code = lines.some((line) => line.includes("`")) ? {
-    candidates: inlineCodeSpanEnds(lines, fenced, true, undefined, true, (line) => /^ {0,3}\|/.test(line)),
+    candidates: inlineCodeSpanEnds(lines, fenced, true, true, (line) => /^ {0,3}\|/.test(line)),
     ranges: new Map<number, [number, number][]>(),
   } : undefined;
   const masks = { fenced, ...markdownBlockMasks(lines, fenced, code), ...(code ? { inlineCode: code.ranges } : {}) };

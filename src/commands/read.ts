@@ -25,7 +25,7 @@ import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
 import { trackedArchiveIndexNote } from "../archive-index-tracked.js";
 import { noteFrameSource, scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
-import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
+import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, hasMovedEvidence, originText, unmovedBody, type ArchiveBodyResolver, type BodyLineOrigin, type BodySource, type UnmovedBody } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
@@ -41,12 +41,7 @@ import { LEDGER, shellQuote } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
 import { reliedPointers } from "../archive-edit-plans.js";
 import { closedCriteriaSource } from "../criteria-source.js";
-import { resolveLiveSections, sectionClaimInventory } from "../section-claims.js";
-import { locateSection, sectionSelector } from "../drop.js";
-import { cmdReadRetired, readRetiredByTitle } from "./section-retirement-read.js";
-import { retirementArchiveState, sectionFrameIdentity } from "../section-retirement-claims.js";
-import { hasRetirementSyntax } from "../section-retirement-guard.js";
-import { isRetirementControl } from "../section-retirement-proof.js";
+import { locateSection } from "../drop.js";
 import { evidencePayloadBytes, FREED_REASON, planAllOpenEvidence } from "../evidence-workflow.js";
 import { expungedDestination } from "../expunge-to.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
@@ -299,7 +294,6 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     const allPositions = !!v.json || !!v.positions;
     matches = findLedgerText(ledger, pattern, allPositions);
     const seen = new Set<string>();
-    let controlFrames = 0;
     const matchingFrames = exportHits?.frames.size ? new Set<string>() : undefined;
     const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
     const read = withArchivePhysicalFacts(ledgerFilePath(file), (facts) => {
@@ -307,17 +301,15 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       const headings = new Map<string, string | undefined>();
       for (const frame of manifest.frames) if (frame.kind === "section") headings.set(frameIdentityKey(frame), frame.heading);
       const coverage = findArchiveCoverage(ledger, { name: manifest.name ?? archiveNameHint(file) }, scannedSource(facts));
-      return { frames: manifest.frames.length - controlFrames, headings, coverage };
+      return { frames: manifest.frames.length, headings, coverage };
     }, { observe: {
       line(frame, text, index) {
         // A closed record (#385) holds only pointers to frames searched in their own right.
         if (frame.kind === "record") return;
-        const control = index === 0 && frame.kind === "section" && isRetirementControl(frame, [text]);
-        if (!control && !text.includes(pattern)) return;
+        if (!text.includes(pattern)) return;
         const identity = frameIdentityKey(frame);
         // The manifest keeps only a frame's first occurrence; mirror that.
         if (seen.has(identity)) return;
-        if (control) { controlFrames++; return; }
         const columns = findColumns(text, pattern, text, undefined, allPositions);
         if (!columns.length) return;
         matchingFrames?.add(identity);
@@ -1032,9 +1024,6 @@ function cmdShow(rest: string[], v: Values): CliResult {
  * only ever needs "give me `## 附录`" or "give me this named section".
  */
 function cmdRead(rest: string[], v: Values): CliResult {
-  if (v["retired-section"]) return cmdReadRetired(rest, v);
-  if (v["orphan-section"]) return readOrphanSection(rest, v);
-  if (v.json) return err("issuemd read: --json applies to --orphan-section or --retired-section\n", 2);
   const file = rest[0];
   const title = rest[1];
   if (file == null || title == null || rest.length !== 2) {
@@ -1058,46 +1047,6 @@ function cmdRead(rest: string[], v: Values): CliResult {
   return ok(loaded.sectionText(matches[0]!));
 }
 
-function readOrphanSection(rest: string[], v: Values): CliResult {
-  const verb = "issuemd read --orphan-section";
-  const [file, key, sha256] = rest;
-  if (!file || file === "-" || !key || !validFrameKey("section", key) || !sha256 || !/^[a-f0-9]{64}$/u.test(sha256) ||
-      rest.length !== 3 || v.archived || v.occurrence != null) {
-    return err(`${verb}: pass a ledger path, a section key and the full lowercase SHA-256, without --archived or --occurrence\n`, 2);
-  }
-  const document = loadFile(file);
-  if ("code" in document) return document;
-  const inventory = sectionClaimInventory(document.parsed());
-  try {
-    const archive = withArchivePhysicalFacts(ledgerFilePath(file), (facts) => {
-      const physical = facts.exact("section", key, sha256);
-      const count = physical?.count ?? 0;
-      const name = facts.manifest.name;
-      if (!physical || count !== 1) {
-        return err(`${verb}: ${count === 0 ? "no complete matching frame" : `${count} physical frames share that identity`} in '${name}'\n`, count === 0 ? 1 : 3);
-      }
-      const claim = resolveLiveSections(inventory, facts).claims.get(frameIdentityKey(physical.meta));
-      if (claim) return err(`${verb}: ${key} is claimed by a live section pointer at L${claim.pointer.line}; use read --archived\n`, 3);
-      if (hasRetirementSyntax(document.parsed()) || physical.meta.proofTagPrefix) {
-        const state = retirementArchiveState(document.parsed(), facts.manifest.frames, facts);
-        const exact = sectionFrameIdentity(physical.meta);
-        if (state.controls.has(exact)) return err(`${verb}: ${key} is a retirement layout proof; choose an active slot with --retired-section\n`, 3);
-        const owner = state.active.find(({ children }) => children.some((child) => sectionFrameIdentity(child) === exact));
-        if (owner) return err(`${verb}: ${key} is claimed by a retired section at L${owner.record.line}; use issuemd read ${LEDGER} --retired-section ${owner.record.identity.key} ${owner.record.identity.sha256}\n`, 3);
-      }
-      const frame = physical.meta;
-      const payload = facts.loadPayload(frame);
-      const title = sectionFrameTitle(frame.heading);
-      if (v.json) return ok(jsonPayload({ archiveFile: name, kind: frame.kind, key, sha256, frameLine: frame.line,
-        ...(title === undefined ? {} : { title }), payloadLines: payload }));
-      return { code: 0, stdout: payload.join("\n") + "\n", stderr: `${name}:L${frame.line} section ${key} sha256 ${sha256}${title === undefined ? "" : ` (${title})`}\n` };
-    });
-    return "value" in archive ? archive.value : err(`${verb}: ${archive.problem ?? "archive file unavailable"}\n`, 3);
-  } catch (error) {
-    return err(`${verb}: ${archiveReadThrew(error).problem}\n`, 3);
-  }
-}
-
 /**
  * `read FILE "TITLE" --archived` (round 37 §6.1): the section's moved content,
  * each frame's payload in marker order, one blank line between frames. stderr
@@ -1111,11 +1060,6 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
   const ledger = document.parsed();
   const located = locateSection(ledger, title, occurrence, "read");
   if ("error" in located) {
-    const selector = sectionSelector(title);
-    if (located.code === 1 && occurrence === undefined && selector.explicit && selector.level === 3 && hasRetirementSyntax(ledger)) {
-      const retired = readRetiredByTitle(file, ledger, selector.title);
-      if (retired) return retired;
-    }
     const more = located.candidates?.length ? `\nsections: ${located.candidates.map((name) => `'${name}'`).join(", ")}` : "";
     return err(`${verb}: ${located.error}${more}\n`, located.code === 1 ? 2 : located.code);
   }
@@ -1126,7 +1070,6 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
       const found = sectionPointerSwaps(pointers, manifest.frames, verb, ledgerVocabulary(ledger.lines).pointer);
       if ("error" in found) return found;
       const parts = found.swaps.map((swap) => ({ swap, payload: loadPayload(swap.frame) }));
-      if (parts.some(({ swap, payload }) => isRetirementControl(swap.frame, payload))) return { error: `${verb}: a section pointer names a retirement layout proof; use --retired-section`, code: 3 };
       return { parts };
     });
     if ("value" in archive) {

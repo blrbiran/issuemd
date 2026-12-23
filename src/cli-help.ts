@@ -33,8 +33,7 @@ export const COMMANDS = {
       "                or: issuemd limits FILE --id ID [--json]",
     options: ["id", "body-bytes", "body-lines", "clear", "dry-run", "if-unchanged", "json"],
   },
-  read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N] | FILE --orphan-section KEY SHA256 [--json]\n" +
-    "                or: issuemd read FILE --retired-section KEY SHA256 [--json]", options: ["archived", "occurrence", "orphan-section", "retired-section", "json"] },
+  read: { mode: "read", usage: "issuemd read    FILE <H2 heading> | FILE \"TITLE\"|\"### TITLE\" --archived [--occurrence N]", options: ["archived", "occurrence"] },
   new: { mode: "write", usage: `issuemd new     FILE --title T [--id N] [--status S] [--priority P] [--criteria TEXT | --criteria-file PATH|- | --body-file PATH|- [--allow-empty-body]] [--allow-duplicate-title] [--create] ${LEDGER_PREVIEW} [--json]\n` +
     "                or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]",
   options: ["title", "id", "status", "priority", "criteria", "criteria-file", "body-file", "allow-empty-body", "allow-duplicate-title", "create", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
@@ -67,10 +66,8 @@ export const COMMANDS = {
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]", options: ["skipped", "statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "appendix-strays", "titles", "criteria-labels", "force", "merge-nearby", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
-  section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]\n" +
-    "                or: issuemd section FILE \"### TITLE\" --retire [--occurrence N] (--dry-run | --if-plan TOKEN) [--json]\n" +
-    "                or: issuemd section FILE KEY SHA256 --restore-retired (--dry-run | --if-plan TOKEN) [--json]",
-    options: ["drop", "to-archive", "from-archive", "occurrence", "retire", "restore-retired", "dry-run", "if-plan", "if-unchanged", "json"] },
+  section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]",
+    options: ["drop", "to-archive", "from-archive", "occurrence", "dry-run", "if-unchanged", "json"] },
   compact: {
     mode: "write",
     usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]\n" +
@@ -151,10 +148,6 @@ const OPTION_HELP: Record<string, string> = {
     "                            (text only, no --json); with --label: look NAME up in that body, and for the criteria\n" +
     "                            label of a closed issue read it there instead of the authoritative table cell;\n" +
     "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
-  "orphan-section": "--orphan-section KEY SHA256  read: retrieve one unclaimed section frame by exact key and full SHA-256",
-  retire: "--retire                  section: replace a pointer-only appendix H3 with one reversible managed line",
-  "restore-retired": "--restore-retired         section: restore the original H3 layout by exact proof key and full SHA-256",
-  "retired-section": "--retired-section KEY SHA256  read: retrieve the verified content of an active retired section",
   "body-only": "--body-only               show: print only this issue’s body, ready for --body-file",
   before: "--before <LABEL>          body --append: insert before the unique **LABEL** block",
   note: "--note <TEXT>             close/narrow: one-line review note; close on an open issue needs --status",

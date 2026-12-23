@@ -185,7 +185,7 @@ test("inlineCodeSpanEnds and multilineInlineCodeRanges match the reference with 
   const mismatches: string[] = [];
   for (const lines of all()) {
     for (const fenced of [scanFences(lines).fenced, fencedLines(lines, true), lines.map(() => false)]) {
-      if (JSON.stringify(plain(inlineCodeSpanEnds(lines, fenced, false, undefined, false))) !== JSON.stringify(plain(refInlineCodeSpanEnds(lines, fenced)))) mismatches.push(`spanEnds ${lines.join("⏎").slice(0, 80)}`);
+      if (JSON.stringify(plain(inlineCodeSpanEnds(lines, fenced, false, false))) !== JSON.stringify(plain(refInlineCodeSpanEnds(lines, fenced)))) mismatches.push(`spanEnds ${lines.join("⏎").slice(0, 80)}`);
       if (JSON.stringify(plain(multilineInlineCodeRanges(lines, fenced, false))) !== JSON.stringify(plain(refMultilineInlineCodeRanges(lines, fenced)))) mismatches.push(`multiline ${lines.join("⏎").slice(0, 80)}`);
     }
   }

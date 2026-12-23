@@ -3,7 +3,6 @@ import { bothSpellings, isEnglishBodyLabel, labelLine, ledgerVocabulary, pointer
 import { isCalendarDate } from "./body-manifest.js";
 import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
-import { isRetirementControl } from "./section-retirement-proof.js";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNoteHistoryRefusal, closeNotePointerLabel, inventoryCloseNotes } from "./close-notes.js";
 import { closeNoteHistoryKept } from "./close-note-protection.js";
@@ -11,7 +10,7 @@ import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange 
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { contentHidden, archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
-import { legacySectionPointers, resolveLiveSections, sectionClaimInventory } from "./section-claims.js";
+import { legacySectionPointers, sectionClaimants, sectionClaimInventory } from "./section-claims.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { occurrenceOutOfRange } from "./label-selection.js";
 import { archivedPointerLine, closeNotePointerLine } from "./record-pointer.js";
@@ -1364,14 +1363,13 @@ export function sectionPointerSwaps<T extends FrameIdentity>(pointers: readonly 
 
 /** A legacy swap still needs unambiguous physical bytes before it can write. */
 export function sectionTransferProblem(ledger: Ledger, swaps: readonly PointerSwap[], identities: FrameIdentities): SectionError | undefined {
-  const { claimants } = resolveLiveSections(sectionClaimInventory(ledger), identities);
+  const claimants = sectionClaimants(sectionClaimInventory(ledger), identities);
   const selected = new Set<string>();
   for (const { marker, frame } of swaps) {
     const { key, sha256 } = frame;
     const exact = frameIdentityKey(frame);
     const count = identities.exact("section", key, sha256)?.count;
     const who = `section ${key} sha256=${sha256.slice(0, 16)} (L${marker + 1})`;
-    if (isRetirementControl(frame, frame.payload)) return { error: `${who} is a retirement layout proof, not ordinary section content`, code: 3 };
     if (count !== 1) return { error: `${who} ${count === undefined ? "has no verified physical frame count" : `matches ${count} physical frames`}; see 'issuemd check' W278`, code: 3 };
     if (selected.has(exact) || claimants.get(exact)?.some(({ line }) => line !== marker + 1)) {
       return { error: `${who} has a competing live section pointer; see 'issuemd check' W278`, code: 3 };
