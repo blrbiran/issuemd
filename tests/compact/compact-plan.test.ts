@@ -2,8 +2,6 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArchive } from "../../src/archive-file.js";
-import { compactPlanToken, ledgerIdentity, manifestPlanToken, captureJsonManifest } from "../../src/body-manifest.js";
-import { createHash } from "node:crypto";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
 import { canonical, tempDir, archiveWrites } from "../kit.js";
@@ -41,7 +39,7 @@ async function json(args: string[]) {
 async function preview(args: string[]) {
   const res = await json([...args, "--dry-run"]);
   expect(res.code, res.stderr).toBe(0);
-  const mixed = args.includes("--section") || args.includes("--criteria-manifest");
+  const mixed = args.includes("--section");
   expect(res.data.plan).toMatch(mixed ? /^v3:/ : /^e1:/);
   expect(res.data.nextCommand).toContain(res.data.plan);
   return res.data;
@@ -330,42 +328,6 @@ test.skipIf(!archiveWrites)("a v3 H2 selection stays H2 when a same-name appendi
   expect((await apply(args, pre.plan)).code).toBe(0);
   expect(readFileSync(f.file, "utf8")).toContain("### Review\n\nH3 stays.");
   expect(parseArchive(readFileSync(f.archive)).frames.map(frame => frame.payload)).toEqual([["H2 payload."]]);
-});
-
-test.skipIf(!archiveWrites)("one reopened criterion reports only that selected criterion gone", async () => {
-  const f = fixture();
-  const manifest = join(f.dir, "m.json");
-  writeFileSync(manifest, JSON.stringify([{ id: "1", summary: "one" }, { id: "5", summary: "five" }]));
-  const args = ["compact", f.file, "--criteria-manifest", manifest];
-  const pre = await preview(args);
-  expect((await run(["reopen", f.file, "1"])).code).toBe(0);
-  const before = readFileSync(f.file);
-  const result = await apply(args, pre.plan);
-  expect(result.code, result.stderr).toBe(4);
-  expect(result.data.changed).toEqual([{ id: "1", label: "1", why: "gone" }]);
-  expect(readFileSync(f.file)).toEqual(before);
-  expect(existsSync(f.archive)).toBe(false);
-});
-
-test.skipIf(!archiveWrites).each([false, true])("same-byte manifest replacement preserves only legacy apply (v3=%p)", async v3 => {
-  const f = fixture();
-  const manifest = join(f.dir, "m.json");
-  writeFileSync(manifest, JSON.stringify([{ id: "5", summary: null }]));
-  const args = ["compact", f.file, "--criteria-manifest", manifest];
-  const pre = await preview(args);
-  const captured = captureJsonManifest(manifest, f.file).manifest;
-  const digest = manifestPlanToken({ path: captured.path, parent: captured.parentIdentity, hash: createHash("sha256").update(captured.bytes).digest("hex") });
-  const date = pre.plan.split(":")[1]!;
-  const token = v3 ? pre.plan : compactPlanToken(pre.snapshot, { bodies: null, keep: [], sections: [], criteriaManifest: true }, digest, ledgerIdentity(f.file), date);
-  process.env.ISSUEMD_TEST_HOOKS = "1";
-  __setTestHook(stage => {
-    if (stage !== "ledger-locked") return;
-    writeFileSync(manifest + ".same", captured.bytes);
-    renameSync(manifest + ".same", manifest);
-  });
-  const result = await apply(args, token);
-  expect(result.code, result.stderr).toBe(v3 ? 4 : 0);
-  expect(existsSync(f.archive)).toBe(!v3);
 });
 
 test.skipIf(!archiveWrites)("pointer state invalidates the same review blocks without rewriting them", async () => {

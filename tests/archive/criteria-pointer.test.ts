@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
-import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { canonical, tempDir, archiveWrites } from "../kit.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { legacyCloseForm } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
@@ -23,7 +24,6 @@ const fresh = (text: string) => {
   return { dir, path, archive: join(dir, "x.archive.md") };
 };
 const read = (path: string) => readFileSync(path, "utf8");
-const snapshot = printedToken;
 const criteriaFrames = (path: string) => parseArchive(Buffer.from(read(path))).frames.filter((frame) => frame.kind === "criteria");
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
 const w279 = async (path: string) =>
@@ -37,17 +37,11 @@ const FLAT = "1. 甲；2. 乙；3. 丙";
 const ROW = "| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |";
 const base = () => canonical.replace(ROW, `| 1 | 已修 | P3 | 登录页闪烁 | ${FLAT} |`);
 
-async function moveOut(path: string, id = "1") {
-  const preview = await run(["close", path, id, "--criteria-to-archive", "--dry-run"]);
-  expect({ code: preview.code, stderr: preview.stderr }).toMatchObject({ code: 0 });
-  const applied = await run(["close", path, id, "--criteria-to-archive", "--if-unchanged", snapshot(preview.stderr)]);
-  expect({ code: applied.code, stderr: applied.stderr }).toMatchObject({ code: 0 });
-  return { preview, applied };
-}
+const moveOut = (path: string, id = "1") => legacyCriteriaMoved(path, id);
 
 async function moved() {
   const f = fresh(base());
-  await moveOut(f.path);
+  moveOut(f.path);
   expect(read(f.path)).toContain("kind=criteria");
   return f;
 }
@@ -113,43 +107,11 @@ test.skipIf(!archiveWrites)("replacing with the archived text itself is a restor
   expect(await w279(g.path)).toEqual([]);
 });
 
-test.skipIf(!archiveWrites)("a re-move of the same payload claims the frame: pointer back, frame count unchanged, check clean", async () => {
-  const f = await moved();
-  const [frame] = criteriaFrames(f.archive);
-  const archiveBefore = read(f.archive);
-  const ledgerAfterFirstMove = read(f.path);
-  expect((await run(["close", f.path, "1", "--criteria", FLAT, "--replace-archived-criteria"])).code).toBe(0);
-  await moveOut(f.path);
-  expect(read(f.archive)).toBe(archiveBefore);
-  expect(read(f.path)).toBe(ledgerAfterFirstMove);
-  expect(read(f.path)).toContain(`sha256=${frame!.sha256.slice(0, 16)}`);
-  const found = await codes(f.path);
-  for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
-});
-
-test.skipIf(!archiveWrites)("item-wise equal text must not reclaim a frame with different source cell bytes", async () => {
-  const f = await moved();
-  const archiveBefore = read(f.archive);
-  const reviewed = "1. 甲；  2. 乙；3.  丙";
-  expect((await run(["close", f.path, "1", "--criteria", reviewed, "--replace-archived-criteria"])).code).toBe(0);
-  const { preview } = await moveOut(f.path);
-  expect(preview.stderr).not.toContain("reuses archived frame");
-  expect(read(f.archive).startsWith(archiveBefore)).toBe(true);
-  const frames = criteriaFrames(f.archive);
-  expect(frames).toHaveLength(2);
-  expect(read(f.path)).toContain(`kind=criteria key=1 sha256=${frames[1]!.sha256.slice(0, 16)}`);
-  const found = await codes(f.path);
-  for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
-  const view = JSON.parse((await run(["show", f.path, "1", "--json"])).stdout);
-  expect(frames[1]!.payload[0]).toBe(reviewed);
-  expect(view.criteriaItems).toEqual(["甲", "乙", "丙"]);
-});
-
 test.skipIf(!archiveWrites)("a different payload appends a new frame; the older frame is history, not W279", async () => {
   const f = await moved();
   expect((await run(["close", f.path, "1", "--criteria", "1. 丁；2. 戊", "--replace-archived-criteria"])).code).toBe(0);
   expect(await w279(f.path)).toHaveLength(1);
-  await moveOut(f.path);
+  moveOut(f.path);
   const frames = criteriaFrames(f.archive);
   expect(frames).toHaveLength(2);
   expect(read(f.path)).toContain(`sha256=${frames[1]!.sha256.slice(0, 16)}`);
@@ -162,55 +124,8 @@ test.skipIf(!archiveWrites)("reopen history: moved, reopened, closed with other 
   const f = await moved();
   expect((await run(["reopen", f.path, "1"])).code).toBe(0);
   expect((await run(["close", f.path, "1", "--status", "已修", "--criteria", "1. 丁；2. 戊", "--drop-body"])).code).toBe(0);
-  await moveOut(f.path);
+  moveOut(f.path);
   expect(criteriaFrames(f.archive)).toHaveLength(2);
   const found = await codes(f.path);
   for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
-});
-
-test.skipIf(!archiveWrites)("close --criteria-manifest reuses a byte-equivalent frame", async () => {
-  const f = await moved();
-  const archiveBefore = read(f.archive);
-  expect((await run(["close", f.path, "1", "--criteria", FLAT, "--replace-archived-criteria"])).code).toBe(0);
-  const manifest = join(f.dir, "m.json");
-  writeFileSync(manifest, JSON.stringify([{ id: "1", summary: null }]));
-  const preview = await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"]);
-  expect({ code: preview.code, stderr: preview.stderr }).toMatchObject({ code: 0 });
-  const token = /plan: (v2:\S+)/.exec(preview.stderr)![1]!;
-  const applied = await run(["close", f.path, "--criteria-manifest", manifest, "--if-plan", token]);
-  expect({ code: applied.code, stderr: applied.stderr }).toMatchObject({ code: 0 });
-  expect(read(f.archive)).toBe(archiveBefore);
-  const found = await codes(f.path);
-  for (const code of ["W278", "W279"]) expect(found).not.toContain(code);
-  // A second run is (no changes).
-  const again = await run(["close", f.path, "--criteria-manifest", manifest, "--dry-run"]);
-  expect(again.stdout).toBe("(no changes)\n");
-});
-
-test.skipIf(!archiveWrites)("compact binds the exact criteria cell before publishing a text-preserving frame", async () => {
-  const f = await moved();
-  const archiveBefore = read(f.archive);
-  expect((await run(["close", f.path, "1", "--criteria", "1. 甲；  2. 乙；3.  丙", "--replace-archived-criteria"])).code).toBe(0);
-  const manifest = join(f.dir, "m.json");
-  writeFileSync(manifest, JSON.stringify([{ id: "1", summary: null }]));
-  const preview = await run(["compact", f.path, "--criteria-manifest", manifest, "--dry-run"]);
-  expect({ code: preview.code, stderr: preview.stderr }).toMatchObject({ code: 0 });
-  const token = /plan: (v3:\S+)/.exec(preview.stderr)![1]!;
-  const unedited = read(f.path);
-  const withPadding = unedited.replace("| 1. 甲；  2. 乙；3.  丙 |", "|  1. 甲；  2. 乙；3.  丙 |");
-  expect(withPadding).not.toBe(unedited);
-  writeFileSync(f.path, withPadding);
-  const drift = await run(["compact", f.path, "--criteria-manifest", manifest, "--if-plan", token, "--json"]);
-  expect(drift.code).toBe(4);
-  expect(JSON.parse(drift.stdout).changed).toContainEqual({ id: "1", label: "1", why: "changed" });
-  expect(read(f.path)).toBe(withPadding);
-  expect(read(f.archive)).toBe(archiveBefore);
-  writeFileSync(f.path, unedited);
-  const applied = await run(["compact", f.path, "--criteria-manifest", manifest, "--if-plan", token]);
-  expect({ code: applied.code, stderr: applied.stderr }).toMatchObject({ code: 0 });
-  const frames = criteriaFrames(f.archive);
-  expect(frames).toHaveLength(2);
-  expect(frames[1]!.payload[0]).toBe("1. 甲；  2. 乙；3.  丙");
-  expect(read(f.archive).startsWith(archiveBefore)).toBe(true);
-  expect((await checkJson(f.path)).diagnostics.warnings).toEqual([]);
 });

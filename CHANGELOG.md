@@ -49,6 +49,11 @@ notes** before you upgrade scripts or agents.
   files every note of a closed issue in its record, and `compact
   --closed-records` does so for issues closed earlier. Notes an older build
   moved on their own stay readable and are merged by the same command.
+- **`close --criteria-to-archive`, `--criteria-manifest` and `--summary`, and
+  `compact --criteria-manifest` are gone.** A closed row keeps its criteria
+  cell; shorten a long one with `close ID --criteria "TEXT"`. Cells an older
+  build moved keep reading in full, and `compact --closed-records` files them
+  in the row's record.
 - **Exit codes.**
   - `1` now means the named target does not exist (issue ID, section, heading,
     archived frame), and every command decides this before it reads other
@@ -112,10 +117,10 @@ notes** before you upgrade scripts or agents.
   `body --move-evidence`, `body --relabel`, `body --drop-block`,
   `status` and `priority` on several IDs at once, `relate --depends-on`.
 - Batches: `new --from-manifest`, `body --from-manifest`,
-  `close --criteria-manifest`, multi-ID `close` with notes manifests.
+  multi-ID `close` with notes manifests.
 - Size and history: `limits` (per-ledger W201 thresholds), `body --to-archive`
   / `--from-archive`, `section --to-archive | --from-archive | --drop |
-  --retire`, `compact` (one previewed plan for bodies, sections, criteria and
+  --retire`, `compact` (one previewed plan for bodies and sections, or for
   closed records), `prune`, `expunge --to` (retire closed rows into an export
   file), `archive --adopt` (attach a companion after a copy or rename).
 - Maintenance: `sync --criteria-labels`, `--merge-nearby`, `--fix-hashes`,

@@ -1,4 +1,4 @@
-# Compaction: the workflow, compact, body / section --to-archive, close --criteria-to-archive, the archive file, prune, section --drop, --move-evidence
+# Compaction: the workflow, compact, body / section --to-archive, closed records, the archive file, prune, section --drop, --move-evidence
 
 Part of the issuemd skill. Read [SKILL.md](../SKILL.md) first; it holds the rules this file assumes. Batch body rewrites (`body --from-manifest`) are described in [writing.md](writing.md).
 
@@ -10,7 +10,7 @@ Start with `issuemd check FILE --json` and inspect `size.sections`. To shrink th
 |---|---|
 | Old reviews in an open body | `issuemd body FILE ID --to-archive --keep-latest 1 --dry-run` |
 | A body kept in the appendix | `issuemd prune FILE ID --to-archive --dry-run` |
-| Long closed criteria | `issuemd close FILE ID --criteria-to-archive --summary none --dry-run` |
+| Long closed criteria | rewrite the cell: `issuemd close FILE ID --criteria "TEXT"` |
 | Close notes and other attachments of closed issues | `issuemd compact FILE --closed-records --dry-run` |
 | An independent closed row and its eligible attachments | `issuemd expunge FILE ID --to closed.md --dry-run` |
 
@@ -29,15 +29,14 @@ Moving history into `<stem>.archive.md` leaves a pointer block where the text wa
 
 ```bash
 # 1. Preview. Nothing is written; stderr lists each move and prints `plan: v3:DATE:…`.
-issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --dry-run
-#    m.json (optional): [{"id": "191", "summary": null}]   (null = "N 条判据")
+issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --dry-run
 
 # 2. Review the excerpts: each "#ID move …" line shows the round's label, its first line and
 #    its riding labels; "keep"/"skip" lines say what stays and why. Rounds that cannot be
 #    ordered are skipped ("#ID skip: unordered — …"); move them by name with --block.
 
 # 3. Apply exactly that preview.
-issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --criteria-manifest m.json --if-plan v3:…
+issuemd compact x.md --bodies keep-latest=1 --section "复核记录" --if-plan v3:…
 
 # 4. Prove it and commit both files together.
 issuemd check x.md
@@ -46,7 +45,7 @@ git add x.md x.archive.md && git commit -m "compact issue ledger"
 
 - Reading moved text: `issuemd show x.md 120 --archived` (an open body with its old rounds expanded in place), `issuemd read x.md "复核记录" --archived` (a section), `issuemd show x.md 191 --archived` (a closed body plus its original criteria). On a closed id, `show --archived` prints the body frame as it was closed: evidence pointer blocks nested in it are not expanded. To read those rounds, `reopen` first, then `show ID --archived`. `find` searches every frame.
 - A crash mid-write can leave an archive frame unclaimed while its text still stands in the ledger (`check` W288, advisory). A deliberate restore can leave the same state. A retry reuses an identical frame. For evidence and sections it can also reuse an unclaimed block-aligned slice and publish only the remaining text. Look for `reused unclaimed frame sha256 …` in the report. A larger frame or an ambiguous slice is not reused; competing slices prefer the longest non-overlapping match. An unreferenced frame whose text was moved by other frames can remain as W279. If the planned payload changed, review the new preview before applying.
-- One part at a time works the same way: `body --to-archive` (below), `section --to-archive`, `close --criteria-to-archive`. `compact` gives the same bytes as running them in its fixed order.
+- One part at a time works the same way: `body --to-archive` (below), `section --to-archive`. `compact` gives the same bytes as running them in its fixed order.
 
 **Undoing each kind** (every frame stays in the archive file; undoing only rewrites the ledger):
 
@@ -54,7 +53,7 @@ git add x.md x.archive.md && git commit -m "compact issue ledger"
 |---|---|---|
 | `body --to-archive`, `--all-open`, `compact --bodies` | `**外移记录**` + `kind=evidence` in the open body | `issuemd body FILE ID --from-archive --dry-run`, then the printed `next:` command |
 | `section --to-archive`, `compact --section` | `**外移记录**` + `kind=section` under the heading | `issuemd section FILE "TITLE" --from-archive --dry-run`, then the printed `next:` command |
-| `close --criteria-to-archive`, `--criteria-manifest`, `compact --criteria-manifest` | cell `…（全文已外移）` + `kind=criteria` in the 附录 pointer block | `issuemd reopen FILE ID` restores the original cell (and the body); without reopening there is no criteria `--from-archive`: read the text with `show FILE ID --archived`; `close FILE ID --criteria "TEXT" --replace-archived-criteria` rewrites the cell and orphans the frame (W279) |
+| builds before 0.2.0 (criteria on their own) | cell `…（全文已外移）` + `kind=criteria` in the 附录 pointer block | `issuemd reopen FILE ID` restores the original cell (and the body); without reopening there is no criteria `--from-archive`: read the text with `show FILE ID --archived`; `close FILE ID --criteria "TEXT" --replace-archived-criteria` rewrites the cell and orphans the frame (W279) |
 | default `close`, `prune --to-archive` | `kind=body` in the 附录 pointer block | `issuemd reopen FILE ID` |
 | builds before 0.2.0 (close notes on their own) | `**外移记录**` + one `kind=close-note` marker per note, in 附录 | none: close notes are history; `show` reads them back |
 
@@ -168,24 +167,17 @@ Beside an archive file of 1 MiB or more, `<stem>.archive.md.idx` is a rebuildabl
 A default `close` files everything a closed issue leaves behind that the closed row cannot hold (a body with prose, a criteria items record for several or `；`-joined items, close notes) as one `kind=record` frame in `<stem>.archive.md`, and the closed row's criteria cell ends with one hidden `<!-- issuemd:archived kind=record key=ID sha256=… -->`. 附录 keeps nothing for that id. A close that leaves nothing — one plain criterion and an empty generated skeleton — writes no frame and no pointer: the cell is the whole record. `show`, `list --with-body`, `reopen` and `expunge` read through the record; `close FILE ID --note` adds a note and files a new record.
 
 - Older ledgers: `issuemd compact FILE --closed-records --dry-run`, then run its printed `next:`. `--ids LIST` limits it. Ids that cannot take a record, or whose existing record still cannot be read in full, are listed as skipped. Selecting one with `--ids` refuses the run. `(no changes)` means no edits are proposed; also check the skipped list. If the companion changes after the preview, re-run the preview. Use `issuemd check FILE` independently before a migration; a compact preview does not verify unrelated history.
-- Upgrade every writer first: an older issuemd does not see records (its `check` reports the frames as W277, an unknown kind), and one that rewrites the criteria cell drops the pointer. A close note an older issuemd adds to a recorded issue lands in 附录 beside the record: `check` reports W278, writes on that id refuse, and `compact FILE --closed-records --ids ID` merges both into one record, renumbering a reused note key (`renumbered` in its report). `check` gives that merge command only when the merge would succeed; otherwise it says what to fix by hand first (for example two pointers of one kind naming different frames). An exact duplicate pointer merges away. `check` reports W278 for a missing, duplicated or unreadable record; `show` warns instead of showing an empty history. An appendix criteria items record whose cell changed since is dropped and named (`staleCriteriaRecords`); nothing read it. `--criteria-to-archive` leaves a recorded row as it is.
+- Upgrade every writer first: an older issuemd does not see records (its `check` reports the frames as W277, an unknown kind), and one that rewrites the criteria cell drops the pointer. A close note an older issuemd adds to a recorded issue lands in 附录 beside the record: `check` reports W278, writes on that id refuse, and `compact FILE --closed-records --ids ID` merges both into one record, renumbering a reused note key (`renumbered` in its report). `check` gives that merge command only when the merge would succeed; otherwise it says what to fix by hand first (for example two pointers of one kind naming different frames). An exact duplicate pointer merges away. `check` reports W278 for a missing, duplicated or unreadable record; `show` warns instead of showing an empty history. An appendix criteria items record whose cell changed since is dropped and named (`staleCriteriaRecords`); nothing read it.
 - Windows (no archive writes) expands a record back to the 附录 form when it writes that id.
 - If the archive file is lost for good, `sync FILE --archive-lost` turns the row pointer into a `kind=record` lost-record line.
 
-## Moving closed criteria to the archive file
+## Closed criteria older builds moved on their own
 
-A closed row's last cell can hold pages of criteria. `close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none]` moves that cell, with its criteria-items record when it has one, into a `kind=criteria` frame in `<stem>.archive.md`. Preview with `--dry-run`, then run its printed `next:` command.
+Before 0.2.0 a verb could move a closed row's criteria cell, with its items record, into a `kind=criteria` frame. The cell kept a short summary plus the fixed suffix `（全文已外移）`, and a `kind=criteria` marker joined the pointer block at the top of `## 附录`. A closed record now covers this, so the verb is gone; ledgers it wrote stay readable, and `issuemd compact FILE --closed-records --dry-run` files those criteria in the record.
 
-- The cell becomes a short summary plus the fixed suffix `（全文已外移）`. The default `--summary auto` writes `N 条判据` only when a valid record, matching kept body, or provable cell list establishes the count; otherwise only the moved suffix is stored. `--summary none` keeps only `（全文已外移）`, so `check` can still detect a missing pointer. A custom summary must fit on one line. A `|` is escaped, and a summary longer than the original cell prints a warning.
-- A marker `<!-- issuemd:archived kind=criteria key=ID sha256=… -->` joins the pointer block at the top of `## 附录`. The `### 关闭判据记录 #ID` record leaves 附录; it is in the frame.
-- Only closed single-id rows: an open id is exit `2`; a merged row (`| 3, 5 |` or a range) is exit `2` — `split` it first; a `并入` row's cell is a merge pointer, not criteria (exit `2`). A stale criteria items record is exit `3` — migrate the issue first with `issuemd compact FILE --closed-records --ids ID --dry-run`. Running it again is `(no changes)`; two criteria pointers for one id are exit `3` (W278).
-- `check --verify-commits` does not see commit hashes inside moved cells.
-- Nothing reads differently: `show --json` and `list --json --with-body` keep `criteriaItems` exactly as before (and add `criteriaArchived: {file, sha256}`), reopen restores the original criteria (and drops the marker), and `show FILE ID --archived` prints the body, a blank line, then `**判据（外移原文）**：<original cell>`.
-- If the archive file or the frame is gone, `criteriaItems` is `[]` with `criteriaUnavailable` and a warning — the short summary is never split into items — and `check` reports W278. Restore the archive file (for example from git); reopen refuses (exit `3`) until then. If the frame is lost for good, rewrite the cell with `issuemd close FILE ID --criteria "TEXT" --replace-archived-criteria`, then reopen (`--skeleton` does not cover criteria). The same holds when the cell still ends with `（全文已外移）` but its `kind=criteria` pointer is gone from 附录: the summary is never read as criteria, `check` reports W278, and reopen exits `3` until the pointer is back or the cell is rewritten.
-- `close FILE ID --criteria "TEXT"` (or a one-line `--criteria-file`) on a moved cell exits `2` and writes nothing (round 40, dogfood #249): rewriting it would drop the pointer and orphan the frame. The message names `show FILE ID --archived` (read the text) and `reopen` (put it back into the body). Add `--replace-archived-criteria` to rewrite anyway: the marker goes, the note says `#ID criteria were archived; the new cell replaces the short summary, the archived frame <sha16> stays and is now an orphan (W279)`, and `check` reports W279 at once.
-- Moving the same criteria again later claims that frame instead of appending a second copy: when the id has no criteria pointer and its newest criteria frame has the same items (record items, else the cell heuristic; item-wise, so whitespace and joiner bytes do not matter), the pointer goes back to that frame and no frame is written (the preview line ends `reuses archived frame <sha16> …, no new frame`; `--json` items carry `claimed`). A cell with a criteria items record does not claim a frame that has none. Different items append a new frame as before; the older frame is history and W279 does not report it.
-- Batch: `close FILE --criteria-manifest m.json (--dry-run | --if-plan TOKEN)`, where `m.json` is `[{"id": "191", "summary": "TEXT"}, {"id": "192", "summary": null}]` (`null` = auto; `{"version": 1, "items": [...]}` also works). Any bad item writes nothing. The dry-run prints `plan: v2:DATE:…`; the token binds the ledger, the manifest bytes and the items, so a change to either since the preview — including one made while the write waits for the lock — is exit `4`.
-  - Items are computed in order, each on the ledger the previous item produced, but the line numbers they report are the input ledger's: the preview's `the criteria items record at Lx-Ly moves with it` and `--json` `items[].recordLines: [start, end]` give that id's close-criteria record (its heading line through the `criteria-items:end` line) as it sits in the file you previewed, whatever the item order. `compact --criteria-manifest` reports them the same way.
+- `show --json` and `list --json --with-body` give the original `criteriaItems` (plus `criteriaArchived: {file, sha256}`), reopen restores the original criteria and drops the marker, and `show FILE ID --archived` prints the body, a blank line, then `**判据（外移原文）**：<original cell>`. `check --verify-commits` does not see commit hashes inside moved cells.
+- If the archive file, the frame or the pointer is gone, `criteriaItems` is `[]` with `criteriaUnavailable` and a warning — the short summary is never split into items — and `check` reports W278. Restore the archive file or the pointer (for example from git); reopen refuses (exit `3`) until then. If the frame is lost for good, rewrite the cell with `issuemd close FILE ID --criteria "TEXT" --replace-archived-criteria`, then reopen (`--skeleton` does not cover criteria).
+- `close FILE ID --criteria "TEXT"` (or a one-line `--criteria-file`) on a moved cell exits `2` and writes nothing: rewriting it would drop the pointer and orphan the frame. The message names `show FILE ID --archived` (read the text) and `reopen` (put it back into the body). With `--replace-archived-criteria` it rewrites anyway: the marker goes and `check` reports the orphaned frame as W279 at once.
 
 ## Close notes older builds moved on their own
 
@@ -206,15 +198,15 @@ Before 0.2.0 a verb could move an id's older `### 关闭复核记录 #ID（日�
 <a id="compacting-in-one-commit"></a>
 ## Compacting in one commit
 
-`compact FILE [--criteria-manifest m.json] [--section TITLE …] [--bodies keep-latest=N [--keep LABEL …]] (--dry-run | --if-plan TOKEN)` runs the three moves above as one reviewed plan and one write.
+`compact FILE [--section TITLE …] [--bodies keep-latest=N [--keep LABEL …]] (--dry-run | --if-plan TOKEN)` runs these two moves as one reviewed plan and one write.
 
-- Fixed order: criteria (as `close --criteria-manifest`), then each `--section` in the order given (as `section --to-archive`), then bodies (`--bodies keep-latest=N` is `body --all-open --to-archive --keep-latest N`; `--keep` as there). Each part is planned on the ledger the previous part produced, so its line numbers refer to that intermediate ledger.
+- Fixed order: each `--section` in the order given (as `section --to-archive`), then bodies (`--bodies keep-latest=N` is `body --all-open --to-archive --keep-latest N`; `--keep` as there). Each part is planned on the ledger the previous part produced, so its line numbers refer to that intermediate ledger.
 - Any refusal in any part writes nothing and lists every refusal; exit `3` if one of them is structural, else `2`. Ids whose rounds cannot be ordered, ids whose move would free reserved ids and merged open rows are skipped and named, as with `--all-open`.
-- The dry-run prints the merged list and a plan. Apply with its `next:` command or `--if-plan TOKEN`. Evidence-only compaction and `body --to-archive` use `e1:DATE:PAYLOAD:HASH`, binding the file, selection and exact effect. A batch recomputes the full open-issue selection: an issue with no reviewed moves can be edited freely as long as no new move becomes eligible. Selected text or pointer changes, missing moves and newly eligible moves refuse with exit `4` (`reason: "plan-changed"`; `changed: [{id, label, why}]` when the token carries the old move list). Mixed compaction retains v3, which also binds the manifest and applies the existing selection rules for other parts.
+- The dry-run prints the merged list and a plan. Apply with its `next:` command or `--if-plan TOKEN`. Evidence-only compaction and `body --to-archive` use `e1:DATE:PAYLOAD:HASH`, binding the file, selection and exact effect. A batch recomputes the full open-issue selection: an issue with no reviewed moves can be edited freely as long as no new move becomes eligible. Selected text or pointer changes, missing moves and newly eligible moves refuse with exit `4` (`reason: "plan-changed"`; `changed: [{id, label, why}]` when the token carries the old move list). Mixed compaction retains v3, which applies the existing selection rules for sections.
 - For successful evidence-move JSON previews, `pointers` lists the new markers in candidate document order: `{id, k, line, key, sha16}`. `k` is the assigned label value (unnumbered means `1`); it need not rise with document position, and several markers may share a label. `line` is the marker's 1-based line in the final preview candidate, not a source coordinate.
 - `e1` and v3 accept today's or yesterday's preview and keep its frame date. For a large `e1` batch only the diagnostic move list is omitted; the same effect check still applies. A changed unrelated companion does not require a new `e1` preview. A mixed v3 plan exceeding 16 KiB still falls back to exact v2. The optional same-day S-I from `body` remains exact, including the companion. Re-preview if a legacy guard no longer matches. `section --to-archive` still uses its whole-ledger `--if-unchanged` gate.
-- Compaction re-plans selected content and proves byte conservation before locking. Under the lock it rechecks the ledger, manifest and archive before publishing. A ledger conflict **before** publication can retry the same intent up to three total attempts; a failure **after** publication is always returned to you. Unclaimed archive frames appearing after preview may be reused only if their physical layout still matches the reviewed evidence move.
-- With no part selected, `compact` reports which selectors to add and exits `0` without moving anything (`--json`: `reason: "no-parts"`, `selectedParts: []`). With a selected part but nothing eligible to move it reports `(no changes)` and exits `0`. `--json` adds `plan`, `archive` and `items: [{kind: "criteria" | "section" | "evidence", …}]` (each kind keeps its verb's item fields).
+- Compaction re-plans selected content and proves byte conservation before locking. Under the lock it rechecks the ledger and archive before publishing. A ledger conflict **before** publication can retry the same intent up to three total attempts; a failure **after** publication is always returned to you. Unclaimed archive frames appearing after preview may be reused only if their physical layout still matches the reviewed evidence move.
+- With no part selected, `compact` reports which selectors to add and exits `0` without moving anything (`--json`: `reason: "no-parts"`, `selectedParts: []`). With a selected part but nothing eligible to move it reports `(no changes)` and exits `0`. `--json` adds `plan`, `archive` and `items: [{kind: "section" | "evidence", …}]` (each kind keeps its verb's item fields).
 
 ## Expunging closed rows
 

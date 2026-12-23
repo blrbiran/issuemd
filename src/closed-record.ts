@@ -182,9 +182,8 @@ export function collapseRecord(
       ledger = parse(lines);
       after = closedCriteriaSource(ledger, archive, id, row.criteria);
     } else {
-      const moved = planCriteriaMove(ledger, id, null, date, archive, true);
+      const moved = planCriteriaMove(ledger, id, row, record, date, archive);
       if ("error" in moved) return { skip: firstLine(moved.error) };
-      if ("unchanged" in moved) return { skip: `#${id}'s criteria items record cannot move beside its criteria pointer` };
       lines = moved.candidate;
       if (!moved.claimed) frames.push(moved.frame);
       ledger = parse(lines);

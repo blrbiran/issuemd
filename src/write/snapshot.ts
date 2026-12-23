@@ -1,11 +1,9 @@
 /**
  * The planner's only way to read (round 73, spec §6.1, §13 I7): the opened
  * ledger plus lazy capabilities. Opening is exactly `openLedger`, or for
- * `body --from-manifest` the manifest capture that read the ledger before,
- * or for `close --criteria-manifest` and `compact --criteria-manifest` the
- * manifest capture and then `openLedger` — same reads, same parse and check
- * count — so the executor adds no pass of its own. `recapture()` reads the
- * manifest (as opened, or its bytes alone) and the ledger identity again,
+ * `body --from-manifest` the manifest capture that read the ledger before —
+ * same reads, same parse and check count — so the executor adds no pass of
+ * its own. `recapture()` reads the manifest and the ledger identity again,
  * for in-lock hooks.
  *
  * `adopt` opens with `loadOnly` (no unusable-ledger refusal, a lazy check).
@@ -26,11 +24,10 @@ import { checkParsedLedger } from "../ledger-check.js";
 import { allocationArchiveReaders, absentArchiveGuard, readCapturedArchive, reviewedArchiveSelection, reuseSnapshot } from "./archive-reads.js";
 import { snapshotOf } from "../ledger-document.js";
 import {
-  captureJsonManifest, captureManifest, capturePlanManifestBytes, criteriaManifestItems, ledgerIdentity, ledgerIdentityDigest, type Captured, type CriteriaManifestItem,
+  captureManifest, capturePlanManifestBytes, ledgerIdentity, ledgerIdentityDigest,
 } from "../body-manifest.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
-import type { ManifestOpenKind } from "./types.js";
 import type { Attachment, prepareExpungeTarget, publishExpungeTarget } from "../expunge.js";
 import { nextStampSeq, stampSequenceLookup } from "../stamp-advice.js";
 import type { CommitOptions } from "../cli-commit.js";
@@ -38,7 +35,7 @@ import { reviewedStampArchive } from "./reviewed-ledger.js";
 import { identifyExpungeTarget, readRelocationSources, type PeekedExpungeTarget } from "./target-snapshot.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
-import { archiveForCheck, archiveNameHint, onceArchive, readArchiveOrProblem, requireIntactExportRoutes, unusableLedger } from "../cli-shared.js";
+import { archiveForCheck, archiveNameHint, readArchiveOrProblem, requireIntactExportRoutes, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type ArchivePointers = NonNullable<NonNullable<Parameters<typeof prepareArchive>[1]>["pointers"]>;
@@ -74,8 +71,6 @@ export interface ArchiveView {
   moveReservations(): ReturnType<typeof moveReservations>;
   /** The archive as `check` reads it, siblings included; for criteria moved out of a closed row (`reopen`). */
   archiveForCheck(siblings?: boolean): ArchiveRead | undefined;
-  /** The archive as `check` reads it, read at most once by the thunk returned (`close --criteria-to-archive`, `--criteria-manifest`). */
-  onceArchive(): () => ArchiveRead | undefined;
   /** One frame of the ledger's archive by kind, key and short hash, or why it cannot be read (`reopen`). */
   readArchivedFrame(kind: string, key: string, sha16: string): ReturnType<typeof readArchivedFrame>;
   /** One id's close-note history: the ledger's notes plus the moved ones read back from the archive (`close --note`). */
@@ -93,17 +88,6 @@ interface InputPolicy { flag: InputFlag; verb: string }
 /** The manifest the ledger was opened with (`ApplyPolicy.open`): captured once, with the ledger and the item files. */
 interface ManifestInput { manifest: true }
 type CapturedManifest = ReturnType<typeof captureManifest>;
-/** The criteria manifest the ledger was opened with (`ApplyPolicy.open` kind `criteria`). */
-interface CriteriaManifestInput { criteriaManifest: true }
-type CapturedCriteriaManifest = { manifest: Captured; items: CriteriaManifestItem[] };
-/** `compact`'s criteria manifest (`ApplyPolicy.open` kind `compact`). */
-interface CompactManifestInput { compactManifest: true }
-/**
- * What the compact open captured: the manifest when its bytes were read, its
- * items when they were valid, and otherwise the refusal line compact reports
- * among its others (exit 2).
- */
-type CapturedCompactManifest = { manifest?: Captured; items: CriteriaManifestItem[]; refusal?: { line: string; code: number } };
 type InputFile = Buffer | CliResult;
 interface ExpungeTargetPeek { expungeTarget: { header: readonly string[]; rows: readonly string[]; attachments: readonly Attachment[] } }
 interface ReportTargetPeek { reportTarget: true }
@@ -118,10 +102,6 @@ export type PeekReaders = {
 };
 /** What an in-lock hook reads again, never memoized: each call reads anew. */
 interface Recaptured {
-  /** The manifest the snapshot was opened with, captured again the way the open captured it; throws as that capture does. */
-  manifest(): Captured;
-  /** The manifest's bytes alone, captured again (`compact`, which also compares their inode); throws as the capture does. */
-  manifestBytes(): Captured;
   /** Name the first changed input without parsing the ledger or the manifest again. */
   changedBodyInput(): string | undefined;
   /** The ledger identity, resolved again. */
@@ -138,8 +118,6 @@ export interface WriteSnapshot {
   readRelocationSources(ids: readonly string[], to: string): ReturnType<typeof readRelocationSources>;
   input(path: string, how: InputPolicy): InputFile;
   input(path: string, how: ManifestInput): CapturedManifest;
-  input(path: string, how: CriteriaManifestInput): CapturedCriteriaManifest;
-  input(path: string, how: CompactManifestInput): CapturedCompactManifest;
   /**
    * A non-token read of a path the write names but does not bind (spec §13
    * I7): `expunge --to` (the target planned for these rows; its refusal; or
@@ -166,14 +144,14 @@ export interface WriteSnapshot {
 }
 
 /** What one of the opens below produced: the ledger, and the manifest it was opened with. */
-type Opened = { source: EditSource | CliResult; captured?: CapturedManifest; criteria?: CapturedCriteriaManifest; compact?: CapturedCompactManifest };
+type Opened = { source: EditSource | CliResult; captured?: CapturedManifest };
 
 /** How executeWrite opens the snapshot. */
 export type OpenHow = {
   /** The `--if-unchanged` source gate's snapshot. */
   ifUnchanged?: string;
   /** Open the ledger together with this manifest (`ApplyPolicy.open`). */
-  manifest?: { path: string; verb: string; kind: ManifestOpenKind };
+  manifest?: { path: string; verb: string };
   /** The given plan token's date (v2). */
   givenDate?: string;
   reviewedLedger?: true;
@@ -186,12 +164,11 @@ export type OpenHow = {
 
 export function openWriteSnapshot(context: RunContext, file: string, dryRun: boolean, how: OpenHow = {}): WriteSnapshot | CliResult {
   const manifest = how.manifest;
-  const opened: Opened | CliResult = manifest?.kind === "body" ? openWithManifest(context, file, manifest.path, manifest.verb)
-    : manifest ? openWithItemsManifest(context, file, manifest.path, manifest.verb, manifest.kind === "compact")
+  const opened: Opened | CliResult = manifest ? openWithManifest(context, file, manifest.path, manifest.verb)
     : how.loadOnly ? { source: loadOnly(context, file, how.ifUnchanged) }
     : { source: openLedger(context, file, how.ifUnchanged, how.deferDigest) };
   if ("code" in opened) return opened;
-  const { captured, criteria, compact } = opened;
+  const { captured } = opened;
   const source = requireIntactExportRoutes(opened.source);
   if ("code" in source) return source;
   let identity: string | undefined;
@@ -215,7 +192,6 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     reviewedSelection: (ledger) => reviewedArchiveSelection(source.loaded.path, ledger),
     moveReservations: () => moveReservations(file, source.ledger.statuses.classOf),
     archiveForCheck: (siblings) => archiveForCheck(source.loaded.path, siblings),
-    onceArchive: () => onceArchive(source.loaded.path),
     readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),
     noteHistory: (ledger, inventory, idText) => noteHistory(source.loaded, ledger, inventory, idText, readArchiveOrProblem),
     writesSupported: () => archiveWritesSupported(),
@@ -225,15 +201,10 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   };
   function input(path: string, policy: InputPolicy): InputFile;
   function input(path: string, policy: ManifestInput): CapturedManifest;
-  function input(path: string, policy: CriteriaManifestInput): CapturedCriteriaManifest;
-  function input(path: string, policy: CompactManifestInput): CapturedCompactManifest;
-  function input(
-    path: string, policy: InputPolicy | ManifestInput | CriteriaManifestInput | CompactManifestInput,
-  ): InputFile | CapturedManifest | CapturedCriteriaManifest | CapturedCompactManifest {
+  function input(path: string, policy: InputPolicy | ManifestInput): InputFile | CapturedManifest {
     if ("flag" in policy) return readInputBytes(context, policy.flag, path, policy.verb);
-    const held = "manifest" in policy ? captured : "criteriaManifest" in policy ? criteria : compact;
-    if (!held || path !== manifest?.path) throw new Error(`the snapshot was not opened with the manifest '${path}'`);
-    return held;
+    if (!captured || path !== manifest?.path) throw new Error(`the snapshot was not opened with the manifest '${path}'`);
+    return captured;
   }
   const expungeSource: EditSource = source;
   function peek(path: string, what: ExpungeTargetPeek): PeekedExpungeTarget | PeekedExpungeRefusal | CliResult;
@@ -270,15 +241,6 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     reviewedReadGuard: () => stampArchive?.guard(),
     applyToken: () => applyToken(context, source.loaded),
     recapture: () => ({
-      // Every manifest open captures the manifest with captureJsonManifest first.
-      manifest: () => {
-        if (!manifest) throw new Error("the snapshot was not opened with a manifest");
-        return captureJsonManifest(manifest.path, file).manifest;
-      },
-      manifestBytes: () => {
-        if (!manifest) throw new Error("the snapshot was not opened with a manifest");
-        return capturePlanManifestBytes(manifest.path);
-      },
       changedBodyInput: () => {
         if (!manifest || !captured) throw new Error("the snapshot was not opened with body inputs");
         const matches = (input: string, path: string, parent: string, bytes: Buffer): boolean => {
@@ -328,33 +290,6 @@ function capturedOr<T>(context: RunContext, capture: () => T, message: (detail: 
     if (reason) return retryPreview(context, message(detail), reason);
     return keep ? keep(detail) : err(message(detail), 2);
   }
-}
-
-/**
- * `close --criteria-manifest`'s and `compact --criteria-manifest`'s open (moved
- * from commands/close.ts): the manifest is captured beside the ledger and its
- * items validated, then the ledger is opened as `openLedger` opens it (no
- * `--if-unchanged` gate: the plan token binds the ledger and the manifest).
- * For compact, a manifest that cannot be used is kept as a refusal line for
- * the planner (compact reports it with its other refusals); only a retry
- * returns here.
- */
-function openWithItemsManifest(context: RunContext, file: string, manifest: string, verb: string, compact: boolean): Opened | CliResult {
-  let read: Captured | undefined;
-  const line = (detail: string) => `--criteria-manifest: ${detail}`;
-  const capture = (): CapturedCriteriaManifest => {
-    const captured = captureJsonManifest(manifest, file);
-    read = captured.manifest;
-    return { manifest: read, items: criteriaManifestItems(captured.parsed) };
-  };
-  if (!compact) {
-    const criteria = capturedOr(context, capture, (detail) => `${verb}: ${detail}; nothing written\n`);
-    return "code" in criteria ? criteria : { source: openLedger(context, file), criteria };
-  }
-  const held = capturedOr<CapturedCompactManifest>(context, capture, (detail) => `${verb}: nothing written:\n  ${line(detail)}\n`,
-    // Bytes that were read stay bound into the plan even when their items are not valid.
-    (detail) => ({ ...(read ? { manifest: read } : {}), items: [], refusal: { line: line(detail), code: 2 } }));
-  return "code" in held ? held : { source: openLedger(context, file), compact: held };
 }
 
 /**

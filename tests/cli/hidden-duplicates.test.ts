@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { archiveWrites, tempDir } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 const AUTO = "<!-- issuemd:appendix:auto -->";
 // As the CLI prints it: a path that needs quoting for the shell (Windows backslashes) is quoted.
@@ -181,8 +182,7 @@ test("N1: a lone appendix that a comment hides: the refusal names it as written 
 test.skipIf(!archiveWrites)("review I1: an appendix refusal deep in a planner is a refusal (exit 3), never a crash", async () => {
   const path = await ledger((text) => text, async (file) => {
     expect((await run(["close", file, "1"])).code).toBe(0);
-    const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run", "--json"]);
-    expect((await run(["close", file, "1", "--criteria-to-archive", "--if-unchanged", JSON.parse(preview.stdout).nextCommand.split("--if-unchanged ")[1]])).code).toBe(0);
+    legacyCriteriaMoved(file, "1");
   });
   writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n\n## Appendix\n\nx\n`);
   const result = await run(["close", path, "1", "--criteria", "new text", "--replace-archived-criteria", "--dry-run"]);

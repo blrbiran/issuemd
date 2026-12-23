@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { parseArchive } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // Round 37 final whole-branch review: fixes for the items it raised.
 
@@ -158,7 +159,7 @@ test.skipIf(!archiveWrites)("item 2: a section marker without its label line is 
 
 test.skipIf(!archiveWrites)("item 3: a 全文已外移 cell without its criteria pointer is unavailable, not criteria", async () => {
   const f = fresh(canonical);
-  await applied(["close", f.path, "1", "--criteria-to-archive"]);
+  legacyCriteriaMoved(f.path, "1");
   const moved = read(f.path);
   const pointer = moved.split("\n").find((line) => line.startsWith("<!-- issuemd:archived kind=criteria key=1 "))!;
   expect(pointer).toBeDefined();

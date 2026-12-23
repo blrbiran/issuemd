@@ -297,7 +297,7 @@ describe("harvestId", () => {
     const blobs = { m: Buffer.from(manifest).toString("base64"), b: Buffer.from("body").toString("base64") };
     const entry = { dirs: [dir], tokens: [origin] };
     const normalized = {
-      argv: ["close", "$CASE/d0/a.md", "--criteria-manifest", "$CASE/d0/m.json", "--body-file", `$CASE/d0/2-1796750715392-${random}.body`, "--if-plan", token],
+      argv: ["body", "$CASE/d0/a.md", "--from-manifest", "$CASE/d0/m.json", "--body-file", `$CASE/d0/2-1796750715392-${random}.body`, "--if-plan", token],
       dirs: 1, files: { "d0/m.json": "m", [`d0/2-1796750715392-${random}.body`]: "b" }, identities: { "d0/a.md": identity }, env: {},
     };
     return harvestId(entry, normalized, blobs, [tmp]);

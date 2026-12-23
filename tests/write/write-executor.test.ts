@@ -759,7 +759,7 @@ test.skipIf(skipOnWin32(WIN32.manifest))("snap.recapture() reads the manifest an
   const m = manifestBeside(path, [{ id: "2", body: "一\n" }]);
   const item = join(dirname(m), "item-0.md");
   const context: RunContext = { argv: [], reads: [], file: path };
-  const snap = openWriteSnapshot(context, path, true, { manifest: { path: m, verb: "issuemd x", kind: "body" } });
+  const snap = openWriteSnapshot(context, path, true, { manifest: { path: m, verb: "issuemd x" } });
   if ("code" in snap) throw new Error(snap.stderr);
   const opened = snap.input(m, { manifest: true });
   expect(opened.items.map(({ id, bytes }) => [id, bytes.toString()])).toEqual([["2", "一\n"]]);
@@ -900,17 +900,6 @@ test.skipIf(!archiveWrites)("a pre-publish race replans a plan that asks to, up 
   expect(attempt(5, { attempts: 3 })).toEqual({ code: 4, reason: "ledger-changed", planned: 3, locked: 3, landed: false });
   // Without `replan` the race is refused on the first attempt.
   expect(attempt(1)).toEqual({ code: 4, reason: "ledger-changed", planned: 1, locked: 1, landed: false });
-});
-
-test("a refusal that ranks after the plan token runs after the compare, before the commit", () => {
-  const { path } = fresh("canonical-clean.md");
-  const context: RunContext = { argv: [], reads: [], file: path };
-  const late = { code: 3, stdout: "", stderr: "issuemd x: cannot become an archive frame\n" };
-  const planner = () => ({ change: { edits: [] }, gate: {}, token: { value: "v1:mine", stale: "issuemd x: stale\n" }, afterToken: () => late });
-  const policy = (given?: string): ApplyPolicy => ({ guard: { kind: "none" }, planToken: given != null ? { given } : {} });
-  expect(executeWrite(context, path, false, policy("v1:other"), planner, {}).stderr).toBe("issuemd x: stale\n");
-  expect(executeWrite(context, path, false, policy("v1:mine"), planner, {})).toBe(late);
-  expect(executeWrite(context, path, true, policy(), planner, {})).toBe(late);
 });
 
 // A replan re-runs compact's argv checks, the intent's date window included:
@@ -1394,8 +1383,6 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   const ungatedUnchanged: WritePlan = { change: { unchanged: { preview: false, diff: false, snapshotNote: false } }, gate: none };
   // @ts-expect-error nor a planner token
   const ungatedToken: WritePlan = { change, gate: none, token: { value: "t", stale: "x\n" } };
-  // @ts-expect-error nor a late refusal
-  const ungatedLate: WritePlan = { change, gate: none, afterToken: () => undefined };
   // @ts-expect-error nor an ungated preview
   const ungatedPreview: WritePlan = { change, gate: none, ungatedPreview: { report: "", warnings: [] } };
   // @ts-expect-error only the frame branch accepts archive receipt facts
@@ -1406,8 +1393,8 @@ test("a plan's commit branch admits only its own parts (checked statically)", ()
   const ungatedCell: WritePlan = { change, gate, receiptFacts, ungatedPreview: { report: "", warnings: [] } };
   expect([
     ...fits, targetAndFrames, targetReplans, gatedFiles, ungatedFrames, ungatedTarget, ungatedUnchanged, ungatedToken,
-    ungatedLate, ungatedPreview, receiptWithoutFrames, unchangedCell, ungatedCell,
-  ]).toHaveLength(17);
+    ungatedPreview, receiptWithoutFrames, unchangedCell, ungatedCell,
+  ]).toHaveLength(16);
 });
 
 test("cell changes stay structured in the plan and the executor renders the batch", () => {

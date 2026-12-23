@@ -5,7 +5,8 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
-import { archiveWrites, printedToken, tempDir, writerInDirs, zhStarter } from "../kit.js";
+import { archiveWrites, tempDir, writerInDirs, zhStarter } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 const starter = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-closed-criteria-"), "ledger.md", starter);
@@ -74,8 +75,7 @@ test.skipIf(!archiveWrites)("criteria moved to the archive file still need --rep
   process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
   try {
     expect((await run(["close", file, "1"])).code).toBe(0);
-    const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run"]);
-    expect((await run(["close", file, "1", "--criteria-to-archive", "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
+    legacyCriteriaMoved(file, "1");
   } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
   expect(cellOf(file, "1")).toEndWith("（全文已外移）");
   const before = readFileSync(file);
@@ -99,8 +99,7 @@ test.skipIf(!archiveWrites)("a moved cell whose suffix was edited away by hand s
   process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
   try {
     expect((await run(["close", file, "1"])).code).toBe(0);
-    const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run"]);
-    expect((await run(["close", file, "1", "--criteria-to-archive", "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
+    legacyCriteriaMoved(file, "1");
   } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
   writeFileSync(file, readFileSync(file, "utf8").replace("（全文已外移）", ""));
   const refused = await run(["criteria", file, "1", "--criteria", "brand new", "--dry-run"]);

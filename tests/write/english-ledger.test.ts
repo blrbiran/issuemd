@@ -99,10 +99,6 @@ test("review findings: adopt keeps an English hand-made ledger's own sections; -
   await cli("new", path, "--title", "One", "--criteria", "Works", "--create");
   if (archiveWrites) {
     await cli("close", path, "1");
-    const preview = await run(["close", path, "1", "--criteria-to-archive", "--summary", "none", "--dry-run"]);
-    expect(preview.code, preview.stderr).toBe(0);
-    expect(preview.stdout + preview.stderr).toContain("(full text in archive)");
-    expect(preview.stdout + preview.stderr).not.toContain("全文");
   }
   writeFileSync(path, readFileSync(path, "utf8").replace("## Details\n", "## Details\n\n### Issue 9: Extra\n\n**Status**: Fixed\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);

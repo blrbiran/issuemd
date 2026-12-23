@@ -39,7 +39,7 @@ const MAX_CASE = 8 * 1024 * 1024;
  * reads without naming them in argv: every regular non-hidden file of the
  * manifest's directory is captured.
  */
-const MANIFEST_FLAGS = ["--from-manifest", "--criteria-manifest"];
+const MANIFEST_FLAGS = ["--from-manifest"];
 const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
 const UNREPLAYABLE_ENV = ["ISSUEMD_TEST_FAULT", "ISSUEMD_TEST_HOLD", "ISSUEMD_TEST_LOCK_AGE_MS", "ISSUEMD_TMP", "ISSUEMD_TEST_TRACE_IMPORTS"];
 

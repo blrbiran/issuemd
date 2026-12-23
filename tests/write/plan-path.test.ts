@@ -56,13 +56,7 @@ const verbs: Verb[] = [
   { name: "close --note (closed row)", text: canonical, args: (file) => ["close", file, "1", "--note", "late review"] },
   { name: "compact --bodies keep-latest=1", text: ROUNDS, archive: true, args: (file) => ["compact", file, "--bodies", "keep-latest=1"] },
   {
-    name: "close --criteria-manifest", text: canonical, archive: true, manifest: true,
     // One shared manifest, so only the ledger differs between A and B.
-    setup: (base) => writeFileSync(join(base, "m.json"), JSON.stringify([{ id: "5", summary: null }])),
-    args: (file, base) => ["close", file, "--criteria-manifest", join(base, "m.json")],
-  },
-  {
-    // Fix wave: the body manifest's plan mismatch carries the same clause.
     name: "body --from-manifest", text: canonical, manifest: true,
     setup: (base) => {
       writeFileSync(join(base, "b2.md"), "**现象**：侧栏改成可拖拽。\n\n**验收判据**：重启后保持上次宽度。\n");

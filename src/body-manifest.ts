@@ -250,7 +250,7 @@ export function capturePlanInputDirectory(input: string): { path: string; stat: 
  * non-symlink files, not aliasing each other, the manifest strict UTF-8 JSON
  * without duplicate keys. Item validation is the caller's.
  */
-export function captureJsonManifest(path: string, ledgerPath: string): CapturedJson {
+function captureJsonManifest(path: string, ledgerPath: string): CapturedJson {
   const ledger = captureRegular(ledgerPath, "ledger");
   const manifest = captureRegular(path);
   if (ledger.path === manifest.path || identity(ledger.stat) === identity(manifest.stat)) throw new ManifestError("manifest aliases the ledger");
@@ -263,43 +263,6 @@ export function parseManifestJson(bytes: Buffer, path: string): unknown {
   try { parsed = JSON.parse(source); } catch { throw new ManifestError(`invalid JSON in '${path}'`); }
   rejectDuplicateKeys(source);
   return parsed;
-}
-
-/** One `close --criteria-manifest` item (round 37 §6.3): `summary` null is auto. */
-export type CriteriaManifestItem = { id: string; summary: string | null };
-
-/**
- * Validate a criteria manifest: `[{id, summary}]`, or the body manifest's
- * envelope `{version: 1, items: [...]}`. Exactly the keys `id` (a canonical
- * id string) and `summary` (a string or null); ids unique; non-empty.
- */
-export function criteriaManifestItems(parsed: unknown): CriteriaManifestItem[] {
-  let items: unknown = parsed;
-  if (isRecord(parsed)) {
-    if (Object.keys(parsed).sort().join(",") !== "items,version" || parsed.version !== 1) {
-      throw new ManifestError("a criteria manifest is an array of {\"id\", \"summary\"} items, or {\"version\": 1, \"items\": [...]}");
-    }
-    items = parsed.items;
-  }
-  if (!Array.isArray(items) || items.length === 0) throw new ManifestError("a criteria manifest needs a non-empty array of items");
-  const ids = new Set<string>();
-  return items.map((item: unknown, index) => {
-    const where = `invalid manifest item ${index + 1}`;
-    const keys = "(keys: id, summary — a string, or null for auto)";
-    if (!isRecord(item)) throw new ManifestError(`${where}: each item must be an object ${keys}`);
-    const unknown = Object.keys(item).find((key) => key !== "id" && key !== "summary");
-    if (unknown !== undefined) throw new ManifestError(`${where}: unknown key '${unknown}' ${keys}`);
-    if (typeof item.id !== "string") {
-      throw new ManifestError(`${where}: ${typeof item.id === "number" ? `"id" must be a string (write "id": "${item.id}")` : `"id" must be a string`}`);
-    }
-    if (!("summary" in item) || (item.summary !== null && typeof item.summary !== "string")) {
-      throw new ManifestError(`${where}: "summary" must be a string, or null for auto`);
-    }
-    const id = parseId(item.id);
-    if (!id || idText(id) !== item.id || ids.has(item.id)) throw new ManifestError(`invalid or duplicate ID in item ${index + 1}: ${item.id}`);
-    ids.add(item.id);
-    return { id: item.id, summary: item.summary as string | null };
-  });
 }
 
 export function captureManifest(path: string, ledgerPath: string): {
@@ -424,10 +387,9 @@ export function planTokenFor(value: unknown, date: string, given?: ParsedPlanTok
 }
 
 /**
- * `compact --if-plan` (round 37 spec §10): the ledger snapshot, the
- * normalised options and the manifest digest (when a manifest is given),
- * hashed the way `manifestPlanToken` hashes a plan.
+ * `compact --if-plan` (round 37 spec §10): the ledger snapshot and
+ * the normalised options, hashed the way `manifestPlanToken` hashes a plan.
  */
-export function compactPlanToken(snapshot: string, options: object, manifestDigest: string | undefined, ledger: { real: string; parent: string }, date: string, given?: ParsedPlanToken): string {
-  return planTokenFor({ version: 1, mode: "compact", snapshot, options, manifest: manifestDigest ?? null, ledger }, date, given);
+export function compactPlanToken(snapshot: string, options: object, ledger: { real: string; parent: string }, date: string, given?: ParsedPlanToken): string {
+  return planTokenFor({ version: 1, mode: "compact", snapshot, options, manifest: null, ledger }, date, given);
 }

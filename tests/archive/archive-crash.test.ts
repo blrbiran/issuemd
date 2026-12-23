@@ -314,22 +314,14 @@ const compactable = canonical
   .replace(CRITERIA3, CRITERIA3 + ROUNDS3.join("\n") + "\n")
   .replace("## 附录\n", `## 复核记录\n\n${SECTION.join("\n")}\n\n## 附录\n`);
 
-/** The compactable ledger, plus a manifest; `withArchive` closes #4 first so the moves append. */
+/** The compactable ledger; `withArchive` closes #4 first so the moves append. */
 function compactFixture(withArchive: boolean): string {
   const dir = join(root, `${++seq}`);
   mkdirSync(dir);
   writeFileSync(join(dir, "x.md"), compactable);
-  writeFileSync(join(dir, "m.json"), JSON.stringify([{ id: "5", summary: "只支持常青" }]));
   if (withArchive) must(cli(dir, ["close", "x.md", "4"]), "back up #4");
   return dir;
 }
-/** A copy of a fixture directory, manifest included. */
-function copyOf(from: string): string {
-  const dir = workspace(from);
-  if (existsSync(join(from, "m.json"))) copyFileSync(join(from, "m.json"), join(dir, "m.json"));
-  return dir;
-}
-
 type Verb = { name: string; dry: string[]; gate: (stderr: string) => string[]; frames: number };
 const gated = (dry: string[], flag: "--if-unchanged" | "--if-plan", pattern: RegExp) =>
   (stderr: string) => [...dry, flag, pattern.exec(stderr)![1]!];
@@ -337,14 +329,14 @@ const SNAPSHOT = /--if-unchanged ([0-9a-f]{16}-[0-9a-f]{48})/;
 const PLAN = /plan: (v3:\S+)/;
 const BODY_ONE = ["body", "x.md", "2", "--to-archive", "--keep-latest", "1"];
 const BODY_ALL = ["body", "x.md", "--all-open", "--to-archive", "--keep-latest", "1"];
-const COMPACT = ["compact", "x.md", "--criteria-manifest", "m.json", "--section", "复核记录", "--bodies", "keep-latest=1"];
+const COMPACT = ["compact", "x.md", "--section", "复核记录", "--bodies", "keep-latest=1"];
 const verbs: Verb[] = [
   // #2's two runs: two evidence frames in one write.
   { name: "body --to-archive (one id)", dry: BODY_ONE, gate: gated(BODY_ONE, "--if-unchanged", SNAPSHOT), frames: 2 },
   // #2's two runs and #3's one run: three evidence frames in one write.
   { name: "body --to-archive --all-open", dry: BODY_ALL, gate: gated(BODY_ALL, "--if-unchanged", SNAPSHOT), frames: 3 },
-  // criteria #5, the section, and the three evidence frames.
-  { name: "compact", dry: COMPACT, gate: gated(COMPACT, "--if-plan", PLAN), frames: 5 },
+  // The section and the three evidence frames.
+  { name: "compact", dry: COMPACT, gate: gated(COMPACT, "--if-plan", PLAN), frames: 4 },
 ];
 
 /** The gated command for a fixture: preview it once, take the snapshot or plan it prints. */
@@ -363,8 +355,8 @@ for (const verb of verbs) {
   for (const [stage, withArchive] of multiStages) {
     test.skipIf(!archiveWrites)(`${verb.name} killed at ${stage}: unlock, rerun the same command, same bytes as one clean run, no duplicate frame`, () => {
       const fixture = compactFixture(withArchive);
-      const clean = copyOf(fixture);
-      // A compact plan binds the manifest's path, so each copy previews for itself.
+      const clean = workspace(fixture);
+      // A plan binds the ledger's path, so each copy previews for itself.
       const cleanRun = cli(clean, gatedArgs(clean, verb));
       expect({ code: cleanRun.status, stderr: cleanRun.stderr }).toMatchObject({ code: 0 });
       const after = state(clean);
@@ -374,7 +366,7 @@ for (const verb of verbs) {
       expect(added).toHaveLength(verb.frames);
       expect(new Set(frameIds(after.archive)).size).toBe(frameIds(after.archive).length);
 
-      const dir = copyOf(fixture);
+      const dir = workspace(fixture);
       const args = gatedArgs(dir, verb);
       expect(cli(dir, args, { ISSUEMD_TEST_FAULT: stage }).signal).toBe("SIGKILL");
       const crashed = state(dir);

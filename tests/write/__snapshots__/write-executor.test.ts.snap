@@ -14095,7 +14095,7 @@ $ compact $DIR/x.md --bodies keep-latest=1 --dry-run --if-unchanged x
 exit 2  (run 3)
 stderr:
   |issuemd compact: --if-unchanged is not supported by 'compact'
-  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]
+  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]
   |                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
 
 $ compact $DIR/x.md --bodies keep-latest=1
@@ -14135,7 +14135,7 @@ stderr:
 $ compact $DIR/x.md --bodies keep-latest=1 --if-plan v1:0000000000000000000000000000000000000000000000000000000000000000
 exit 4  (run 11)
 stderr:
-  |issuemd compact: the ledger, the options or the manifest changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the ledger or the options changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 78247be887b15e37 (current; re-run the preview)
 
 $ compact $DIR/x.md --bodies keep-latest=1 --if-plan <token 3>
@@ -14145,7 +14145,7 @@ stderr = run 11 stderr
 $ compact $DIR/x.md --bodies keep-latest=1 --if-plan <token 1>
 exit 4  (run 13)
 stderr:
-  |issuemd compact: the file, options or manifest differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the file or options differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 78247be887b15e37 (current; re-run the preview)
 
 $ compact $DIR/x.md --bodies keep-latest=1 --if-plan <token 1>
@@ -14266,7 +14266,7 @@ $ compact $DIR/x.md --section 设计笔记 --dry-run --if-unchanged x
 exit 2  (run 3)
 stderr:
   |issuemd compact: --if-unchanged is not supported by 'compact'
-  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]
+  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]
   |                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
 
 $ compact $DIR/x.md --section 设计笔记
@@ -14306,7 +14306,7 @@ stderr:
 $ compact $DIR/x.md --section 设计笔记 --if-plan v1:0000000000000000000000000000000000000000000000000000000000000000
 exit 4  (run 11)
 stderr:
-  |issuemd compact: the ledger, the options or the manifest changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the ledger or the options changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 84d86b57c5d4fc01 (current; re-run the preview)
 
 $ compact $DIR/x.md --section 设计笔记 --if-plan <token 3>
@@ -14316,7 +14316,7 @@ stderr = run 11 stderr
 $ compact $DIR/x.md --section 设计笔记 --if-plan <token 1>
 exit 4  (run 13)
 stderr:
-  |issuemd compact: the file, options or manifest differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the file or options differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 84d86b57c5d4fc01 (current; re-run the preview)
 
 $ compact $DIR/x.md --section 设计笔记 --if-plan <token 1>
@@ -14458,7 +14458,7 @@ $ compact $DIR/x.md --bodies keep-latest=1 --section 设计笔记 --dry-run --if
 exit 2  (run 3)
 stderr:
   |issuemd compact: --if-unchanged is not supported by 'compact'
-  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]
+  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]
   |                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
 
 $ compact $DIR/x.md --bodies keep-latest=1 --section 设计笔记
@@ -14498,7 +14498,7 @@ stderr:
 $ compact $DIR/x.md --bodies keep-latest=1 --section 设计笔记 --if-plan v1:0000000000000000000000000000000000000000000000000000000000000000
 exit 4  (run 11)
 stderr:
-  |issuemd compact: the ledger, the options or the manifest changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the ledger or the options changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 3993f75b0e8b9420 (current; re-run the preview)
 
 $ compact $DIR/x.md --bodies keep-latest=1 --section 设计笔记 --if-plan <token 3>
@@ -14508,7 +14508,7 @@ stderr = run 11 stderr
 $ compact $DIR/x.md --bodies keep-latest=1 --section 设计笔记 --if-plan <token 1>
 exit 4  (run 13)
 stderr:
-  |issuemd compact: the file, options or manifest differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the file or options differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 3993f75b0e8b9420 (current; re-run the preview)
 
 $ compact $DIR/x.md --bodies keep-latest=1 --section 设计笔记 --if-plan <token 1>
@@ -14624,7 +14624,7 @@ $ compact $DIR/x.md --bodies keep-latest=5 --dry-run --if-unchanged x
 exit 2  (run 3)
 stderr:
   |issuemd compact: --if-unchanged is not supported by 'compact'
-  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]
+  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]
   |                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
 
 $ compact $DIR/x.md --bodies keep-latest=5
@@ -14664,7 +14664,7 @@ stderr:
 $ compact $DIR/x.md --bodies keep-latest=5 --if-plan v1:0000000000000000000000000000000000000000000000000000000000000000
 exit 4  (run 11)
 stderr:
-  |issuemd compact: the ledger, the options or the manifest changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the ledger or the options changed since the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 9982ff0f21b60ba4 (current; re-run the preview)
 
 $ compact $DIR/x.md --bodies keep-latest=5 --if-plan <token 3>
@@ -14674,7 +14674,7 @@ stderr = run 11 stderr
 $ compact $DIR/x.md --bodies keep-latest=5 --if-plan <token 1>
 exit 4  (run 13)
 stderr:
-  |issuemd compact: the file, options or manifest differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
+  |issuemd compact: the file or options differ from the preview (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on $DIR/x.md)
   |snapshot: 9982ff0f21b60ba4 (current; re-run the preview)
 
 $ compact $DIR/x.md --bodies keep-latest=5 --if-plan <token 1>
@@ -14727,7 +14727,7 @@ $ compact $DIR/x.md --section 不存在的节 --dry-run --if-unchanged x
 exit 2  (run 3)
 stderr:
   |issuemd compact: --if-unchanged is not supported by 'compact'
-  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]
+  |usage: issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]
   |                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]
 
 $ compact $DIR/x.md --section 不存在的节

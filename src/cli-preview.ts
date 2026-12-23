@@ -436,7 +436,7 @@ export function withInputSnapshot(context: RunContext, result: CliResult): CliRe
 export function snapshotNote(context: RunContext, loaded: Loaded, apply: ApplyMode = { kind: "if-unchanged" }, reviewed?: string): string {
   context.preview = apply;
   if (apply.kind === "preview-only") return `snapshot: ${loaded.snapshot} (read-only preview)\n`;
-  // A plan-gated verb (compact, close --note, close --criteria-manifest) applies with --if-plan, not --if-unchanged.
+  // A plan-gated verb (compact, close --note) applies with --if-plan, not --if-unchanged.
   if (apply.kind === "if-plan") {
     if (reviewed) context.previewToken = reviewed; // The exact alternative is valid for one-shot inputs too.
     return `snapshot: ${loaded.snapshot} (apply exactly this preview: add --if-plan ${apply.token})\n`;

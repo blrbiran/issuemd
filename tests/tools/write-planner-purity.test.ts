@@ -23,7 +23,7 @@ const fromSrc = (path: string) => relative(src, path).split(sep).join("/");
 // Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
 // compaction.ts (planCloseNoteArchive, closeNoteMoveProblem) and drop.ts (freedIds) do no IO.
 // Task 10d: compact-workflow.ts (planCompactCandidate) reads the archive only through the compact planner's snapshot.
-// Task 13: archive-edit-plans.ts (planCriteriaBatch, planSectionCandidate, compactConservation) once reuseSnapshot
+// Task 13: archive-edit-plans.ts (planSectionCandidate, compactConservation) once reuseSnapshot
 // moved into write/snapshot.ts; write/text.ts, the planners' shared text helpers (moved from commands/write-shared.ts).
 const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts", "compact-workflow.ts",
   "archive-edit-plans.ts", "write/text.ts", "write/refusals.ts", "write/noop.ts",
@@ -63,7 +63,7 @@ const PURE_EXPORTS: [RegExp, Set<string>][] = [
  */
 const FORBIDDEN_CALLS = [
   // spec §13 I7
-  "archiveForCheck", "readArchiveOrProblem", "onceArchive", "archiveForReservations", "readArchiveReservationFacts",
+  "archiveForCheck", "readArchiveOrProblem", "archiveForReservations", "readArchiveReservationFacts",
   "noteHistory", "readArchivedFrame", "prepareArchive", "prepareArchiveForPublish", "ledgerIdentity",
   "ledgerIdentityDigest", "localDate",
   // wrapped by src/write/snapshot.ts, or the readers those wrappers sit on

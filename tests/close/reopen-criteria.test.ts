@@ -5,6 +5,7 @@ import { isCriteriaLabel, isSentenceLikeLabel } from "../../src/ledger-edit.js";
 import { classifyLabel } from "../../src/compaction.js";
 import { canonical, tempDir, writerInDirs, archiveWrites } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
@@ -83,10 +84,7 @@ test.skipIf(!archiveWrites)("reopen unchanged when table equals body", async () 
 });
 
 async function moveCell(path: string) {
-  const preview = await run(["close", path, "2", "--criteria-to-archive", "--summary", "auto", "--dry-run", "--json"]);
-  expect(preview.code).toBe(0);
-  const snapshot = JSON.parse(preview.stdout).ifUnchanged;
-  expect((await run(["close", path, "2", "--criteria-to-archive", "--summary", "auto", "--if-unchanged", snapshot])).code).toBe(0);
+  legacyCriteriaMoved(path, "2");
   expect((await show(path)).criteria).toContain("（全文已外移）");
 }
 

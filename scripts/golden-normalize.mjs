@@ -42,13 +42,13 @@ const REVIEWED_LEDGER_TEXT = new RegExp(`(${HEX16}-(?:<ID:\\d+>|${HEX16})${HEX16
  * Whether a call's operation digest (S-I's fourth segment) hashes a path:
  * src/preview-operation.ts hashes every option but the presentation flags and
  * the three file inputs (which become `true`), so the path values left are
- * expunge's canonical `--to` (src/cli.ts) and the manifest paths. Their bytes
+ * expunge's canonical `--to` (src/cli.ts) and the manifest path. Their bytes
  * name the replay's temporary directory.
  */
 export function operationHasPath(argv) {
   const has = (flag) => argv.some((token) => token === flag || token.startsWith(`${flag}=`));
   const verb = argv.find((token) => !token.startsWith("-"));
-  return (verb === "expunge" && has("--to")) || has("--from-manifest") || has("--criteria-manifest");
+  return (verb === "expunge" && has("--to")) || has("--from-manifest");
 }
 
 /**

@@ -28,7 +28,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   if (!snap.archive().writesSupported()) return err(`${verb}: archive file writes are not supported on this platform; nothing written\n`, 2);
   const { archive, identity, guard } = snap.archive().closedRecordsArchive();
   const options = { closedRecords: ids ? [...ids].sort() : "all", companion: identity };
-  const token = compactPlanToken(loaded.snapshot, options, undefined, snap.openedIdentityKey(), date, given != null ? parsePlanToken(given) : undefined);
+  const token = compactPlanToken(loaded.snapshot, options, snap.openedIdentityKey(), date, given != null ? parsePlanToken(given) : undefined);
   const stale = `${verb}: the ledger, companion or selection changed since the preview ${planBound()}\n`;
   if (given != null && given !== token) return snap.retryPreview(stale, "plan-changed");
 

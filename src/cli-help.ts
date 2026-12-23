@@ -39,10 +39,8 @@ export const COMMANDS = {
     "                or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]",
   options: ["title", "id", "status", "priority", "criteria", "criteria-file", "body-file", "allow-empty-body", "allow-duplicate-title", "create", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
   close: { mode: "write", tagId: true, usage: `issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] ${CLOSE_PREVIEW} [--json]\n` +
-    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
-    "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]\n" +
-    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
-  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "notes-manifest", "notes-dir", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
+    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]",
+  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "notes-manifest", "notes-dir", "supersedes", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
   reopen: { mode: "write", tagId: true, usage: `issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] ${LEDGER_PREVIEW} [--json]`, options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { mode: "write", tagId: true, usage: `issuemd status  FILE ID [ID…] NEW_STATUS ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   rename: { mode: "write", tagId: true, usage: `issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title] ${LEDGER_PREVIEW} [--json]`, options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -75,9 +73,9 @@ export const COMMANDS = {
     options: ["drop", "to-archive", "from-archive", "occurrence", "retire", "restore-retired", "dry-run", "if-plan", "if-unchanged", "json"] },
   compact: {
     mode: "write",
-    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]\n" +
+    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] (--dry-run | --if-plan TOKEN) [--json]\n" +
       "                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]",
-    options: ["bodies", "keep", "section", "criteria-manifest", "closed-records", "ids", "dry-run", "if-plan", "json"],
+    options: ["bodies", "keep", "section", "closed-records", "ids", "dry-run", "if-plan", "json"],
   },
   archive: { mode: "write", usage: "issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]", options: ["adopt", "dry-run", "if-plan", "json"] },
   adopt: { mode: "write", usage: "issuemd adopt   FILE [--status-class NAME=open|closed …] [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]", options: ["status-class", "dry-run", "report", "if-unchanged", "json"] },
@@ -167,22 +165,12 @@ const OPTION_HELP: Record<string, string> = {
   "notes-dir": "--notes-dir <DIR>         batch close: optional per-ID notes from <id>.md files; apply the preview’s S-I token",
   supersedes: "--supersedes <KEY>        close: the note corrects this earlier note of the same id (ID.N); the old\n" +
     "                            frame stays, show marks it superseded. One id, one key, needs --note/--note-file",
-  "criteria-to-archive": "--criteria-to-archive     close: move a closed row's criteria cell (and its criteria items record) into\n" +
-    "                            <stem>.archive.md; the cell becomes a short summary ending in （全文已外移） and a\n" +
-    "                            kind=criteria pointer joins 附录. criteriaItems, show --archived and reopen keep\n" +
-    "                            reading the original. Closed single-id rows only; needs --dry-run or --if-unchanged",
   "replace-archived-criteria": "--replace-archived-criteria\n" +
     "                            close --criteria/--criteria-file on a closed id whose criteria moved to <stem>.archive.md:\n" +
     "                            write the new cell and drop the criteria pointer (the frame stays; check reports it as\n" +
     "                            W279 until the text is restored or moved again). Without it such a rewrite exits 2;\n" +
     "                            show FILE ID --archived reads the archived text, reopen puts it back into the body",
-  summary: "--summary <TEXT|auto|none> close --criteria-to-archive: the short cell text (one line; '|' is escaped);\n" +
-    "                            auto writes 「N 条判据」; none writes only （全文已外移）; longer cells warn",
-  "criteria-manifest": "--criteria-manifest <path> close: move several closed criteria cells in one commit; the manifest is\n" +
-    "                            [{\"id\": \"191\", \"summary\": \"TEXT\" | null}] (null = auto), or {\"version\": 1, \"items\": [...]};\n" +
-    "                            any bad item writes nothing; preview with --dry-run, apply with --if-plan;\n" +
-    "                            compact: the criteria part of a compaction",
-  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan or --criteria-manifest preview; body/new --from-manifest,\n" +
+  "if-plan": "--if-plan <TOKEN>         close: apply the reviewed note plan; body/new --from-manifest,\n" +
     "                            compact: apply the reviewed intent (v3; unaffected by unrelated edits).\n" +
     "                            Requires the same inputs and ledger file. Compact v3 accepts today or yesterday;\n" +
     "                            changed selections exit 4. Intents over 16 KiB fall back to a v2 whole-file token.\n" +

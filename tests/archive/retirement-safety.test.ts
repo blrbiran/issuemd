@@ -6,6 +6,7 @@ import { run } from "../../src/cli.js";
 import { archiveWrites, canonical, tempDir } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
 import { serializeArchiveFrame } from "../zh.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
@@ -30,7 +31,7 @@ async function apply(args: string[]) {
 test.skipIf(!archiveWrites).each(["body", "criteria"])("expunge won't remove the only live indication of a missing numeric %s frame", async (mode) => {
   const f = fixture();
   await ok(["close", f.ledger, "2", "--criteria-from-body", ...(mode === "criteria" ? ["--drop-body"] : [])]);
-  if (mode === "criteria") await apply(["close", f.ledger, "2", "--criteria-to-archive", "--summary", "none"]);
+  if (mode === "criteria") legacyCriteriaMoved(f.ledger, "2", "");
   renameSync(f.archive, join(f.dir, "aside.md"));
   const before = readFileSync(f.ledger);
   const check = await run(["check", f.ledger, "--strict", "--json"]);

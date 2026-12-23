@@ -67,7 +67,7 @@ export function executeWrite<I extends PlannerInput>(
   const given = policy.planToken?.given != null ? parsePlanToken(policy.planToken.given) : undefined;
   const how: OpenHow = {
     ...(policy.sourceGate === false ? {} : { ifUnchanged: context.gate?.ledger }),
-    ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb, kind: policy.open.kind } } : {}),
+    ...(policy.open ? { manifest: { path: policy.open.manifest, verb: policy.open.verb } } : {}),
     ...(reviewed ? { givenDate: reviewed.date } : given?.version === 2 ? { givenDate: given.date } : {}),
     reviewedLedger: policy.reviewedLedger,
     ...(policy.loadOnly ? { loadOnly: true as const } : {}),
@@ -179,8 +179,6 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
     if (token == null) misconfigured("a given plan token needs a token to compare (WritePlan.token or planToken.compute)");
     if (token !== tokens.given) return finish(retryPreview(context, stale!, "plan-changed"));
   }
-  const late = plan.afterToken?.();
-  if (late) return finish(late);
   const gatesApply = tokens?.gatesApply ? token : undefined;
   if (tokens?.gatesApply && gatesApply == null) misconfigured("a plan token that gates the apply needs a token");
   const apply = gatesApply != null ? { kind: "if-plan" as const, token: gatesApply } : policy.apply;

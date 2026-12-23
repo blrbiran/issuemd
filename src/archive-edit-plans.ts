@@ -1,17 +1,13 @@
 import {
   archiveAfterAppend, assertArchiveFrame, framesAfterAppend, materializedFrameIdentities,
-  type ArchiveRead, type FrameInput, type ParsedArchive, type PreparedArchive,
+  type FrameInput, type ParsedArchive, type PreparedArchive,
 } from "./archive-file.js";
 import { ledgerVocabulary, pointerLabel, type Vocabulary } from "./vocabulary.js";
-import type { CriteriaManifestItem } from "./body-manifest.js";
 import {
   applyPointerRuns, conservationProblem,
   planSectionMove, reuseSectionRun, sectionSwaps, sectionTransferProblem, type PointerRestoration,
 } from "./compaction.js";
-import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { planCriteriaMove, type PlannedCriteriaMove } from "./criteria-source.js";
 import { uniqueSectionHeading } from "./drop.js";
-import { joinDocument, type Document } from "./io.js";
 import { parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
 import { reliedPointers } from "./archive-claims.js";
 export { reliedPointers } from "./archive-claims.js";
@@ -36,39 +32,6 @@ export function uniqueArchiveClaims(ledger: ReturnType<typeof parseLedger>): boo
 
 export function reuseReport(shas: readonly string[]): string {
   return shas.map(sha => `reused unclaimed frame sha256 ${sha}\n`).join("");
-}
-
-/**
- * The manifest items applied in order on one in-memory ledger (shared by
- * `close --criteria-manifest` and `compact`). Every refused item is listed;
- * ids already moved are `unchanged`. `candidate` is the last move's lines.
- */
-export function planCriteriaBatch(
-  ledger: ReturnType<typeof parseLedger>, doc: Document, items: CriteriaManifestItem[], date: string,readArchive: () => ArchiveRead | undefined,
-) {
-  const moves: PlannedCriteriaMove[] = [];
-  const refusals: { line: string; code: number }[] = [];
-  const unchanged: string[] = [];
-  // Each move plans on the previous move's candidate, so its record lines are
-  // in that intermediate text. Report the lines of the ledger the user is
-  // reviewing instead (#236).
-  const original = inventoryCriteriaItemsRecords(ledger).records;
-  for (const item of items) {
-    let planned = planCriteriaMove(ledger, item.id, item.summary, date, readArchive);
-    if ("error" in planned) {
-      refusals.push({ line: planned.error, code: planned.code });
-      continue;
-    }
-    if ("unchanged" in planned) {
-      unchanged.push(item.id);
-      continue;
-    }
-    const at = planned.record && original.find((record) => record.id === item.id);
-    if (at) planned = { ...planned, record: { start: at.start, end: at.end } };
-    moves.push(planned);
-    ledger = parseLedger(joinDocument(planned.candidate, doc));
-  }
-  return { moves, refusals, unchanged, ledger, candidate: moves.at(-1)?.candidate };
 }
 
 type SectionCandidateResult =
@@ -155,35 +118,20 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
 }
 
 /** One part of a compaction, kept for the inverse proof before taking the lock. */
-export type CompactStep =
-  | { kind: "criteria"; before: string[] }
-  | { kind: "section" | "evidence"; before: string[]; restored: PointerRestoration[] };
+export type CompactStep = { kind: "section" | "evidence"; before: string[]; restored: PointerRestoration[] };
 
 /**
- * The whole-run proof (round 37 §10): undo the parts in reverse order — each
- * pointer block put back by position, the criteria part re-planned from its
- * input — and require every intermediate ledger, and finally the original,
- * byte for byte.
+ * The whole-run proof (round 37 §10): undo the parts in reverse order, each
+ * pointer block put back by position, and require every intermediate ledger,
+ * and finally the original, byte for byte.
  */
-export function compactConservation(
-  steps: CompactStep[],
-  original: string[],
-  final: string[],
-  criteriaFrom: (lines: string[]) => string[] | undefined,
-): string | undefined {
+export function compactConservation(steps: CompactStep[], original: string[], final: string[]): string | undefined {
   let current = final;
   for (let at = steps.length - 1; at >= 0; at--) {
     const step = steps[at]!;
     const target = at === 0 ? original : step.before;
-    if (step.kind === "criteria") {
-      const replanned = criteriaFrom(target);
-      if (!replanned || replanned.length !== current.length || replanned.some((line, index) => line !== current[index])) {
-        return "conservation check failed: the criteria part no longer reproduces from the ledger";
-      }
-    } else {
-      const problem = conservationProblem(target, current, step.restored, step.kind);
-      if (problem) return `conservation check failed (${step.kind}): ${problem}`;
-    }
+    const problem = conservationProblem(target, current, step.restored, step.kind);
+    if (problem) return `conservation check failed (${step.kind}): ${problem}`;
     current = target;
   }
   return undefined;

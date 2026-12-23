@@ -71,18 +71,14 @@ export type ApplyPolicy = {
   wrapIfPlanFailure?: { lead: string; already: RegExp };
   /** Refuse a reviewed apply that cannot currently be replanned, without rewriting commit I/O errors. */
   stalePlanning?: string;
-  /** `false`: no `--if-unchanged` source gate (manifest, compact, criteria-manifest). */
+  /** `false`: no `--if-unchanged` source gate (manifest, compact). */
   sourceGate?: false;
   /**
    * How the ledger is opened; default `openLedger`. With a manifest, the
-   * manifest is captured first and its refusals are worded for `verb`:
-   * `body`, the ledger is captured with it and its item files (`body
-   * --from-manifest`); `criteria`, its `{id, summary}` items are validated,
-   * then the ledger is opened as usual (`close --criteria-manifest`);
-   * `compact`, the same, except that a manifest problem that is not a retry
-   * is kept for the planner, which reports it with its other refusals.
+   * manifest is captured first, the ledger with it and its item files (`body
+   * --from-manifest`); refusals are worded for `verb`.
    */
-  open?: { manifest: string; verb: string; kind: ManifestOpenKind };
+  open?: { manifest: string; verb: string };
   /**
    * `adopt`: the ledger is loaded (`loadWritable`) and its text parsed once,
    * with no unusable-ledger refusal (it migrates ledgers the other verbs
@@ -108,9 +104,6 @@ export type ApplyPolicy = {
   plannedArchiveRead?: true;
 };
 
-/** How `ApplyPolicy.open` captures its manifest (see there). */
-export type ManifestOpenKind = "body" | "criteria" | "compact";
-
 /**
  * Where the plan token comes from: computed by the policy (`compute`, with
  * the `stale` wording a mismatch is refused with), or made by the planner
@@ -123,7 +116,7 @@ type PlanTokenPolicy = (
   /** The `--if-plan` token an apply was given. */
   given?: string;
   /**
-   * The token is how this verb applies (`close --criteria-manifest`): a gated
+   * The token is how this verb applies (`compact`): a gated
    * preview's report ends with `plan: TOKEN` and its snapshot line (an
    * unchanged preview's too) says `--if-plan TOKEN`; every successful result,
    * apply and no-op included, carries `meta.plan` (before a `finish`'s `extra`).
@@ -209,7 +202,7 @@ type UngatedPlan = {
   gate: NoGate;
   /** Files other than the ledger and its archive that the write produces. */
   files?: FileTarget[];
-  frames?: never; archiveReceipt?: never; target?: never; replan?: never; afterToken?: never; ungatedPreview?: never; token?: never;
+  frames?: never; archiveReceipt?: never; target?: never; replan?: never; ungatedPreview?: never; token?: never;
   finish?: GatedPlan["finish"];
 };
 
@@ -256,12 +249,6 @@ type GatedPlan = GatedReceipt & {
    * (`compact` with a v3 intent).
    */
   replan?: { attempts: number };
-  /**
-   * A refusal that ranks after the plan-token compare and before the commit
-   * (`close --criteria-manifest`: a move that cannot become an archive frame).
-   * Like every other result it goes through `finish` and the `--if-plan` wrapper.
-   */
-  afterToken?: () => Refusal | undefined;
   /**
    * A plan token the planner computed itself, because it binds more than the
    * final candidate (`close --note`: the note candidate and the options).

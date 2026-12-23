@@ -78,7 +78,6 @@ type Words = {
   readonly keptBodySuffix: string;
   /** Closed-cell suffixes. */
   readonly movedSuffix: string;
-  readonly movedCount: (count: number) => string;
   readonly lostSuffix: string;
   /** `sync --archive-lost`'s line: its fixed prefix and the text after the hash. */
   readonly lostRecordPrefix: string;
@@ -185,7 +184,6 @@ const ZH_WORDS: Omit<Words, "display"> = {
   criteriaRecord: "关闭判据记录",
   keptBodySuffix: "（已关闭，正文保留）",
   movedSuffix: "（全文已外移）",
-  movedCount: (count) => `${count} 条判据`,
   lostSuffix: "（全文已丢失）",
   lostRecordPrefix: "外移内容已丢失：",
   lostRecordOpen: "（",
@@ -268,7 +266,6 @@ const EN_WORDS: Omit<Words, "display"> = {
   criteriaRecord: "Closing criteria record",
   keptBodySuffix: " (closed, body kept)",
   movedSuffix: " (full text in archive)",
-  movedCount: (count) => `${count} criteria`,
   lostSuffix: " (full text lost)",
   lostRecordPrefix: "Archived content lost: ",
   lostRecordOpen: " (",

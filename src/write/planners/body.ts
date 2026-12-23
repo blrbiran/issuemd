@@ -803,7 +803,7 @@ export const planBodyToArchive: Planner<ToArchiveInput> = (snap, { idText, selec
     }
   };
   if (review ? !intentDateCurrent(review.date, today) || !verifyEvidenceIntent(review, binding)
-    : given != null && (intent ? !verifyCompactIntent(intent, legacy()) : given !== compactPlanToken(loaded.snapshot, legacy().options, undefined, binding.ledger, date))) {
+    : given != null && (intent ? !verifyCompactIntent(intent, legacy()) : given !== compactPlanToken(loaded.snapshot, legacy().options, binding.ledger, date))) {
     return snap.retryPreview(stale, "plan-changed");
   }
   const canWrite = snap.archive().writesSupported();

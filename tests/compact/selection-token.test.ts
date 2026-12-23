@@ -76,7 +76,7 @@ test.each(["v1:" + "1".repeat(64), "v2:2026-12-08:" + "1".repeat(64)])(
     const before = readFileSync(path);
     const { snapshot } = JSON.parse((await run(["show", path, "2", "--json"])).stdout);
     const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 2 };
-    const token = compactPlanToken(snapshot, options, undefined, ledgerIdentity(path), "2026-12-08", parsePlanToken(tokenFormat));
+    const token = compactPlanToken(snapshot, options, ledgerIdentity(path), "2026-12-08", parsePlanToken(tokenFormat));
     const result = await run(["compact", path, "--bodies", "keep-latest=1", "--if-plan", token]);
     expect(result.code).toBe(4);
     expect(readFileSync(path)).toEqual(before);

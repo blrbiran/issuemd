@@ -121,39 +121,6 @@ test("a close --if-plan mismatch reports plan-changed after a ledger edit", asyn
     `issuemd close: --if-plan no longer matches the candidate (a plan token is bound to the file it was previewed on and to its content; re-run --dry-run on ${shellWord(path)})`, { id: "2" });
 });
 
-test.skipIf(!archiveWrites).each([false, true])("a manifest edit after the plan check reports the right reason (ledger edited: %s)", async (editLedger) => {
-  const { dir, path } = fixture();
-  const manifest = join(dir, "m.json");
-  fs.writeFileSync(manifest, '[{"id":"5","summary":null}]');
-  const args = ["close", path, "--criteria-manifest", manifest];
-  const dry = await preview(args);
-  let rechecking = false;
-  let ledgerEdited = false;
-  await withHook((stage) => {
-    if (stage !== "ledger-locked") return;
-    rechecking = true;
-    fs.writeFileSync(manifest, '[{"id":"5","summary":"edited"}]');
-  }, async () => {
-    const open = fs.openSync;
-    const input = fs.realpathSync(manifest);
-    const stub = spyOn(fs, "openSync").mockImplementation((file, flags, mode) => {
-      if (editLedger && rechecking && !ledgerEdited && file === input) {
-        fs.appendFileSync(path, "\n<!-- edited after ledger recheck -->\n");
-        ledgerEdited = true;
-      }
-      return open(file, flags, mode);
-    });
-    try {
-      const result = await run([...args, "--if-plan", dry.plan, "--json"]);
-      expect(result.code, result.stderr).toBe(4);
-      expect(firstLine(result.stderr)).toBe("issuemd: issuemd close --criteria-manifest: the manifest changed since the preview; re-run --dry-run and retry; nothing written");
-      expect(JSON.parse(result.stdout)).toMatchObject({ reason: editLedger ? "ledger-changed" : "plan-changed", snapshot: diskSnapshot(path) });
-    } finally {
-      stub.mockRestore();
-    }
-  });
-});
-
 test.skipIf(!archiveWrites)("a publication race with an unreadable ledger stays plan-changed", async () => {
   const { dir, path } = fixture();
   await withHook((stage) => {
@@ -266,16 +233,13 @@ test.each(["busy", "changed"] as const)("unlock keeps its checks when removal is
   });
 });
 
-const captureCases = (["close", "body", "compact"] as const).flatMap((verb) =>
-  (["input-unstable", "ledger-changed"] as const).map((reason) => [verb, reason] as const));
-
-test.skipIf(skipOnWin32(WIN32.manifest)).each(captureCases)("%s manifest capture reports %s", async (verb, reason) => {
+test.skipIf(skipOnWin32(WIN32.manifest)).each(["input-unstable", "ledger-changed"])("body manifest capture reports %s", async (reason) => {
   const { dir, path } = fixture();
   const manifest = join(dir, "m.json");
   const body = join(dir, "body.md");
   fs.writeFileSync(body, "**现象**：test。\n");
-  fs.writeFileSync(manifest, verb === "body" ? '{"version":1,"items":[{"id":"2","file":"body.md"}]}' : '[{"id":"5","summary":null}]');
-  const changed = reason === "ledger-changed" ? path : verb === "body" ? fs.realpathSync(body) : manifest;
+  fs.writeFileSync(manifest, '{"version":1,"items":[{"id":"2","file":"body.md"}]}');
+  const changed = reason === "ledger-changed" ? path : fs.realpathSync(body);
   const { ino, dev } = fs.statSync(changed);
   const fstat = fs.fstatSync;
   let stats = 0;
@@ -287,10 +251,9 @@ test.skipIf(skipOnWin32(WIN32.manifest)).each(captureCases)("%s manifest capture
     }
     return stat;
   }) as typeof fs.fstatSync);
-  const args = [verb, path, verb === "body" ? "--from-manifest" : "--criteria-manifest", manifest, "--dry-run"];
+  const args = ["body", path, "--from-manifest", manifest, "--dry-run"];
   const failure = `input changed while being read: ${changed}`;
-  const message = verb === "compact" ? "issuemd compact: nothing written:" : verb === "body"
-    ? `issuemd body --from-manifest: ${failure}` : `issuemd close --criteria-manifest: ${failure}; nothing written`;
+  const message = `issuemd body --from-manifest: ${failure}`;
   try {
     const json = await run([...args, "--json"]);
     expect(json.code, json.stderr).toBe(4);

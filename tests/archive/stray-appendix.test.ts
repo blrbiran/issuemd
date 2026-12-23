@@ -3,10 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 
-import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { canonical, tempDir, archiveWrites } from "../kit.js";
 import { legacyNotesMoved } from "../legacy-archive.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { serializeCloseNote } from "../zh.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // Round 40 C Task 6 (spec §6, §11 S4; dogfood #247): text in 附录 that follows
 // a managed block and sits under no heading belongs to no block (W284).
@@ -197,10 +198,7 @@ test.skipIf(!archiveWrites)("text after a close-note pointer block is W284 and n
 test.skipIf(!archiveWrites)("text after a criteria pointer is W284", async () => {
   const flat = canonical.replace("| 1 | 已修 | P3 | 登录页闪烁 | `a1b2c3d`：连续 3 轮 12/12 |", "| 1 | 已修 | P3 | 登录页闪烁 | 1. 甲；2. 乙；3. 丙 |");
   const f = fresh(flat);
-  const preview = await run(["close", f.path, "1", "--criteria-to-archive", "--dry-run"]);
-  expect(preview.code).toBe(0);
-  const snapshot = printedToken(preview.stderr);
-  expect((await run(["close", f.path, "1", "--criteria-to-archive", "--if-unchanged", snapshot])).code).toBe(0);
+  legacyCriteriaMoved(f.path, "1");
   const lines = read(f.path).split("\n");
   const marker = lines.findIndex((line) => line.startsWith("<!-- issuemd:archived kind=criteria "));
   expect(marker).toBeGreaterThan(0);

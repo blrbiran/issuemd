@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
-import { legacyNotesMoved } from "../legacy-archive.js";
+import { legacyCriteriaMoved, legacyNotesMoved } from "../legacy-archive.js";
 import { legacyCloseForm } from "../kit.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
@@ -54,7 +54,7 @@ async function fixture(): Promise<{ dir: string; path: string; archive: string }
   await must(["close", path, "1", "--status", "已修"]);
   await applied(["body", path, "2", "--to-archive", "--keep-latest", "1"]);
   await must(["close", path, "3", "--status", "已修", "--drop-body"]);
-  await applied(["close", path, "3", "--criteria-to-archive"]);
+  legacyCriteriaMoved(path, "3");
   await must(["close", path, "4", "--status", "已修", "--drop-body", "--note", "n1"]);
   await must(["close", path, "4", "--note", "n2"]);
   legacyNotesMoved(path, "4", 1);
@@ -206,9 +206,6 @@ test.skipIf(!archiveWrites)("after the loss: archive writes create a new archive
   const shown = JSON.parse((await run(["show", path, "3", "--json"])).stdout);
   expect(shown.criteriaLost).toBe(true);
   expect(shown.criteriaItems).toEqual([]);
-  const move = await run(["close", path, "3", "--criteria-to-archive", "--dry-run"]);
-  expect(move.code).toBe(2);
-  expect(move.stderr).toContain("--criteria");
 });
 
 test.skipIf(!archiveWrites)("refusals: archive present exit 3, a sibling copy exit 2, no pointers no changes", async () => {

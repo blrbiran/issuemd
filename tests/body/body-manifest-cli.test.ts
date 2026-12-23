@@ -216,18 +216,15 @@ test.skipIf(skipOnWin32(WIN32.manifest))("a batch that would touch bytes outside
   expect(b.lines.slice(b.start, b.end)).toEqual(a.lines.slice(a.start, a.end));
 });
 // Round 74 (spec §5, owner ruling): Windows has no safe nonblocking, no-follow
-// input read, so every manifest verb refuses there by contract, before any
+// input read, so the body manifest refuses there by contract, before any
 // write; the manifest tests above are skipped on Windows for that reason.
-test.skipIf(process.platform !== "win32")("on Windows every manifest verb refuses its preview with exit 2 and writes nothing", async () => {
+test.skipIf(process.platform !== "win32")("on Windows body --from-manifest refuses its preview with exit 2 and writes nothing", async () => {
   const path = fixture();
   const before = readFileSync(path, "utf8");
   const bodies = manifest([{ id: "2", body: "**现象**：x。\n\n**验收判据**：y\n", allowRemove: ["根因", "期望"] }]);
-  const criteria = write(`c-${++seq}.json`, JSON.stringify([{ id: "1", summary: null }]));
-  for (const args of [["body", path, "--from-manifest", bodies], ["close", path, "--criteria-manifest", criteria], ["compact", path, "--criteria-manifest", criteria]]) {
-    const result = await run([...args, "--dry-run"]);
-    expect({ args, code: result.code }).toEqual({ args, code: 2 });
-    expect(result.stderr).toContain("safe nonblocking, no-follow input reads are unavailable on this platform");
-  }
+  const result = await run(["body", path, "--from-manifest", bodies, "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("safe nonblocking, no-follow input reads are unavailable on this platform");
   expect(readFileSync(path, "utf8")).toBe(before);
 });
 

@@ -8,6 +8,7 @@ import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js
 import { legacyNotesMoved } from "../legacy-archive.js";
 import { fileURLToPath } from "node:url";
 import { legacyCloseForm } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
@@ -275,8 +276,7 @@ test.skipIf(!archiveWrites)("a kept body, a criteria pointer and a criteria item
   // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
   const f = fresh(canonical.replace(`${ROW6}\n`, ""));
   expect((await run(["close", f.path, "3", "--status", "已修", "--no-criteria", "--keep-body"])).code).toBe(0);
-  const moved = await run(["close", f.path, "5", "--criteria-to-archive", "--dry-run"]);
-  expect((await run(["close", f.path, "5", "--criteria-to-archive", "--if-unchanged", gateOf(moved.stderr)])).code).toBe(0);
+  legacyCriteriaMoved(f.path, "5");
   const items = join(f.dir, "c.md");
   writeFileSync(items, "- 第一条\n- 第二条\n");
   expect((await applyReviewed(["criteria", f.path, "2", "--criteria-file", items])).code).toBe(0);

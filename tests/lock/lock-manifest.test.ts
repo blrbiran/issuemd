@@ -68,20 +68,12 @@ test("A4 a start time an hour ahead: age is non-negative and the description nam
   expect(describeLock(skewed, both.path)).toContain("clock skew");
 });
 
-test("A7 close --criteria-manifest with a missing file or parent directory exits 2 with code 2 in the envelope", async () => {
+test("A7 body --from-manifest with a missing file or parent directory exits 2 with code 2 in the envelope", async () => {
   const path = join(dir, `${++seq}.md`);
   writeFileSync(path, template);
   for (const manifest of [join(dir, "nope.json"), join(dir, "no/such/m.json")]) {
-    const result = await run(["close", path, "--criteria-manifest", manifest, "--dry-run", "--json"]);
+    const result = await run(["body", path, "--from-manifest", manifest, "--dry-run", "--json"]);
     expect(result.code).toBe(2);
     expect(JSON.parse(result.stdout).code).toBe(2);
   }
-});
-
-test("A7 body --from-manifest and compact --criteria-manifest with a missing file still exit 2", async () => {
-  const path = join(dir, `${++seq}.md`);
-  writeFileSync(path, template);
-  const missing = join(dir, "nope.json");
-  expect((await run(["body", path, "--from-manifest", missing, "--dry-run"])).code).toBe(2);
-  expect((await run(["compact", path, "--criteria-manifest", missing, "--dry-run"])).code).toBe(2);
 });

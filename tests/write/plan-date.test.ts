@@ -89,7 +89,7 @@ test.skipIf(!archiveWrites)("compact refuses a v1 token from before full evidenc
   const preview = await run([...args, "--dry-run"]);
   const snapshot = /snapshot: ([0-9a-f]{16})/.exec(preview.stderr)![1]!;
   const options = { bodies: 1, keep: [], sections: [], criteriaManifest: false, selection: 3 };
-  const v1 = compactPlanToken(snapshot, options, undefined, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
+  const v1 = compactPlanToken(snapshot, options, ledgerIdentity(f.path), "2026-12-01", { version: 1, hash: "" });
   expect(v1).toMatch(/^v1:[0-9a-f]{64}$/);
   expect(planOf(preview.stderr)).toMatch(/^e1:2026-12-01:/);
   const applied = await run([...args, "--if-plan", v1]);
@@ -109,7 +109,6 @@ test("a v2 token whose date is not a real day is a usage error (exit 2) for ever
   const bad = `v2:2026-02-30:${"0".repeat(64)}`;
   const cases = [
     ["close", f.path, "2", "--status", "已修", "--note", "n", "--drop-body", "--if-plan", bad],
-    ["close", f.path, "--criteria-manifest", f.manifest, "--if-plan", bad],
     ["body", f.path, "--from-manifest", f.manifest, "--if-plan", bad],
     ["compact", f.path, "--bodies", "keep-latest=1", "--if-plan", bad],
   ];
@@ -136,11 +135,10 @@ const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
 
 test.skipIf(!archiveWrites)("compact token carries the preview date: archive frames say date=12-01 when applied on 12-02", async () => {
   const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
-  writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: "只支持常青" }]));
-  const args = ["compact", f.path, "--bodies", "keep-latest=1", "--criteria-manifest", f.manifest];
+  const args = ["compact", f.path, "--bodies", "keep-latest=1"];
   on("2026-12-01");
   const token = planOf((await run([...args, "--dry-run"])).stderr);
-  expect(token).toMatch(/^v3:2026-12-01:[A-Za-z0-9_-]+:[0-9a-f]{64}$/);
+  expect(token).toMatch(/^e1:2026-12-01:/);
   on("2026-12-02");
   const applied = await run([...args, "--if-plan", token]);
   expect(applied.code).toBe(0);
@@ -149,17 +147,7 @@ test.skipIf(!archiveWrites)("compact token carries the preview date: archive fra
   expect(read(f.path)).not.toContain("2026-12-02");
 });
 
-test.skipIf(!archiveWrites)("close --criteria-manifest and body --from-manifest apply a 12-01 token on 12-02", async () => {
-  const f = fresh();
-  writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: null }]));
-  on("2026-12-01");
-  const token = planOf((await run(["close", f.path, "--criteria-manifest", f.manifest, "--dry-run"])).stderr);
-  expect(token).toMatch(/^v2:2026-12-01:/);
-  on("2026-12-02");
-  expect((await run(["close", f.path, "--criteria-manifest", f.manifest, "--if-plan", token])).code).toBe(0);
-  expect(read(f.archive)).toContain("date=2026-12-01");
-  expect(read(f.archive)).not.toContain("2026-12-02");
-
+test.skipIf(!archiveWrites)("body --from-manifest applies a 12-01 token on 12-02", async () => {
   const g = fresh();
   const item = join(g.dir, "2.md");
   writeFileSync(item, "**现象**：侧栏固定 240px，无法拖拽。\n**根因**：宽度写死。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n");
@@ -210,7 +198,7 @@ test("a reviewed body token cannot be truncated or combined with a second gate",
 });
 
 test.skipIf(!archiveWrites)("a dated token whose date was edited exits 4 for every plan verb and writes nothing", async () => {
-  const forge = (token: string) => token.replace(/^(v[23]):\d{4}-\d{2}-\d{2}:/, "$1:2099-01-01:");
+  const forge = (token: string) => token.replace(/^(v[23]|e1):\d{4}-\d{2}-\d{2}:/, "$1:2099-01-01:");
   on("2026-12-01");
   const cases: { f: ReturnType<typeof fresh>; args: string[] }[] = [];
   {
@@ -224,19 +212,13 @@ test.skipIf(!archiveWrites)("a dated token whose date was edited exits 4 for eve
   }
   {
     const f = fresh();
-    writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: null }]));
-    cases.push({ f, args: ["close", f.path, "--criteria-manifest", f.manifest] });
-  }
-  {
-    const f = fresh();
     writeFileSync(join(f.dir, "2.md"), "**现象**：改写。\n**根因**：宽度写死。\n**期望**：可拖拽并记忆。\n**验收判据**：重启后保持上次宽度。\n");
     writeFileSync(f.manifest, JSON.stringify({ version: 1, items: [{ id: "2", file: "2.md" }] }));
     cases.push({ f, args: ["body", f.path, "--from-manifest", f.manifest] });
   }
   {
     const f = fresh(canonical.replace(CRITERIA2, CRITERIA2 + ROUNDS2.join("\n") + "\n"));
-    writeFileSync(f.manifest, JSON.stringify([{ id: "5", summary: "只支持常青" }]));
-    cases.push({ f, args: ["compact", f.path, "--bodies", "keep-latest=1", "--criteria-manifest", f.manifest] });
+    cases.push({ f, args: ["compact", f.path, "--bodies", "keep-latest=1"] });
   }
   for (const { f, args } of cases) {
     const preview = await run([...args, "--dry-run"]);

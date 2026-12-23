@@ -53,12 +53,6 @@ const cli = (...args: string[]) => async (path: string) => {
   const result = await run(args.map((arg) => arg === "FILE" ? path : arg));
   expect(result.code).toBe(0);
 };
-const gated = (...args: string[]) => async (path: string) => {
-  const preview = await run([...args.map((arg) => arg === "FILE" ? path : arg), "--dry-run"]);
-  expect(preview.code).toBe(0);
-  const applied = await run([...args.map((arg) => arg === "FILE" ? path : arg), "--if-unchanged", gateOf(preview.stderr)]);
-  expect(applied.code).toBe(0);
-};
 
 async function expectIntroKept(result: Awaited<ReturnType<typeof both>>) {
   // Exact bytes: the intro sits directly under the heading, every other byte
@@ -82,10 +76,6 @@ test("close --note on a closed id keeps the intro above the new frame", async ()
 
 test.skipIf(!archiveWrites)("close --status --note on an open id keeps the intro above the record and the note", async () => {
   await expectIntroKept(await both([cli("close", "FILE", "4", "--status", "已修", "--note", "复核通过")]));
-});
-
-test.skipIf(!archiveWrites)("close --criteria-to-archive keeps the intro above the criteria pointer", async () => {
-  await expectIntroKept(await both([cli("close", "FILE", "2"), gated("close", "FILE", "2", "--criteria-to-archive")]));
 });
 
 test.skipIf(!archiveWrites)("close --keep-body, then prune --to-archive: the pointer still goes under the intro", async () => {

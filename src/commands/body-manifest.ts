@@ -39,7 +39,7 @@ export function cmdBodyFromManifest(context: RunContext, rest: string[], v: Valu
   return executeWrite(context, file, dry, {
     guard: dryRunOrIfPlan("issuemd body --from-manifest"),
     sourceGate: false,
-    open: { manifest, verb: "issuemd body --from-manifest", kind: "body" },
+    open: { manifest, verb: "issuemd body --from-manifest" },
     ...(append ? { readSet: () => archiveReadSet(file), ...(!dry && plan != null ? { stalePlanning: stale } : {}) } : {}),
     planToken: {
       compute: (snap, candidate) => manifestPlanTokenOf(snap, manifest, plan, candidate, append),

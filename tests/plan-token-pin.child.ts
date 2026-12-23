@@ -80,10 +80,6 @@ const SCENARIOS: [string, string, (path: string, dir: string) => string[]][] = [
     writeFileSync(join(dir, "m.json"), JSON.stringify({ version: 1, items }));
     return ["body", path, "--from-manifest", join(dir, "m.json")];
   }],
-  ["close --criteria-manifest: auto and given summaries", canonical, (path, dir) => {
-    writeFileSync(join(dir, "m.json"), JSON.stringify([{ id: "1", summary: null }, { id: "5", summary: "只支持常青浏览器" }]));
-    return ["close", path, "--criteria-manifest", join(dir, "m.json")];
-  }],
   ["compact: --bodies keep-latest=1", twoRounds, (path) => ["compact", path, "--bodies", "keep-latest=1"]],
   ["compact: --section", customH2, (path) => ["compact", path, "--section", "设计笔记"]],
 ];

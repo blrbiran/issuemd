@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { archiveWrites, tempDir, writer } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
+import { legacyCriteriaMoved } from "../legacy-archive.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
 legacyCloseForm();
@@ -70,13 +71,10 @@ test("an unfinished quote cannot confirm any part of an otherwise list-shaped ce
   expect(shown.criteriaJoined).toBe(true);
 });
 
-test.skipIf(!archiveWrites)("criteria externalization carries the explicit record and reopen restores the list", async () => {
+test.skipIf(!archiveWrites)("a moved criteria frame carries the explicit record and reopen restores the list", async () => {
   const ledger = await issue();
   await checked("close", ledger, "1", "--status", "已修", "--criteria", list, "--drop-body");
-  const args = ["close", ledger, "1", "--criteria-to-archive", "--summary", "none"];
-  const preview = JSON.parse((await checked(...args, "--dry-run", "--json")).stdout);
-  expect(preview.ifUnchanged).toBeTruthy();
-  await checked(...args, "--if-unchanged", preview.ifUnchanged);
+  legacyCriteriaMoved(ledger, "1", "");
   expect(readFileSync(ledger, "utf8")).not.toContain("criteria-items:v1");
   await assertCriteria(ledger, "（全文已外移）", items);
   expect((await checked("show", ledger, "1", "--archived")).stdout).toContain(list);

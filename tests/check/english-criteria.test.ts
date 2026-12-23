@@ -2,9 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { inventoryCriteriaItemsRecords } from "../../src/criteria-items-record.js";
-import { parseLedger } from "../../src/ledger.js";
-import { archiveWrites, tempDir, starter1214 } from "../kit.js";
+import { tempDir, starter1214 } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
@@ -112,27 +110,6 @@ test.each(["criteria", "narrow"])("%s cannot discard a previously named item wit
   const shown = await json(["show", file, "1"]);
   expect(shown.criteriaItems).toEqual(["Only the replacement."]);
   if (verb === "narrow") expect(shown.status).toBe("Watching");
-});
-
-test.skipIf(!archiveWrites)("an unitemized legacy closure note is archived without an invented count", async () => {
-  const file = fixture();
-  await json(["new", file, "--title", "Legacy flat cell"]);
-  await json(["close", file, "1", "--status", "Fixed", "--drop-body", "--criteria", "Reviewed today; product semantics unchanged."]);
-  const preview = await json(["close", file, "1", "--criteria-to-archive", "--summary", "auto", "--dry-run"]);
-  expect(preview.report).toContain(" (full text in archive)");
-  expect(preview.report).not.toContain("1 条判据");
-});
-
-test.skipIf(!archiveWrites)("an exact kept-body match proves a count even if its old closed row has no item record", async () => {
-  const file = fixture();
-  await create(file, "**Acceptance criteria**: A；B\n");
-  await json(["close", file, "1", "--criteria-from-body", "--keep-body"]);
-  const lines = readFileSync(file, "utf8").split("\n");
-  const record = inventoryCriteriaItemsRecords(parseLedger(lines.join("\n"))).records[0]!;
-  lines.splice(record.start - 1, record.end - record.start + 1);
-  writeFileSync(file, lines.join("\n"));
-  const preview = await json(["close", file, "1", "--criteria-to-archive", "--summary", "auto", "--dry-run"]);
-  expect(preview.report).toContain("1 criteria (full text in archive)");
 });
 
 test.each([false, true])("a conflicting kept body changes current criteria only with an explicit authority record (legacy: %s)", async (legacy) => {

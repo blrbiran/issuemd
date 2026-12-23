@@ -241,16 +241,6 @@ test.skipIf(!archiveWrites)("reopen and a later --drop-body close leave the old 
   expect((await run(["show", file, "1"])).stdout).not.toContain("more 1");
 });
 
-test.skipIf(!archiveWrites)("a legacy criteria move leaves a recorded row (and its pointer) alone", async () => {
-  const file = await ledgerWith(1);
-  expect((await run(["close", file, "1"])).code).toBe(0);
-  const before = readFileSync(file);
-  const preview = await run(["close", file, "1", "--criteria-to-archive", "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect(preview.stdout).toContain("(no changes)");
-  expect(readFileSync(file)).toEqual(before);
-});
-
 test.skipIf(!archiveWrites)("show says a recorded id's history is unavailable when the archive is gone", async () => {
   const file = await ledgerWith(1);
   expect((await run(["close", file, "1"])).code).toBe(0);

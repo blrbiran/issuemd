@@ -3,7 +3,7 @@ import { isCalendarDate, manifestPlanToken } from "./body-manifest.js";
 import { idText, parseId } from "./issue-id.js";
 
 export const MAX_COMPACT_INTENT_TOKEN = 16 * 1024;
-type CompactIntentKind = "evidence" | "section" | "criteria";
+type CompactIntentKind = "evidence" | "section";
 type IntentPointer = { key: string; sha16: string };
 export type CompactIntentItem = { kind: CompactIntentKind; selector: string; labels: string[]; sha256: string; pointers: IntentPointer[]; layout?: string };
 type CompactIntent = { snapshot: string; items: CompactIntentItem[] };
@@ -26,7 +26,7 @@ function validItem(value: unknown): value is CompactIntentItem {
       !Array.isArray(value.labels) || !Array.isArray(value.pointers)) return false;
   const { kind, selector, labels } = value;
   const selectorValid = kind === "section" ? section.test(selector)
-    : (kind === "evidence" || kind === "criteria") && id(selector);
+    : kind === "evidence" && id(selector);
   if (!selectorValid || (kind === "evidence" ? !labels.length : !!labels.length)) return false;
   if (!labels.every(label => typeof label === "string" && label !== "" && !/[\r\n\0]/.test(label))) return false;
   const keyValid = kind === "section" ? (key: string) => sectionKey.test(key) : id;

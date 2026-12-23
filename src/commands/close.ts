@@ -1,5 +1,5 @@
 /**
- * `close` (single, batch, criteria-to-archive), `compact` and `section`: the archive-publishing closes.
+ * `close` (single, batch), `compact` and `section`: the archive-publishing closes.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
 import { retryPreview } from "../cli-token.js";
@@ -7,7 +7,7 @@ import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../wri
 import { cmdSectionRetirement } from "./section-retirement.js";
 import type { ApplyPolicy } from "../write/types.js";
 import {
-  criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planSection, type CloseBatchInput,
+  planClose, planCloseBatch, planSection, type CloseBatchInput,
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
 import { bindOperationAlternative, type RunContext, checkPreviewInputs, reviewedInputsRefusal } from "../cli-preview.js";
@@ -22,8 +22,8 @@ import { localDate } from "../local-date.js";
 import { operationDigest } from "../preview-operation.js";
 import { archiveWritesSupported } from "../archive-file.js";
 import { findRow } from "../ledger-read.js";
-import { ifUnchangedNotHere, labelArgument, manifestInput, readCriteriaFile } from "./write-shared.js";
-import { needsFullToken, needsPreview, planBound } from "../write/text.js";
+import { ifUnchangedNotHere, labelArgument, readCriteriaFile } from "./write-shared.js";
+import { needsFullToken, needsPreview } from "../write/text.js";
 import { LEDGER } from "../cli-text.js";
 import { planClosedRecords } from "../write/planners/closed-records.js";
 import { parseIdRanges } from "../ledger.js";
@@ -76,7 +76,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
     if (sources.filter((source) => source != null).length > 1) {
       return err("issuemd close: choose one of --note, --note-file, --notes-manifest, --notes-dir\n", 2);
     }
-    if (rest.length <= 2 || v["criteria-to-archive"] || v["criteria-manifest"] != null || v.supersedes?.length) {
+    if (rest.length <= 2 || v.supersedes?.length) {
       return err("issuemd close: --notes-manifest and --notes-dir apply only when closing several open IDs\n", 2);
     }
   }
@@ -87,9 +87,6 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
   const supersedes = v.supersedes?.[0];
   if (supersedes != null) {
-    if (v["criteria-to-archive"] || v["criteria-manifest"] != null) {
-      return err("issuemd close: --supersedes marks a close note; it does not apply to --criteria-to-archive or --criteria-manifest\n", 2);
-    }
     if (v.note == null && v["note-file"] == null) {
       return err("issuemd close: --supersedes needs --note or --note-file: the new note is the correction\n", 2);
     }
@@ -98,16 +95,6 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
       return err(`issuemd close: --supersedes takes a close note key (ID.N, for example ${rest[1] ?? "14"}.1); 'issuemd show ${LEDGER} ${rest[1] ?? "ID"}' lists them\n`, 2);
     }
   }
-  // Several ids (round 40 §5): every flag that names one id's content is refused.
-  if (rest.length > 2) {
-    for (const flag of ["criteria-to-archive", "criteria-manifest"] as const) {
-      if (v[flag] === true || typeof v[flag] === "string") {
-        return err(`issuemd close: --${flag} does not apply to several ids; run it for one id at a time\n`, 2);
-      }
-    }
-  }
-  if (v["criteria-to-archive"] || v["criteria-manifest"] != null) return closeCriteriaArchive(context, rest, v);
-  if (v.summary != null) return err("issuemd close: --summary applies to --criteria-to-archive\n", 2);
   if (!v["keep-body"] && !v["drop-body"] && !archiveWritesSupported()) {
     const ids = rest.slice(1);
     bindOperationAlternative(context, operationDigest("close", ids, { ...v, bodyStorage: "inline-if-needed" }),
@@ -174,47 +161,6 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   });
 }
 
-function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): CliResult {
-  const manifest = v["criteria-manifest"];
-  const verb = manifest != null ? "issuemd close --criteria-manifest" : "issuemd close --criteria-to-archive";
-  if (manifest != null && v["criteria-to-archive"]) return err("issuemd close: --criteria-to-archive moves one id; --criteria-manifest moves a batch. Choose one\n", 2);
-  const mixed = ([
-    ["status", v.status != null], ["criteria", v.criteria != null], ["criteria-file", v["criteria-file"] != null],
-    ["criteria-from-body", !!v["criteria-from-body"]], ["no-criteria", !!v["no-criteria"]], ["keep-body", !!v["keep-body"]],
-    ["drop-body", !!v["drop-body"]], ["note", v.note != null], ["note-file", v["note-file"] != null],
-  ] as const).filter(([, given]) => given).map(([name]) => `--${name}`);
-  if (mixed.length > 0) return err(`${verb}: moves criteria only; do not combine it with ${mixed.join(", ")}\n`, 2);
-  const file = rest[0];
-  const dry = !!v["dry-run"];
-  if (manifest != null) {
-    if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
-    if (v.summary != null) return err(`${verb}: each item carries its own "summary"; --summary applies to --criteria-to-archive\n`, 2);
-    if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger and the manifest");
-    // Round 73: planned by write/planners/close.ts. The executor
-    // opens the ledger with the manifest, computes, compares and prints the
-    // plan token, and puts it on every result.
-    const plan = v["if-plan"];
-    const input = manifestInput(verb, plan, manifest);
-    return executeWrite(context, file, dry, {
-      guard: dryRunOrIfPlan(verb),
-      sourceGate: false,
-      open: { manifest, verb, kind: "criteria" },
-      planToken: {
-        compute: (snap, candidate) => criteriaManifestTokenOf(snap, manifest, plan, candidate),
-        ...(plan != null ? { given: plan } : {}),
-        stale: `${verb}: the ledger or the manifest changed since the preview ${planBound()}\n`,
-        gatesApply: true,
-      },
-    }, planCloseCriteriaManifest, input);
-  }
-  if (file == null || rest.length !== 2) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
-  if (v["if-plan"] != null) return err(`${verb}: one id is gated by --if-unchanged SNAPSHOT; --if-plan applies to --criteria-manifest\n`, 2);
-  // Round 73: planned by write/planners/close.ts through the executor.
-  if (v.summary === "none") context.operation = operationDigest("close", rest.slice(1), { ...v, summaryMode: "marker-only" });
-  const summary = v.summary == null || v.summary === "auto" ? null : v.summary === "none" ? false : v.summary;
-  return executeWrite(context, file, dry, { ...previewRequired(needsPreview(`${verb}:`), needsFullToken(verb, "move")), readSet: () => archiveReadSet(file) }, planCloseCriteriaToArchive, { idText: rest[1]!, summary });
-}
-
 export function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
   if (v.retire || v["restore-retired"]) return cmdSectionRetirement(context, rest, v);
   if (v["if-plan"] !== undefined) return err("issuemd section: --if-plan applies to --retire or --restore-retired\n", 2);
@@ -241,13 +187,13 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   const verb = "issuemd compact";
   const file = rest[0];
   if (file == null || rest.length !== 1) return err(`usage: ${COMMANDS.compact.usage}\n`, 2);
-  if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger, the options and the manifest");
+  if (v["if-unchanged"] != null) return ifUnchangedNotHere(verb, "binds the ledger and the options");
   // The planner verifies the reviewed move; the executor handles publication.
   const plan = v["if-plan"];
   if (v["closed-records"]) {
     if (plan != null && !parsePlanToken(plan)) return err(`${verb} --closed-records: --if-plan expects a v2 or v1 token from the preview\n`, 2);
-    if (v.bodies != null || v.keep?.length || v.section?.length || v["criteria-manifest"] != null) {
-      return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep, --section and --criteria-manifest\n`, 2);
+    if (v.bodies != null || v.keep?.length || v.section?.length) {
+      return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep and --section\n`, 2);
     }
     const listed = v.ids ? parseIdRanges(v.ids.join(",")) : undefined;
     if (v.ids && !listed) return err(`${verb} --closed-records: --ids needs a bounded comma list of ids or ranges, e.g. 1-10,15\n`, 2);
@@ -257,11 +203,9 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
     }, planClosedRecords, { given: plan, ids: listed ? new Set(listed.map(String)) : undefined, json: !!v.json });
   }
   if (v.ids != null) return err(`${verb}: --ids applies to --closed-records\n`, 2);
-  const manifest = v["criteria-manifest"];
   return executeWrite(context, file, !!v["dry-run"], {
     guard: dryRunOrIfPlan(verb),
     sourceGate: false,
-    ...(manifest != null ? { open: { manifest, verb, kind: "compact" as const } } : {}),
     planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },
   }, planCompact, { thunk: () => compactInput(context, v) });
 }
@@ -285,11 +229,11 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   const keep = [...new Set((v.keep ?? []).map(labelArgument))];
   if (keep.length > 0 && keepLatest === undefined) return err(`${verb}: --keep applies to --bodies keep-latest=N\n`, 2);
   const sections = v.section ?? [];
-  const manifest = v["criteria-manifest"];
-  // The plan binds what the run does, not how it was spelled.
+  // The plan binds what the run does, not how it was spelled. `criteriaManifest`
+  // is a constant of the token format, so previews from before 0.2.0 still apply.
   // `selection` versions the logical-round choice (#332): tokens issued before
   // it must be re-previewed, in every compact token version.
-  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null,
+  const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: false,
     ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION, evidenceProof: 1 } : {}) };
-  return { given: plan, intent, review, sections, keepLatest, keep, manifest, options, json: !!v.json };
+  return { given: plan, intent, review, sections, keepLatest, keep, options, json: !!v.json };
 }

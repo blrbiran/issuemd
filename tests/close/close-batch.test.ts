@@ -154,8 +154,6 @@ test.skipIf(!archiveWrites)("usage refusals: no gate, repeated, closed or merged
     [["2", "3", "--criteria-file", noteFile, "--status", "已修", "--dry-run"], "--criteria-file"],
     [["2", "3", "--if-plan", `v2:2026-12-03:${"0".repeat(64)}`, "--status", "已修", "--note", "x"], "--if-plan"],
     [["2", "3", "--supersedes", "2.1", "--status", "已修", "--note", "x", "--dry-run"], "--supersedes"],
-    [["2", "3", "--criteria-to-archive", "--dry-run"], "--criteria-to-archive"],
-    [["2", "3", "--criteria-manifest", noteFile, "--dry-run"], "--criteria-manifest"],
   ];
   for (const [args, needle] of cases) {
     const result = await run(["close", f.path, ...args]);
@@ -488,7 +486,6 @@ test("--json refusals before and after opening the ledger carry ids, never id", 
     { args: ["2", "3"], code: 2 },
     { args: ["2", "3", "--status", "未决", "--dry-run"], code: 2 },
     { args: ["2", "3", "--if-unchanged", "0000000000000000"], code: 4 },
-    { args: ["2", "3", "--criteria-to-archive", "--dry-run"], code: 2 },
     { args: ["2", "3", "--supersedes", "2.1", "--note", "x", "--status", "已修", "--dry-run"], code: 2 },
   ];
   for (const { args, code } of cases) {

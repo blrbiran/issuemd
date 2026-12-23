@@ -45,7 +45,6 @@ test.skipIf(!archiveWrites)("remaining write verbs preview intent without comple
     { args: ["split", "7"], receipt: /split #7 into / },
     { args: ["compact", "--section", "Extra"], receipt: /compact: move 1 frame/ },
     { args: ["close", "1", "--note", "Follow-up"], receipt: /#1 note 1\.1/ },
-    { args: ["close", "1", "--criteria-to-archive"], receipt: /#1: move criteria to / },
   ];
   for (const { args: [command, ...flags], receipt, kept } of cases) {
     const path = fixture(canonical + tail);

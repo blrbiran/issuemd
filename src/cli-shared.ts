@@ -172,10 +172,7 @@ export const OPTIONS = {
   skeleton: { type: "boolean" },
   "to-archive": { type: "boolean" },
   to: { type: "string" },
-  "criteria-to-archive": { type: "boolean" },
   "replace-archived-criteria": { type: "boolean" },
-  summary: { type: "string" },
-  "criteria-manifest": { type: "string" },
   "from-archive": { type: "boolean" },
   "all-open": { type: "boolean" },
   "keep-latest": { type: "string" },
@@ -246,17 +243,6 @@ export function loadFile(file: string): LedgerDocument | CliResult {
 
 // ---- read commands -----------------------------------------------------
 
-/**
- * The archive file for `check`, resolved like a write resolves the ledger (a
- * symlinked ledger's archive sits beside its target). Absent and pointer-free
- * is the common case and reports nothing.
- */
-/** `archiveForCheck`, read at most once (a batch plans many ids on one archive). */
-export function onceArchive(file: string): () => ArchiveRead | undefined {
-  let read: { value: ArchiveRead | undefined } | undefined;
-  return () => (read ??= { value: archiveForCheck(file) }).value;
-}
-
 export function ledgerFilePath(file: string): string {
   const symlink = lstatSync(file).isSymbolicLink();
   // ENOENT here means the link exists but its target is missing.
@@ -292,6 +278,11 @@ export function hasArchiveDependency(file: string): boolean {
   return archive !== undefined && (archive.state !== undefined || readSetIdentity(archive.path) !== "absent");
 }
 
+/**
+ * The archive file for `check`, resolved like a write resolves the ledger (a
+ * symlinked ledger's archive sits beside its target). Absent and pointer-free
+ * is the common case and reports nothing.
+ */
 export function archiveForCheck(file: string, siblings = true): ArchiveRead | undefined {
   try {
     const path = ledgerFilePath(file);

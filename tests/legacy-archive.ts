@@ -2,6 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { ARCHIVE_HEADER, archiveNameOf, payloadSha, serializeArchiveFrame, type FrameInput } from "../src/archive-file.js";
 import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "../src/close-notes.js";
+import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords } from "../src/criteria-items-record.js";
+import { insertLines, rawCellAt, removeLines, replaceCell, setArchivedPointer } from "../src/ledger-edit.js";
+import { rowHolding } from "../src/issue-id.js";
 import { parseLedger } from "../src/ledger.js";
 import { ledgerVocabulary, type Vocabulary } from "../src/vocabulary.js";
 
@@ -49,4 +52,30 @@ export function legacyNotesMoved(path: string, id: string, keepLatest = 0): stri
   writeFileSync(path, out.join("\n"));
   appendLegacyFrames(path, frames, words);
   return moving.map(({ key }) => key);
+}
+
+/**
+ * Move closed `id`'s criteria cell, and its items record when 附录 holds one,
+ * to a `kind=criteria` frame: the row keeps `summary` and the moved marker.
+ * `summary` "" leaves the marker alone; without one the cell reads `N 条判据`.
+ */
+export function legacyCriteriaMoved(path: string, id: string, summary?: string): void {
+  const text = readFileSync(path, "utf8");
+  const ledger = parseLedger(text);
+  const words = ledgerVocabulary(ledger.lines);
+  const row = rowHolding(ledger.rows.closed, id);
+  if (!row) throw new Error(`#${id} has no closed row`);
+  const record = criteriaItemsRecordFor(inventoryCriteriaItemsRecords(ledger), id, row.criteria);
+  const count = (record?.items ?? criteriaItemsFromCell(row.criteria).items).length;
+  const short = summary ?? (words.movedSuffix.startsWith("（") ? `${count} 条判据` : `${count} criteria`);
+  const payload = [rawCellAt(ledger.lines[row.line - 1]!, 4), ...(record ? ["", ...ledger.lines.slice(record.start - 1, record.end)] : [])];
+  let lines = [...ledger.lines];
+  lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, `${short}${words.movedSuffix}`);
+  if (record) {
+    lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
+    if (lines[record.removeStart - 2]?.trim() && lines[record.removeStart - 1]?.trim()) lines = insertLines(lines, record.removeStart, [""]);
+  }
+  lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), id, payloadSha(payload).slice(0, 16), "criteria");
+  writeFileSync(path, lines.join("\n"));
+  appendLegacyFrames(path, [{ kind: "criteria", key: id, date: DATE, payload }], words);
 }

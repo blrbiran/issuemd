@@ -1,9 +1,9 @@
 /**
  * Closed criteria moved to the archive file (round 37 C, spec §4.3, §6.2,
- * §6.3). A long closed cell, with its criteria-items record frame when it
- * has one, moves verbatim into one `kind=criteria` frame; the cell becomes a
- * short summary ending in `（全文已外移）` and a marker joins the 附录
- * pointer block.
+ * §6.3). A `kind=criteria` frame holds a closed cell and its criteria-items
+ * record. A closed record files one beside a cell that still reads in full;
+ * builds before 0.2.0 also moved the cell itself, leaving a short summary
+ * that ends in `（全文已外移）` and a marker in the 附录 pointer block.
  *
  * `closedCriteriaSource` is the one place every read path asks "what are this
  * closed id's criteria": `show --json`, `list --with-body`, `show --archived`,
@@ -12,25 +12,18 @@
  * same before and after a move (§2 non-goal).
  */
 
-import { ledgerVocabulary } from "./vocabulary.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
-import { archivedCriteriaPointers, criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordFromLines, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords, lostSuffixOf, movedSuffixOf, provenCellParts, type CriteriaItemsRecord } from "./criteria-items-record.js";
+import { archivedCriteriaPointers, criteriaCellFingerprint, criteriaItemsFromCell, criteriaItemsRecordFor, criteriaItemsRecordFromLines, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords, movedSuffixOf, type CriteriaItemsRecord } from "./criteria-items-record.js";
 import {
   criteriaItemsFromOccurrences,
-  criteriaOccurrences,
   criteriaTextFromOccurrences,
-  escapeCell,
   insertLines,
   rawCellAt,
   removeLines,
-  replaceCell,
   setArchivedPointer,
-  unescapeCell,
   type CriteriaOccurrence,
 } from "./ledger-edit.js";
-import { parseId, spanCovers } from "./issue-id.js";
-import { AppendixRefusal, sectionName, archiveInventory, archivedPointers, locateArchivePayload, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
-import { LEDGER } from "./cli-text.js";
+import { AppendixRefusal, sectionName, archivedPointers, parseLedger, splitCells, type ArchivedPointer } from "./ledger.js";
 
 export { archivedCriteriaPointers } from "./criteria-items-record.js";
 
@@ -186,181 +179,55 @@ export function exactBodyCriteriaItems(cell: string, occurrences?: CriteriaOccur
     ? criteriaItemsFromOccurrences(occurrences) : undefined;
 }
 
-type KeptSection = ReturnType<typeof archiveInventory>["archives"][number]["section"];
-const keptSections = new WeakMap<ReturnType<typeof archiveInventory>, Map<string, KeptSection | null>>();
-
-function exactKeptItems(ledger: Ledger, id: string, cell: string): string[] | undefined {
-  const inventory = archiveInventory(ledger);
-  let indexed = keptSections.get(inventory);
-  if (!indexed) {
-    indexed = new Map();
-    for (const { id } of inventory.hiddenArchives) indexed.set(id, null);
-    for (const { id, section } of inventory.archives) indexed.set(id, indexed.has(id) ? null : section);
-    keptSections.set(inventory, indexed);
-  }
-  const section = indexed.get(id);
-  const range = section && locateArchivePayload(ledger, section, inventory.masks).range;
-  return range ? exactBodyCriteriaItems(cell, criteriaOccurrences(ledger.lines.slice(range.start - 1, range.end))) : undefined;
-}
-
-export type PlannedCriteriaMove = {
-  candidate: string[];
-  frame: FrameInput;
-  /** The new cell, as read back (decoded). */
-  summary: string;
-  /** The original cell, decoded. */
-  original: string;
-  /** Exact source cell and record, even when the output reclaims an item-equivalent frame. */
-  sourcePayload: string[];
-  /** The record frame that moved with the cell, if any (1-based ledger lines). */
-  record?: { start: number; end: number };
-  /**
-   * Set when the move re-uses the id's newest criteria frame instead of
-   * appending one (round 40 §11 B3): its sha16. `frame` is then that frame.
-   */
-  claimed?: string;
-  warnings: string[];
-};
-
 /**
- * Move closed `id`'s criteria cell out (spec §4.3, §6.2). `summary` null is
- * `--summary auto` (「N 条判据」, N from the record, else the cell heuristic).
- * `{unchanged: true}` when the cell already moved.
+ * File closed `row`'s criteria items record, with the cell it fingerprints, in
+ * a `kind=criteria` frame for a closed record (#385). The cell keeps reading
+ * as it does; the record leaves 附录 and a marker joins the pointer block.
+ * The caller proved that `record` describes this cell.
  */
 export function planCriteriaMove(
-  ledger: Ledger,
-  id: string,
-  summary: string | null | false,
-  date: string,
-  /** The ledger as a copy-paste hint names it, already shell-quoted by the caller. */
+  ledger: Ledger, id: string, row: Ledger["rows"]["closed"][number], record: CriteriaItemsRecord, date: string,
   /** The archive file, read on demand: a lost pointer's frame is claimed from it (round 40 §11 B3). */
   archive?: () => ArchiveRead | undefined,
-  /** A closed record (#385) moves the items into the frame but keeps the cell as it reads. */
-  keepCell = false,
-): PlannedCriteriaMove | { unchanged: true } | { error: string; code: 2 | 3 } {
-  const wanted = parseId(id);
-  if (!wanted) return { error: `'${id}' is not an issue id`, code: 2 };
-  const holds = (row: Ledger["rows"]["closed"][number]) => row.ids.some((span) => spanCovers(span, wanted));
-  const owners = ledger.rows.closed.filter(holds);
-  const open = ledger.rows.open.some(holds);
-  if (open) return { error: `#${id} is open; only a closed row's criteria cell can move to the archive file`, code: 2 };
-  if (owners.length === 0) return { error: `#${id} is not in the closed table`, code: 2 };
-  if (owners.length > 1) return { error: `#${id} is owned by ${owners.length} closed rows (L${owners.map((row) => row.line).join(", L")}); merge or split them first`, code: 2 };
-  const row = owners[0]!;
-  if (row.ids.length !== 1 || row.ids[0]!.start !== row.ids[0]!.end) {
-    return { error: `#${id} shares closed row L${row.line} with other ids; split it first (issuemd split ${LEDGER} ${id})`, code: 2 };
-  }
-  // #385: a closed record already files the criteria items; the cell keeps its pointer, untouched.
-  if (row.record && !keepCell) return { unchanged: true };
-  const moved = archivedCriteriaPointers(ledger).get(id);
-  if (moved && moved.length > 1) {
-    return { error: `#${id} has ${moved.length} criteria pointers (${moved.map(({ line }) => `L${line}`).join(", ")}); keep the one naming its frame by hand (W278)`, code: 3 };
-  }
-  if (moved) return { unchanged: true };
-  if (hasMovedSuffix(row.criteria)) {
-    return { error: `#${id}'s cell ends with ${movedSuffixOf(row.criteria)!.movedSuffix} but ${sectionName(ledger, "appendix")} has no criteria pointer for it (W278); restore the pointer, or rewrite the cell first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 3 };
-  }
-  if (hasLostSuffix(row.criteria)) {
-    return { error: `#${id}'s criteria were lost with the archive file (the cell ends with ${lostSuffixOf(row.criteria)!.lostSuffix}); there is nothing to move. Write them first: issuemd close ${LEDGER} ${id} --criteria "TEXT"`, code: 2 };
-  }
-  if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move`, code: 2 };
-  // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not
-  // criteria: moving it would hide the target and leave nothing worth moving.
-  // The status decides; any other row's text is criteria, whatever it cites.
+): { candidate: string[]; frame: FrameInput; /** The frame is already in the archive file. */ claimed: boolean } | { error: string } {
+  if (row.criteria.trim() === "") return { error: `#${id} records no criteria; nothing to move` };
+  // A 并入 row's cell is the merge pointer W210 reads (`并入 #N`), not criteria.
   if (row.status === ledger.statuses.defaults.merged) {
-    return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move`, code: 2 };
+    return { error: `#${id}'s cell is a merge pointer ('${row.criteria.trim()}'), not criteria; there is nothing to move` };
   }
+  const payload = [rawCellAt(ledger.lines[row.line - 1]!, 4), "", ...ledger.lines.slice(record.start - 1, record.end)];
+  if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first` };
+  // An id whose pointer was dropped claims its newest criteria frame with the
+  // same items instead of appending a second copy (dogfood #249); the archive
+  // writer re-uses a byte-identical payload anyway.
+  const claim = claimableFrame(archive?.(), id, payload, record);
+  const framePayload = claim ?? payload;
 
-  const inventory = inventoryCriteriaItemsRecords(ledger);
-  const vocabulary = ledgerVocabulary(ledger.lines);
-  let text: string;
-  if (keepCell) {
-    text = row.criteria;
-  } else if (summary === false) {
-    text = vocabulary.movedSuffix;
-  } else if (summary === null) {
-    const recorded = criteriaItemsRecordFor(inventory, id, row.criteria);
-    const count = recorded?.items.length ?? exactKeptItems(ledger, id, row.criteria)?.length ?? provenCellParts(row.criteria)?.length;
-    text = count === undefined ? vocabulary.movedSuffix : vocabulary.movedCount(count);
-  } else {
-    if (/[\r\n\u2028\u2029]/.test(summary)) return { error: `#${id}: --summary must be one line (a table cell cannot hold a newline)`, code: 2 };
-    text = summary.trim();
-    if (text === "") return { error: `#${id}: --summary is empty; pass a short text or 'auto'`, code: 2 };
-    if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text)) return { error: `#${id}: --summary contains a control character`, code: 2 };
-    if (unescapeCell(escapeCell(text)) !== text) {
-      return { error: `#${id}: --summary contains '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it`, code: 2 };
-    }
-  }
-  const next = keepCell || hasMovedSuffix(text) ? text : `${text}${vocabulary.movedSuffix}`;
-  const warnings: string[] = [];
-  if (!keepCell && [...next].length > [...row.criteria].length) {
-    warnings.push(`#${id}: the new cell (${[...next].length} characters) is longer than the original cell (${[...row.criteria].length}); moving it out saves nothing`);
-  }
-
-  if (inventory.problems.some((problem) => problem.id === id)) {
-    return { error: `#${id}'s criteria items record is malformed or duplicated; repair it first (see 'issuemd check' E131)`, code: 3 };
-  }
-  const record = inventory.records.find((candidate) => candidate.id === id);
-  // `compact --closed-records` drops a record of an older cell first.
-  if (record && record.cell !== criteriaCellFingerprint(row.criteria)) {
-    return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; migrate it first: issuemd compact ${LEDGER} --closed-records --ids ${id} --dry-run`, code: 3 };
-  }
-  const sourceLine = ledger.lines[row.line - 1]!;
-  const raw = rawCellAt(sourceLine, 4);
-  const payload = [raw, ...(record ? ["", ...ledger.lines.slice(record.start - 1, record.end)] : [])];
-  const sourcePayload = [rawCellAt(sourceLine, 4, true), ...payload.slice(1)];
-  if (payload.some((line) => /[\r\n]/.test(line))) return { error: `#${id}: the cell contains a CR; normalise the ledger's line endings first`, code: 3 };
-  // A cell whose pointer was dropped (`close --criteria
-  // --replace-archived-criteria`, or an older client) and that now moves the
-  // same criteria again claims the id's newest criteria frame instead of
-  // appending a second copy (round 40 §11 B3, dogfood #249). Same means equal
-  // items; a byte-identical payload is re-used by the archive writer anyway.
-  // A frame without the record this cell carries would lose its proven item
-  // boundaries, so such a cell appends.
-  const claim = claimableFrame(archive?.(), id, payload, criteriaItemsOf(row.criteria, record?.items), record != null, record?.explicit === true);
-  const framePayload = claim?.payload ?? payload;
-  const frame: FrameInput = { kind: "criteria", key: id, date, payload: framePayload };
-
-  let lines = [...ledger.lines];
-  if (!keepCell) lines[row.line - 1] = replaceCell(lines[row.line - 1]!, 4, next);
-  if (record) {
-    // The record's own range (one generated blank on each side), as reopen
-    // reclaims it; two non-blank neighbours keep a blank.
-    lines = removeLines(lines, record.removeStart, record.removeEnd - record.removeStart + 1);
-    const above = lines[record.removeStart - 2];
-    const below = lines[record.removeStart - 1];
-    if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
-      lines = insertLines(lines, record.removeStart, [""]);
-    }
+  // The record's own range (one generated blank on each side), as reopen
+  // reclaims it; two non-blank neighbours keep a blank.
+  let lines = removeLines([...ledger.lines], record.removeStart, record.removeEnd - record.removeStart + 1);
+  const above = lines[record.removeStart - 2];
+  const below = lines[record.removeStart - 1];
+  if (above !== undefined && above.trim() !== "" && below !== undefined && below.trim() !== "") {
+    lines = insertLines(lines, record.removeStart, [""]);
   }
   try {
     lines = setArchivedPointer(lines, parseLedger(lines.join("\n")), id, payloadSha(framePayload).slice(0, 16), "criteria");
   } catch (error) {
     // The appendix gate's refusal is already the whole sentence (round 13 §2.3).
-    return { error: error instanceof AppendixRefusal ? error.message : `#${id}: ${(error as Error).message}`, code: 3 };
+    return { error: error instanceof AppendixRefusal ? error.message : `#${id}: ${(error as Error).message}` };
   }
-  return {
-    candidate: lines, frame, summary: next, original: row.criteria, sourcePayload, warnings,
-    ...(record ? { record: { start: record.start, end: record.end } } : {}),
-    ...(claim ? { claimed: claim.sha256.slice(0, 16) } : {}),
-  };
+  return { candidate: lines, frame: { kind: "criteria", key: id, date, payload: framePayload }, claimed: claim !== undefined };
 }
 
-/** The id's newest criteria frame, when its items equal `items` and it is not `payload` itself. */
+/** The payload of the id's newest criteria frame, when it holds the same cell and items and is not `payload` itself. */
 function claimableFrame(
-  read: ArchiveRead | undefined,
-  id: string,
-  payload: readonly string[],
-  items: readonly string[],
-  recorded: boolean,
-  explicit: boolean,
-): { payload: string[]; sha256: string } | undefined {
+  read: ArchiveRead | undefined, id: string, payload: readonly string[], record: CriteriaItemsRecord,
+): string[] | undefined {
   if (!read?.parsed || read.problem) return undefined;
   const newest = read.parsed.frames.filter((frame) => frame.kind === "criteria" && frame.key === id).at(-1);
   if (!newest || newest.sha256 === payloadSha([...payload])) return undefined;
   const archived = criteriaFramePayload(newest.payload, id);
-  if (recorded && !archived.record || Boolean(archived.explicit) !== explicit || archived.cell !== decodeCell(payload[0] ?? "")) return undefined;
-  if (!sameCriteriaItems(criteriaItemsOf(archived.cell, archived.record), items)) return undefined;
-  return { payload: [...newest.payload], sha256: newest.sha256 };
+  if (!archived.record || Boolean(archived.explicit) !== (record.explicit === true) || archived.cell !== decodeCell(payload[0]!)) return undefined;
+  return sameCriteriaItems(archived.record, record.items) ? [...newest.payload] : undefined;
 }
-

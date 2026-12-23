@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
+import { canonical, tempDir, pinnedDate } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
@@ -70,39 +70,6 @@ test("#234 same note on a closed id twice is no change", async () => {
   expect((await run(["close", f.path, "2", "--note", "第二次复核"])).stderr).toContain("note: 2.2");
   expect((await run(["close", f.path, "2", "--note", "复核：通过"])).stderr).toContain("note: 2.3");
   expect(await noteKeys(f.path, "2")).toEqual(["2.1=复核：通过", "2.2=第二次复核", "2.3=复核：通过"]);
-});
-
-test.skipIf(!archiveWrites)("#236 recordLines are original lines", async () => {
-  const text = canonical
-    .replace("**验收判据**：重启后保持上次宽度。", "**验收判据**：\n\n1. 重启后保持宽度\n2. 双击复位")
-    .replace("**验收判据**：含 3 个连续空行的样本导出后仍为 3 行。", "**验收判据**：\n\n1. 三行空行仍为三行\n2. 表头不变\n3. 编码为 UTF-8");
-  const f = fresh(text);
-  expect((await run(["close", f.path, "2"])).code).toBe(0);
-  expect((await run(["close", f.path, "3"])).code).toBe(0);
-  const lines = read(f.path).split("\n");
-  const markerLine = (id: string) => lines.findIndex((line) => line.startsWith(`<!-- issuemd:criteria-items:v1 id=${id} `)) + 1;
-  const endLine = (id: string) => lines.findIndex((line, index) => index >= markerLine(id) && line === "<!-- issuemd:criteria-items:end -->") + 1;
-  const linesFor = async (order: string[]) => {
-    writeFileSync(f.manifest, JSON.stringify(order.map((id) => ({ id, summary: null }))));
-    const preview = await run(["close", f.path, "--criteria-manifest", f.manifest, "--dry-run", "--json"]);
-    expect(preview.code).toBe(0);
-    const items = JSON.parse(preview.stdout).items as { id: string; recordLines: [number, number] }[];
-    const text = await run(["close", f.path, "--criteria-manifest", f.manifest, "--dry-run"]);
-    return { byId: Object.fromEntries(items.map((item) => [item.id, item.recordLines])), text: text.stdout + text.stderr };
-  };
-  const forward = await linesFor(["2", "3"]);
-  const backward = await linesFor(["3", "2"]);
-  expect(forward.byId).toEqual(backward.byId);
-  for (const id of ["2", "3"]) {
-    const [start, end] = forward.byId[id]!;
-    // The heading sits right above the marker; the range ends at the end marker.
-    expect(start + 1).toBe(markerLine(id));
-    expect(lines[start - 1]).toStartWith(`### 关闭判据记录 #${id}`);
-    expect(end).toBe(endLine(id));
-    expect(forward.text).toContain(`record at L${start}-L${end} moves with it`);
-    expect(backward.text).toContain(`record at L${start}-L${end} moves with it`);
-  }
-  expect(forward.byId["2"]).not.toEqual(forward.byId["3"]);
 });
 
 test("#243 show --json miss gives an envelope", async () => {

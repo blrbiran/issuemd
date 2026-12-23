@@ -95,7 +95,6 @@ test("--supersedes needs a note and one id", async () => {
     ["close", f.path, "1", "--no-criteria", "--supersedes", "1.1"],
     ["close", f.path, "1", "2", "--note", "x", "--status", "已修", "--supersedes", "1.1"],
     ["close", f.path, "1", "--note", "x", "--supersedes", "1.1", "--supersedes", "1.1"],
-    ["close", f.path, "1", "--criteria-to-archive", "--dry-run", "--supersedes", "1.1"],
   ]) {
     const result = await run(args);
     expect({ args, code: result.code }).toEqual({ args, code: 2 });
