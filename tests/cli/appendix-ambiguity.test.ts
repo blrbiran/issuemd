@@ -119,14 +119,22 @@ test.skipIf(!archiveWrites)("#436: after the merge the close notes move out as b
   expect(moved.code, moved.stderr).toBe(0);
 });
 
+/** Every write that reads #2's close notes; moving them writes the companion, which Windows does not. */
+const noteWriters = (path: string): string[][] => [
+  ["close", path, "2", "--note", "Third", "--dry-run"],
+  ...(archiveWrites ? [["compact", path, "--closed-records", "--ids", "2", "--dry-run"]] : []),
+];
+
 test("#436: real damage under one visible appendix is still W273, in check and in the writers", async () => {
   const path = await base();
   const text = readFileSync(path, "utf8");
   writeFileSync(path, `${text.trimEnd()}\n\n### Close review #2 (2026-12-20)\n\nhand-written\n`);
   expect(await codes(path)).toContain("W273");
-  const result = await run(["compact", path, "--closed-records", "--ids", "2", "--dry-run"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toMatch(/W273 at L\d+ \(#2\): close note history is damaged/u);
+  for (const args of noteWriters(path)) {
+    const result = await run(args);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toMatch(/W273 at L\d+ \(#2\): close note history is damaged/u);
+  }
 });
 
 test("B: a close note frame a named raw HTML block hides is W292's, and the writers say how to unhide it", async () => {
@@ -137,10 +145,12 @@ test("B: a close note frame a named raw HTML block hides is W292's, and the writ
   const found = await codes(path);
   expect(found).toContain("W292");
   expect(found).not.toContain("W273");
-  const result = await run(["compact", path, "--closed-records", "--ids", "2", "--dry-run"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toMatch(/### Close review #2 \(2026-12-20\) at L\d+ is hidden from rendering: put a blank line before L\d+ to end the raw HTML block <div> at L\d+, then retry/u);
-  expect(result.stderr).not.toContain("W273");
+  for (const args of noteWriters(path)) {
+    const result = await run(args);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toMatch(/### Close review #2 \(2026-12-20\) at L\d+ is hidden from rendering: put a blank line before L\d+ to end the raw HTML block <div> at L\d+, then retry/u);
+    expect(result.stderr).not.toContain("W273");
+  }
 });
 
 test("N3: sync --fix-hashes repairs the bodies and skips an ambiguous appendix's lines with the gate's sentence", async () => {
