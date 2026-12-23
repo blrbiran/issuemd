@@ -203,3 +203,22 @@ test("single-item add retains the existing receipt contract", async () => {
   expect(result.view.criteriaItemChange).toEqual({ index: 3, after: "Third" });
   expect(result.view.criteriaItemChanges).toBeUndefined();
 });
+
+// Round 27 (#475): the refusal names the atomic commands, and both of them work as printed.
+test("body --append names the reviewed one-write form when the input holds criteria", async () => {
+  const path = fixture();
+  const before = readFileSync(path, "utf8");
+  const note = join(root, "mixed.md");
+  writeFileSync(note, "**复核记录（2026-12-23）**：新发现。\n\n**验收判据**\n\n1. 新一\n2. 新二\n");
+  const refused = await run(["body", path, "2", "--append", "--body-file", note]);
+  expect(refused.code).toBe(2);
+  expect(readFileSync(path, "utf8")).toBe(before);
+  expect(refused.stderr).not.toContain("one at a time");
+  expect(refused.stderr).toContain(`issuemd narrow ${path} 2 --note-file REVIEW --add-item 'TEXT' --dry-run`);
+  expect(refused.stderr).toContain(`issuemd criteria ${path} 2 --add-item 'TEXT' --dry-run`);
+  expect(refused.stderr).toContain("repeat --add-item");
+  writeFileSync(note, "**复核记录（2026-12-23）**：新发现。\n");
+  const preview = await json(["narrow", path, "2", "--note-file", note, "--add-item", "新一", "--add-item", "新二", "--dry-run"]);
+  expect(preview.code).toBe(0);
+  expect(preview.view.criteriaItemChanges).toEqual([{ index: 3, after: "新一" }, { index: 4, after: "新二" }]);
+});
