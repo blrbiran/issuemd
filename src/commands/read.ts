@@ -198,9 +198,10 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       }
       for (const [groupCode, all] of groups) {
         lines.push(`${severity} ${groupCode} x${all.length}`);
-        // A cause several issues share comes first and is never cut off.
-        const shared = all.filter(({ ids }) => (ids?.length ?? 0) > 1);
-        const group = shared.length > 0 ? all.filter((diagnostic) => !shared.includes(diagnostic)) : all;
+        // A cause several issues share, or a missing companion, comes first and is never cut off.
+        const isShared = ({ code, file: about, ids }: Diagnostic) => (ids?.length ?? 0) > 1 || (code === "W278" && about !== undefined);
+        const shared = all.filter(isShared);
+        const group = all.filter((diagnostic) => !isShared(diagnostic));
         const displayed = groupCode === "W202" ? group : [...shared, ...group.slice(0, 3)];
         for (const { line, column, id, message, next, expected, actual } of displayed) {
           const details = expected === undefined

@@ -682,9 +682,12 @@ export function archiveAdoptionOwnerMatches(owner: string | undefined, name: str
 
 type ArchiveRecovery = { hint: string; available: boolean };
 
-/** A sibling match blocks loss, but only an unambiguous plausible source gets a runnable preview. */
+/**
+ * A sibling match blocks loss, but only an unambiguous plausible source gets a runnable preview.
+ * `--archive-lost` refuses a ledger with retired sections, so it is not offered there.
+ */
 export function missingArchiveRecovery(
-  location: { dir?: string; ledgerName?: string },
+  location: { dir?: string; ledgerName?: string; retiredSections?: boolean },
   siblings: readonly SiblingIdentity[],
   pointers: readonly PointerLike[],
 ): ArchiveRecovery {
@@ -710,7 +713,7 @@ export function missingArchiveRecovery(
   const target = LEDGER;
   const available = holders.length > 0;
   const kept = pointers.length > 0 && pointers.every(({ inKeptBody }) => inKeptBody) ? pointers[0]!.keptId ?? pointers[0]!.id : undefined;
-  const lost = available ? "" : kept !== undefined
+  const lost = available || location.retiredSections ? "" : kept !== undefined
     ? `; if it cannot be found, the pointers left are inside kept body #${kept}: reopen it first (issuemd reopen ${target} ${kept}), then follow check again; close ${kept} --keep-body later if you still want it kept`
     : `; if it cannot be found, record the loss with issuemd sync ${target} --archive-lost --dry-run`;
   const restore = "restore it (for example from git)";

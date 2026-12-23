@@ -116,7 +116,7 @@ test.skipIf(!archiveWrites)("a missing companion is one W278 in JSON and text, i
   const missing = of(data, "W278");
   expect(missing).toHaveLength(1);
   expect(missing[0]).toMatchObject({ file: "x.archive.md", ids: ["2", "3"] });
-  expect(missing[0]!.message).toStartWith("2 archive pointer(s)/marker(s) lead into x.archive.md, which is missing; restore it");
+  expect(missing[0]!.message).toStartWith("2 archive pointer(s)/marker(s) (#2–3) lead into x.archive.md, which is missing; restore it");
   expect((await check(file, "--strict")).code).toBe(3);
   const text = await run(["check", file]);
   expect(text.stdout).toContain("warning W278 x1\n");
@@ -132,6 +132,13 @@ test.skipIf(!archiveWrites)("a companion that cannot be read as a whole is one W
   const missing = of((await check(file)).data, "W278");
   expect(missing).toHaveLength(1);
   expect(missing[0]).toMatchObject({ file: "x.archive.md", ids: ["2", "3"] });
+});
+
+test.skipIf(!archiveWrites)("a reason that starts with the file name does not repeat it", async () => {
+  const { file, archive } = await archived();
+  writeFileSync(archive, "not an archive\n");
+  expect(of((await check(file)).data, "W278")[0]!.message)
+    .toStartWith("2 archive pointer(s)/marker(s) (#2–3) lead into x.archive.md, which cannot be read: archive file header is missing");
 });
 
 test.skipIf(!archiveWrites)("a frame lost from a readable companion is still reported per issue", async () => {
@@ -170,13 +177,68 @@ test("retirement slots join the missing companion's one diagnostic, on file and 
   const report = checkLedger(text.replace("\n### 已退休", `\n${pointer}\n### 已退休`), "x.md", { archive: { name: "x.archive.md", missing: true } });
   const w278 = report.warnings.filter(({ code }) => code === "W278");
   expect(w278).toHaveLength(1);
-  expect(w278[0]!.message).toStartWith("2 archive pointer(s)/marker(s) lead into x.archive.md");
-  // `sync --archive-lost` refuses a ledger with retired sections, so it is not offered.
-  expect(w278[0]!.message).toContain("restore the companion that matches this ledger");
+  expect(w278[0]!.message).toStartWith("2 archive pointer(s)/marker(s) (#20) lead into x.archive.md");
+  // Adoption proves retired sections too; `sync --archive-lost` refuses them, so only that is not offered.
+  expect(w278[0]!.message).toContain("restore it (for example from git)");
+  if (archiveWrites) expect(w278[0]!.message).toContain("--adopt SOURCE --dry-run");
   expect(w278[0]!.message).not.toContain("--archive-lost");
   const stdin = checkLedger(text, "-");
   const unnamed = stdin.warnings.filter(({ code }) => code === "W278");
   expect(unnamed).toHaveLength(1);
   expect(unnamed[0]!.message).toBe("1 archive pointer(s)/marker(s) lead into the companion archive, which cannot be located from stdin");
   expect(unnamed[0]!.file).toBeUndefined();
+});
+
+const v1Records = (ranges: string[], path = "cold.md") => {
+  const all = ranges.join(",");
+  return `<!-- issuemd:expunged: ${all} -->\n${ranges.map((ids) => `<!-- issuemd:expunged-to: ${ids} path="${path}" -->\n`).join("")}${canonical}`;
+};
+
+test("legacy records that share one missing export are one W287", async () => {
+  const file = fixture(v1Records(["31-32", "34-35", "37-38", "40-41", "43-44"]));
+  const { code, data } = await check(file, "--strict");
+  expect(code).toBe(0);
+  expect(of(data, "W287")).toMatchObject([{ file: "cold.md", ids: ["31", "32", "34", "35", "37", "38", "40", "41", "43", "44"] }]);
+  expect(data.expunged).toHaveLength(5);
+});
+
+test("a renamed ledger keeps the legacy owner advice for v1 ids in a shared export", async () => {
+  const { file, target } = await exportedLedger(["21", "22"]);
+  writeFileSync(file, readFileSync(file, "utf8")
+    .replace(/^<!-- issuemd:expunged: .* -->$/mu, "<!-- issuemd:expunged: 21-23 -->\n<!-- issuemd:expunged-to: 23 path=\"cold.md\" -->"));
+  const whole = readFileSync(target, "utf8");
+  const row = whole.split("\n").find((line) => line.startsWith("| 22 |"))!;
+  writeFileSync(target, whole.replace(row, `${row}\n${row.replaceAll("22", "23")}`));
+  const renamed = join(dirname(file), "renamed.md");
+  renameSync(file, renamed);
+  const { data } = await check(renamed);
+  expect(of(data, "W291").map(({ ids }) => ids)).toEqual([["21", "22"]]);
+  const legacy = of(data, "W287");
+  expect(legacy.map(({ ids }) => ids)).toEqual([["23"]]);
+  expect(legacy[0]!.message).toContain("names ledger 'x.md', not 'renamed.md'; use the export for 'renamed.md', or check whether this ledger was copied or renamed");
+});
+
+test("records that name different owners for one export are never told to relocate", async () => {
+  const { file } = await exportedLedger(["21", "22"]);
+  const text = readFileSync(file, "utf8");
+  const [record, proof] = text.match(/^<!-- issuemd:expunged-to:v2 .*proofs="21:[0-9a-f]+,(22:[0-9a-f]+)" -->$/mu)!;
+  const first = record!.replace("count=2", "count=1").replace(`,${proof}`, "");
+  const second = first.replace(/proofs=".*"/u, `proofs="${proof}"`).replace('owner="x.md"', 'owner="z.md"');
+  writeFileSync(file, text.replace(record!, `${first}\n${second}`));
+  const { data } = await check(file);
+  expect(data.errors).toEqual([]);
+  expect(of(data, "W291").map(({ ids }) => ids)).toEqual([["22"]]);
+  expect(of(data, "W291")[0]!.message).not.toContain("--relocate");
+});
+
+test("stdin names the export and the issues it could not check", async () => {
+  const { file } = await exportedLedger(["21", "22"]);
+  const unchecked = checkLedger(readFileSync(file, "utf8"), "-").warnings.filter(({ code }) => code === "W291");
+  expect(unchecked).toMatchObject([{ file: "cold.md", ids: ["21", "22"], message: expect.stringContaining("which was not checked: stdin has no ledger directory") }]);
+});
+
+test.skipIf(!archiveWrites)("text never cuts the missing companion off behind other W278 entries", async () => {
+  const strays = ["kind=body key=2", "kind=body key=3", "kind=body key=4", "kind=section key=s-0123456789ab"].map((frame) => `<!-- issuemd:archived ${frame} sha256=0123456789abcdef -->\n`).join("");
+  const file = fixture(`${canonical.trimEnd()}\n\n${strays}`);
+  expect((await run(["check", file])).stdout).toContain("lead into x.archive.md, which is missing; restore it");
 });

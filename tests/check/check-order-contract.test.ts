@@ -186,7 +186,8 @@ test.skipIf(!hasBase)("a missing archive is one W278 and every other W278 reads 
   // warning); the text, order and individual W278 facts still match the frozen reader.
   const advice = (value: string) => legacyLedgerArgument(value, path).replace(/restore it \(for example from git\); (?:if this ledger was copied or renamed, copy |if this ledger was copied or renamed and you have the original companion, preview it with |archive adoption requires a platform)[^;\n]+; if it cannot be found, record the loss with issuemd sync (?:FILE|'[^']+') --archive-lost --dry-run/gu, "<ARCHIVE-RECOVERY>");
   const baseText = cli(baseBin, args);
-  const counted = (value: string) => advice(value).replace("W278 x101", "W278 x5").replace("101 warnings · strict 101", "5 warnings · strict 5");
+  const counted = (value: string) => advice(value).replace("W278 x101", "W278 x5").replace("101 warnings · strict 101", "5 warnings · strict 5")
+    .replace("marker(s) lead into", "marker(s) (#20–116) lead into");
   expect({ ...text, stdout: advice(text.stdout) }).toEqual({ ...baseText, stdout: counted(baseText.stdout) });
   const currentJson = cli(candidate, [...args, "--json"]);
   const baseJson = cli(baseBin, [...args, "--json"]);

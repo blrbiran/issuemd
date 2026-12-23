@@ -79,6 +79,15 @@ notes** before you upgrade scripts or agents.
   W262 (comment) and names it; `adopt` refuses a source with such a block.
   Quote example headings in a fenced code block.
 
+- **One unavailable file is one diagnostic.** A missing or unreadable
+  companion archive is a single W278, and a missing, damaged or unchecked
+  `expunge --to` export is a single W291 per file and reason, in text and
+  `--json` alike. Such an entry has `file` and `ids` (all affected issues)
+  instead of `id`; `strict.failures` carries them too. E134 now means only
+  that an export record inside the ledger is damaged, so plain `check` exits
+  `0` for an unavailable export. Use `check --strict` where an export must be
+  present.
+
 ### New commands and options
 
 - Reading: `find` (search, including archived frames and verified exports),
