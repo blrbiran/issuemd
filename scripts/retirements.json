@@ -6227,41 +6227,6 @@
     ]
   },
   {
-    "old": "round42-expunge-merge > expunging a merge target alone is refused",
-    "oracle": "golden",
-    "source": "src/round42-expunge-merge.test.ts:28",
-    "cases": [
-      "7e65778efa2e7c7d"
-    ]
-  },
-  {
-    "old": "round42-expunge-merge > a plain range or comma row as the dependent: the remedy is the split, not a non-runnable add",
-    "oracle": "golden",
-    "source": "src/round42-expunge-merge.test.ts:88",
-    "cases": [
-      "069e6b0e569f0a88",
-      "bd51d7d0bb1bcee1"
-    ]
-  },
-  {
-    "old": "round42-expunge-merge > a suffixed or too-wide source row: manual advice, no command that cannot run",
-    "oracle": "golden",
-    "source": "src/round42-expunge-merge.test.ts:102",
-    "cases": [
-      "991ebe4f82f69ab0",
-      "c687d7621099f769",
-      "d55d740115c61ef2"
-    ]
-  },
-  {
-    "old": "round42-expunge-merge > relationships list the most affected target first",
-    "oracle": "golden",
-    "source": "src/round42-expunge-merge.test.ts:139",
-    "cases": [
-      "c62e46cb580b6c70"
-    ]
-  },
-  {
     "old": "round42-keep-latest > one stamp moves an older unstamped round even when it follows the stamp",
     "oracle": "golden",
     "source": "src/round42-keep-latest.test.ts:49",
@@ -7690,26 +7655,6 @@
     ]
   },
   {
-    "old": "round40-expunge > --json receipt carries expunged ids and the target",
-    "oracle": "golden",
-    "source": "src/round40-expunge.test.ts:95",
-    "cases": [
-      "ac637f920c3d521b",
-      "d9d88cb41ccfee4a"
-    ]
-  },
-  {
-    "old": "round40-expunge > a second expunge appends rows only, under the same header",
-    "oracle": "golden",
-    "source": "src/round40-expunge.test.ts:109",
-    "cases": [
-      "d9d88cb41ccfee4a",
-      "ec5a332e41c44945",
-      "f1cf6c87a348e810",
-      "f4c29c88fd2da9c6"
-    ]
-  },
-  {
     "old": "round40-missing-ids > an id a close note reserves is not W282",
     "oracle": "golden",
     "source": "src/round40-missing-ids.test.ts:97",
@@ -7920,14 +7865,6 @@
     ]
   },
   {
-    "old": "round41-preview-verbs > expunge preview receipt",
-    "oracle": "golden",
-    "source": "src/round41-preview-verbs.test.ts:58",
-    "cases": [
-      "209b0f507a3347a8"
-    ]
-  },
-  {
     "old": "round41-tails > manifest: an item differing from the current body only by trailing blank lines is (no changes), no replaced receipt",
     "oracle": "golden",
     "source": "src/round41-tails.test.ts:73",
@@ -7960,19 +7897,7 @@
     "oracle": "golden",
     "source": "src/round42-expunge-merge.test.ts:58",
     "cases": [
-      "0e07bed7187a7672",
-      "d8c2b4f48aed22dd",
-      "e5e09c78cec93b5f"
-    ]
-  },
-  {
-    "old": "round42-expunge-merge > a remaining range row still covers the target: no refusal",
-    "oracle": "golden",
-    "source": "src/round42-expunge-merge.test.ts:88",
-    "cases": [
-      "069e6b0e569f0a88",
-      "3c5bf345f1902b20",
-      "bd51d7d0bb1bcee1"
+      "0e07bed7187a7672"
     ]
   },
   {
@@ -7981,9 +7906,7 @@
     "source": "src/round42-expunge-to.test.ts:142",
     "cases": [
       "3ac57b48f47b1b04",
-      "6bbc92c3c648a43c",
-      "8ec15262be464c28",
-      "e7330369a5552988"
+      "8ec15262be464c28"
     ]
   },
   {
@@ -8003,15 +7926,6 @@
     "cases": [
       "422cbcdd5093ef2b",
       "6b52db4638c3db5a"
-    ]
-  },
-  {
-    "old": "round42-token-identity > expunge rejects the wrong-file token and writes nothing",
-    "oracle": "golden",
-    "source": "src/round42-token-identity.test.ts:122",
-    "cases": [
-      "362075bd1f673783",
-      "45648f796b779c3a"
     ]
   },
   {
@@ -9175,11 +9089,7 @@
     "oracle": "golden",
     "source": "src/round40-expunge.test.ts:327",
     "cases": [
-      "456a0314d9316a80",
-      "4bd493df347d4c50",
-      "888f95d68c0a14f0",
-      "89d081191516385a",
-      "c5a8ede1d406e438"
+      "4bd493df347d4c50"
     ]
   },
   {
@@ -9187,12 +9097,8 @@
     "oracle": "golden",
     "source": "src/round40-expunge.test.ts:346",
     "cases": [
-      "0cb0eb68a967846a",
       "3cfa3194c01deb84",
-      "6617cde1cf218a49",
-      "81bb8b45a2b6f93d",
-      "93cb47b7d94150df",
-      "ef8099db6a2c1c19"
+      "6617cde1cf218a49"
     ]
   },
   {
@@ -9200,9 +9106,7 @@
     "oracle": "golden",
     "source": "src/round40-expunge.test.ts:387",
     "cases": [
-      "13b9669137bfa484",
-      "aad41e159edcfb55",
-      "d416a647beae5db1"
+      "13b9669137bfa484"
     ]
   },
   {
@@ -9233,10 +9137,7 @@
     "oracle": "golden",
     "source": "src/round42-expunge-merge.test.ts:58",
     "cases": [
-      "0e07bed7187a7672",
-      "60e7d880eea2f7f4",
-      "d8c2b4f48aed22dd",
-      "e5e09c78cec93b5f"
+      "0e07bed7187a7672"
     ]
   },
   {

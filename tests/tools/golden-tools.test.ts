@@ -360,10 +360,9 @@ describe("normalizeIdentityTokens", () => {
     ["close --note-file", (d, f) => ["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"], /v2:\d{4}-\d{2}-\d{2}:<PLAN2>/],
     ["close --json", (_, f) => ["close", f, "2", "--status", "已修", "--note", "x", "--dry-run", "--json"], /v2:\d{4}-\d{2}-\d{2}:<PLAN2>/],
     ["compact", (_, f) => ["compact", f, "--section", "复核记录", "--dry-run"], /v3:\d{4}-\d{2}-\d{2}:[A-Za-z0-9_-]+:<PLAN3>/],
-    ["expunge --to", (d, f) => ["expunge", f, "5", "--to", join(d, "rows.md"), "--dry-run", "--json"], /[0-9a-f]{16}-<ID:0>[0-9a-f]{16}<OPDIG>/],
   ];
   for (const [name, args, placeholder] of producers) {
-    test.skipIf(!archiveWrites && name !== "expunge --to" || skipOnWin32(WIN32.golden))(`${name}: two directories print the same normalized preview`, async () => {
+    test.skipIf(!archiveWrites || skipOnWin32(WIN32.golden))(`${name}: two directories print the same normalized preview`, async () => {
       const [a, b] = await twice(args);
       expect(a.text).not.toBe(b.text);
       expect(a.normalized).toMatch(placeholder);
@@ -384,8 +383,8 @@ describe("normalizeIdentityTokens", () => {
       `plan: v1:${hash}`, `note-sha256: ${hash}`, "snapshot: 9982ff0f21b60ba4", `sha 9982ff0f21b60ba4-${hash}`,
       `v2:2026-12-08:${hash}`, `v3:2026-12-09:eyJ-_x:${hash}`, `S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}${"2".repeat(16)}`,
     ].join("\n");
-    const expunge = ["expunge", "$CASE/d0/x.md", "5", "--to", "$CASE/d0/rows.md"];
-    expect((normalizeIdentityTokens(text, expunge) as string).split("\n")).toEqual([
+    const manifest = ["new", "$CASE/d0/x.md", "--from-manifest", "$CASE/d0/m.json"];
+    expect((normalizeIdentityTokens(text, manifest) as string).split("\n")).toEqual([
       `plan: v1:${hash}`, `note-sha256: ${hash}`, "snapshot: 9982ff0f21b60ba4", `sha 9982ff0f21b60ba4-${hash}`,
       "v2:2026-12-08:<PLAN2>", "v3:2026-12-09:eyJ-_x:<PLAN3>", `S-I 9982ff0f21b60ba4-<ID:0>${"1".repeat(16)}<OPDIG>`,
     ]);
