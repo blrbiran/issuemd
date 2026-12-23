@@ -1,3 +1,4 @@
+import { maskRecordPointers } from "./record-pointer.js";
 import type { StatusClass } from "./statuses.js";
 import { PARSE_FRAME } from "./vocabulary.js";
 import { sectionFrameTitle } from "./archive-file.js";
@@ -797,6 +798,17 @@ export function ownerResolver(ledger: Ledger): (frame: { kind: string; key: stri
   };
 }
 
+/**
+ * Where `pattern` occurs in one archived line. A closed record (#385) holds
+ * only pointers to frames searched in their own right, and so does the record
+ * pointer in a moved row: neither is text.
+ */
+export function archiveLineColumns(kind: string, text: string, pattern: string, allPositions: boolean): number[] {
+  if (kind === "record") return [];
+  const searched = kind === "row" ? maskRecordPointers(text) : text;
+  return searched.includes(pattern) ? findColumns(searched, pattern, searched, undefined, allPositions) : [];
+}
+
 function appendArchiveHits<F extends SearchFrame>(
   hits: SearchMatch[], ledger: Ledger, pattern: string, allPositions: boolean,
   archive: { name: string; frames: Iterable<F> }, load: (frame: F) => readonly string[] | undefined,
@@ -804,14 +816,12 @@ function appendArchiveHits<F extends SearchFrame>(
   // Archive lines belong to another file: preserve frame order after ledger hits.
   const resolveOwner = ownerResolver(ledger);
   for (const frame of archive.frames) {
-    // A closed record (#385) holds only pointers to frames searched in their own right.
     if (frame.kind === "record") continue;
     const payload = load(frame);
     if (!payload) continue;
     let owner: Pick<SearchMatch, "id" | "section" | "table"> | undefined;
     payload.forEach((text, index) => {
-      if (!text.includes(pattern)) return;
-      const columns = findColumns(text, pattern, text, undefined, allPositions);
+      const columns = archiveLineColumns(frame.kind, text, pattern, allPositions);
       if (!columns.length) return;
       owner ??= frame.kind === "section" ? sectionHitOwner(frame.heading, frame.key) : resolveOwner(frame);
       // Heading, marker and opening fence precede the payload.

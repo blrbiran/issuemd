@@ -846,7 +846,7 @@ function preambleLines({ lines, sections }: { lines: string[]; sections: Section
 const legacyPreambleEnds = new WeakMap<boolean[], number>();
 
 /** A position can reserve old numbers without belonging to the current preamble. */
-function* numberedPreambleLines(ledger: Preamble, prefix: RegExp) {
+export function* numberedPreambleLines(ledger: Preamble, prefix: RegExp) {
   const { lines, sections } = ledger;
   const end = (sections.find(({ level }) => level === 2)?.line_start ?? lines.length + 1) - 1;
   const currentFences = structuralFences(lines).fenced;
@@ -996,7 +996,7 @@ type IdMarkerSet<T> = {
   hiddenIds: ReadonlySet<T>;
   problems: { line: number; message: string }[];
 };
-type Preamble = { lines: string[]; sections: Section[] };
+export type Preamble = { lines: string[]; sections: Section[] };
 type RetirementFacts = IdMarkerSet<RetirementId> & { max: number; suffixedBases: ReadonlySet<number> };
 const retirementCache = new WeakMap<readonly string[], RetirementFacts>();
 const retirementRecordCache = new WeakMap<readonly string[], IdMarkerRecord<RetirementId>[]>();

@@ -3,7 +3,8 @@ import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js";
 import { exactKey, frameIssueId, rowHolding, singletonSpan, type IdSpan } from "./issue-id.js";
 import { resolveRecordFrames } from "./closed-record.js";
-import type { ArchiveClaim, FrameLookup } from "./frame-dependencies.js";
+import { parseRowPayload, type ArchiveClaim, type FrameLookup } from "./frame-dependencies.js";
+import { archivedRows, movedRows } from "./archived-row.js";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
 
 /**
@@ -29,7 +30,8 @@ export function reliedPointers(ledger: ReturnType<typeof parseLedger>): ArchiveC
       ({ kind: "close-note", id: key, sha16, ...(rowHolding(ledger.rows.open, id) ? { history: true as const } : {}) })) : [];
   // #385: a closed row's record pointer relies on its record frame like any pointer.
   const records = ledger.rows.closed.flatMap(({ record }) => record ? [{ kind: "record", id: record.id, sha16: record.sha16 }] : []);
-  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notes, ...records];
+  const rows = archivedRows(ledger).rows.size === 0 ? [] : [...movedRows(ledger)].map(([id, sha16]) => ({ kind: "row", id, sha16 }));
+  return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notes, ...records, ...rows];
 }
 
 /** Resolve the actual live claim, not merely the name in a companion header. */
@@ -40,11 +42,19 @@ export function unmatchedArchiveClaim(claims: readonly ArchiveClaim[], identitie
   });
 }
 
-/** Live record → member → archived body evidence. Orphan payloads need not be readable. */
+/** Live (or moved) row → record → member → archived body evidence. Orphan payloads need not be readable. */
 export function issueArchiveHistoryProblem<F>(claims: readonly ArchiveClaim[], find: FrameLookup<F>, load: (frame: F) => string[]): string | undefined {
   const bodies = new Map<string, ArchiveClaim>();
   const addBody = (id: string, sha16: string) => bodies.set(`${id}:${sha16}`, { kind: "body", id, sha16 });
+  const records: ArchiveClaim[] = [];
   for (const { kind, id, sha16 } of claims) {
+    if (kind !== "row") continue;
+    const found = find("row", id, sha16);
+    const row = "frame" in found ? parseRowPayload(id, load(found.frame)) : undefined;
+    if (!row || "problem" in row) return `cannot verify the archived row of #${id} (W278)`;
+    if (row.record) records.push({ kind: "record", id, sha16: row.record.sha16 });
+  }
+  for (const { kind, id, sha16 } of [...claims, ...records]) {
     if (kind === "body") { addBody(id, sha16); continue; }
     if (kind !== "record") continue;
     const record = resolveRecordFrames(id, sha16, find, load);

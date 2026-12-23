@@ -1,4 +1,5 @@
 import { inventoryExpungeTo } from "./expunge-to.js";
+import { archivedRows } from "./archived-row.js";
 import { allocatedMax, expungedIds, highWaterRecords, skippedIds, type parseLedger } from "./ledger.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -7,6 +8,8 @@ type ExportInventory = ReturnType<typeof inventoryExpungeTo>;
 function sameSet<T>(left: ReadonlySet<T>, right: ReadonlySet<T>): boolean {
   return left.size === right.size && [...left].every((item) => right.has(item));
 }
+
+const rowPointers = (ledger: Ledger): ReadonlySet<string> => new Set(Array.from(archivedRows(ledger).rows, (entry) => entry.join("=")));
 
 function legacyRoutes({ records }: ExportInventory): ReadonlySet<string> {
   return new Set(records.flatMap(({ ids, path }) => ids.map((id) => JSON.stringify([id, path]))));
@@ -25,7 +28,7 @@ export function changedPreambleHistory(before: Ledger, after: Ledger): string | 
   const skipped = skippedIds(before), nextSkipped = skippedIds(after);
   const hasNumberMarkers = water.length > 0 || retired.ids.size > 0 || skipped.ids.size > 0;
   if ((hasNumberMarkers && allocatedMax(after) < allocatedMax(before)) ||
-      retired.problems.length || skipped.problems.length || water.some(({ value }) => value === undefined) ||
+      retired.problems.length || archivedRows(before).problems.length || !sameSet(rowPointers(before), rowPointers(after)) || skipped.problems.length || water.some(({ value }) => value === undefined) ||
       !sameSet(retired.ids, nextRetired.ids) || !sameSet(retired.ownedIds, nextRetired.ownedIds) ||
       !sameSet(skipped.ids, nextSkipped.ids) || !sameSet(skipped.hiddenIds, nextSkipped.hiddenIds) ||
       !sameSet(skipped.ownedIds, nextSkipped.ownedIds) ||

@@ -1,14 +1,15 @@
 /**
  * What an archive frame relies on, and the one walk over it (round 29,
- * dogfood #489/#490). A ledger pointer relies on its frame; a `record` frame
+ * dogfood #489/#490). A ledger pointer relies on its frame; a `row` frame on
+ * the record its row names (src/archived-row.ts); a `record` frame
  * on the members its payload lists; a `body` frame on the evidence frames its
  * labelled pointers name. Every question of the form "does this archive hold
  * what the ledger needs" is this walk, whatever it then does with the answer.
  *
  * A leaf below archive-file.ts, which scans sibling archives with it.
  */
-import { archiveMasks, contentHidden, hasPointerLabel, parseArchivedMarker } from "./ledger.js";
-import { archivedPointerLine, closeNotePointerLine, parseCloseNotePointer } from "./record-pointer.js";
+import { archiveMasks, contentHidden, hasPointerLabel, parseArchivedMarker, splitCells } from "./ledger.js";
+import { archivedPointerLine, closeNotePointerLine, parseCloseNotePointer, splitRecordCell, type RecordPointer } from "./record-pointer.js";
 
 /** One pointer's claim on a frame: its kind, key and 16-hex digest prefix. */
 export type ArchiveClaim = {
@@ -65,6 +66,23 @@ export function parseRecordPayload(payload: readonly string[], id: string): Reco
 /** The member a record's dependency stands for. */
 export const recordMember = ({ kind, id, sha16 }: ArchiveClaim): RecordMember => ({ kind: kind as RecordMember["kind"], key: id, sha16 });
 
+// ---- a moved row's payload ------------------------------------------------
+
+/** The closed table is canonical: id, status, priority, summary, criteria. */
+const COLUMNS = 5;
+
+/** The one reading of a `row` frame: a single closed-table row that belongs to `id` alone. */
+export function parseRowPayload(id: string, payload: readonly string[]): { row: string; record?: RecordPointer } | { problem: string } {
+  const row = payload[0];
+  if (payload.length !== 1 || row === undefined || !row.startsWith("|")) return { problem: "it is not one table row" };
+  const cells = splitCells(row);
+  if (cells.length !== COLUMNS) return { problem: `its row has ${cells.length} cells, not ${COLUMNS}` };
+  if (cells[0] !== id) return { problem: `its row is for '${cells[0]}', not #${id}` };
+  const { record } = splitRecordCell(cells[COLUMNS - 1]!);
+  if (record && (record.id !== id || record.count !== 1)) return { problem: `its row does not own a unique record pointer` };
+  return { row, ...(record ? { record } : {}) };
+}
+
 // ---- dependencies -----------------------------------------------------------
 
 export type FrameDependencies = readonly ArchiveClaim[] | { problem: string };
@@ -107,11 +125,16 @@ export function evidencePointers(body: readonly string[], key: string): Evidence
   return out;
 }
 
-/** The frames `payload` relies on directly. Only these two kinds have any, so a reader need not keep other payloads. */
+/** The frames `payload` relies on directly. Only these three kinds have any, so a reader need not keep other payloads. */
 export function frameDependencies(kind: string, key: string, payload: readonly string[]): FrameDependencies {
   if (kind === "record") {
     const members = parseRecordPayload(payload, key);
     return "problem" in members ? members : members.map((member) => ({ kind: member.kind, id: member.key, sha16: member.sha16 }));
+  }
+  if (kind === "row") {
+    const parsed = parseRowPayload(key, payload);
+    if ("problem" in parsed) return parsed;
+    return parsed.record ? [{ kind: "record", id: key, sha16: parsed.record.sha16 }] : NONE;
   }
   if (kind !== "body") return NONE;
   // A closed body restores to its own open issue. Only its labelled evidence
@@ -129,7 +152,7 @@ export function dependencyReader<F extends FrameHead>(
   let nesting: Set<string> | undefined;
   return (frame) => {
     nesting ??= new Set(frames.filter(({ namesEvidence }) => namesEvidence.length > 0).map(identity));
-    if (frame.kind !== "record" && !nesting.has(identity(frame))) return NONE;
+    if (frame.kind !== "record" && frame.kind !== "row" && !nesting.has(identity(frame))) return NONE;
     const payload = load(frame);
     return payload ? frameDependencies(frame.kind, frame.key, payload) : { problem: "its payload cannot be read" };
   };

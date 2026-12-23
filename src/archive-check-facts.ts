@@ -3,6 +3,7 @@ import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { parseCloseNotePointer } from "./record-pointer.js";
 import { splitRecordCell } from "./record-pointer.js";
+import { archivedRows } from "./archived-row.js";
 import { dependencyReader, namedEvidence, type FrameDependencies } from "./frame-dependencies.js";
 
 /**
@@ -99,6 +100,7 @@ function addLedgerClaims(ledger: ClaimLedger, named: Set<string>, hasCloseNoteFr
   // writes only treats structurally inventoried note pointers as live.
   for (const line of ledger.lines) foldClaimLine(line, named, scope === "check");
   for (const { kind, id, sha16 } of archivedPointers(asLedger)) named.add(claimKey(kind, id, sha16));
+  for (const [id, sha16] of archivedRows(asLedger).rows) named.add(claimKey("row", id, sha16));
   if (hasCloseNoteFrame) {
     for (const pointer of inventoryCloseNotes(asLedger).pointers) named.add(claimKey("close-note", pointer.key, pointer.sha16));
   }

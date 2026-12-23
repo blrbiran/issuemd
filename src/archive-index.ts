@@ -33,7 +33,7 @@ const VERSION = 1;
  * the identity rules change, or a row gains a fact, so a stale index from an older build is ignored
  * rather than trusted.
  */
-const PARSER = "archive-frame-v2";
+const PARSER = "archive-frame-v3";
 
 /** One index row: the frame's identity (with the full 64-hex payload sha256) plus where it sits. */
 export type ArchiveIndexFrame = FrameIdentity & {

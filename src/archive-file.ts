@@ -188,11 +188,12 @@ function hostPlatform(): NodeJS.Platform {
 
 /**
  * Every frame kind this version writes (round 37 spec §3; `close-note` since
- * round 40 §4, keyed `ID.N` like the note it holds). The parser reads a frame
+ * round 40 §4, keyed `ID.N` like the note it holds; `row` since round 31 of
+ * 0.2, src/archived-row.ts). The parser reads a frame
  * of any other kind but reports it (W277): a newer client wrote it, and this
  * one cannot tell what relies on it.
  */
-export const FRAME_KINDS = ["body", "evidence", "section", "criteria", "close-note", "record"] as const;
+export const FRAME_KINDS = ["body", "evidence", "section", "criteria", "close-note", "record", "row"] as const;
 type FrameKind = typeof FRAME_KINDS[number];
 /**
  * One frame to write. `label`/`blocks` (evidence) and `title` (section) only
@@ -298,6 +299,7 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
     case "criteria": return headings.criteria(key);
     case "close-note": return headings.closeNote(key);
     case "record": return headings.record(key);
+    case "row": return headings.row(key);
     case "section": return headings.section(headingText("title", extra.title));
     case "evidence": {
       const { blocks } = extra;

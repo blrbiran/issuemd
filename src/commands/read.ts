@@ -60,7 +60,8 @@ import {
   type ListedIssue,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
-import { archivedCitations, findColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
+import { movedRows } from "../archived-row.js";
+import { archivedCitations, archiveLineColumns, findExpungeExports, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
 import { expandRecordsForRead, hasRecords, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
 import { mayContainFence } from "../scan.js";
@@ -165,6 +166,8 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     const code = report.ok ? 0 : 3;
     const trackedIndex = ledgerPath === undefined ? undefined : trackedArchiveIndexNote(ledgerPath);
     if (trackedIndex) notes.push(trackedIndex);
+    const moved = movedRows(ledger).size;
+    if (moved > 0) notes.push(`${moved} closed row${moved === 1 ? " is" : "s are"} in ${archiveNameHint(file)}, not in the table; 'issuemd show' reads ${moved === 1 ? "it" : "them"}`);
     // Cache the completed probe, including a successful (undefined) result.
     let archiveProbe: { blocked: ReturnType<typeof archiveWriteBlocked> } | undefined;
     const probe = () => ledgerPath === undefined ? undefined : (archiveProbe ??= { blocked: archiveWriteBlocked(ledgerPath, ledger, siblingScan) }).blocked;
@@ -304,14 +307,11 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       return { frames: manifest.frames.length, headings, coverage };
     }, { observe: {
       line(frame, text, index) {
-        // A closed record (#385) holds only pointers to frames searched in their own right.
-        if (frame.kind === "record") return;
-        if (!text.includes(pattern)) return;
+        const columns = archiveLineColumns(frame.kind, text, pattern, allPositions);
+        if (!columns.length) return;
         const identity = frameIdentityKey(frame);
         // The manifest keeps only a frame's first occurrence; mirror that.
         if (seen.has(identity)) return;
-        const columns = findColumns(text, pattern, text, undefined, allPositions);
-        if (!columns.length) return;
         matchingFrames?.add(identity);
         if (frame.kind === "section") {
           late.push({ key: frame.key, sha256: frame.sha256, line: frame.line, index, text, columns });

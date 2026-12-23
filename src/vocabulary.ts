@@ -93,6 +93,8 @@ type Words = {
     readonly criteria: (key: string) => string;
     readonly closeNote: (key: string) => string;
     readonly record: (key: string) => string;
+    /** A row has no column names of its own, so its heading gives them. */
+    readonly row: (key: string) => string;
     readonly section: (title: string) => string;
     readonly evidence: (key: string, label: string, blocks: number) => string;
     /** Reads a section frame's title back from its heading. */
@@ -194,6 +196,7 @@ const ZH_WORDS: Omit<Words, "display"> = {
     criteria: (key) => `### #${key} 外移的判据（issuemd 外置，勿手改）`,
     closeNote: (key) => `### #${key} 外移的关闭复核记录（issuemd 外置，勿手改）`,
     record: (key) => `### #${key} 关闭记录（issuemd 外置，勿手改）`,
+    row: (key) => `### #${key} 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）`,
     section: (title) => `### 外移的小节「${title}」（issuemd 外置，勿手改）`,
     evidence: (key, label, blocks) => `### #${key} 外移的旧轮次：${label}（${blocks} 块；issuemd 外置，勿手改）`,
     sectionTitle: /^### 外移的小节「(.*)」（issuemd 外置，勿手改）$/,
@@ -274,6 +277,7 @@ const EN_WORDS: Omit<Words, "display"> = {
     criteria: (key) => `### #${key} archived criteria (managed by issuemd; do not edit)`,
     closeNote: (key) => `### #${key} archived close reviews (managed by issuemd; do not edit)`,
     record: (key) => `### #${key} close record (managed by issuemd; do not edit)`,
+    row: (key) => `### #${key} archived closed row: id | status | priority | summary | criteria (managed by issuemd; do not edit)`,
     section: (title) => `### archived section "${title}" (managed by issuemd; do not edit)`,
     evidence: (key, label, blocks) => `### #${key} archived rounds: ${label} (${blocks} block(s); managed by issuemd; do not edit)`,
     sectionTitle: /^### archived section "(.*)" \(managed by issuemd; do not edit\)$/,

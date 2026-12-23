@@ -16,7 +16,8 @@ import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings, malformedHighWater } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
-import { recordMember, resolveDependencies, type FrameDependencies, type FrameLookup } from "./frame-dependencies.js";
+import { archivedRows, movedRows } from "./archived-row.js";
+import { dependencyProblem, recordMember, resolveDependencies, type FrameDependencies, type FrameLookup } from "./frame-dependencies.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
 import { archivedIssueOwners, hiddenSkipRecovery } from "./issue-allocation.js";
@@ -468,7 +469,8 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
       }
       if (kind === "closed" && row.status === ledger.statuses.defaults.merged) {
         const target = mergeTargetOf(row, ledger.statuses.defaults.merged);
-        if (!target || (!ids.open.has(target) && !ids.closed.has(target))) {
+        // A target whose row moved to the archive file still answers `show`.
+        if (!target || (!ids.open.has(target) && !ids.closed.has(target) && !archivedRows(ledger).rows.has(idText(target)))) {
           warnings.push({ ...info, code: "W210", message: "Merge target is missing from the ledger" });
         }
       }
@@ -1088,7 +1090,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   const candidates = frames.filter((frame) => known(frame) && !namedOrRetired(frame));
   const payloads = new Map<FrameHeader, readonly string[]>();
   for (const frame of candidates) {
-    if (frame.kind === "body" || frame.kind === "criteria" || frame.kind === "record") continue;
+    if (frame.kind === "body" || frame.kind === "criteria" || frame.kind === "record" || frame.kind === "row") continue;
     const payload = source.load(frame);
     if (payload !== undefined) payloads.set(frame, payload);
   }
@@ -1113,9 +1115,10 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
       if (unclaimed && equalsOpenBody(frame)) unclaimed.push(info);
       continue;
     }
-    if (kind === "record") {
-      // An id's records are its history (each collapse writes a complete new
-      // one); a missing row pointer is W278 (checkRecordFrames), not an orphan.
+    if (kind === "record" || kind === "row") {
+      // An id's records and moved rows are its history (each collapse or
+      // expunge writes a complete new one); a missing row pointer is W278
+      // (checkRecordFrames), not an orphan.
       if (openId(ledger, key) || closedRow(key)) continue;
     } else if (kind === "criteria") {
       if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
@@ -1306,6 +1309,19 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   }
 
   checkRecordFrames(ledger, archive, losses, find, unreachable, search);
+
+  // Rows that left the table: the marker names the frame, the frame its record.
+  const moved = movedRows(ledger);
+  const markerLine = archivedRows(ledger).line ?? 1;
+  for (const [id, sha16] of moved) {
+    if (!find) { unreachable(markerLine, id); continue; }
+    for (const item of resolveDependencies([{ kind: "row", id, sha16 }], find, losses)) {
+      const problem = dependencyProblem(item);
+      if (problem === undefined) continue;
+      dependencyGap();
+      warnings.push({ code: "W278", id, line: markerLine, message: `#${id}'s row is in ${name}, but ${problem}; restore the archive file (for example from git)` });
+    }
+  }
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
@@ -1547,7 +1563,7 @@ function checkCriteriaItemsRecords(parsed: Ledger, errors: Diagnostic[]) {
 function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: Diagnostic[], file: string, options: ParsedCheckOptions, full: boolean) {
   // Round 40 (spec §11 B2): it could let allocation hand out an expunged id again.
   const expunged = expungedIds(ledger);
-  for (const problem of [...expunged.problems, ...skippedIds(ledger).problems]) errors.push({ code: "E133", ...problem });
+  for (const problem of [...expunged.problems, ...skippedIds(ledger).problems, ...archivedRows(ledger).problems]) errors.push({ code: "E133", ...problem });
   if (!full) return;
   // errors-scope: skip
   const highWater = highWaterRecords(ledger);
@@ -1571,9 +1587,8 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
       message: `Allocation high-water mark ${highest.value} exceeds the current highest issue id ${maximum}; a historical row may have been removed`,
     });
   }
-  // Round 40 Task 2: an expunged id that still has a row is a half-finished
-  // expunge (a crash between the target write and the ledger write) or a
-  // hand edit. The row wins everywhere; rerunning expunge finishes the job.
+  // An expunged id that still has a row comes from a merge or a hand edit.
+  // The row wins everywhere (src/archived-row.ts).
   if (expunged.ownedIds.size > 0) {
     const retired = new IdSet([...expunged.ownedIds].map((id) => parseId(String(id))!));
     for (const row of [...ledger.rows.open, ...ledger.rows.closed]) {
@@ -1584,8 +1599,8 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
             code: "W265",
             line: row.line,
             id,
-            message: `#${id} is in the expunged marker but still has a row; finish with 'issuemd expunge ${LEDGER} ${id} --to PATH' ` +
-              "(the same PATH: rows already there are not appended again), or take it out of the marker by hand",
+            message: `#${id} is in the expunged marker but still has a row, which is the one in use; move the row out again with 'issuemd expunge ${LEDGER} ${id} --dry-run' ` +
+              "(a closed row only), or take the id out of the expunged and archived-rows markers by hand",
           });
         }
       }
