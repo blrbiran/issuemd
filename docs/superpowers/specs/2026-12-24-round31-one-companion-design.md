@@ -50,14 +50,14 @@ issuemd expunge FILE ID… (--dry-run | --if-unchanged S-I) [--json]
 
 ### 3.1 行帧
 
-新帧种 `row`，键是编号。负载：
-
-1. 第 1 行：关闭表里的原行，逐字节，含它的记录指针。
-2. 可选：一个空行，然后是附录里 `body --move-evidence` 写出的、只属于这个 id 的 `### Evidence from Issue #N` 整块，逐字节，块间空一行。
+新帧种 `row`，键是编号。负载只有一行：关闭表里的原行，逐字节，含它的记录指针。
 
 一行没有列名就看不懂，所以帧标题写明列序：`### 移出的关闭行 #N（编号｜状态｜优先级｜摘要｜判据）`，英文同理。
 
-正文之外的 evidence **指针**块不带走：它们今天就是读不回的 W278，`expunge` 拒绝并给出现有的修复建议。
+附录里若还有只属于这个 id 的内容，而记录装不下，`expunge` 拒绝，行留在表里：
+
+- `body --move-evidence` 写出的 `### Evidence from Issue #N` 块。为它要做归属证明、负载语法和放回顺序；三份真实台账里一处都没有，不值得。
+- 正文之外的 evidence 指针。它们今天就是读不回的 W278，按现有建议修好再移。
 
 ### 3.2 台账标记
 
@@ -84,8 +84,8 @@ issuemd expunge FILE ID… (--dry-run | --if-unchanged S-I) [--json]
 
 - `archivedRows(ledger)`：读标记，得到 id → sha16，以及问题。
 - `setArchivedRows(lines, ledger, rows)`：写标记。
-- `rowPayload(row, evidence)` / `parseRowPayload(id, payload)`：负载的唯一写法和读法；行必须是该 id 的单 id 行。
-- `insertRow(ledger, frame)`：把行放回关闭表末尾，把证据块放回附录顶部（`--move-evidence` 自己放的位置），返回文本和**每行来源**（台账行，或伴档行）。不动标记：表里的行优先，读取时标记不碍事。
+- `parseRowPayload(id, payload)`：负载的唯一读法；必须是一行，且是该 id 的单 id 行。
+- `insertRow(ledger, frame)`：把行放回关闭表末尾，返回文本和**每行来源**（台账行，或伴档行）。不动标记：表里的行优先，读取时标记不碍事。
 
 `show` 和 `reopen` 都用 `insertRow` 得到「行还在台账里」的文本，再走现有的记录展开逻辑，不为移出的行另写读法。
 
@@ -93,16 +93,15 @@ issuemd expunge FILE ID… (--dry-run | --if-unchanged S-I) [--json]
 
 对每个选中的 id：
 
-1. 门禁，沿用现有的：标记可读；id 存在、关闭、单 id 行、不歧义、不在不可读行里；没有已登记的归档丢失；没有正文外的 evidence 指针。
+1. 门禁，沿用现有的：标记可读；id 存在、关闭、单 id 行、不歧义、不在不可读行里；没有已登记的归档丢失；没有上面两种装不下的内容。
 2. 内联 kept body → body 帧（与 `prune --to-archive`、`compact` 共用一个函数，包括「移走会释放被引用的编号则拒绝」这条检查）。
 3. 折叠成记录（`collapseRecord`）。不能折叠就拒绝，给出原因。
-4. 找出证据块。归属证明简化为：台账里没有别处引用它的锚点。原来还扫描整个伴档，任何历史帧提到锚点就拒绝；证据现在移进同一个伴档，历史引用不会失去什么。那次扫描会让「移出 → 重开 → 再移出」和崩溃重跑必然失败（评审实测）。
-5. 生成行帧，从台账删掉行和证据块，更新两个标记。
+4. 生成行帧，从台账删掉行，更新两个标记。
 
 然后证明：
 
 - 用 `resolveDependencies` 走一遍新行帧（已有帧加本次新帧），每一项都唯一且完整，否则拒绝。
-- 反向证明：对结果做 `insertRow`，与第 3 步之后的台账相比，除去选中 id 的行、证据块和两个标记，其余非空行序列相同；选中的行和证据块逐字节相同；其他 id 的 kept body 负载和框架逐字节相同（沿用 `archivePayloadSnapshot` / `archiveFramingSnapshot`）。
+- 反向证明：对结果做 `insertRow`，与第 3 步之后的台账相比，除去选中 id 的行和两个标记，其余每一行逐字节相同、顺序相同；选中的行逐字节相同。
 - 现有的「不得释放被引用编号」检查保留。
 
 写入走执行器现有的「先伴档、后台账」分支。提交门禁的历史证明和 `compact --closed-records` 一样用 `judged` 交代：折叠由 `closed-record.ts` 自证，移出由上面的反向证明自证。`ExpungeToTarget`、`peek.expungeTarget`、`target-snapshot`、`target-dependency` 全部删除。Windows 不能写伴档，`expunge` 在 Windows 上拒绝，和其他伴档写入一致。
@@ -146,16 +145,16 @@ rc.1 遇到 `row` 帧会报 W277「更新的版本写的，请升级」，不会
 
 ## 5. 删除清单
 
-整文件：`expunge-to.ts`（留下 v1/v2 标记的读取，移到 `legacy-exports.ts`）、`expunge-proof.ts`、`expunge-routes.ts`、`expunge-output-proof.ts`、`expunge-destination.ts`、`expunge-repair.ts`、`expunge-closure.ts`（`ownerLinks`、`evidenceFenceEnd`、证据锚点定义并入 `expunge-evidence.ts`）、`write/planners/expunge-relocate.ts`、`write/target-dependency.ts`、`write/target-snapshot.ts`、`section-retirement-{claims,guard,layout,proof}.ts`、`write/retirement-dependency.ts`、`write/planners/section-retirement.ts`、`commands/section-retirement{,-read}.ts`；`section-claims.ts` 只留普通 section 指针需要的部分。
+整文件：`expunge-to.ts`（留下 v1/v2 标记的读取，移到 `legacy-exports.ts`）、`expunge-proof.ts`、`expunge-routes.ts`、`expunge-output-proof.ts`、`expunge-destination.ts`、`expunge-repair.ts`、`expunge-closure.ts`、`expunge-evidence.ts`、`write/planners/expunge-relocate.ts`、`write/target-dependency.ts`、`write/target-snapshot.ts`、`section-retirement-{claims,guard,layout,proof}.ts`、`write/retirement-dependency.ts`、`write/planners/section-retirement.ts`、`commands/section-retirement{,-read}.ts`；`section-claims.ts` 只留普通 section 指针需要的部分。
 
 伴档写入后替换台账前的伴档复核（`replaceAfterArchiveFrames`，`reviewedMove` 部分）不是退役功能，要保留并挪到合适的模块。
 
 ## 6. 判据
 
 1. 一条带正文、多条判据、两条备注（其中一条 supersedes）、已移证据的关闭 issue：`expunge` 后 `show N --json` 与移出前相比，只有 `table`、`archiveFile`、各处行号和正文来源字段、`snapshot`、诊断不同。
-2. 上面那条 `reopen` 后的台账，与不经 `expunge` 直接 `reopen` 的台账相同，只允许高水位标记多一行、证据块在附录里的先后不同。
+2. 上面那条 `reopen` 后的台账，与不经 `expunge` 直接 `reopen` 的台账相同，只允许高水位标记多一行。
 3. `expunge` → `reopen` → 改 → `close` → `expunge`，`show` 给出最新内容；内容改回第一次的样子再移出一次，仍正确。
-4. 以上两条都带已移证据再做一遍。伴档写入后、台账写入前崩溃，重跑成功，伴档没有多余的行帧。
+4. 以上两条都带已外移的旧轮次（evidence 帧）再做一遍。伴档写入后、台账写入前崩溃，重跑成功，伴档没有多余的行帧。
 5. 伴档缺失、行帧缺失、记录成员缺失、证据缺失，`check` 都报 W278；完整时没有。
 6. 0.1.0 台账（含 `--keep-body`）一次 `compact --closed-records` 后没有内联正文（报告为跳过的除外），再跑一次没有改动，每个 id 的 `show --json` 只有第 1 条允许的字段不同。
 7. 含 v1/v2 导出标记的真实台账副本：`check` 0 错误；`show` 说出文件；`compact --closed-records` 后标记变小，再跑没有改动。
@@ -175,10 +174,10 @@ rc.1 遇到 `row` 帧会报 W277「更新的版本写的，请升级」，不会
 
 | 评审意见 | 处置 |
 |---|---|
-| 1 证据归属扫描使再次移出、崩溃重跑必然失败 | 采纳，§4.2 第 4 步 |
+| 1 证据归属扫描使再次移出、崩溃重跑必然失败；5 证据块顺序 | 不搬内联证据块，整个归属证明删除（§3.1） |
 | 2 空前缀在一半的查找里不匹配；3 无摘要会认错帧、合并后歧义 | 采纳，标记带 sha16，帧键改为编号，去掉 `ID.N` |
 | 4 合成行号；8 表里的行优先；9 漏列的读取方；10 `show` 失败行为 | 采纳，§3.2、§4.1、§4.4–4.5a |
-| 5 证据块顺序；6 反向证明偏弱；7 释放编号 | 采纳，§4.2、判据 2、6 |
+| 6 反向证明偏弱；7 释放编号 | 采纳，§4.2、判据 2、6 |
 | 11 `proof-required` 标记 | 采纳。Windows 上仍不提供这次改写：整条命令本来就不能在那里运行 |
 | 12 布局证明帧 | 不留谓词，按普通文字处理并写明 |
 | 13 判据太严；14 无效的一句 | 采纳 |
