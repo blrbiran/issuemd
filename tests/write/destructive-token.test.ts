@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { canonical, printedToken, tempDir } from "../kit.js";
+import { archiveWrites, canonical, printedToken, tempDir } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
@@ -52,7 +52,7 @@ test("section --drop refuses a bare snapshot and accepts S-I", async () => {
   expect((await run(["section", path, "## 备注", "--drop", "--if-unchanged", full])).code).toBe(0);
 });
 
-test("expunge refuses a bare snapshot and accepts S-I", async () => {
+test.skipIf(!archiveWrites)("expunge refuses a bare snapshot and accepts S-I", async () => {
   const path = ledger();
   expect((await run(["close", path, "2", "--status", "已修", "--criteria", "x", "--keep-body"])).code).toBe(0);
   const before = bytes(path);

@@ -651,8 +651,10 @@ function checkAppendix(ledger: Ledger, limits: EffectiveLimits, file: string, co
     });
     const rest = largest.length > top ? ` and ${largest.length - top} more` : "";
     const head = `Archived bodies hold ${detail}; largest: `;
+    const together = blocks.length > 1 && listed.some(({ command }) => command.includes("--to-archive"))
+      ? `; move them together: issuemd compact ${LEDGER} --closed-records --dry-run` : "";
     const warning = { code: "W272", line: first ?? 1,
-      message: `${head}${listed.map(({ fact, command }) => `${fact}: ${command}`).join("; ")}${rest}`,
+      message: `${head}${listed.map(({ fact, command }) => `${fact}: ${command}`).join("; ")}${rest}${together}`,
       [KEPT_BODY_FACT]: `${head}${listed.map(({ fact }) => fact).join("; ")}${rest}`,
     };
     warnings.push(warning);

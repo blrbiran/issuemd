@@ -12,6 +12,8 @@
  * - close-note pointer block: each marker becomes a record, the label goes.
  * - closed row record pointer (#385): the row loses its pointer and 附录
  *   gains one lost-record line `kind=record` (its members are unknown).
+ * - a row `expunge` moved: its `archived-rows` entry goes and 附录 gains one
+ *   lost-record line `kind=row`; the id stays retired.
  * - left as they are (their W278 is about more than the missing file): a
  *   marker in a kept body's frozen payload (reopen it first, ruling J1), stray or misplaced markers,
  *   markers without their label, duplicates, a body or criteria pointer on
@@ -197,6 +199,14 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     recordLines.push("", lostRecordLine("record", entry.key, entry.sha16, archiveName, today, ledgerVocabulary(lines)));
   }
 
+  // A row in the archive file went with it: the marker goes, the id stays
+  // retired, and 附录 gains the line that says so.
+  const { rows: rowsThere, line: markerLine } = archivedRows(ledger);
+  for (const [id, sha256] of movedRows(ledger)) {
+    lost.push({ id, kind: "row", key: id, sha256, line: markerLine! });
+    recordLines.push("", lostRecordLine("row", id, sha256, archiveName, today, ledgerVocabulary(lines)));
+  }
+
   let out: string[] = [];
   lines.forEach((text, index) => {
     const line = index + 1;
@@ -207,12 +217,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const parsed = parseLedger(out.join("\n"));
     out = insertAtAppendixTop(out, parsed, recordLines, requireWritableAppendix(ledger, parsed));
   }
-  // Rows in the archive file went with it: nothing in the ledger can carry a
-  // lost-record line for them, so the marker goes, the ids stay retired, and
-  // the report names each one.
-  const { rows: rowsThere, line: markerLine } = archivedRows(ledger);
   if (rowsThere.size > 0) {
-    for (const [id, sha256] of movedRows(ledger)) lost.push({ id, kind: "row", key: id, sha256, line: markerLine! });
     out = setRetiredRows(out, expungedIds(ledger).ownedIds, new Map());
   }
   const byLine = (a: { line: number }, b: { line: number }) => a.line - b.line;

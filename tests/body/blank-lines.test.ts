@@ -165,7 +165,7 @@ test.skipIf(!archiveWrites)("compact --closed-records collapses the deletion sea
   expect(after.slice(after.indexOf("## 附录"), after.indexOf("### 2026-11-20 复核记录"))).toMatch(/^## 附录\n(?:\s*\n)?$/u);
 });
 
-test.each([code, "    first\n\n \tsecond", "    first\n\n    second"])("expunge preserves a neighboring code block byte for byte: %j", async (code) => {
+test.skipIf(!archiveWrites).each([code, "    first\n\n \tsecond", "    first\n\n    second"])("expunge preserves a neighboring code block byte for byte: %j", async (code) => {
   const path = fixture();
   expect((await run(["close", path, "5", "--note", "reviewed"])).code).toBe(0);
   const before = readFileSync(path, "utf8").replace("## 附录\n\n", `## 附录\n\n${code}\n\n \n\n`);

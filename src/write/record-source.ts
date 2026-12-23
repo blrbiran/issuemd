@@ -34,8 +34,7 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   const unread = recorded.find((row) => !members.has(row.record!.id));
   if (unread) {
     const why = read?.problem ?? (read?.parsed ? "its record frame is missing, ambiguous or damaged (see W278)" : "the archive file is missing (see W278)");
-    return err(`${verb}: #${unread.record!.id}'s closed record cannot be read: ${why}; nothing written. ` +
-      `If the archive is lost for good, record that with 'issuemd sync ${LEDGER} --archive-lost --dry-run'\n`, 3);
+    return err(`${verb}: #${unread.record!.id}'s closed record cannot be read: ${why}; nothing written. ${RECOVERY}\n`, 3);
   }
   // Checked after the read: the merge itself needs the record.
   const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
@@ -57,6 +56,9 @@ function onLines(snap: WriteSnapshot, lines: string[]): WriteSnapshot {
   return { ...snap, source };
 }
 
+/** Only `check` looks beside the ledger for a renamed or matching archive, so it alone says what to run. */
+const RECOVERY = `'issuemd check ${LEDGER}' says how to recover it`;
+
 const LINE_NOTE = "note: line numbers above count ";
 
 /**
@@ -72,7 +74,7 @@ export function planOnMovedRow(
   if (!moved) return inner(snap);
   const back = putRowBack(ledger, moved, loaded.path, snap.archive().archiveForCheck(false));
   if ("problem" in back) {
-    return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${back.problem}; restore the archive file (for example from git); nothing written\n`, 3);
+    return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${back.problem}; nothing written. ${RECOVERY}\n`, 3);
   }
   const only = new Set([moved.id]);
   const rows = new Map([...archivedRows(ledger).rows].filter(([id]) => id !== moved.id));

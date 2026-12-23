@@ -149,7 +149,7 @@ const UNPRODUCIBLE = new Set([
   // platform cannot write (round 70).
     "FindMatchJson.file", "CloseNoteJson.recordPointerLine",
     // So does the one strict warning that names a file (W278).
-    "CheckJson.strict.failures[].file", "CheckJson.strict.failures[].ids",
+    "WarningJson.file", "WarningJson.ids", "CheckJson.strict.failures[].file", "CheckJson.strict.failures[].ids",
   ]),
 ]);
 

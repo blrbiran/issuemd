@@ -240,7 +240,7 @@ const APPENDIX_WRITERS: [(path: string) => string[], boolean][] = [
   [(path) => ["close", path, "2", "--note", "Third"], false],
   [(path) => ["reopen", path, "2"], false],
   [(path) => ["prune", path, "2", "--to-archive"], true],
-  [(path) => ["expunge", path, "2"], false],
+  [(path) => ["expunge", path, "2"], true],
   [(path) => ["section", path, "### Notes", "--to-archive"], true],
   [(path) => ["body", path, "1", "--move-evidence", "Evidence"], true],
 ];
@@ -261,8 +261,8 @@ for (const [kind, { says }] of Object.entries(AMBIGUOUS)) {
 test("D: with one visible appendix a damaged close note is still W273 in every close-note writer", async () => {
   const path = await contentFixture(undefined, true);
   const writers = [["close", path, "2", "--note", "Third"], ...(archiveWrites ? [
-    ["compact", path, "--closed-records", "--ids", "2"],
-  ] : []), ["expunge", path, "2"]];
+    ["compact", path, "--closed-records", "--ids", "2"], ["expunge", path, "2"],
+  ] : [])];
   for (const args of writers) {
     const result = await run([...args, "--dry-run"]);
     expect(result.code, args.join(" ")).toBe(3);

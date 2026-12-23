@@ -35,7 +35,7 @@ const cases: { name: string; argv: (path: string) => string[] }[] = [
 ];
 
 for (const { name, argv } of cases) {
-  test.skipIf(!archiveWrites && name === "close")(`${name} applied --json carries snapshotBefore (pre-write) and snapshot (post-write)`, async () => {
+  test.skipIf(!archiveWrites && (name === "close" || name === "expunge"))(`${name} applied --json carries snapshotBefore (pre-write) and snapshot (post-write)`, async () => {
     const path = fixture();
     const args = argv(path);
     let extra: string[] = [];
@@ -54,7 +54,7 @@ for (const { name, argv } of cases) {
     expect(json.snapshot).not.toBe(json.snapshotBefore);
   });
 
-  test.skipIf(!archiveWrites && name === "close")(`${name} --dry-run --json has no snapshotBefore`, async () => {
+  test.skipIf(!archiveWrites && (name === "close" || name === "expunge"))(`${name} --dry-run --json has no snapshotBefore`, async () => {
     const path = fixture();
     const json = JSON.parse((await run([...argv(path), "--dry-run", "--json"])).stdout);
     expect(json.ok).toBe(true);

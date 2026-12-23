@@ -79,7 +79,7 @@ test.skipIf(!archiveWrites).each(["See #2 for the old decision.", "| # | 含义 
   expect((await run(["check", f.ledger, "--strict"])).code).toBe(0);
 });
 
-test("retiring numeric 2 does not implicitly reserve suffix 2a", async () => {
+test.skipIf(!archiveWrites)("retiring numeric 2 does not implicitly reserve suffix 2a", async () => {
   const f = fixture();
   await ok(["close", f.ledger, "2", "--criteria-from-body", "--drop-body"]);
   await apply(["expunge", f.ledger, "2"]);

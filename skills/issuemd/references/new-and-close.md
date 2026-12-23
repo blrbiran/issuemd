@@ -11,7 +11,7 @@ issuemd new FILE --title "…" --body-file body.md --dry-run
 # Apply its printed next: command and keep the ID it prints.
 ```
 
-Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--allow-empty-body`. `--criteria "…"` (or `--criteria-file`) fills its criteria.
+Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--allow-empty-body`. `--criteria "…"` (or `--criteria-file`) fills its criteria; not with `--body-file`.
 
 `new` prints the id. A duplicate open title exits `2` with a `show` command. Override a skipped id in the preview.
 

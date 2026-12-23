@@ -1,7 +1,7 @@
 // Round 31: a closed row in the archive file reads, reopens and is lost like
 // any closed issue's history. Acceptance 1–5 of the spec.
 import { expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
@@ -196,5 +196,30 @@ test.skipIf(!archiveWrites)("sync --archive-lost drops the marker, names the ids
   expect(await w278(file)).toBe("");
   const shown = await run(["show", file, "1"]);
   expect(shown.code).toBe(1);
-  expect(shown.stderr).toContain("#1 was expunged");
+  expect(shown.stderr).toMatch(/#1 was expunged \(its row was lost with the archive file; recorded at L\d+\)/);
+  expect(read(file)).toMatch(/^> 外移内容已丢失：kind=row key=2 sha256=[0-9a-f]{16}（/mu);
+  expect((await check(file)).diagnostics.errors).toEqual([]);
+  // The id is still taken, and the ledger can start a new archive file.
+  expect((await run(["new", file, "--id", "1", "--title", "x", "--criteria", "c"])).code).toBe(2);
+  await apply("close", file, "3", "--status", "已修", "--note", "n");
+});
+
+/** The trial on the candidate (round 31). */
+test.skipIf(!archiveWrites)("a missing archive sends show and reopen to check, which knows about a renamed ledger", async () => {
+  const file = await ledger();
+  await apply("expunge", file, "1", "2");
+  expect((await run(["check", file])).stdout).toContain("2 closed rows are in ledger.archive.md");
+  const listed = await run(["list", file, "--closed"]);
+  expect(listed.stdout).toBe("(no issues)\n");
+  expect(listed.stderr).toContain("2 more closed rows are in ledger.archive.md");
+  renameSync(archiveOf(file), join(dirname(file), "old.archive.md"));
+  for (const args of [["show", file, "1"], ["reopen", file, "1"]]) {
+    const refused = await run(args);
+    expect(refused.code).toBe(3);
+    expect(refused.stderr).toContain("says how to recover it");
+    expect(refused.stderr).not.toContain("--archive-lost");
+  }
+  const checked = await run(["check", file]);
+  expect(checked.stdout).toContain("--adopt");
+  expect(checked.stderr + checked.stdout).not.toContain("closed rows are in");
 });

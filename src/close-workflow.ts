@@ -382,7 +382,7 @@ export function planOpenClose(input: {
         (bareText || labelHint ? `; ${(bareText || `L${labelHint!.line}: ${labelHint!.message}`).replace(/;\s*$/, "")}` : "") + "\n" +
         // Round 10 §4: the usual exit first, as a command; the rest on one line.
         `  record a conclusion: issuemd close ${LEDGER} ${idText} --status ${hintWord(ledger.statuses.defaults.fixed)} --criteria 'TEXT' --dry-run\n` +
-        `  or close without one: --no-criteria (the body is backed up to ${snap.archiveNameHint()} and reopen restores it; ` +
+        `  or close without one: --no-criteria (a body with text is backed up to ${snap.archiveNameHint()} and reopen restores it; ` +
         `--drop-body deletes it, --keep-body keeps it in ${appendixName})\n`,
       2,
     );

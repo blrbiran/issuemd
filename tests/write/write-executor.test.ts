@@ -990,7 +990,7 @@ for (const [label, argv, setup] of EXPUNGE_CASES) {
     expect(out.toString()).toMatchSnapshot();
   });
 }
-test.skipIf(skipOnWin32(POSIX_SESSION))("expunge's pre-open refusals and --json apply", async () => {
+test.skipIf(skipOnWin32(POSIX_SESSION) || !archiveWrites)("expunge's pre-open refusals and --json apply", async () => {
   const out = new Transcript(run);
   await recorded(out, "canonical-clean.md", async (runner, path) => {
     const at = expungeOf("1")(path);

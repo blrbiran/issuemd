@@ -190,10 +190,7 @@ export function malformedStatusMessage(statuses: StatusDeclaration): string | un
   return `the status declaration is invalid at L${line}: ${message}; restore a valid status table, then retry`;
 }
 
-/** Keep established errors for the built-in vocabulary. */
+/** The statuses a refused one can be replaced with. */
 export function statusChoices(statuses: StatusDeclaration, kind: StatusClass | "names" = "names"): string {
-  const { names } = statuses;
-  const defaults = DEFAULT_STATUSES.names;
-  return names.length === defaults.length && names.every((name, index) => name === defaults[index])
-    ? "" : `; statuses: ${statuses[kind].join(" / ")}`;
+  return `; statuses: ${statuses[kind].join(" / ")}`;
 }

@@ -5,12 +5,12 @@
  * and reopen share.
  */
 import { err, missingIssue, type CliResult } from "../cli-result.js";
-import { countSuffix, expungedIds, highWaterRecords, malformedHighWater, retirementId, skippedIds, type parseLedger } from "../ledger.js";
+import { countSuffix, expungedIds, lostRecordLines, highWaterRecords, malformedHighWater, retirementId, skippedIds, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
 import { movedRowOf } from "../archived-row.js";
-import { parseExactId } from "../issue-id.js";
+import { exactKey, parseExactId } from "../issue-id.js";
 import { exportedTo, legacyExports } from "../legacy-exports.js";
 import { commentCloseAt } from "../scan.js";
 
@@ -35,9 +35,11 @@ export function missingRow(verb: string, ledger: ReturnType<typeof parseLedger>,
 export function expungedIssue(ledger: ReturnType<typeof parseLedger>, idText: string, code: number, message: (where: string) => string): CliResult {
   const id = parseExactId(idText);
   const path = id && exportedTo(ledger, retirementId(id));
+  const lost = id && lostRecordLines(ledger).find(({ kind, key }) => kind === "row" && key === exactKey(id));
   const unread = path === undefined ? legacyExports(ledger).problems : [];
   const where = path !== undefined ? `moved to ${path}`
     : movedRowOf(ledger, idText) !== undefined ? "its row is in the archive file"
+    : lost !== undefined ? `its row was lost with the archive file; recorded at L${lost.line}`
     : `destination not recorded${unread.length > 0 ? `; L${unread.map(({ line }) => line).join(", L")} cannot be read` : ""}`;
   return { ...err(`${message(` (${where})`)}\n`, code), ...(path === undefined ? {} : { expungedTo: path }) };
 }

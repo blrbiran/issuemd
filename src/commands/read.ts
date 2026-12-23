@@ -168,7 +168,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     const trackedIndex = ledgerPath === undefined ? undefined : trackedArchiveIndexNote(ledgerPath);
     if (trackedIndex) notes.push(trackedIndex);
     const moved = movedRows(ledger).size;
-    if (moved > 0) notes.push(`${moved} closed row${moved === 1 ? " is" : "s are"} in ${archiveNameHint(file)}, not in the table; 'issuemd show' reads ${moved === 1 ? "it" : "them"}`);
+    if (moved > 0 && !report.warnings.some(({ code }) => code === "W278")) notes.push(`${moved} closed row${moved === 1 ? " is" : "s are"} in ${archiveNameHint(file)}, not in the table; 'issuemd show' reads ${moved === 1 ? "it" : "them"}`);
     // Cache the completed probe, including a successful (undefined) result.
     let archiveProbe: { blocked: ReturnType<typeof archiveWriteBlocked> } | undefined;
     const probe = () => ledgerPath === undefined ? undefined : (archiveProbe ??= { blocked: archiveWriteBlocked(ledgerPath, ledger, siblingScan) }).blocked;
@@ -550,7 +550,9 @@ function cmdList(rest: string[], v: Values): CliResult {
     );
     return { code: rows.length === 0 && !dependencies ? 1 : 0, stdout: body, stderr: stderr + cutNote };
   }
-  if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
+  const moved = table === "open" ? 0 : movedRows(ledger).size;
+  const movedNote = moved === 0 ? "" : `note: ${moved} more closed row${moved === 1 ? " is" : "s are"} in ${archiveNameHint(file)} (ids: the archived-rows marker); 'issuemd show' and 'issuemd find' read ${moved === 1 ? "it" : "them"}\n`;
+  if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote + movedNote };
   const words = ledgerVocabulary(ledger.lines);
   const text = (list: ListedIssue[]) => list.map((issue) => formatListedIssue(issue, words)).join("\n") + "\n";
   // --all: `## 索引` + the open section, one blank line, `## 已关闭` + the
@@ -561,7 +563,7 @@ function cmdList(rest: string[], v: Values): CliResult {
        [`## ${sectionName(ledger, "closed")}\n`, issues.filter((issue) => issue.table === "closed")] as const]
       .filter(([, section]) => section.length > 0).map(([header, section]) => header + text(section)).join("\n")
     : text(issues);
-  return { code: 0, stdout, stderr: stderr + cutNote };
+  return { code: 0, stdout, stderr: stderr + cutNote + movedNote };
 }
 
 function cmdCounts(rest: string[], v: Values): CliResult {
@@ -629,7 +631,7 @@ function readShownRecords(document: LedgerDocument, file: string, given: string)
   if (file === "-") return { problem: "the ledger was read from stdin; pass its path to locate the archive file" };
   const archive = archiveForCheck(file, false);
   const back = putRowBack(ledger, moved, file, archive);
-  if ("problem" in back) return { problem: `${back.problem} (W278); restore the archive file (for example from git)` };
+  if ("problem" in back) return { problem: `${back.problem} (W278); 'issuemd check ${LEDGER}' says how to recover it` };
   const { at, archiveFile, archiveLine } = back;
   const whole = ledgerDocument(document.raw, back.lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
   const records: RecordRead = readRecords(whole, file) ?? { document: whole, archive, unreadable: new Map() };

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 import { payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
-import { tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, tempDir, writerInDirs } from "../kit.js";
 
 const clean = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const withDiv = clean.replace("\n## 怎么用", "\n<div>\nraw block line\n</div>\n\n## 怎么用");
@@ -160,7 +160,7 @@ test("a skipped id cannot be reclaimed when a live closed record leads to missin
   expect(refused).toMatchObject({ code: 3, error: expect.stringContaining("unverifiable evidence") });
 });
 
-test("#468: a hidden retirement protects the exact ID while another issue is exported", async () => {
+test.skipIf(!archiveWrites)("#468: a hidden retirement protects the exact ID while another issue is exported", async () => {
   const example = "<div>\n<!-- issuemd:expunged: 27b -->\n</div>";
   const file = fixture(clean.replace("## 怎么用", `${example}\n\n## 怎么用`));
   expect((await run(["new", file, "--title", "claim", "--id", "27b"])).stderr).toContain("was expunged");
