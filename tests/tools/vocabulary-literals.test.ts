@@ -54,7 +54,7 @@ function pinnedLanguage(node: ts.Node): boolean {
  * spells it (`sectionName`). Reading `sectionTitles` directly is for the
  * modules that build or compare a whole structure, counted exactly.
  */
-const SECTION_TITLES: Record<string, number> = {"adopt.ts":6,"foreign-spellings.ts":2,"ledger.ts":7};
+const SECTION_TITLES: Record<string, number> = {"adopt.ts":6,"foreign-spellings.ts":2,"ledger.ts":5};
 const isSectionTitles = (node: ts.Node) => (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && node.text === "sectionTitles";
 
 function counts(): { strings: Record<string, number>; regexes: Record<string, number>; pinned: string[]; titles: Record<string, number> } {

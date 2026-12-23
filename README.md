@@ -76,6 +76,10 @@ The closed list now shows issue `1` with status `Fixed` and acceptance criterion
 - Write commands validate the proposed ledger before replacing it and preserve its UTF-8 byte order mark (BOM), line endings and file mode. Use `check --strict` to fail on blocking warnings as well as errors. [Diagnostics and exit codes](skills/issuemd/references/check-codes.md)
 - Where archive writes are supported, `close` can store the closed record and its attachments in `<stem>.archive.md`. Track the companion file alongside the ledger when created. `close --keep-body` retains the original body in the appendix and can still write the companion file. On Windows, companion archives are read-only. [Closing issues](skills/issuemd/references/new-and-close.md) · [Closed records](skills/issuemd/references/compaction.md#closed-records)
 
+## Compatibility
+
+A stable 0.2 release reads two ledger formats: the one 0.1.0 wrote, and the 0.2 format of closed records with `<stem>.archive.md`. Formats that only development builds and release candidates wrote (export files, separate archive pointers in the appendix) are readable today without a long-term promise. Move an older ledger once with `issuemd compact FILE --closed-records --dry-run`, then run the printed `next:` command.
+
 ## Documentation
 
 - Browse the commands and their options. [Command index](skills/issuemd/references/navigation.md) · [Reading, search, and JSON output](skills/issuemd/references/reading.md)

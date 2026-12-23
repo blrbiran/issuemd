@@ -28,7 +28,7 @@ Every entry in `COMMANDS` has one row. The example is the shortest real invocati
 | `priority` | [writing.md#priority](writing.md#priority) | `P0`–`P3` or `""` |
 | `split` | [writing.md#split](writing.md#split) | one row per id; bodies are not invented |
 | `prune` | [compaction.md#prune](compaction.md#prune) | remove one kept body, or move it to the archive |
-| `expunge` | [writing.md#expunge](writing.md#expunge) | verified self-contained export and reviewed route relocation |
+| `expunge` | [writing.md#expunge](writing.md#expunge) | closed rows out of the table, into the archive file |
 | `relate` | [reading.md#explicit-dependencies](reading.md#explicit-dependencies) | add/remove an explicit exact-ID dependency |
 | `sync` | [check-codes.md#sync](check-codes.md#sync) | mechanical drift repairs, `--confirm` |
 | `section` | [compaction.md#section](compaction.md#section) | drop or move one H2/H3 section |
@@ -64,7 +64,6 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `E131` | malformed criteria items record | [check-codes.md#e131](check-codes.md#e131) |
 | `E132` | preview token/file/input mismatch | [concurrency.md#e132](concurrency.md#e132) |
 | `E133` | malformed expunged/skipped marker | [check-codes.md#e133](check-codes.md#e133) |
-| `E134` | damaged v2 export record in the ledger | [check-codes.md#e134](check-codes.md#e134) |
 | `E135` | invalid explicit dependency or cycle | [check-codes.md#e135](check-codes.md#e135) |
 | `W201` | body exceeds size limits | [check-codes.md#w201](check-codes.md#w201) |
 | `W202` | short hash pinned in prose | [check-codes.md#w202](check-codes.md#w202) |
@@ -108,10 +107,9 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `W284` | stray text in 附录 | [check-codes.md#w284](check-codes.md#w284) |
 | `W285` | `关闭时判据` differs from criteria | [check-codes.md#w285](check-codes.md#w285) |
 | `W286` | blank run in 附录 | [check-codes.md#w286](check-codes.md#w286) |
-| `W287` | expunge target missing | [check-codes.md#w287](check-codes.md#w287) |
+| `W287` | old export file missing | [check-codes.md#w287](check-codes.md#w287) |
 | `W288` | unclaimed frame, text still present | [check-codes.md#w288](check-codes.md#w288) |
 | `W289` | evidence anchor never referenced | [check-codes.md#w289](check-codes.md#w289) |
 | `W290` | list omitted from criteria | [check-codes.md#w290](check-codes.md#w290) |
-| `W291` | v2 export file missing, damaged or unchecked | [check-codes.md#w291](check-codes.md#w291) |
 | `W292` | raw HTML hides a structural heading | [check-codes.md#w292](check-codes.md#w292) |
 | `W293` | Format words spelled in the other language | [check-codes.md#w293](check-codes.md#w293) |

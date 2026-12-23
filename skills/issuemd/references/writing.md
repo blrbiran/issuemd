@@ -44,8 +44,8 @@ issuemd split  FILE 24                                     # `20, 24, 29` → th
 issuemd prune  FILE 57 --dry-run                          # preview deleting one kept-body archive
 issuemd prune  FILE 57 --confirm --if-unchanged S-I       # full token from the preview
 issuemd prune  FILE 57 --to-archive --dry-run             # or move that kept body into <stem>.archive.md (reopen still works)
-issuemd expunge FILE 3 5b --to expunged.md --dry-run      # move closed singleton IDs to a plain Markdown file
-issuemd expunge FILE 3 5 --to expunged.md --if-unchanged S-I # ids go into <!-- issuemd:expunged: … -->, never reused
+issuemd expunge FILE 3 5b --dry-run                       # move closed rows into <stem>.archive.md
+issuemd expunge FILE 3 5b --if-unchanged S-I              # show still reads them, reopen brings them back
 issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
 issuemd section FILE "复核记录" --drop --if-unchanged S-I  # full token from the preview
@@ -247,25 +247,17 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 <a id="expunge"></a>
 ## expunge: closed rows out of the ledger
 
-`issuemd expunge FILE ID [ID…] --to PATH (--dry-run | --if-unchanged S-I)` moves closed single-id rows, byte for byte, into a plain Markdown file and adds their ids to the preamble's `<!-- issuemd:expunged: … -->` marker (a high-water marker is written first if there is none). `27`, `27a`, and `27b` are independent IDs. Retiring `27b` permanently reserves that exact ID even if the export is lost. Its numeric base still counts toward the allocation high-water mark.
+`issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I)` moves closed single-id rows, byte for byte, into `<stem>.archive.md`, the file that already holds their closed records. The table shrinks; nothing is lost. `27`, `27a` and `27b` are independent ids.
 
-The same write records grouped `issuemd:expunged-to:v2` routes and the exact IDs that require proofs. Each proof checks the row and its owned attachments against the digest in the ledger. `--to` itself is relative to your current working directory; the recorded path is relative to the resolved ledger directory. A large export names the number of closed rows it removes and leaves behind. `show N`, `new --id N`, `reopen N`, and a second `expunge` name the recorded destination when refusing an expunged id. The JSON failure includes `expungedTo` when a destination is recorded. `check` reports damaged, missing or incompletely inspected v2 exports as W291, which fails `--strict` only. Older v1 records retain advisory W287 and are reported as unverified. Upgrade all writers before producing v2 routes.
-
-- The export carries the id's original inline attachments and all the archive frames its pointers depend on, including nested evidence. The blocks are fenced under `## Attachments of #ID` and the original companion frames remain intact. You can read the v2 export without the companion file. Tool-generated moved evidence follows if this issue owns its only proved link. Shared, missing, explicitly lost or otherwise unverifiable evidence prevents retirement. Commit the ledger and export together, with the companion archive that the ledger still uses.
-- Each target begins with the generated owner heading, blank separator, and matching closed-table header and separator. Append to a compatible generated file or choose a new file. The preview verifies the actual candidate against all active v2 claims at that target. Its full `S-I` binds the ledger, resolved target, planned operation, and the source archive identity and bytes or its absence. If a dependency changes, preview again.
+- `show N` reads the row as before. `reopen N` puts it back and reopens it. Every other write on the id exits 2 and prints that `reopen` command. The number is never handed out again.
+- The preamble markers `<!-- issuemd:expunged: … -->` and `<!-- issuemd:archived-rows: … -->` say which rows moved. Never hand-edit them or the frames.
+- Whatever the issue still has in the appendix (an inline kept body, close notes, pointers) goes into its closed record first, as `compact --closed-records` does. If that cannot be done the row stays, with the reason.
+- Exit 2: an open issue, a shared or range row (`split` it first), an id already moved, or Windows (no archive writes). Exit 3: evidence written out in the appendix (`### Evidence from Issue #N`), evidence pointers outside its body, a damaged close note, a lost-record line, a missing frame (W278), a body still under the details section, or a move that would free another id's reservation. Exit 1: no such issue. One refusal stops the whole command.
 <a id="w210"></a>
-- Exit 2 covers an open or already retired ID, a shared or range row, and a move that would leave a remaining `并入 #ID` row without its exact target (W210). Include a dependent closed singleton by its full ID. Use `split` on shared rows of up to 1,000 members, or separate larger rows by hand while preserving each ID. A closed suffix singleton can be expunged directly. A missing unretired ID returns exit 1.
-- Exit 3 covers ambiguous row ownership, invalid retirement or skipped markers, unverifiable archive pointers (including evidence inside a backed-up body), a body still under 正文, and attachment bounds or ownership the planner cannot prove. A symlink, hard-linked or other-device target and a move that would free another ID's reservation also return exit 3. Choose a separate plain Markdown target for `--to`.
-- If the target was written but the ledger was not, preview again against the same target. The retry reuses identical rows and attachments, but refuses conflicting or duplicate rows for the selected id, changed attachments, and targets explicitly headed for another ledger. Numeric and suffix retirement both keep the source row if target durability cannot be confirmed or if the export fails verification before replacing the ledger. A refused write may leave a published export behind; inspect it and run a new preview. The two files are not updated atomically together. `check` reports an id that is in the marker but still has a row as W265.
+- A `并入 #N` row whose target moved is fine: the target can still be read, so W210 is not reported.
+- The token binds the ledger and the archive file. If either changed, preview again (exit 4). After a crash, the same command reuses the frame it already wrote.
 
-**Relocating verified exports.** `issuemd expunge FILE ID [ID…] --relocate --to NEW.md --dry-run` checks the selected v2 IDs using their recorded owners and moves their routes to a distinct target. This also works on a renamed or copied ledger whose original exports are still at the recorded relative paths. Apply with the preview's full token. The old files and unselected routes stay intact. After renaming a ledger, relocate each affected route before expecting `check --strict` to verify it under the new owner. A fresh preview can reuse byte-identical output from an interrupted write.
-
-<a id="repair-evidence-left-behind-by-an-older-export"></a>
-## Repair evidence left behind by an older export
-
-`issuemd sync FILE --repair-export ID --dry-run` previews moving an orphan W289 definition for a retired integer ID into its recorded export. The tool checks the export's owner, original body pointer, and surviving links before offering an apply command. A missing archive, another reference, or ambiguous ownership prevents the move. This command does not remove any companion archive frames.
-
-On POSIX, review both diffs and run `next:`. If publication stops after the export lands, preview again against the same ledger and export; an identical complete attachment can be reused. On Windows, the command previews without an apply token because it cannot confirm export directory durability.
+**Files older builds exported.** During 0.2.0 development `expunge` wrote rows to a Markdown file you named. The ledger still says which file (`show N`, JSON `expungedTo`), and `check` reports W287 when it is missing. Keep those files; issuemd does not open, check or import them.
 
 ## Write cost grows with the file
 

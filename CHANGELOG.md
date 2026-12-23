@@ -40,6 +40,30 @@ notes** before you upgrade scripts or agents.
 - `check` no longer tests whether this process may write the archive: `compaction.probeDenied` is gone and `compaction.blocked` speaks only of the files. Writes still test it and exit 2.
 - An `--occurrence` out of range, or a missed name, lists the same day's numbered reviews (`… 2`). An unknown option is answered for its command with the usage line.
 
+### Changes since 0.2.0-rc.1
+
+- **One companion file.** `expunge FILE ID…` moves closed rows into
+  `<stem>.archive.md` beside their closed records. `show` reads such a row,
+  `reopen` puts it back, and other writes print that `reopen` command. It
+  takes no `--to`, and `expunge --relocate`, `sync --repair-export` and
+  `find --include-expunged` are gone with the export files. rc.1 does not
+  know the new `row` frames (its `check` reports W277): upgrade every writer
+  before you run `expunge`.
+- **Files rc.1 exported stay yours.** They are plain Markdown; keep them. The
+  ledger still names the file for each id, and `check` reports W287 when it is
+  missing. issuemd no longer opens, verifies or searches them, so W291 and
+  E134 are gone. `compact --closed-records` shortens the long
+  `expunged-to:v2` lines.
+- **One command migrates an old ledger.** `compact --closed-records` also
+  moves bodies that `close --keep-body` left in the appendix.
+
+### Compatibility promise
+
+Stable 0.2 releases read two formats: the one 0.1.0 wrote, and the 0.2 closed
+records with their companion file. Formats only development builds and release
+candidates wrote are readable now without a long-term promise; `issuemd
+compact FILE --closed-records --dry-run` moves a ledger off them.
+
 ### Upgrade notes (breaking)
 
 - **Node.js 22 or later.** `engines` is `>=22` (0.1.0: `>=20`). CI runs Node
@@ -113,17 +137,13 @@ notes** before you upgrade scripts or agents.
   Quote example headings in a fenced code block.
 
 - **One unavailable file is one diagnostic.** A missing or unreadable
-  companion archive is a single W278, and a missing, damaged or unchecked
-  `expunge --to` export is a single W291 per file and reason, in text and
-  `--json` alike. Such an entry has `file` and `ids` (all affected issues)
-  instead of `id`; `strict.failures` carries them too. E134 now means only
-  that an export record inside the ledger is damaged, so plain `check` exits
-  `0` for an unavailable export. Use `check --strict` where an export must be
-  present.
+  companion archive is a single W278, in text and `--json` alike. Such an
+  entry has `file` and `ids` (all affected issues) instead of `id`;
+  `strict.failures` carries them too.
 
 ### New commands and options
 
-- Reading: `find` (search, including archived frames and verified exports),
+- Reading: `find` (search, including archived frames),
   `list --all`, `list --json --with-body [--fields]`, `list --json --ids-only`,
   `list --relations`, `show --archived`, `show --body-only`,
   `read FILE "TITLE" --archived`, `counts --markdown`, `--version` (prints the
@@ -137,11 +157,11 @@ notes** before you upgrade scripts or agents.
 - Size and history: `limits` (per-ledger W201 thresholds), `body --to-archive`
   / `--from-archive`, `section --to-archive | --from-archive | --drop`,
   `compact` (one previewed plan for bodies and sections, or for
-  closed records), `prune`, `expunge --to` (retire closed rows into an export
-  file), `archive --adopt` (attach a companion after a copy or rename).
+  closed records), `prune`, `expunge` (move closed rows into the companion;
+  `show` still reads them, `reopen` brings them back), `archive --adopt` (attach a companion after a copy or rename).
 - Maintenance: `sync --criteria-labels`, `--merge-nearby`, `--fix-hashes`,
   `--blank-lines`, `--archive-lost`, `--expunged`, `--skipped`,
-  `--statuses --add`, `--appendix-strays`, `--repair-export`; `unlock` for a
+  `--statuses --add`, `--appendix-strays`; `unlock` for a
   stale write lock.
 - Every write accepts `--json` and returns a one-line receipt envelope.
 - Starting a ledger: `new FILE --title T --create` lays out the starter
