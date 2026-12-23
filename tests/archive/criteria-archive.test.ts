@@ -39,8 +39,8 @@ const listed = async (path: string, id: string) =>
   JSON.parse((await run(["list", path, "--closed", "--json", "--with-body", "--fields", "all"])).stdout)
     .issues.find((issue: { id: string }) => issue.id === id);
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
-const codesOf = (json: { errors: { code: string }[]; warnings: { code: string; id?: string }[] }) =>
-  [...json.errors, ...json.warnings].map((diagnostic) => diagnostic.code);
+const codesOf = (json: { diagnostics: { errors: { code: string }[]; warnings: { code: string; id?: string }[] } }) =>
+  [...json.diagnostics.errors, ...json.diagnostics.warnings].map((diagnostic) => diagnostic.code);
 
 /** #1's cell has three provable items and no record (W274 material). */
 const FLAT = "1. 甲；2. 乙；3. 丙";
@@ -172,7 +172,7 @@ test.skipIf(!archiveWrites)("reopen uses original criteria; the criteria marker 
 
 test.skipIf(!archiveWrites)("sync --criteria-items skips archived cells; W274 does not count them", async () => {
   const f = fresh(base());
-  const w274 = (json: { warnings: { code: string; message: string }[] }) => json.warnings.filter((warning) => warning.code === "W274");
+  const w274 = (json: { diagnostics: { warnings: { code: string; message: string }[] } }) => json.diagnostics.warnings.filter((warning) => warning.code === "W274");
   expect(w274(await checkJson(f.path))).toHaveLength(1);
   // A custom summary that itself looks splittable must not be recorded.
   await moveOut(f.path, "1", "--summary", "1. 甲；2. 乙");
@@ -200,7 +200,7 @@ test.skipIf(!archiveWrites)("missing archive: criteriaItems [] with criteriaUnav
   const reopen = await run(["reopen", f.path, "1"]);
   expect(reopen.code).toBe(3);
   const check = await checkJson(f.path);
-  expect(check.warnings.some((warning: { code: string }) => warning.code === "W278")).toBe(true);
+  expect(check.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W278")).toBe(true);
 });
 
 // Round 40 §5 (#249): the rewrite needs --replace-archived-criteria, and the

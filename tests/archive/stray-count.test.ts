@@ -30,7 +30,7 @@ test("W284 counts the range with blank and fenced lines; section --drop removes 
   const f = await build(stray);
   const first = f.endLine + 1;
   const check = JSON.parse((await run(["check", f.path, "--json"])).stdout);
-  const w = check.warnings.filter((x: { code: string }) => x.code === "W284");
+  const w = check.diagnostics.warnings.filter((x: { code: string }) => x.code === "W284");
   expect(w).toHaveLength(1);
   expect(w[0].message).toStartWith(`9 line(s) (3 with text) through L${first + 8}, ${bytesOf(stray)} bytes after the close note #1.1 belong to no block;`);
   expect(check.size.strayAppendixBytes).toBe(bytesOf(stray));

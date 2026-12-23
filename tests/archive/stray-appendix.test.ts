@@ -24,7 +24,7 @@ const checkJson = async (path: string, ...extra: string[]) => {
   const result = await run(["check", path, "--json", ...extra]);
   return { code: result.code, json: JSON.parse(result.stdout) };
 };
-const w284 = (json: { warnings: { code: string; message: string; line: number }[] }) => json.warnings.filter(({ code }) => code === "W284");
+const w284 = (json: { diagnostics: { warnings: { code: string; message: string; line: number }[] } }) => json.diagnostics.warnings.filter(({ code }) => code === "W284");
 const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)\)/.exec(stderr)![1]!;
 
 const repairArgs = (file: string) => ["sync", file, "--appendix-strays", "--json"];

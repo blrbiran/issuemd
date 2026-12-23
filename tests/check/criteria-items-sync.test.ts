@@ -51,7 +51,7 @@ test("check is quiet once the cell has a record", async () => {
   const path = await legacyClosed("1. 甲；2. 乙");
   await upgrade(path);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings.filter(({ code }: { code: string }) => code === "W274")).toHaveLength(0);
+  expect(report.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W274")).toHaveLength(0);
 });
 
 test("a correctable stale record is replaced through the preview", async () => {
@@ -62,7 +62,7 @@ test("a correctable stale record is replaced through the preview", async () => {
   const text = readFileSync(path, "utf8").replace("| 1. 甲；2. 乙 |", "| 1. 甲；2. 乙；3. 丙 |");
   writeFileSync(path, text);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings.find(({ code }: { code: string }) => code === "W274")?.message).toContain("stale");
+  expect(report.diagnostics.warnings.find(({ code }: { code: string }) => code === "W274")?.message).toContain("stale");
   const preview = await run(["sync", path, "--criteria-items"]);
   expect(preview.code).toBe(0);
   expect(preview.stderr).toContain("replace #2");

@@ -37,8 +37,8 @@ test.each([
 ] as const)("single new and W271 use the visible reference after a cross-line closer (%j)", async (lines, id, w271) => {
   const file = referencedLedger([...lines]);
   const check = await runJson("check", file);
-  expect(check.rc, JSON.stringify(check.view.errors)).toBe(0);
-  expect(check.view.warnings.filter(({ code }: { code: string }) => code === "W271").map(({ id }: { id: string }) => id)).toEqual([...w271]);
+  expect(check.rc, JSON.stringify(check.view.diagnostics.errors)).toBe(0);
+  expect(check.view.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W271").map(({ id }: { id: string }) => id)).toEqual([...w271]);
   expect((await runJson("new", file, "--title", "Next", "--dry-run")).view.id).toBe(id);
 });
 
@@ -47,11 +47,11 @@ test("a corrected source declaration does not turn an old reservation into a reu
   const result = await runJson("new", file, "--title", "Next", "--dry-run");
   expect(result).toMatchObject({ rc: 0, view: { id: "3", skipped: [], avoided: [expect.objectContaining({ id: 2 })] } });
   const checked = await runJson("check", file);
-  expect(checked.view.warnings.some(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "2")).toBe(false);
+  expect(checked.view.diagnostics.warnings.some(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "2")).toBe(false);
 
   const highWater = "<!-- issuemd:high-water: 2 -->";
   const belowWater = fixture(readFileSync(file, "utf8").replace("## How to use", `${highWater}\n\n## How to use`));
-  const gaps = (await runJson("check", belowWater)).view.warnings.find(({ code }: { code: string }) => code === "W282");
+  const gaps = (await runJson("check", belowWater)).view.diagnostics.warnings.find(({ code }: { code: string }) => code === "W282");
   expect(gaps?.missingIds ?? []).not.toContain(2);
   expect((await runJson("sync", belowWater, "--skipped", "--ids", "2", "--dry-run")).rc).toBe(2);
   expect((await runJson("sync", belowWater, "--expunged", "--ids", "2", "--dry-run")).rc).toBe(2);
@@ -146,8 +146,8 @@ test.skipIf(nativeWindows)("#451: batch new preserves a list fence and a closed 
   expect(result).toContain(raw);
   expect((await runJson("show", file, "3")).rc).toBe(0);
   const checked = (await runJson("check", file)).view;
-  expect(checked.errors).toEqual([]);
-  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
+  expect(checked.diagnostics.errors).toEqual([]);
+  expect(checked.diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
 });
 
 test.skipIf(nativeWindows)("#451: batch new compares source-ordered table reservations", async () => {
@@ -171,7 +171,7 @@ test.skipIf(nativeWindows)("five reviewed issues commit atomically and return or
   const applied = await runJson(...args, "--if-plan", preview.view.plan);
   expect(applied).toMatchObject({ rc: 0, view: { ids: ["1", "2", "3", "4", "5"] } });
   expect(await runJson("show", file, "3")).toMatchObject({ rc: 0, view: { priority: "P0", criteriaItems: ["proof"] } });
-  expect((await runJson("check", file)).view.errors).toEqual([]);
+  expect((await runJson("check", file)).view.diagnostics.errors).toEqual([]);
   const landed = read(file);
   expect((await runJson(...args, "--if-plan", preview.view.plan)).rc).toBe(4);
   expect(read(file)).toEqual(landed);

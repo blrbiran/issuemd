@@ -20,7 +20,7 @@ const fixture = writer(dir, (n) => `ledger ${n}.md`, () => canonical);
 async function w289(path: string) {
   const result = await run(["check", path, "--json"]);
   expect(result.code).toBe(0);
-  return JSON.parse(result.stdout).warnings.filter(({ code }: { code: string }) => code === "W289");
+  return JSON.parse(result.stdout).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W289");
 }
 
 const definitionLine = (text: string, definition: string) => text.split("\n").findIndex((line) => line.includes(definition)) + 1;

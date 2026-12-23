@@ -69,8 +69,8 @@ test.skipIf(skipOnWin32(WIN32.manifest))("#451: batch tail appends preserve thei
   expect(bytes).toContain(raw);
   expect((await run(["show", path, "3"])).code).toBe(0);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.errors).toEqual([]);
-  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
+  expect(checked.diagnostics.errors).toEqual([]);
+  expect(checked.diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
 });
 
 test.skipIf(skipOnWin32(WIN32.manifest))("#451: a second append swallowed by an existing block refuses the whole plan", async () => {

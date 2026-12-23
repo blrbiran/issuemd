@@ -28,7 +28,7 @@ function input(text: string): string {
 }
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const codesOf = async (path: string) =>
-  (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string; id?: string }[])
+  (JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as { code: string; id?: string }[])
     .filter(({ id }) => id === "2").map(({ code }) => code);
 const showJson = async (path: string) => JSON.parse((await run(["show", path, "2", "--json"])).stdout);
 

@@ -25,7 +25,7 @@ for (const [name, metadata] of [
     const file = fixture(base + metadata + canonical);
     const result = await run(["check", file, "--strict", "--json"]);
     expect(result.code).toBe(3);
-    expect(JSON.parse(result.stdout).errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134" })]));
+    expect(JSON.parse(result.stdout).diagnostics.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134" })]));
     const show = await run(["show", file, "8b", "--json"]);
     expect(JSON.parse(show.stdout).expungedTo).toBeUndefined();
   });
@@ -53,7 +53,7 @@ test.each([
 test("v2 proof metadata cannot claim a still-live exact id", async () => {
   const file = fixture((base + route()).replaceAll("8b", "8") + canonical);
   const result = await run(["check", file, "--json"]);
-  expect(JSON.parse(result.stdout).errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "8" })]));
+  expect(JSON.parse(result.stdout).diagnostics.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "8" })]));
 });
 
 test("damaged proof-required ID is not searched through a legacy downgrade", async () => {
@@ -91,7 +91,7 @@ test("stdin cannot verify a v2 export without a ledger directory", () => {
   const bin = fileURLToPath(new URL("../../bin/issuemd.ts", import.meta.url));
   const result = spawnSync(process.execPath, [bin, "check", "-", "--strict", "--json"], { input: base + route() + canonical, encoding: "utf8" });
   expect(result.status).toBe(3);
-  expect(JSON.parse(result.stdout).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291" })]));
+  expect(JSON.parse(result.stdout).diagnostics.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291" })]));
 });
 
 test("unreadable physical ID cells prevent proving exclusive retirement", async () => {
@@ -99,7 +99,7 @@ test("unreadable physical ID cells prevent proving exclusive retirement", async 
   expect(broken).not.toBe(canonical);
   const file = fixture(base + route() + broken);
   const result = await run(["check", file, "--strict", "--json"]);
-  expect(JSON.parse(result.stdout).errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "8b", message: expect.stringContaining("unambiguous") })]));
+  expect(JSON.parse(result.stdout).diagnostics.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "8b", message: expect.stringContaining("unambiguous") })]));
 });
 
 test("an adopt conversion cannot lose both route and required membership", async () => {
@@ -116,14 +116,14 @@ test("two active v1 destinations in a mixed proof inventory are ambiguous", asyn
   const retired = base.replace("expunged: 8b", "expunged: 8b,9b");
   const file = fixture(retired + route() + '<!-- issuemd:expunged-to: 9b path="old1.md" -->\n<!-- issuemd:expunged-to: 9b path="old2.md" -->\n' + canonical);
   const result = await run(["check", file, "--strict", "--json"]);
-  expect(JSON.parse(result.stdout).errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "9b" })]));
+  expect(JSON.parse(result.stdout).diagnostics.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "9b" })]));
 });
 
 test("repeated retirement intervals are bounded by cumulative parsing work", async () => {
   const membership = "1-50000,1-50000,1-50000";
   const file = fixture(`<!-- issuemd:expunged-proof-required:v2 ${membership} -->\n` + canonical);
   const result = await run(["check", file, "--strict", "--json"]);
-  expect(JSON.parse(result.stdout).errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", message: expect.stringContaining("work limit") })]));
+  expect(JSON.parse(result.stdout).diagnostics.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", message: expect.stringContaining("work limit") })]));
 });
 
 test("a v2 route does not interpret a Windows alternate stream as an export file", async () => {

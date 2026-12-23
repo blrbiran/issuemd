@@ -40,7 +40,7 @@ const bodyOf = (path: string) => {
 };
 type Warning = { code: string; id?: string; line?: number; message: string };
 const w285 = async (path: string) =>
-  (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as Warning[]).filter(({ code }) => code === "W285");
+  (JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as Warning[]).filter(({ code }) => code === "W285");
 const ok = async (args: string[]) => {
   const result = args[0] === "criteria" && !args.includes("--dry-run") ? await applyReviewed(args) : await run(args);
   expect({ args: args.slice(2), code: result.code, stderr: result.code === 0 ? "" : result.stderr })
@@ -61,7 +61,7 @@ async function deferredReopened(criteria = "new-a；new-b") {
 test.each(["", "**验收判据**：\n\n"])("close treats historical criteria as history, not current criteria: %j", async (current) => {
   const path = fresh(withCriteria(`${current}**关闭时判据**：历史结论`));
   const before = read(path);
-  const { warnings } = JSON.parse((await run(["check", path, "--json"])).stdout) as { warnings: Warning[] };
+  const { diagnostics: { warnings } } = JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { warnings: Warning[] } };
   expect(warnings.filter(({ id }) => id === "2").map(({ code }) => code)).toContain("W261");
   expect(warnings.some(({ id, code }) => id === "2" && code === "W285")).toBe(false);
   expect(warnings.find(({ id, code }) => id === "2" && code === "W261")?.message).toContain("historical");
@@ -83,7 +83,7 @@ test("W261 does not offer a mechanical rename for explicitly historical or repea
   ]) {
     const path = fresh(withCriteria(source));
     const before = read(path);
-    const warnings = JSON.parse((await run(["check", path, "--json"])).stdout).warnings as Warning[];
+    const warnings = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as Warning[];
     const hint = warnings.find(({ id, code }) => id === "2" && code === "W261");
     expect(hint?.message).toBeDefined();
     expect(hint?.message).not.toMatch(/--relabel|sync FILE --criteria-labels|sync FILE --merge-nearby/);

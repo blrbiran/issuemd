@@ -23,6 +23,6 @@ test("--append --before puts a labelled note before the criteria", async () => {
   expect(view.body.content).toContain("复核记录");
   expect(view.body.content.indexOf("复核记录")).toBeLessThan(view.body.content.indexOf("**验收判据**"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W268" || code === "W264")).toHaveLength(0);
+  expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W268" || code === "W264")).toHaveLength(0);
 });
 

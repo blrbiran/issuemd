@@ -32,7 +32,7 @@ test("W272 lists the largest archived blocks with lines and bytes, and names --t
   const sizes: Record<string, number> = { "2": 300, "3": 50, "4": 120, "21": 10, "22": 200, "23": 30 };
   for (const [id, lines] of Object.entries(sizes)) await archive(f, id, lines);
   const report = JSON.parse((await run(["check", f, "--json"])).stdout);
-  const w272 = report.warnings.find((warning: { code: string }) => warning.code === "W272");
+  const w272 = report.diagnostics.warnings.find((warning: { code: string }) => warning.code === "W272");
   expect(w272).toBeDefined();
   const message: string = w272.message;
   expect(message).toMatch(/#2 \(\d+ lines, \d+ bytes; .*#22 \(\d+ lines, \d+ bytes; .*#4 /);
@@ -49,7 +49,7 @@ test("W272 does not suggest moving an archive that holds a forward reference", a
   await archive(path, "2", 510);
   const withRef = fixture(readFileSync(path, "utf8").replace("证据行 0", "见 #21。"));
   const result = await run(["check", withRef, "--json"]);
-  const { warnings } = JSON.parse(result.stdout);
+  const { diagnostics: { warnings } } = JSON.parse(result.stdout);
   for (const code of ["W250", "W272"]) {
     const message: string = warnings.find((w: { code: string }) => w.code === code).message;
     expect(message).not.toContain("2 --to-archive");
@@ -67,7 +67,7 @@ test.skipIf(!archiveWrites)("a second kept body preserves the same reference aft
   expect(actual.code).toBe(0);
   expect(readFileSync(both)).toEqual(before);
   const checked = await run(["check", both, "--json"]);
-  expect(JSON.parse(checked.stdout).warnings.find((w: { code: string }) => w.code === "W272").message).toContain("2 --to-archive --dry-run");
+  expect(JSON.parse(checked.stdout).diagnostics.warnings.find((w: { code: string }) => w.code === "W272").message).toContain("2 --to-archive --dry-run");
 });
 
 test("W272 does not suggest splitting a row with an overlapping member", async () => {
@@ -75,7 +75,7 @@ test("W272 does not suggest splitting a row with an overlapping member", async (
   await archive(path, "2", 510);
   const overlap = fixture(readFileSync(path, "utf8").replace(/^\| 2 \| 已修 \|/m, "| 2, 7–9 | 已修 |"));
   const result = await run(["check", overlap, "--json"]);
-  const message: string = JSON.parse(result.stdout).warnings.find((w: { code: string }) => w.code === "W272").message;
+  const message: string = JSON.parse(result.stdout).diagnostics.warnings.find((w: { code: string }) => w.code === "W272").message;
   expect(message).not.toContain("issuemd split FILE 2");
   expect(message).toContain("overlap");
 });
@@ -86,7 +86,7 @@ const w272 = async (ids: string, splittable: boolean) => {
   const merged = readFileSync(f, "utf8").replace(/^\| 2 \| 已修 \|/m, `| ${ids} | 已修 |`);
   const path = fixture(merged);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const message: string = report.warnings.find((w: { code: string }) => w.code === "W272").message;
+  const message: string = report.diagnostics.warnings.find((w: { code: string }) => w.code === "W272").message;
   expect(message).toMatch(/#2 .*closed row L\d+.*archive L\d+/);
   expect(message).not.toContain("2 --to-archive");
   if (splittable) {

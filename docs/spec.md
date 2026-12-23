@@ -376,7 +376,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 
 ## 6. check 规则
 
-`check --json` 的 warning 带 `advisory`；`strict: {ok, failures}` 不依赖调用是否传 `--strict`。`failures` 只列会阻断严格检查的 warning（`code`、`line`、可用的 `id`、`file`、`ids`），错误仍从 `errors` 读取。顶层 `ok` 表示本次调用是否通过。其它 JSON 读视图的诊断 warning 同样带 `advisory`。
+`check --json` 的 warning 带 `advisory`；`strict: {ok, failures}` 不依赖调用是否传 `--strict`。`failures` 只列会阻断严格检查的 warning（`code`、`line`、可用的 `id`、`file`、`ids`），错误仍从 `diagnostics.errors` 读取。顶层 `ok` 表示本次调用是否通过。其它 JSON 读视图的诊断 warning 同样带 `advisory`。
 
 文本输出末行是汇总：`N errors, M warnings · format a, artifacts b, strict c, other d · …`。`format` = W202，`artifacts` = W201/W250/W272（W272 第三十七轮起归入此组），`strict` = 会使 `--strict` 失败的 warning，`other` = 其余 advisory（W203/W264/W271/W274/W275/W279/W282/W283/W285/W286/W287/W288）；为 0 的组省略。四个组的定义同步写在 `skills/issuemd/references/check-codes.md`（第三十九轮，dogfood #254）。`--strict` 因 warning 失败时，汇总前多一行 `--strict fails on: W261 x1, … (advisory warnings do not count)`（第三十五轮，dogfood #115）。advisory 集合：W201、W202、W203、W250、W264、W271、W272、W274、W275、W279（第三十七轮）；第四十轮起另含 W282、W283；第四十一轮起另含 W285；第四十二轮起另含 W286、W287；第四十三轮起另含 W288。
 
@@ -495,13 +495,15 @@ error 28, warning 2。exit 3。
 {
   "file": "issue-20261119.md",
   "counts": { "open": 15, "closed": 61, "byStatus": { "未决": 8, "部分解决": 7, "已修": 61 } },
-  "errors": [{ "code": "E106", "id": "65", "line": 1819, "expected": "…", "actual": "…" }],
-  "warnings": [{ "code": "W206", "id": "65", "line": 1830, "message": "重复标签 现象" }],
-  "ok": false
+  "ok": false,
+  "diagnostics": {
+    "errors": [{ "code": "E106", "id": "65", "line": 1819, "expected": "…", "actual": "…" }],
+    "warnings": [{ "code": "W206", "id": "65", "line": 1830, "message": "重复标签 现象" }]
+  }
 }
 ```
 
-`check --json` / `counts --json` 在存在外部引用表时附 `citedRows: [{ line, reason, ids }]`，与 `list --json` 同一口径，无引用时省略。`list` / `counts` / `show` / `find` 的完整 `--json` 视图与 `check --json` 使用同一个 `diagnostics: { errors: [], warnings: [] }` 结构（数组可为空，`list --ids-only` 仍保持紧凑）。`check` 顶层 `errors` / `warnings` 是同值的兼容别名（dogfood #189），新脚本读 `diagnostics`。相同结构不意味着检查范围相同；`snapshot` 只标识台账字节。需核对归档占号时使用带实际配套档的 `check`，轻量读视图的 W282 用 `gapScope` 标明实际来源。`counts --json` 的 `counts` 另含 `byPriority: {open: {…}, closed: {…}}`（第三十五轮 D4：开放表与已关闭表分开按 id 计数，各自加总等于该表总数；键 `P0`–`P3` 与 `""`（未设）及任何未声明值，零桶省略，dogfood #200）。`check --json` 另含 `references: {ceiling, tableMax, highWater}`：裸写 `#N` 仅在 `N ≤ ceiling` 时按本台账引用（W271/占号），`highWater` 无标记时为 `null`（dogfood #154/#166）。`list --priority`/`--status` 接受重复 flag 与逗号分隔，取并集（单个值输出不变）；某个值非法则 exit 2 并点名；逗号列表含空元素（`P2,`）exit 2。文本 `check` / `counts` 按开放表逐状态计数，未声明状态也照实列出，W220 提醒词表不匹配；`list --status` 可筛出实际存在的未声明词但会输出 W220 提示。`list --priority P` 的 P 若只在另一张表中出现，会提示切换 `--closed`。
+`check --json` / `counts --json` 在存在外部引用表时附 `citedRows: [{ line, reason, ids }]`，与 `list --json` 同一口径，无引用时省略。`list` / `counts` / `show` / `find` 的完整 `--json` 视图与 `check --json` 使用同一个 `diagnostics: { errors: [], warnings: [] }` 结构（数组可为空，`list --ids-only` 仍保持紧凑）。诊断只在这一处；`check` 顶层的同值别名 `errors` / `warnings`（dogfood #189）已在 0.2.0 前删除。相同结构不意味着检查范围相同；`snapshot` 只标识台账字节。需核对归档占号时使用带实际配套档的 `check`，轻量读视图的 W282 用 `gapScope` 标明实际来源。`counts --json` 的 `counts` 另含 `byPriority: {open: {…}, closed: {…}}`（第三十五轮 D4：开放表与已关闭表分开按 id 计数，各自加总等于该表总数；键 `P0`–`P3` 与 `""`（未设）及任何未声明值，零桶省略，dogfood #200）。`check --json` 另含 `references: {ceiling, tableMax, highWater}`：裸写 `#N` 仅在 `N ≤ ceiling` 时按本台账引用（W271/占号），`highWater` 无标记时为 `null`（dogfood #154/#166）。`list --priority`/`--status` 接受重复 flag 与逗号分隔，取并集（单个值输出不变）；某个值非法则 exit 2 并点名；逗号列表含空元素（`P2,`）exit 2。文本 `check` / `counts` 按开放表逐状态计数，未声明状态也照实列出，W220 提醒词表不匹配；`list --status` 可筛出实际存在的未声明词但会输出 W220 提示。`list --priority P` 的 P 若只在另一张表中出现，会提示切换 `--closed`。
 
 ---
 

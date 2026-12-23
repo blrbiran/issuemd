@@ -25,7 +25,7 @@ const withAppendix = (prose: string, text = canonical) => text.replace("## 附�
 const withPreamble = (markers: string, text: string) => text.replace("# Demo Issue 台账\n", `# Demo Issue 台账\n\n${markers}\n`);
 const w271 = async (path: string) => {
   const result = await run(["check", path, "--json"]);
-  return (JSON.parse(result.stdout).warnings as { code: string; id: string; message: string }[]).filter(({ code }) => code === "W271");
+  return (JSON.parse(result.stdout).diagnostics.warnings as { code: string; id: string; message: string }[]).filter(({ code }) => code === "W271");
 };
 
 test("a suffixed reference to a held parent with no suffixed family is a part, not untracked", async () => {

@@ -160,7 +160,7 @@ export function legacyReadJson(stdout: string, oldProjectedOrder = false): strin
   if (!stdout.trimStart().startsWith("{")) return stdout;
   const report = JSON.parse(stdout);
   if (!(report.diagnostics?.warnings instanceof Array)) return stdout;
-  for (const warnings of [report.diagnostics.warnings, report.warnings ?? []]) {
+  for (const warnings of [report.diagnostics.warnings, report.diagnostics.warnings ?? []]) {
     for (const warning of warnings) {
       if (typeof warning.advisory !== "boolean") throw new Error("missing warning classification");
       delete warning.advisory;

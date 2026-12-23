@@ -10,7 +10,7 @@ import { foreignSpellings } from "../../src/foreign-spellings.js";
 import { parseLedger } from "../../src/ledger.js";
 import { starter1214, tempDir, zhStarter } from "../kit.js";
 
-const w293 = async (path: string) => (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string; message: string }[])
+const w293 = async (path: string) => (JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as { code: string; message: string }[])
   .filter(({ code }) => code === "W293");
 const withBody = (starter: string, body: string) => starter.replace(/(## (?:正文|Details)\n)/u, `$1\n### Issue 1: 甲\n\n${body}\n`)
   .replace(/(\|---\|---\|---\|---\|\n)/u, "$1| 1 | Open | P2 | 甲 |\n");
@@ -70,8 +70,8 @@ test("a role spelled twice is not respelled into a second identical heading; W26
   writeFileSync(path, `${zhStarter}\n## Appendix\n\nnote\n`);
   const ledger = parseLedger(readFileSync(path, "utf8"));
   expect([...foreignSpellings(ledger).values()]).not.toContain("## 附录");
-  const check = JSON.parse((await run(["check", path, "--json"])).stdout) as { warnings: { code: string; message: string }[] };
-  expect(check.warnings.filter(({ code }) => code === "W266").map(({ message }) => message.split(" heading")[0]))
+  const check = JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { warnings: { code: string; message: string }[] } };
+  expect(check.diagnostics.warnings.filter(({ code }) => code === "W266").map(({ message }) => message.split(" heading")[0]))
     .toEqual(["Duplicate ## 附录", "Duplicate ## Appendix"]);
   const dropped = await run(["section", path, "## Appendix", "--drop", "--dry-run"]);
   expect(dropped.stderr).toContain("trim kept-body archives with 'issuemd prune'");

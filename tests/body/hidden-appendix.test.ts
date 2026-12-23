@@ -26,7 +26,7 @@ const fresh = (text: string) => {
 };
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const w266 = async (path: string) =>
-  JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter(({ code }: { code: string }) => code === "W266");
+  JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W266");
 
 const issue2Criteria = "**验收判据**：重启后保持上次宽度。\n";
 const issue4Criteria = "**验收判据**：2000 行滚动 10 秒，平均帧率 ≥ 55。\n";

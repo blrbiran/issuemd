@@ -22,7 +22,7 @@ function fixture(name: string, bytes: number, lines: number, body = canonical) {
   return write(name, body.replace("## 怎么用", `<!-- issuemd:limits: body-bytes=${bytes} body-lines=${lines} -->\n\n## 怎么用`));
 }
 async function warning(file: string, id: string) {
-  const { warnings } = JSON.parse((await run(["check", file, "--json"])).stdout);
+  const { diagnostics: { warnings } } = JSON.parse((await run(["check", file, "--json"])).stdout);
   return warnings.find((item: { code: string; id: string }) => item.code === "W201" && item.id === id)?.message;
 }
 
@@ -160,7 +160,7 @@ test.skipIf(!archiveWrites)("check bounds the number of archive proofs for ledge
   const bodies = ids.map((id) => `### Issue ${id}: Budget ${id}\n\n${largeRound}\n\n${newRound}\n\n${criteria}\n`).join("\n");
   const file = fixture("many-oversized", 750, 300, canonical.replace("\n## 已关闭", `${rows}\n\n## 已关闭`)
     .replace("## 附录", `${bodies}\n## 附录`));
-  const { warnings } = JSON.parse((await run(["check", file, "--json"])).stdout);
+  const { diagnostics: { warnings } } = JSON.parse((await run(["check", file, "--json"])).stdout);
   const oversized = warnings.filter(({ code }: { code: string }) => code === "W201");
   expect(oversized.map(({ id }: { id: string }) => id)).toEqual(ids.map(String));
   for (const { id, message } of oversized.slice(0, 3)) {

@@ -96,7 +96,7 @@ test("#409: a 并入 row without a live target is refused, and the message says 
   expect(readFileSync(file)).toEqual(before);
   expect((await run(["close", file, "3", "--status", "并入", "--criteria", "并入 #4", "--drop-body"])).code).toBe(0);
   expect((await run(["criteria", file, "6", "--criteria", "并入 #4"])).code).toBe(0);
-  expect((await json("check", file)).warnings.filter((w: { code: string }) => w.code === "W210")).toEqual([]);
+  expect((await json("check", file)).diagnostics.warnings.filter((w: { code: string }) => w.code === "W210")).toEqual([]);
 });
 
 test("a text-mode write names the content warnings it leaves; JSON is unchanged", async () => {

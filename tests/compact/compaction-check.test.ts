@@ -117,8 +117,8 @@ test("candidates change no warning count, no diagnostics and no --strict result"
     const [ja, jb] = [JSON.parse(a.stdout), JSON.parse(b.stdout)];
     expect(ja.compaction.candidates.length).toBe(1);
     expect(jb.compaction.candidates).toEqual([]);
-    expect(ja.warnings.map(({ code }: { code: string }) => code)).toEqual(jb.warnings.map(({ code }: { code: string }) => code));
-    expect(ja.errors).toEqual(jb.errors);
+    expect(ja.diagnostics.warnings.map(({ code }: { code: string }) => code)).toEqual(jb.diagnostics.warnings.map(({ code }: { code: string }) => code));
+    expect(ja.diagnostics.errors).toEqual(jb.diagnostics.errors);
     expect(ja.ok).toBe(jb.ok);
     const [ta, tb] = [await run(["check", withRounds, ...strict]), await run(["check", without, ...strict])];
     expect(ta.code).toBe(tb.code);

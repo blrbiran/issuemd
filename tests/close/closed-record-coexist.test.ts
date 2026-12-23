@@ -43,7 +43,7 @@ test.skipIf(!archiveWrites)("check reports a record that an older writer's close
   const file = await recorded();
   olderWriterNote(file, "1.1", "second");
   const report = await json("check", file);
-  const w = report.warnings.filter((d: any) => d.code === "W278" && d.id === "1");
+  const w = report.diagnostics.warnings.filter((d: any) => d.code === "W278" && d.id === "1");
   expect(w).toHaveLength(1);
   expect(w[0].message).toContain("older issuemd");
   expect(w[0].message).toContain(`issuemd compact ${file} --closed-records --ids 1 --dry-run`);
@@ -54,7 +54,7 @@ test.skipIf(!archiveWrites)("with the archive missing, check names only the miss
   olderWriterNote(file, "1.1", "second");
   renameSync(file.replace(/\.md$/u, ".archive.md"), join(dirname(file), "moved-away.md"));
   const report = await json("check", file);
-  const w = report.warnings.filter((d: any) => d.code === "W278");
+  const w = report.diagnostics.warnings.filter((d: any) => d.code === "W278");
   expect(w.map((d: any) => d.ids)).toEqual([["1"]]);
   expect(w[0].message).toContain("which is missing");
   expect(w[0].message).not.toContain("--closed-records");
@@ -123,7 +123,7 @@ test.skipIf(!archiveWrites)("expunging a recorded issue leaves its record as his
   expect(preview.code).toBe(0);
   expect((await run(["expunge", file, "1", "--to", to, "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);
   const report = await json("check", file);
-  expect(report.warnings.filter((d: any) => d.code === "W279")).toEqual([]);
+  expect(report.diagnostics.warnings.filter((d: any) => d.code === "W279")).toEqual([]);
 });
 
 test.skipIf(!archiveWrites)("show says the close notes are incomplete until the merge, with the command", async () => {

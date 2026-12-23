@@ -29,7 +29,7 @@ async function assertCriteria(ledger: string, cell: string, expected: string[]) 
   expect(shown.criteria).toBe(cell);
   expect(shown.criteriaItems).toEqual(expected);
   const check = JSON.parse((await checked("check", ledger, "--json")).stdout);
-  expect(check.warnings.map((warning: {code: string}) => warning.code)).not.toContain("W274");
+  expect(check.diagnostics.warnings.map((warning: {code: string}) => warning.code)).not.toContain("W274");
 }
 
 for (const mode of ["--criteria", "--criteria-file"]) {

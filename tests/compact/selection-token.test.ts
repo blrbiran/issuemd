@@ -53,7 +53,7 @@ test.skipIf(!archiveWrites)("the preview's own S-I still applies", async () => {
   const envelope = JSON.parse(preview.stdout) as { ifUnchanged: string };
   const applied = await run(["body", path, "2", "--to-archive", "--keep-latest", "1", "--if-unchanged", envelope.ifUnchanged]);
   expect(applied.code).toBe(0);
-  expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors).toEqual([]);
 });
 
 test.skipIf(!archiveWrites)("a compact v3 intent from the previous selection policy does not apply", async () => {

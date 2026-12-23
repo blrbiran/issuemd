@@ -37,7 +37,7 @@ const appendFrames = (path: string, frames: FrameInput[]) =>
 const check = async (path: string) => {
   const result = await run(["check", path, "--json"]);
   const json = JSON.parse(result.stdout);
-  return json.warnings as { code: string; message: string; line: number }[];
+  return json.diagnostics.warnings as { code: string; message: string; line: number }[];
 };
 const w278 = async (path: string) => (await check(path)).filter(({ code }) => code === "W278");
 

@@ -73,8 +73,8 @@ test.skipIf(!archiveWrites)("compact combines criteria, sections and bodies in o
   expect(text).toContain("**第三轮复核（2026-11-20）**：已修一半。");
   expect(text).not.toContain("- 步骤 a");
   const checked = JSON.parse((await run(["check", f.path, "--json"])).stdout);
-  expect(checked.errors).toEqual([]);
-  expect(checked.warnings.map((w: { code: string }) => w.code)).not.toContain("W278");
+  expect(checked.diagnostics.errors).toEqual([]);
+  expect(checked.diagnostics.warnings.map((w: { code: string }) => w.code)).not.toContain("W278");
 
   // The same three verbs one by one give the same bytes.
   const plan = planOf((await run(["close", twin.path, "--criteria-manifest", twin.manifest, "--dry-run"])).stderr);

@@ -58,8 +58,8 @@ for (const [description, bytes] of [
     const file = fixtureWith(bytes);
     const { code, data } = await check(file);
     expect(code).toBe(3);
-    expect(data.errors).toEqual([]);
-    expect(data.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291", file: "cold.md", ids: ["8b"] })]));
+    expect(data.diagnostics.errors).toEqual([]);
+    expect(data.diagnostics.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291", file: "cold.md", ids: ["8b"] })]));
     const search = JSON.parse((await run(["find", file, "真实细节", "--include-expunged", "--json"])).stdout);
     expect(search.matches).toEqual([]);
     expect(search.scope.complete).toBe(false);
@@ -138,7 +138,7 @@ test("a target with an over-budget physical line stays incomplete and withholds 
   const file = fixtureWith(exported + "\n" + "x".repeat(1024 * 1024 + 1) + "\n");
   const result = await check(file);
   expect(result.code).toBe(3);
-  expect(result.data.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291" })]));
+  expect(result.data.diagnostics.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291" })]));
   const search = JSON.parse((await run(["find", file, "真实细节", "--include-expunged", "--json"])).stdout);
   expect(search.matches).toEqual([]);
   expect(search.scope.complete).toBe(false);

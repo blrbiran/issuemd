@@ -19,6 +19,6 @@ test("a criteria-items record fingerprint is not a pinned commit hash", async ()
   expect((await run(["close", path, "3", "--status", "已修"])).code).toBe(0);
   expect(readFileSync(path, "utf8")).toContain("criteria-items:v1");
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings.filter((w: { code: string }) => w.code === "W202")).toEqual([]);
+  expect(report.diagnostics.warnings.filter((w: { code: string }) => w.code === "W202")).toEqual([]);
 });
 

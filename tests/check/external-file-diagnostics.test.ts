@@ -19,7 +19,7 @@ const check = async (file: string, ...flags: string[]) => {
   const result = await run(["check", file, "--json", ...flags]);
   return { code: result.code, data: JSON.parse(result.stdout) };
 };
-const of = (data: { warnings: (Diagnostic & { advisory?: boolean })[] }, code: string) => data.warnings.filter((entry) => entry.code === code);
+const of = (data: { diagnostics: { warnings: (Diagnostic & { advisory?: boolean })[] } }, code: string) => data.diagnostics.warnings.filter((entry) => entry.code === code);
 
 const exportedLedger = async (ids = ["21", "22", "23", "30a"]) => {
   const file = fixture(withClosed(ids));
@@ -34,7 +34,7 @@ test("a missing export is one W291 with every id: plain check passes, strict fai
   rmSync(target);
   const { code, data } = await check(file);
   expect(code).toBe(0);
-  expect(data.errors).toEqual([]);
+  expect(data.diagnostics.errors).toEqual([]);
   expect(of(data, "W291")).toEqual([{
     code: "W291", line: expect.any(Number), file: "cold.md", ids: ["21", "22", "23", "30a"], advisory: false,
     message: "expunged rows #21–23,30a were moved to 'cold.md', which is missing; restore it (for example from git)",
@@ -86,7 +86,7 @@ test("a damaged export record in the ledger stays E134 and still blocks writes",
   writeFileSync(file, readFileSync(file, "utf8").replace(/^<!-- issuemd:expunged-to:v2 .*\n/mu, ""));
   const { code, data } = await check(file);
   expect(code).toBe(3);
-  expect(data.errors.every((entry: Diagnostic) => entry.code === "E134")).toBe(true);
+  expect(data.diagnostics.errors.every((entry: Diagnostic) => entry.code === "E134")).toBe(true);
   const write = await run(["priority", file, "2", "P0"]);
   expect(write.code).toBe(3);
   expect(write.stderr).toContain("E134");
@@ -226,7 +226,7 @@ test("records that name different owners for one export are never told to reloca
   const second = first.replace(/proofs=".*"/u, `proofs="${proof}"`).replace('owner="x.md"', 'owner="z.md"');
   writeFileSync(file, text.replace(record!, `${first}\n${second}`));
   const { data } = await check(file);
-  expect(data.errors).toEqual([]);
+  expect(data.diagnostics.errors).toEqual([]);
   expect(of(data, "W291").map(({ ids }) => ids)).toEqual([["22"]]);
   expect(of(data, "W291")[0]!.message).not.toContain("--relocate");
 });

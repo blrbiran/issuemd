@@ -121,7 +121,7 @@ test("pointers add no diagnostics except W278", async () => {
   const report = async (path: string) => {
     const { code, stdout } = await run(["check", path, "--json"]);
     const json = JSON.parse(stdout);
-    return { code, errors: json.errors, warnings: json.warnings.map(({ code: c }: { code: string }) => c) };
+    return { code, errors: json.diagnostics.errors, warnings: json.diagnostics.warnings.map(({ code: c }: { code: string }) => c) };
   };
   const withPointers = await report(pointed);
   expect({ ...withPointers, warnings: withPointers.warnings.filter((c: string) => c !== "W278") }).toEqual(await report(plain));

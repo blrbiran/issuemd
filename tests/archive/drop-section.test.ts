@@ -30,7 +30,7 @@ test("section --drop previews, requires the snapshot, then deletes the whole sec
   expect(after).not.toContain("复核记录汇总");
   expect(after).toContain("\n\n## 附录\n");
   expect(after.length).toBeLessThan(before.length);
-  expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors).toEqual([]);
 });
 
 test("section --drop of the last section before EOF leaves the file well formed", async () => {

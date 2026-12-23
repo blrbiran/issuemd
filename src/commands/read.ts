@@ -177,14 +177,14 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       : undefined);
     const strictWarnings = report.warnings.filter(({ code }) => !isAdvisoryWarning(code));
     if (v.json) {
-      const { diagnostics } = diagnosticsField(report.errors, report.warnings);
+      const { errors, warnings, ...facts } = report;
       const failures = strictWarnings.map(({ code, id, line, file: about, ids }) => ({ code, line, ...(id != null ? { id } : {}), ...(about != null ? { file: about } : {}), ...(ids ? { ids } : {}) }));
       const strict = { ok: report.errors.length === 0 && failures.length === 0, failures };
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
       const compaction = compactionReport(ledger, file, probe);
       return {
         code,
-        stdout: jsonPayload({ ...report, ...diagnostics, strict, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.byteSnapshot(), compaction, ...(notes.length ? { notes } : {}), diagnostics }, "pretty"),
+        stdout: jsonPayload({ ...facts, strict, ...citedRowsField(ledger), limits: effectiveLimits(ledger), references: referenceBounds(ledger), size, snapshot: loaded.byteSnapshot(), compaction, ...(notes.length ? { notes } : {}), ...diagnosticsField(errors, warnings) }, "pretty"),
         stderr: "",
       };
     }

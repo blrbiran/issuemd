@@ -36,7 +36,7 @@ test("#123 two plain-list canonical blocks merge into the first; duplicates drop
   expect(view.criteria).toBe("1. OLD-A；2. OLD-B；3. NEW-A");
   expect(view.labels["根因"]).toContain("再给一组新判据");
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(check.warnings.filter((w: { code: string }) => w.code === "W206")).toEqual([]);
+  expect(check.diagnostics.warnings.filter((w: { code: string }) => w.code === "W206")).toEqual([]);
 });
 
 test("#123 a prose extra canonical block is still skipped with the reason", async () => {

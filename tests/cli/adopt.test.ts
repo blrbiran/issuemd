@@ -69,7 +69,7 @@ test("adopt writes closed body archives as v3 and readers agree on their payload
   expect(text).toContain("<!-- issuemd:kept-body:v3 -->");
   expect(text).not.toContain("<!-- issuemd:kept-body:v2 -->");
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W269")).toEqual([]);
+  expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W269")).toEqual([]);
 
   const closed = JSON.parse((await run(["list", path, "--closed", "--json", "--with-body", "--fields", "all"])).stdout);
   const archive = closed.issues.find(({ body }: { body?: { archived?: boolean } }) => body?.archived);
@@ -337,7 +337,7 @@ describe("adopt: third review round", () => {
     expect(result.code).toBe(0);
     expect(readFileSync(path, "utf8")).not.toBe(source);
     const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(checked.errors).toEqual([]);
+    expect(checked.diagnostics.errors).toEqual([]);
     expect(readFileSync(path, "utf8")).toContain(marker);
   });
 

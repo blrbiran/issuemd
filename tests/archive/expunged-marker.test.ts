@@ -34,8 +34,8 @@ const codes = async (path: string, ...extra: string[]) => {
   const report = JSON.parse(result.stdout);
   return {
     code: result.code,
-    errors: report.errors.map((entry: { code: string }) => entry.code) as string[],
-    warnings: report.warnings.map((entry: { code: string }) => entry.code) as string[],
+    errors: report.diagnostics.errors.map((entry: { code: string }) => entry.code) as string[],
+    warnings: report.diagnostics.warnings.map((entry: { code: string }) => entry.code) as string[],
   };
 };
 

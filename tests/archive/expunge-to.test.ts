@@ -330,7 +330,7 @@ test("expunge and check agree on the destination through a symlinked directory",
   const expected = [{ ids: [5], path: "closed.md", exists: true }];
   expect((await checkJson(file)).expunged).toMatchObject(expected);
   expect((await checkJson(aliasFile)).expunged).toMatchObject(expected);
-  expect((await checkJson(file)).warnings).toEqual([]);
+  expect((await checkJson(file)).diagnostics.warnings).toEqual([]);
   // An alias and a real path to the same file merge into one record.
   await expunge(file, join(alias, "closed.md"), "6");
   expect(recordLines(file)).toEqual([v2Line(["closed.md"], ["5", "6"])]);
@@ -349,7 +349,7 @@ test.skipIf(skipOnWin32("POSIX directory alias"))("preview and check describe di
   const throughAlias = await checkJson(alias);
   expect(throughAlias.expunged[0].exists).toBe(true);
   expect(throughAlias.notes).toContainEqual(expect.stringContaining("uses the real ledger directory"));
-  expect((await checkJson(file)).warnings).toEqual([]);
+  expect((await checkJson(file)).diagnostics.warnings).toEqual([]);
 });
 
 test.skipIf(skipOnWin32("POSIX walks a symlink before applying .."))("expunge resolves the destination's symlink before its parent segment", async () => {
@@ -384,7 +384,7 @@ test("a complete bulk export names physical rows and check reports the verified 
   expect(receipt.receipt).toContain("0 remain");
   expect(receipt.target).toMatchObject({ closedRows: 63, remaining: 0 });
   const report = await checkJson(file);
-  expect(report.errors).toEqual([]);
+  expect(report.diagnostics.errors).toEqual([]);
   expect(report.expunged[0]).toMatchObject({ rows: 63, exists: true });
   expect(report.notes).toContain("the closed table is empty; 63 retired IDs have verified export content");
 });
@@ -398,7 +398,7 @@ test("the checked and searched export recognises a singleton range without chang
   await expunge(file, target, "1");
   expect(readFileSync(target, "utf8")).toContain(row);
   const report = await checkJson(file);
-  expect(report.errors).toEqual([]);
+  expect(report.diagnostics.errors).toEqual([]);
   expect(report.expunged[0]).toMatchObject({ rows: 1, exists: true });
   const result = await run(["find", file, "singleton witness", "--include-expunged", "--json"]);
   expect(result.code).toBe(0);
@@ -447,7 +447,7 @@ test.skipIf(skipOnWin32("Windows disallows these file names"))("v2 escapes comme
   expect(existsSync(invalid)).toBe(false);
   await expunge(file, join(dirname(file), path), "5");
   expect(recordLines(file)[0]).toContain('path="中文 a1b2c3d %3C!--%25%22--%3E..md"');
-  expect((await checkJson(file)).warnings).toEqual([]);
+  expect((await checkJson(file)).diagnostics.warnings).toEqual([]);
   const shown = await run(["show", file, "5", "--json"]);
   expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: path });
 });
@@ -474,7 +474,7 @@ test("expunge refuses to remove another issue's final evidence entry", async () 
   const file = fixture(canonical.replace(row5, row5.replace("只支持常青浏览器", "[唯一链接](#issuemd-evidence-2)") ) +
     '\n<a id="issuemd-evidence-2"></a>\n\n### Evidence from Issue #2\n\n~~~\nold evidence\n~~~\n');
   const target = join(dirname(file), "closed.md");
-  expect((await checkJson(file)).warnings.some(({code}: {code: string}) => code === "W289")).toBe(false);
+  expect((await checkJson(file)).diagnostics.warnings.some(({code}: {code: string}) => code === "W289")).toBe(false);
   const before = readFileSync(file);
   const denied = await run(["expunge", file, "5", "--to", target, "--dry-run"]);
   expect(denied.code).toBe(3);
@@ -498,7 +498,7 @@ test.each(["directory", "other ledger"])("check reports a bad expunge target: %s
   const checked = await run(["check", file, "--strict", "--json"]);
   expect(checked.code).toBe(0);
   const report = JSON.parse(checked.stdout);
-  const warning = report.warnings.find((entry: {code: string}) => entry.code === "W287")?.message;
+  const warning = report.diagnostics.warnings.find((entry: {code: string}) => entry.code === "W287")?.message;
   expect(warning).toContain(kind === "directory" ? "regular file" : "somebody-else.md");
   expect(report.expunged[0].exists).toBe(true);
   if (kind === "other ledger") {
@@ -607,7 +607,7 @@ test("a missing target reports W287 at the record line and passes strict check",
   expect(checked.code).toBe(0);
   const report = JSON.parse(checked.stdout);
   expect(report.expunged).toMatchObject([{ ids: [1, 5, 6], path: "closed.md", exists: false }]);
-  expect(report.warnings).toEqual([{ code: "W287", advisory: true, line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1, file: "closed.md", ids: ["1", "5", "6"],
+  expect(report.diagnostics.warnings).toEqual([{ code: "W287", advisory: true, line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1, file: "closed.md", ids: ["1", "5", "6"],
     message: "expunged rows #1,5–6 were moved to 'closed.md', which is missing; restore it (for example from git)" }]);
   expect((await run(["check", file, "--strict"])).stdout).toContain("warning W287 x1");
 });
@@ -619,27 +619,27 @@ test("re-expunging restored rows removes their ids from older destination record
     "<!-- issuemd:expunged: 1,5-6 -->",
     '<!-- issuemd:expunged-to: 1,5 path="old.md" -->',
   ].join("\n")));
-  expect((await checkJson(file)).warnings.filter(({ code }: { code: string }) => code === "W265")).toHaveLength(3);
+  expect((await checkJson(file)).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W265")).toHaveLength(3);
   await expunge(file, join(dirname(file), "new.md"), "5", "6");
   expect(recordLines(file)).toEqual(expect.arrayContaining([
     v2Line(["new.md"], ["5", "6"]),
     '<!-- issuemd:expunged-to: 1 path="old.md" -->',
   ]));
   expect(recordLines(file)).toHaveLength(2);
-  expect((await checkJson(file)).warnings.filter(({ code }: { code: string }) => code === "W265")).toHaveLength(1);
+  expect((await checkJson(file)).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W265")).toHaveLength(1);
 });
 
 test("a historical expunged marker without a destination still reserves the id without a warning", async () => {
   const marker = "<!-- issuemd:expunged: 5 -->";
   const file = fixture(withPreamble(marker, without5));
   const report = await checkJson(file);
-  expect(report.warnings).toEqual([]);
+  expect(report.diagnostics.warnings).toEqual([]);
   expect(report.expunged).toEqual([]);
   const shown = await run(["show", file, "5", "--json"]);
   expect(JSON.parse(shown.stdout)).toMatchObject({ code: 1, error: expect.stringContaining("(destination not recorded)") });
   expect(JSON.parse(shown.stdout)).not.toHaveProperty("expungedTo");
   const invalid = fixture(withPreamble(marker.replace("5", "5,,6"), without5));
-  expect((await checkJson(invalid)).errors).toContainEqual(expect.objectContaining({ code: "E133" }));
+  expect((await checkJson(invalid)).diagnostics.errors).toContainEqual(expect.objectContaining({ code: "E133" }));
 });
 
 test("a destination record in an HTML example is ignored and preserved", async () => {
@@ -728,7 +728,7 @@ test("stdin has no base directory for W287", () => {
   const checked = spawnSync(process.execPath, [bin, "check", "-", "--json"], { input, encoding: "utf8" });
   expect(checked.status).toBe(0);
   const report = JSON.parse(checked.stdout);
-  expect(report.warnings).toEqual([]);
+  expect(report.diagnostics.warnings).toEqual([]);
   expect(report.expunged).toEqual([]);
 });
 
@@ -749,7 +749,7 @@ test("a multi-line code span in the preamble does not hide a later record", asyn
   writeFileSync(join(dirname(file), "closed.md"), "# closed\n");
   const checked = await checkJson(file);
   expect(checked.expunged).toMatchObject([{ ids: [5], path: "closed.md", exists: true }]);
-  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W287")).toEqual([]);
+  expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W287")).toEqual([]);
   const shown = await run(["show", file, "5", "--json"]);
   expect(JSON.parse(shown.stdout)).toMatchObject({ expungedTo: "closed.md", error: expect.stringContaining("(moved to closed.md)") });
 });
@@ -830,7 +830,7 @@ test("target-first recovery keeps exact archived criteria and close-note history
   const imperfect = withPreamble("<!-- issuemd:expunged: 27b -->", text);
   writeFileSync(file, imperfect);
   const conflict = await checkJson(file);
-  expect(conflict.warnings.filter(({ code }: { code: string }) => code === "W265")).toEqual([expect.objectContaining({ id: "27b" })]);
+  expect(conflict.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W265")).toEqual([expect.objectContaining({ id: "27b" })]);
   expect(JSON.parse((await run(["show", file, "27b", "--json"])).stdout).table).toBe("closed");
   const live = JSON.parse((await run(["find", file, "full archived witness", "--json"])).stdout).matches;
   expect(live).toContainEqual(expect.objectContaining({ where: "archive-file", id: "27b", table: "closed" }));
@@ -861,7 +861,7 @@ test("target-first recovery keeps exact archived criteria and close-note history
   expect(readFileSync(archive, "utf8")).toBe(archiveBytes);
   const checked = await checkJson(file);
   expect(checked.archive.orphanFrames).toEqual([expect.objectContaining({ kind: "criteria", key: "27c" })]);
-  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W278");
+  expect(checked.diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W278");
   const parsed = parseArchive(Buffer.from(archiveBytes));
   const materialized = findLedgerText(parseLedger(readFileSync(file, "utf8")), "archived witness", true, { name: "issues.archive.md", frames: parsed.frames });
   const streamed = JSON.parse((await run(["find", file, "archived witness", "--json"])).stdout).matches;
@@ -917,7 +917,7 @@ test("a generated v2 export that loses its recorded suffix row reports W291 and 
   const target = join(dirname(file), "exact.md");
   await expunge(file, target, "27b");
   writeFileSync(target, readFileSync(target, "utf8").replace(row27b, row27a));
-  expect((await checkJson(file)).warnings).toContainEqual(expect.objectContaining({ code: "W291", ids: ["27b"] }));
+  expect((await checkJson(file)).diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W291", ids: ["27b"] }));
   const allocation = await run(["new", file, "--id", "27b", "--title", "still retired", "--json"]);
   expect(allocation.code).toBe(2);
   expect(JSON.parse(allocation.stdout).expungedTo).toBe("exact.md");
@@ -977,10 +977,10 @@ test("a destination claim without exact retirement cannot contribute suffix expo
   const search = JSON.parse((await run(["find", file, "exact sibling", "--include-expunged", "--json"])).stdout);
   expect(search.matches.some(({ id }: { id: string }) => id === "27b")).toBe(false);
   expect(search.scope.complete).toBe(false);
-  expect((await checkJson(file)).errors).toContainEqual(expect.objectContaining({ code: "E134", id: "27b" }));
+  expect((await checkJson(file)).diagnostics.errors).toContainEqual(expect.objectContaining({ code: "E134", id: "27b" }));
   writeFileSync(file, moved.replace('path="exact.md"', 'path="bad%XX.md"'));
   const shown = JSON.parse((await run(["show", file, "27b", "--json"])).stdout);
   expect(shown).toMatchObject({ code: 1, error: expect.stringContaining("destination not recorded") });
-  expect((await checkJson(file)).errors).toContainEqual(expect.objectContaining({ code: "E134" }));
+  expect((await checkJson(file)).diagnostics.errors).toContainEqual(expect.objectContaining({ code: "E134" }));
   expect(shown).not.toHaveProperty("expungedTo");
 });

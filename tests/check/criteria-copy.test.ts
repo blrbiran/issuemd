@@ -22,7 +22,7 @@ function ledger(body: string): string {
 }
 type Warning = { code: string; message: string; id?: string; line: number };
 const warningsOf = async (path: string) =>
-  (JSON.parse((await run(["check", path, "--json"])).stdout).warnings as Warning[]).filter(({ id }) => id === "2");
+  (JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as Warning[]).filter(({ id }) => id === "2");
 const showJson = async (path: string) => JSON.parse((await run(["show", path, "2", "--json"])).stdout);
 
 const continued = "**验收判据**\n\n1. 甲。\n2. 乙。\n\n**复核记录**：说明。\n\n3. 丙。\n";

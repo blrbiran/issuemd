@@ -78,7 +78,7 @@ test.skipIf(!archiveWrites)("#435: usage errors of --move-evidence stay exit 2",
 async function codes(path: string): Promise<string[]> {
   const checked = await run(["check", path, "--json"]);
   const json = JSON.parse(checked.stdout);
-  return [...json.errors, ...json.warnings].map(({ code }: { code: string }) => code);
+  return [...json.diagnostics.errors, ...json.diagnostics.warnings].map(({ code }: { code: string }) => code);
 }
 
 for (const [kind, { says }] of Object.entries(AMBIGUOUS)) {
@@ -420,7 +420,7 @@ test.skipIf(!archiveWrites)("review 6: planning on a closed record's expanded vi
   // Unowned damage holds up every writer of close-note history.
   writeFileSync(path, AMBIGUOUS.duplicate!.edit(`${readFileSync(path, "utf8").trimEnd()}\n\n<!-- issuemd:close-note:v1 key=?.1 lines=1 -->\n`));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const lines = checked.warnings.filter(({ code }: { code: string }) => code === "W266").map(({ line }: { line: number }) => `L${line}`).join(", ");
+  const lines = checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W266").map(({ line }: { line: number }) => `L${line}`).join(", ");
   for (const args of [["close", path, "1", "--note", "x"], ["reopen", path, "1"], ["expunge", path, "1", "--to", join(dirname(path), "out.md")]]) {
     const result = await run([...args, "--dry-run"]);
     expect(result.code, args.join(" ")).toBe(3);
@@ -485,7 +485,7 @@ test.skipIf(!archiveWrites)("code review 2: a note whose last line is the bounda
   writeFileSync(path, `${text.slice(0, end)}\n### Close review #1 (2026-12-20)\n\nhand-written\n${text.slice(end)}`);
   await applyPreview(["close", path, "2", "--notes-to-archive", "--keep-latest", "0"]);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W273").map(({ id }: { id: string }) => id)).toEqual(["1"]);
+  expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W273").map(({ id }: { id: string }) => id)).toEqual(["1"]);
   expect(readFileSync(path, "utf8")).toContain("### Close review #1 (2026-12-20)\n\nhand-written\n");
 });
 
@@ -574,7 +574,7 @@ test.skipIf(!archiveWrites)("#447: a note above the boundary moves out; the dama
   const was = damageAt();
   await applyPreview(["close", path, "3", "--notes-to-archive", "--keep-latest", "0"]);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const w273 = checked.warnings.filter(({ code }: { code: string }) => code === "W273");
+  const w273 = checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W273");
   expect(w273.map(({ line, id }: { line: number; id: string }) => [line, id])).toEqual([[damageAt(), "9"]]);
   expect(damageAt()).toBeLessThan(was);
 });
@@ -599,7 +599,7 @@ test("#445: a whole close note frame raw HTML hides is named W292 in receipts an
   writeFileSync(path, `${text.trimEnd()}\n\nAppendix prose cites 1a2b3c4d5e6f7a8b.\n`);
   const opener = readFileSync(path, "utf8").split("\n").indexOf("<div>") + 1;
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings.filter(({ code }: { code: string }) => code === "W292").map(({ line }: { line: number }) => line)).toEqual([opener]);
+  expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W292").map(({ line }: { line: number }) => line)).toEqual([opener]);
   const status = await run(["status", path, "1", "Watching", "--dry-run"]);
   expect(status.code, status.stderr).toBe(0);
   expect(status.stderr).toContain(`note: existing W292 left unchanged (L${opener})`);

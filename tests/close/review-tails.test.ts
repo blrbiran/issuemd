@@ -14,7 +14,7 @@ const dir = tempDir("issuemd-r36-review-");
 const template = readFileSync(new URL("../fixtures/legacy-template.md", import.meta.url), "utf8");
 let seq = 0;
 const write = (name: string, text: string) => { const p = join(dir, `${++seq}-${name}`); writeFileSync(p, text); return p; };
-const warningsOf = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string }[];
+const warningsOf = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as { code: string }[];
 
 test("a damaged note frame behind an unclosed body fence still reports W273", async () => {
   const path = write("L.md", template);

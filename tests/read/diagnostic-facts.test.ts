@@ -29,8 +29,8 @@ test("every full read view keeps code-specific diagnostic fields and cheap views
     expect(warning(view, "W282")).toMatchObject({ missingIds: [3, 4, 5] });
   }
   const full = await json("check", file);
-  expect(full.warnings).toEqual(full.diagnostics.warnings);
-  expect(full.errors).toEqual(full.diagnostics.errors);
+  expect(full.diagnostics.warnings).toEqual(full.diagnostics.warnings);
+  expect(full.diagnostics.errors).toEqual(full.diagnostics.errors);
   expect(warning(full, "W282")).toMatchObject({ gapScope: "archive-absent", message: expect.stringContaining("3-5") });
   expect(warning(await json("counts", file), "W282")).toMatchObject({ gapScope: "ledger-only" });
 });

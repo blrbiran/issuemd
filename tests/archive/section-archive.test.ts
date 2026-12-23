@@ -49,7 +49,7 @@ async function section(path: string, title: string, ...args: string[]) {
 }
 const checkCodes = async (path: string) => {
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  return [...json.errors, ...json.warnings].map((diagnostic: { code: string }) => diagnostic.code);
+  return [...json.diagnostics.errors, ...json.diagnostics.warnings].map((diagnostic: { code: string }) => diagnostic.code);
 };
 
 test.skipIf(!archiveWrites)("a later section move shares its label across an empty line", async () => {
@@ -256,7 +256,7 @@ test.skipIf(!archiveWrites)("a section marker under the wrong heading is W278", 
   const misplaced = text.replace(block, "").replace("别的内容\n", `别的内容\n\n${block}`);
   writeFileSync(f.path, misplaced);
   const json = JSON.parse((await run(["check", f.path, "--json"])).stdout);
-  const w278 = json.warnings.filter((warning: { code: string }) => warning.code === "W278");
+  const w278 = json.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W278");
   expect(w278.length).toBeGreaterThan(0);
   expect(w278[0].message).toContain("复核记录");
   // Under ## 正文 (inside an issue body) it is misplaced without reading frames.

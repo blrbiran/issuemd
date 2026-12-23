@@ -23,7 +23,7 @@ const fresh = (text: string) => {
   writeFileSync(path, text);
   return path;
 };
-const warnings = async (path: string, code: string) => JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === code) as { id?: string; message: string; missingIds?: number[] }[];
+const warnings = async (path: string, code: string) => JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.filter((w: { code: string }) => w.code === code) as { id?: string; message: string; missingIds?: number[] }[];
 const snapshotOf = (stdout: string) =>
   /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)/.exec(stdout)?.[1] ?? /snapshot[: ]+(\S+)/.exec(stdout)?.[1] ?? JSON.parse(stdout).snapshot;
 

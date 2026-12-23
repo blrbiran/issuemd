@@ -41,12 +41,12 @@ test("closed criteria and list-relative fences retain W240 tokens without W202",
 
   const checked = await run(["check", ledger, "--json", "--verify-commits"]);
   const report = JSON.parse(checked.stdout);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W240")).toHaveLength(2);
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W240")).toHaveLength(2);
   const closedCriteriaLine = readFileSync(ledger, "utf8").split("\n").findIndex((line) => line.includes("d0adbee：连续")) + 1;
   const listFenceLine = readFileSync(ledger, "utf8").split("\n").findIndex((line) => line.trim() === "deadbee1") + 1;
-  expect(report.warnings.find((warning: { code: string; message: string }) => warning.code === "W240" && warning.message.endsWith("d0adbee"))?.line).toBe(closedCriteriaLine);
-  expect(report.warnings.find((warning: { code: string; message: string }) => warning.code === "W240" && warning.message.includes("deadbee1"))?.line).toBe(listFenceLine);
+  expect(report.diagnostics.warnings.find((warning: { code: string; message: string }) => warning.code === "W240" && warning.message.endsWith("d0adbee"))?.line).toBe(closedCriteriaLine);
+  expect(report.diagnostics.warnings.find((warning: { code: string; message: string }) => warning.code === "W240" && warning.message.includes("deadbee1"))?.line).toBe(listFenceLine);
 });
 
 async function closeWithArchivedHash(name: string, hash: string, dir = tempDir): Promise<string> {
@@ -60,18 +60,18 @@ async function closeWithArchivedHash(name: string, hash: string, dir = tempDir):
 test("valid v2 archive payload suppresses W202 but remains eligible for W240", async () => {
   const ledger = await closeWithArchivedHash("archive-hash", "d0adbeea", repoTempDir);
   let report = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W202")).toEqual([]);
 
   report = JSON.parse((await run(["check", ledger, "--json", "--verify-commits"])).stdout);
-  expect(report.warnings.filter((warning: { code: string; message: string }) => warning.code === "W240" && warning.message.includes("d0adbeea"))).toHaveLength(1);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W263")).toEqual([]);
+  expect(report.diagnostics.warnings.filter((warning: { code: string; message: string }) => warning.code === "W240" && warning.message.includes("d0adbeea"))).toHaveLength(1);
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W263")).toEqual([]);
 
   const afterMarker = fixture("archive-hash-after-marker.md", readFileSync(ledger, "utf8").replace(
     "<!-- issuemd:kept-body:end -->",
     "<!-- issuemd:kept-body:end -->\nordinary appendix reference d0adbeef",
   ));
   report = JSON.parse((await run(["check", afterMarker, "--json"])).stdout);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W202").map((warning: { message: string }) => warning.message)).toEqual([
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W202").map((warning: { message: string }) => warning.message)).toEqual([
     "Possible pinned commit hash: d0adbeef",
   ]);
 });

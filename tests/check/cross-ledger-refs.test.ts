@@ -20,7 +20,7 @@ function highLedger(): string {
   const body = fixture("**现象**：本台账 #558 记录了先前的事项。\n\n**验收判据**：works\n");
   expect((await run(["body", path, "2", "--body-file", body])).code).toBe(0);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "558" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "558" }));
   const created = await run(["new", path, "--title", "next issue"]);
   expect(created.code).toBe(0);
   expect(created.stdout.trim()).toBe("559");

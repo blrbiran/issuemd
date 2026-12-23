@@ -120,7 +120,7 @@ test.skipIf(!archiveWrites)("compact reuses the published prefix after another r
     interrupted[0]!.payload, [numbered(40)],
   ]);
   expect(result.report.report).toContain(`reused unclaimed frame sha256 ${interrupted[0]!.sha256}`);
-  expect((await cli(["check", f.path])).report.warnings).toEqual([]);
+  expect((await cli(["check", f.path])).report.diagnostics.warnings).toEqual([]);
   expect((await run(["show", f.path, "3", "--archived"])).stdout).toContain(numbered(40));
   expect((await apply(["body", f.path, "3", "--from-archive"], false)).result.code).toBe(0);
   expect(readFileSync(f.path)).toEqual(original);
@@ -170,7 +170,7 @@ test.skipIf(!archiveWrites)("competing overlapping frames pick the longest, whil
   expect(archive.map(frame => frame.payload)).toEqual([shorter.payload, longer.payload, superFrame.payload, [old[4]!]]);
   const check = await cli(["check", f.path]);
   expect(check.report.archive.orphanFrames.map((frame: { sha16: string }) => frame.sha16)).toEqual([payloadSha(shorter.payload).slice(0, 16), payloadSha(superFrame.payload).slice(0, 16)]);
-  expect(check.report.warnings.find((warning: { code: string }) => warning.code === "W279").message).toContain(payloadSha(shorter.payload).slice(0, 16));
+  expect(check.report.diagnostics.warnings.find((warning: { code: string }) => warning.code === "W279").message).toContain(payloadSha(shorter.payload).slice(0, 16));
 });
 
 test.skipIf(!archiveWrites)("first section move reuses the previous key for a prefix and only publishes its suffix", async () => {

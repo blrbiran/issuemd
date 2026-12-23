@@ -92,7 +92,7 @@ test.skipIf(!archiveWrites)("a replacement archive after proof publication prese
   expect(readFileSync(f.file)).toEqual(unchanged);
   const missing = await run(["check", f.file, "--strict", "--json"]);
   expect(missing.code).toBe(3);
-  expect(JSON.parse(missing.stdout).warnings.some(({ code }: { code: string }) => code === "W278")).toBe(true);
+  expect(JSON.parse(missing.stdout).diagnostics.warnings.some(({ code }: { code: string }) => code === "W278")).toBe(true);
 });
 
 test.skipIf(!archiveWrites)("a failure after ledger replacement reports that retirement landed", async () => {

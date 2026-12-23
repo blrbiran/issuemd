@@ -111,7 +111,7 @@ test.skipIf(!archiveWrites)("a non-fixed close's cell comes back as its closing 
   expect(reopened).toContain("**关闭理由**：等上游 2.0");
   expect(reopened).not.toContain("关闭时判据");
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(check.warnings.filter(({ code }: { code: string }) => code === "W285")).toEqual([]);
+  expect(check.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W285")).toEqual([]);
 });
 
 test.skipIf(!archiveWrites)("review finding 2: when promotion cannot run, reopen keeps the closed criteria as history", async () => {

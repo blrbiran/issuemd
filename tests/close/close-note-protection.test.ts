@@ -115,7 +115,7 @@ test.each(["reopen", "prune"])("%s refuses a note adjacent to a legacy archive w
 test("a malformed owner is reserved and reported", async () => {
   const path = fixture(withNote(frame("21").replace("key=21.1", "key=22.1")));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W273", id: "21" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W273", id: "21" }));
   expect((await run(["new", path, "--title", "new issue", "--id", "22"])).code).not.toBe(0);
 });
 
@@ -156,21 +156,21 @@ test("a close-note comment followed by prose and another comment does not hide d
   const text = "<!-- issuemd:close-note:v1 key=?.1 --> 见本台账 #21 abcdef123456 <!-- note -->";
   const path = fixture(withNote(text + "\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
 });
 
 test("a v3 tail hidden in a fence cannot suppress a visible payload hash", async () => {
   const archive = ["### #1 old（已关闭，正文保留）", "<!-- issuemd:kept-body:v3 -->", "<!-- issuemd:kept-body:start -->", "<!-- issuemd:kept-body:lines:3 -->", "### Ordinary heading", "abcdef123456", "```", "", "<!-- issuemd:kept-body:end -->", "```"].join("\n");
   const path = fixture(withNote(archive + "\n" + frame("5")));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
 });
 
 test("ordinary mention of close notes does not hide later prose references", async () => {
   const path = fixture(withNote("说明关闭复核记录的使用方法。\n\n见本台账 #21\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
 });
 
 test("inline end-marker text in a counted frame cannot terminate its protected range", () => {
@@ -184,13 +184,13 @@ test("unrelated appendix prose still reserves its referenced id before damaged h
   const note = frame("1", "damaged").replaceAll("~~~\n", "");
   const path = fixture(withNote(`见本台账 #21\n\n${note}`));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
 });
 
 test("an orphan end marker does not swallow preceding prose", async () => {
   const path = fixture(withNote("见本台账 #21 abcdef123456\n<!-- issuemd:close-note:end -->\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
 });
 
 // Round 15 §2.3: damaged history is read-only to EOF (the write gate's
@@ -210,8 +210,8 @@ test("unbounded damaged payload remains searchable and read-only to hash repair"
   const note = frame("1", "见本台账 #21 abcdef123456").replaceAll("~~~\n", "");
   const path = fixture(withNote(note).replace("侧栏固定 240px", "侧栏固定 240px 123456abcdef"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W271", id: "21" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W202", message: expect.stringContaining("abcdef123456") }));
   const repaired = await run(["sync", path, "--fix-hashes"]);
   expect(repaired.code, repaired.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(note);
@@ -221,7 +221,7 @@ test("unbounded damaged payload remains searchable and read-only to hash repair"
 test("frozen note payload does not reserve a prose reference", async () => {
   const path = fixture(withNote(frame("1", "见本台账 #21 的复核结论")));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.warnings.filter((warning: {code:string, id?:string}) => warning.code === "W271" && warning.id === "21")).toEqual([]);
+  expect(checked.diagnostics.warnings.filter((warning: {code:string, id?:string}) => warning.code === "W271" && warning.id === "21")).toEqual([]);
   const result = await run(["new", path, "--title", "next issue"]);
   expect(result.code).toBe(0);
   expect(result.stdout.trim()).toBe("21");

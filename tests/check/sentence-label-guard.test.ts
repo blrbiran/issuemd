@@ -19,7 +19,7 @@ function body(content: string): string {
 }
 async function warnings(path: string) {
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  return checked.warnings as { code: string; line: number; id?: string; message: string }[];
+  return checked.diagnostics.warnings as { code: string; line: number; id?: string; message: string }[];
 }
 
 // A sentence-shaped bold line ("label: text") ends the criteria block and the

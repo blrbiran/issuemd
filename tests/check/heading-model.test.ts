@@ -42,7 +42,7 @@ test("an unclosed <pre> keeps every issue and reports W292 at the <pre> naming w
   const report = await check(path);
   const pre = unclosedPre.split("\n").indexOf("<pre>") + 1;
   expect((await run(["list", path, "--ids-only", "--json"])).stdout).toContain("4");
-  const w292 = report.warnings.filter((warning: { code: string }) => warning.code === "W292");
+  const w292 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W292");
   expect(w292).toHaveLength(1);
   expect(w292[0].line).toBe(pre);
   expect(w292[0].message).toContain("<pre>");
@@ -55,7 +55,7 @@ test("an unclosed <pre> keeps every issue and reports W292 at the <pre> naming w
 test("a <div> directly above ## 附录 hides it from rendering: W292 says a blank line ends the block", async () => {
   const text = canonical.replace("\n## 附录", "\n<div>note</div>\n## 附录");
   const report = await check(fixture(text));
-  const w292 = report.warnings.filter((warning: { code: string }) => warning.code === "W292");
+  const w292 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W292");
   expect(w292).toHaveLength(1);
   expect(w292[0].message).toContain("\"## 附录\"");
   expect(w292[0].message).toContain("blank line");
@@ -64,20 +64,20 @@ test("a <div> directly above ## 附录 hides it from rendering: W292 says a blan
 test("a closed comment around structure is W262's job, not W292", async () => {
   const text = canonical.replace("\n### Issue 4:", "\n<!--\n\n### Issue 4:").replace("\n## 附录", "\n-->\n\n## 附录");
   const report = await check(fixture(text));
-  expect(report.warnings.some((warning: { code: string }) => warning.code === "W292")).toBe(false);
-  expect(report.warnings.some((warning: { code: string }) => warning.code === "W262")).toBe(true);
+  expect(report.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W292")).toBe(false);
+  expect(report.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W262")).toBe(true);
 });
 
 test("#401: a hand-written <pre> holding ## 示例 or ### Issue 9 is read as structure and named by W292", async () => {
   for (const [inner, title] of [["## 示例", "## 示例"], ["### Issue 9: fake", "### Issue 9: fake"]]) {
     const text = canonical.replace("\n### Issue 3:", `\n<pre>\n${inner}\n</pre>\n\n### Issue 3:`);
     const report = await check(fixture(text));
-    const w292 = report.warnings.filter((warning: { code: string }) => warning.code === "W292");
+    const w292 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W292");
     expect(w292).toHaveLength(1);
     expect(w292[0].message).toContain(`"${title}"`);
   }
   const plain = canonical.replace("\n### Issue 3:", "\n<pre>\nlog line\n</pre>\n\n### Issue 3:");
-  expect((await check(fixture(plain))).warnings.some((warning: { code: string }) => warning.code === "W292")).toBe(false);
+  expect((await check(fixture(plain))).diagnostics.warnings.some((warning: { code: string }) => warning.code === "W292")).toBe(false);
 });
 
 test("body input still refuses a heading inside raw HTML and points to a code fence", async () => {
@@ -107,7 +107,7 @@ test("the rendered-view mask: a lone tag after a paragraph line opens no raw HTM
 
 test("a lone tag inside a paragraph is not W292", async () => {
   const text = canonical.replace("\n## 附录", "\nsee the image\n<img src=x>\n## 附录");
-  expect((await check(fixture(text))).warnings.some((warning: { code: string }) => warning.code === "W292")).toBe(false);
+  expect((await check(fixture(text))).diagnostics.warnings.some((warning: { code: string }) => warning.code === "W292")).toBe(false);
 });
 
 const keptFrame = ["### #2 侧栏宽度不可调（已关闭，正文保留）", "<!-- issuemd:kept-body:v3 -->", "<!-- issuemd:kept-body:start -->",
@@ -116,9 +116,9 @@ const keptFrame = ["### #2 侧栏宽度不可调（已关闭，正文保留）",
 test("a kept body wrapped in a comment is a structural heading with an unusable frame: W262 names it, no W269", async () => {
   const text = `${canonical.trimEnd()}\n\n<!--\n${keptFrame}\n-->\n`;
   const report = await check(fixture(text));
-  const codes = report.warnings.map((warning: { code: string }) => warning.code);
+  const codes = report.diagnostics.warnings.map((warning: { code: string }) => warning.code);
   expect(codes).not.toContain("W269");
-  const w262 = report.warnings.find((warning: { code: string }) => warning.code === "W262");
+  const w262 = report.diagnostics.warnings.find((warning: { code: string }) => warning.code === "W262");
   expect(w262.message).toContain("### #2 侧栏宽度不可调（已关闭，正文保留）");
   expect(w262.message).not.toContain(`L${w262.line}`);
 });
@@ -126,7 +126,7 @@ test("a kept body wrapped in a comment is a structural heading with an unusable 
 test("a fenced kept body is still W269: only a fence quotes a frame", async () => {
   const text = `${canonical.trimEnd()}\n\n~~~md\n${keptFrame}\n~~~\n`;
   const report = await check(fixture(text));
-  expect(report.warnings.some((warning: { code: string; message: string }) => warning.code === "W269" && warning.message.includes("code fence"))).toBe(true);
+  expect(report.diagnostics.warnings.some((warning: { code: string; message: string }) => warning.code === "W269" && warning.message.includes("code fence"))).toBe(true);
 });
 
 test("a slot-shaped heading inside a comment is a protected boundary, never a user section", async () => {
@@ -163,7 +163,7 @@ test("a type-7 block can start right after a one-line comment", () => {
 
 test("a structural heading a lone tag right after a one-line comment hides is W292", async () => {
   const text = `${canonical.trimEnd()}\n\n<!-- c -->\n<foo-bar>\n### Kept notes\n`;
-  const codes = (await check(fixture(text))).warnings.map((warning: { code: string }) => warning.code);
+  const codes = (await check(fixture(text))).diagnostics.warnings.map((warning: { code: string }) => warning.code);
   expect(codes).toContain("W292");
 });
 
@@ -174,7 +174,7 @@ test("a refused archive write always has a check line: a comment the W262 scan d
   expect(close.code).toBe(3);
   expect(close.stderr).toContain("hidden from rendering");
   const report = await check(path);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W266").map((warning: { message: string }) => warning.message))
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W266").map((warning: { message: string }) => warning.message))
     .toEqual([expect.stringContaining("hidden from rendering")]);
 });
 

@@ -36,7 +36,7 @@ test("an embedded hex run is an identifier, so check and --fix-hashes agree it i
   const source = canonical.replace("**现象**：侧栏固定 240px，无法拖拽。", "**现象**：run-a015c5cb 与 g-7bc46b3e 是标识符。");
   const path = ledger(source);
   const checked = await run(["check", path, "--json"]);
-  expect(JSON.parse(checked.stdout).warnings.filter(({ code }: { code: string }) => code === "W202")).toEqual([]);
+  expect(JSON.parse(checked.stdout).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W202")).toEqual([]);
   const repair = await run(["sync", path, "--fix-hashes", "--require-complete", "--dry-run"]);
   expect(repair.code).toBe(0);
   expect(repair.stderr).toContain("W202: wrapped 0, skipped 0, remaining 0");
@@ -76,7 +76,7 @@ test("--require-complete is only valid with --fix-hashes", async () => {
 test("E107 identifies the offending label and how to keep the evidence without a body status", async () => {
   const path = ledger(canonical.replace("**根因**：宽度写死在 CSS 变量。", "**状态**：复核已通过"));
   const checked = await run(["check", path, "--json"]);
-  const status = JSON.parse(checked.stdout).errors.find(({ code }: { code: string }) => code === "E107");
+  const status = JSON.parse(checked.stdout).diagnostics.errors.find(({ code }: { code: string }) => code === "E107");
   expect(status.message).toContain("**状态**");
   expect(status.message).toContain("**复核记录**");
 });
@@ -87,7 +87,7 @@ test("W260 ignores quoted progress phrases and reports a real cue and decoded co
     "| 2 | 未决 | P1 | 示例“仍缺现场验证”说明宽度问题 |",
   ));
   const quotedCheck = JSON.parse((await run(["check", quoted, "--json"])).stdout);
-  expect(quotedCheck.warnings.filter((warning: { code: string }) => warning.code === "W260")).toHaveLength(0);
+  expect(quotedCheck.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W260")).toHaveLength(0);
 
   const source = canonical.replace(
     "| 2 | 未决 | P1 | 侧栏宽度不可调 |",
@@ -95,7 +95,7 @@ test("W260 ignores quoted progress phrases and reports a real cue and decoded co
   );
   const path = ledger(source);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const warning = report.warnings.find((item: { code: string }) => item.code === "W260");
+  const warning = report.diagnostics.warnings.find((item: { code: string }) => item.code === "W260");
   expect(warning).toMatchObject({ id: "2", cue: "仍缺现场验证", column: 6 });
 });
 
@@ -108,7 +108,7 @@ test("sync --titles --prefer table shares the W260 exclusion for literal example
   expect(result.code).toBe(0);
   expect(text(path)).toContain("### Issue 2: 示例 `仍缺现场验证` 的渲染");
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings.filter((warning: { code: string }) => warning.code === "W260")).toHaveLength(0);
+  expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W260")).toHaveLength(0);
 });
 
 test("W260 keeps detecting progress after an ordinary apostrophe", async () => {
@@ -117,19 +117,19 @@ test("W260 keeps detecting progress after an ordinary apostrophe", async () => {
     "| 2 | 未决 | P1 | User's sidebar，仍缺现场验证 |",
   ));
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W260", cue: "仍缺现场验证" }));
+  expect(report.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W260", cue: "仍缺现场验证" }));
 });
 
 test("W260 preserves explicit progress title migration cues and rejects bare incidental substrings", async () => {
   for (const summary of ["已修，待现场复核", "本轮已落地", "仍缺现场验证"]) {
     const path = ledger(canonical.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", `| 2 | 未决 | P1 | ${summary} |`));
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(report.warnings).toContainEqual(expect.objectContaining({ code: "W260", id: "2" }));
+    expect(report.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W260", id: "2" }));
   }
   for (const summary of ["仍无障碍", "仍走原流程", "仍逐项记录"]) {
     const path = ledger(canonical.replace("| 2 | 未决 | P1 | 侧栏宽度不可调 |", `| 2 | 未决 | P1 | ${summary} |`));
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(report.warnings.filter((warning: { code: string }) => warning.code === "W260")).toHaveLength(0);
+    expect(report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W260")).toHaveLength(0);
   }
 });
 

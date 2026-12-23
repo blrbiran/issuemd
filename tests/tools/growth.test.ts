@@ -64,7 +64,7 @@ async function timeCheck(file: string): Promise<number> {
   const result = await run(["check", file, "--json"]);
   const used = process.cpuUsage(before);
   expect(result.code).toBe(0);
-  expect(JSON.parse(result.stdout).errors).toEqual([]);
+  expect(JSON.parse(result.stdout).diagnostics.errors).toEqual([]);
   return (used.user + used.system) / 1000;
 }
 

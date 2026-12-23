@@ -42,7 +42,7 @@ test("relabelLine keeps colon, trailing text and stamp; only the name changes", 
 test("renaming the second duplicate clears W275 and changes only that line", async () => {
   const f = await seeded();
   const before = read(f.path);
-  expect(JSON.parse((await run(["check", f.path, "--json"])).stdout).warnings.some((w: { code: string }) => w.code === "W275")).toBe(true);
+  expect(JSON.parse((await run(["check", f.path, "--json"])).stdout).diagnostics.warnings.some((w: { code: string }) => w.code === "W275")).toBe(true);
   const preview = await run(["body", f.path, f.id, "--relabel", "名称", "--to", "名称 2", "--occurrence", "2", "--dry-run"]);
   expect(preview.code).toBe(0);
   expect(read(f.path)).toBe(before);
@@ -55,7 +55,7 @@ test("renaming the second duplicate clears W275 and changes only that line", asy
   expect(b.length).toBe(a.length);
   const diff = a.map((line, i) => [line, b[i]!]).filter(([x, y]) => x !== y);
   expect(diff).toEqual([["**名称**：second text 带冒号：后面", "**名称 2**：second text 带冒号：后面"]]);
-  expect(JSON.parse((await run(["check", f.path, "--json"])).stdout).warnings.some((w: { code: string }) => w.code === "W275")).toBe(false);
+  expect(JSON.parse((await run(["check", f.path, "--json"])).stdout).diagnostics.warnings.some((w: { code: string }) => w.code === "W275")).toBe(false);
 });
 
 test("stamped line, qualified label and colon-inside label keep their bytes", async () => {

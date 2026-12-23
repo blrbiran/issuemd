@@ -48,7 +48,7 @@ test.skipIf(!archiveWrites)("default close backs the body up, deletes it, and le
   expect(parsed.frames).toHaveLength(1);
   expect(parsed.frames[0]).toMatchObject({ kind: "body", key: "2", sha256: sha, payload: payload2 });
   expect(read(archive).startsWith(ARCHIVE_HEADER("x.md").join("\n") + "\n\n")).toBe(true);
-  expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors).toEqual([]);
 });
 
 test.skipIf(!archiveWrites)("--json carries archive{file, kind, key, sha256, lines, bytes, appended, created, durable}", async () => {

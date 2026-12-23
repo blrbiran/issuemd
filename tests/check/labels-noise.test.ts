@@ -131,7 +131,7 @@ test("#27 all-letter hex is not a hash; a hex run with a digit still is", async 
   expect(hashSpans("deadbeef cafebabe facade0").map(({ hash }) => hash)).toEqual(["facade0"]);
   const path = await ledgerWith("**现象**：deadbeef 与 cafebabe 只是单词；01a207f9 与 a1b2c3d 是提交。\n\n**验收判据**\n- 甲\n");
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const hashes = report.warnings.filter(({ code }: { code: string }) => code === "W202").map(({ message }: { message: string }) => message);
+  const hashes = report.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W202").map(({ message }: { message: string }) => message);
   expect(hashes.some((message: string) => message.includes("deadbeef"))).toBe(false);
   expect(hashes.some((message: string) => message.includes("cafebabe"))).toBe(false);
   expect(hashes.some((message: string) => message.includes("01a207f9"))).toBe(true);

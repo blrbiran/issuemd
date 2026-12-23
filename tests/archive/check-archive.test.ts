@@ -28,7 +28,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const check = async (path: string, ...flags: string[]) => {
   const result = await run(["check", path, "--json", ...flags]);
   const json = JSON.parse(result.stdout);
-  return { code: result.code, json, codes: json.warnings.map(({ code }: { code: string }) => code) as string[], messages: json.warnings.map(({ message }: { message: string }) => message).join("\n") as string };
+  return { code: result.code, json, codes: json.diagnostics.warnings.map(({ code }: { code: string }) => code) as string[], messages: json.diagnostics.warnings.map(({ message }: { message: string }) => message).join("\n") as string };
 };
 const pointerLine = (id: string, sha16: string) => `<!-- issuemd:archived kind=body key=${id} sha256=${sha16} -->`;
 

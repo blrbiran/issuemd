@@ -41,7 +41,7 @@ const snapshotOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16})/.exec(stde
 test("B2 W274 for a wrong-split record names the drop command", async () => {
   const [path] = await wrongSplit();
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const w = report.warnings.find((d: { code: string; id?: string }) => d.code === "W274" && d.id === "2");
+  const w = report.diagnostics.warnings.find((d: { code: string; id?: string }) => d.code === "W274" && d.id === "2");
   expect(w.message).toContain(`issuemd sync ${ledgerArgument(path)} --criteria-items --drop-record 2`);
   expect(w.message).not.toContain("by hand");
   expect(w.message).toContain("unproven split");

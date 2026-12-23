@@ -22,7 +22,7 @@ const maxBlankRun = (text: string) => {
   return best;
 };
 const w286 = async (path: string) =>
-  JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter(({ code }: { code: string }) => code === "W286");
+  JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W286");
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
 
 async function applyBlankLines(path: string) {
@@ -71,7 +71,7 @@ test("close-note-like boundaries with a damaged history do not authorize blank c
     expect(malformed).not.toBe(text);
     writeFileSync(path, malformed);
     const report = await checkJson(path);
-    expect(report.warnings.map((warning: { code: string }) => warning.code)).toContain("W273");
+    expect(report.diagnostics.warnings.map((warning: { code: string }) => warning.code)).toContain("W273");
     expect(report.size.blankRunLines).toBe(0);
     expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");
     expect(readFileSync(path, "utf8")).toBe(malformed);
@@ -139,8 +139,8 @@ test("sync preserves legacy kept-body, indented code, fences, raw HTML and comme
   const applied = await applyBlankLines(path);
   expect(applied.code, applied.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toBe(text.replace("First prose line\n\n\n\n", "First prose line\n\n"));
-  expect((await checkJson(path)).warnings.filter(({ code }: { code: string }) => code !== "W286")).toEqual(
-    before.warnings.filter(({ code }: { code: string }) => code !== "W286").map((warning: { line: number; code: string }) =>
+  expect((await checkJson(path)).diagnostics.warnings.filter(({ code }: { code: string }) => code !== "W286")).toEqual(
+    before.diagnostics.warnings.filter(({ code }: { code: string }) => code !== "W286").map((warning: { line: number; code: string }) =>
       warning.code === "W250" ? { ...warning, line: warning.line - 2 } : warning),
   );
   expect((await run(["sync", path, "--blank-lines", "--dry-run"])).stdout).toBe("(no changes)\n");

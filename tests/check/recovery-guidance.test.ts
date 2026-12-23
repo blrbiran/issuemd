@@ -29,7 +29,7 @@ test("a repeated review conclusion suggests a name accepted by the same append p
 test("W261 without a candidate label names the criteria input workflow", async () => {
   const path = fixture(canonical.replace("**验收判据**：重启后保持上次宽度。", "**根因**：暂无判据。"));
   const result = await run(["check", path, "--json"]);
-  const warning = JSON.parse(result.stdout).warnings.find((d: { code: string }) => d.code === "W261");
+  const warning = JSON.parse(result.stdout).diagnostics.warnings.find((d: { code: string }) => d.code === "W261");
   expect(warning.message).toContain(`issuemd criteria ${ledgerArgument(path)} 2 --criteria 'TEXT' --dry-run`);
   expect(warning.message).toContain("Markdown list such as '- item'");
   expect(warning.message).not.toContain("--criteria-labels");

@@ -28,7 +28,7 @@ test("#206 a fenced heading-only close-note example can be written with new and 
   const framed = write("f.md", "**复测记录 2**：\n\n```text\n### 关闭复核记录 #1（2026-12-01）\n<!-- issuemd:close-note:v1 key=1.1 lines=1 -->\n```\n");
   expect((await run(["body", path, "1", "--append", "--body-file", framed])).code).toBe(0);
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(check.warnings.filter((w: { code: string }) => w.code === "W273")).toEqual([]);
+  expect(check.diagnostics.warnings.filter((w: { code: string }) => w.code === "W273")).toEqual([]);
 });
 
 test("#206 an unfenced heading-only frame is still refused at its own line", async () => {
@@ -75,7 +75,7 @@ test("#216 a repeated label: show --label says which copy, every refusal names t
     expect(refusal.stderr).not.toMatch(/rename one first|choose a unique label|edit the body instead/);
   }
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(check.warnings.find((w: { code: string }) => w.code === "W275").message).toContain('--relabel "复核记录" --to "NEW" --occurrence N');
+  expect(check.diagnostics.warnings.find((w: { code: string }) => w.code === "W275").message).toContain('--relabel "复核记录" --to "NEW" --occurrence N');
 });
 
 test("#219 find searches moved-evidence and close-note frames under their owner id", async () => {
@@ -109,7 +109,7 @@ test("#214 section --drop takes '### TITLE' inside 附录 and refuses issuemd fr
   const text = readFileSync(path, "utf8");
   expect(text).not.toContain("小节甲");
   expect(text).toContain("### 小节乙\n\n内容乙");
-  expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors).toEqual([]);
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors).toEqual([]);
   const appendix = await run(["section", path, "附录", "--drop", "--dry-run"]);
   expect(appendix.code).toBe(2);
   expect(appendix.stderr).toContain("### TITLE");

@@ -29,7 +29,7 @@ test.skipIf(!archiveWrites)("#406: a record that holds the criteria items is not
   expect((await run(["close", file, "2", "--status", "已修", "--criteria", "1. 甲；2. 乙", "--drop-body"])).code).toBe(0);
   expect(read(file)).toContain("kind=record key=2 ");
   const report = await json("check", file);
-  expect(report.warnings.filter((d: any) => d.code === "W274")).toEqual([]);
+  expect(report.diagnostics.warnings.filter((d: any) => d.code === "W274")).toEqual([]);
   const sync = await run(["sync", file, "--criteria-items", "--dry-run"]);
   expect(sync.code).toBe(0);
   expect(sync.stdout).toContain("(no changes)");
@@ -44,9 +44,9 @@ test.skipIf(!archiveWrites)("#406: --drop-record drops items kept in a record, a
   expect((await run(["sync", file, "--criteria-items", "--drop-record", "2", "--confirm", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
   expect(read(file)).toContain("kind=record key=2 ");
   expect(read(file).split("## 附录")[1]).not.toContain("kind=criteria");
-  const w274 = (await json("check", file)).warnings.filter((d: any) => d.code === "W274");
+  const w274 = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W274");
   expect(w274.map((d: any) => d.message).join()).toContain("#2");
-  expect((await json("check", file)).warnings.filter((d: any) => d.code === "W278")).toEqual([]);
+  expect((await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W278")).toEqual([]);
 });
 
 test.skipIf(!archiveWrites)("#406: a record without items still gets W274, and sync files the items into the record, not 附录", async () => {
@@ -62,7 +62,7 @@ test.skipIf(!archiveWrites)("#406: a record without items still gets W274, and s
   }
   await apply("compact", file, "--closed-records");
   expect(read(file)).toContain("kind=record key=2 ");
-  const w274 = (await json("check", file)).warnings.filter((d: any) => d.code === "W274");
+  const w274 = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W274");
   expect(w274).toHaveLength(1);
   expect(w274[0].message).toContain("#2");
   const preview = await json("sync", file, "--criteria-items", "--dry-run");
@@ -74,7 +74,7 @@ test.skipIf(!archiveWrites)("#406: a record without items still gets W274, and s
   expect(after.split("## 附录")[1]).not.toContain("关闭判据记录");
   expect(after).toContain("kind=record key=2 ");
   const check = await json("check", file, "--strict");
-  expect(check.warnings.filter((d: any) => d.code === "W274" || d.code === "W278")).toEqual([]);
+  expect(check.diagnostics.warnings.filter((d: any) => d.code === "W274" || d.code === "W278")).toEqual([]);
   expect((await json("show", file, "2")).criteriaItems).toEqual(["甲", "乙"]);
 });
 
@@ -150,7 +150,7 @@ function duplicatePointer(file: string, sha16?: string) {
 test.skipIf(!archiveWrites)("#411: a pointer that duplicates a record member exactly merges away (Q4)", async () => {
   const file = await recordedWithNote();
   duplicatePointer(file);
-  const w = (await json("check", file)).warnings.filter((d: any) => d.code === "W278" && d.id === "2");
+  const w = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W278" && d.id === "2");
   expect(w.some((d: any) => d.message.includes("--closed-records"))).toBe(true);
   await apply("compact", file, "--closed-records", "--ids", "2");
   expect((await json("check", file, "--strict")).ok).toBe(true);
@@ -160,7 +160,7 @@ test.skipIf(!archiveWrites)("#411: a pointer that duplicates a record member exa
 test.skipIf(!archiveWrites)("#411: a same-kind pointer with another sha is not sent to a merge that must skip", async () => {
   const file = await recordedWithNote();
   duplicatePointer(file, "0123456789abcdef");
-  const w = (await json("check", file)).warnings.filter((d: any) => d.code === "W278" && d.id === "2");
+  const w = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W278" && d.id === "2");
   expect(w.length).toBeGreaterThan(0);
   expect(w.every((d: any) => !d.message.includes("--closed-records --ids"))).toBe(true);
   expect(w.some((d: any) => /body pointers/u.test(d.message) && /L\d+ sha256 0123456789abcdef/u.test(d.message))).toBe(true);
@@ -176,7 +176,7 @@ test.skipIf(!archiveWrites)("#414: with the record frame gone, check names the u
   const cut = archive.replace(/### #2 关闭记录[^\n]*\n<!-- issuemd:archive:v1 kind=record key=2 [\s\S]*?<!-- issuemd:archive:end -->\n\n?/gu, "");
   expect(cut).not.toBe(archive);
   writeFileSync(archiveOf(file), cut);
-  const w = (await json("check", file)).warnings.filter((d: any) => d.code === "W278" && d.id === "2");
+  const w = (await json("check", file)).diagnostics.warnings.filter((d: any) => d.code === "W278" && d.id === "2");
   expect(w.length).toBeGreaterThan(0);
   expect(w.every((d: any) => !d.message.includes("--closed-records"))).toBe(true);
 });

@@ -11,7 +11,7 @@ const edge = (from: string, to: string) => `<!-- issuemd:depends-on ${from} ${to
 const withBlock = (...edges: string[]) => canonical.replace("## 怎么用", [begin, ...edges, end, "", "## 怎么用"].join("\n"));
 
 async function relations(file: string) {
-  return JSON.parse((await run(["check", file, "--json"])).stdout).errors.filter(({ code }: { code: string }) => code === "E135");
+  return JSON.parse((await run(["check", file, "--json"])).stdout).diagnostics.errors.filter(({ code }: { code: string }) => code === "E135");
 }
 
 test("a reviewed edge is bound to its exact direction and ordinary writes preserve the block", async () => {

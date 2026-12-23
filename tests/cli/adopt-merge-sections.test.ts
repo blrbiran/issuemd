@@ -122,13 +122,13 @@ test.skipIf(!archiveWrites)("adopt on a canonical ledger says how many --strict 
 test("check points a duplicate section at adopt; a duplicate status section gets no such step", async () => {
   const dupIndex = await ledger(appendLines("## 索引", "", "text"));
   const index = JSON.parse((await run(["check", dupIndex, "--json"])).stdout);
-  expect(index.errors.find((e: { code: string }) => e.code === "E112").next).toContain("issuemd adopt");
+  expect(index.diagnostics.errors.find((e: { code: string }) => e.code === "E112").next).toContain("issuemd adopt");
   const dupAppendix = await ledger(appendLines("## 附录", "", "text"));
   const appendix = JSON.parse((await run(["check", dupAppendix, "--json"])).stdout);
-  for (const warning of appendix.warnings.filter((w: { code: string }) => w.code === "W266")) expect(warning.next).toContain("issuemd adopt");
+  for (const warning of appendix.diagnostics.warnings.filter((w: { code: string }) => w.code === "W266")) expect(warning.next).toContain("issuemd adopt");
   const dupStatuses = await ledger(appendLines("## 状态口径", "", "text"));
   const statuses = JSON.parse((await run(["check", dupStatuses, "--json"])).stdout);
-  const duplicate = [...statuses.errors, ...statuses.warnings].find((e: { message: string }) => /Duplicate section: 状态口径/u.test(e.message));
+  const duplicate = [...statuses.diagnostics.errors, ...statuses.diagnostics.warnings].find((e: { message: string }) => /Duplicate section: 状态口径/u.test(e.message));
   expect(duplicate?.next).toBeUndefined();
 });
 
@@ -158,9 +158,9 @@ test("a heading a comment hides is not merged: the visible appendix stays (code 
 
 test("moved text never touches the next heading: no new W292 from the seam (code review I-2)", async () => {
   const path = await ledger((text) => text.replace("**Acceptance criteria**: Ok\n\n## Appendix", "**Acceptance criteria**: Ok\n## Appendix") + "\n## Details\n\n<div>\nextra\n</div>\n");
-  const before = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W292").length;
+  const before = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.filter((w: { code: string }) => w.code === "W292").length;
   expect((await run(["adopt", path])).code).toBe(0);
-  const after = JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W292").length;
+  const after = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.filter((w: { code: string }) => w.code === "W292").length;
   expect(after).toBeLessThanOrEqual(before);
   expect(readFileSync(path, "utf8")).toContain("</div>\n\n## Appendix");
 });

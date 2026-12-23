@@ -25,7 +25,7 @@ for (const bytes of [20_300, 20_500]) {
     const path = fixture(bytes);
     const result = await run(["check", path, "--json"]);
     expect(result.code).toBe(0);
-    const { limits, size, warnings } = JSON.parse(result.stdout);
+    const { limits, size, diagnostics: { warnings } } = JSON.parse(result.stdout);
     expect(limits.bodyBytes).toBe(20_480);
     const warning = warnings.find(({ code, id }: { code: string; id: string }) => code === "W201" && id === "2");
     if (bytes === 20_300) expect(warning).toBeUndefined();

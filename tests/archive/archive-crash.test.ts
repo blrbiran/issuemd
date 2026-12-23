@@ -222,7 +222,7 @@ for (const [stage, withArchive] of [["linked", false], ["archive-renamed", true]
 
 const archiveWarnings = (dir: string) => {
   const json = JSON.parse(cli(dir, ["check", "x.md", "--json"]).stdout);
-  return json.warnings.filter(({ code }: { code: string }) => code === "W277" || code === "W278");
+  return json.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W277" || code === "W278");
 };
 
 test.skipIf(!archiveWrites)("two closes of different ids overlap: {0,4} or {0,0}; after a retry, two frames and two pointers", async () => {
@@ -414,8 +414,8 @@ for (const verb of verbs) {
       expect(final.lock).toBe(false);
       expect(final.tmps).toBe(0);
       const checked = JSON.parse(cli(dir, ["check", "x.md", "--json"]).stdout);
-      expect(checked.errors).toEqual([]);
-      expect(checked.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
+      expect(checked.diagnostics.errors).toEqual([]);
+      expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
     }, 30_000);
   }
 }

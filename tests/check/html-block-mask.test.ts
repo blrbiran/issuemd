@@ -101,7 +101,7 @@ test("prune keeps rows, criteria, neighboring prose, and other archives unchange
   expect(after).toContain("| 3 | 已修 | P2 | 导出 CSV 丢空行 | three |");
 
   const remaining = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(remaining.warnings.filter((warning: { code: string }) => warning.code === "W250")).toHaveLength(1);
+  expect(remaining.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W250")).toHaveLength(1);
   expect(readFileSync(ledger, "utf8")).toBe(after);
   expect(before).not.toBe(after);
 });
@@ -202,7 +202,7 @@ test.each([
   writeFileSync(ledger, hidden);
 
   const checked = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(checked.warnings).toContainEqual(expect.objectContaining({ code: "W269", id: "2" }));
+  expect(checked.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W269", id: "2" }));
   expect((await run(["check", ledger, "--strict"])).code).toBe(3);
   const before = readFileSync(ledger, "utf8");
   const shown = await run(["show", ledger, "2", "--body-only"]);
@@ -308,7 +308,7 @@ test("prune now deletes a safe markerless legacy archive (dogfood #114)", async 
 test("W250 points to prune without changing strict behavior", async () => {
   const ledger = await oneArchiveLedger("prune-w250-message");
   const checked = await run(["check", ledger, "--json"]);
-  const warning = JSON.parse(checked.stdout).warnings.find((entry: { code: string }) => entry.code === "W250");
+  const warning = JSON.parse(checked.stdout).diagnostics.warnings.find((entry: { code: string }) => entry.code === "W250");
   expect(warning.message).toContain(archiveWrites ? "--to-archive --dry-run" : "cannot write archive files");
   expect((await run(["check", ledger, "--strict"])).code).toBe(0);
 });
@@ -339,7 +339,7 @@ test.skipIf(!archiveWrites)("an empty duplicate criteria label does not block cl
   ].join("\n"));
   expect((await run(["body", ledger, "2", "--body-file", body])).code).toBe(0);
   const check = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-  expect(check.warnings).toContainEqual(expect.objectContaining({ code: "W206", id: "2" }));
+  expect(check.diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W206", id: "2" }));
   // W206 itself does not block close. The comment in the empty block is
   // prose: round 35 refused to delete it without a flag; since round 36 the
   // default close backs the body up to the archive file first.

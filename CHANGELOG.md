@@ -37,6 +37,9 @@ notes** before you upgrade scripts or agents.
   `{ ok, data | error, stderr, code }` and refuses stdin inputs. See
   [docs/library.md](docs/library.md); the public declarations are frozen in
   [api/issuemd.d.ts.snap](api/issuemd.d.ts.snap).
+- **`check --json` reports diagnostics once.** The top-level `errors` and
+  `warnings` arrays are gone; read `diagnostics.errors` and
+  `diagnostics.warnings`, as in every other read view.
 - **Exit codes.**
   - `1` now means the named target does not exist (issue ID, section, heading,
     archived frame), and every command decides this before it reads other

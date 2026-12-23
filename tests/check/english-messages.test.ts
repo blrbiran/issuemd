@@ -25,7 +25,7 @@ test("close --keep-body's receipt and the W250 that follows name the Appendix", 
   const closed = await ok("close", path, "1", "--keep-body", "--json");
   expect(JSON.stringify(JSON.parse(closed.stdout).warnings ?? [])).toContain("Appendix");
   const check = await run(["check", path, "--json"]);
-  const w250 = JSON.parse(check.stdout).warnings.find(({ code }: { code: string }) => code === "W250");
+  const w250 = JSON.parse(check.stdout).diagnostics.warnings.find(({ code }: { code: string }) => code === "W250");
   expect(w250.message).toContain("kept in Appendix");
 });
 

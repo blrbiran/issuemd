@@ -12,7 +12,7 @@ function fixture(content: string): string {
   return p;
 }
 async function codes(file: string): Promise<string[]> {
-  return JSON.parse((await run(["check", file, "--json"])).stdout).warnings.map((w: { code: string }) => w.code);
+  return JSON.parse((await run(["check", file, "--json"])).stdout).diagnostics.warnings.map((w: { code: string }) => w.code);
 }
 
 test("W272 does not fire on a ledger with no archives", async () => {

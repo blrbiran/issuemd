@@ -1,20 +1,13 @@
-// Round 72 (S72-1): read verbs compute only the diagnostics they print.
-import { legacyDiagnosticText, legacyDisplayText, legacyLedgerArgument, legacyReadJson } from "../oracles/reviewed-contract-normalize.js";
-// Plain `list` and text `counts` take the "errors" scope; text `show` takes
-// `{ criteriaFor: {id} }`. Every --json form stays "full". Two gates:
-// (1) in-process, on generated ledgers dense in W268/W281/W290, the narrow
-//     scopes give the full errors and, for the selected ids, the full
-//     W268/W281/W290 warnings;
-// (2) the CLI output of the affected verbs is byte-identical to the round-72
-//     base build when one is present (.superpowers/sdd/round72-base/build).
+// Read verbs compute only the diagnostics they print: plain `list` and text
+// `counts` take the "errors" scope, text `show` takes `{ criteriaFor: {id} }`,
+// every --json form stays "full". On generated ledgers dense in
+// W268/W281/W290 the narrow scopes give the full errors and, for the selected
+// ids, the full W268/W281/W290 warnings. The golden corpus pins the bytes.
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { checkLedgerWithIndex } from "../../src/ledger-check.js";
 import { parseLedger } from "../../src/ledger.js";
-import { canonical, makeFixture, tempDir } from "../kit.js";
-import { built } from "../built.js";
+import { canonical } from "../kit.js";
 
 const CRITERIA_CODES = new Set(["W268", "W281", "W290"]);
 const tails = [
@@ -59,39 +52,4 @@ test("narrow scopes agree with full on errors and on the selected criteria warni
   }
   // The generator must actually reach the criteria notes.
   expect(criteriaSeen).toBeGreaterThan(500);
-}, 120_000);
-
-const base = join(import.meta.dir, "../../.superpowers/sdd/round72-base/build/bin/issuemd.js");
-test.skipIf(!existsSync(base))("read verbs print the same bytes as the round-72 base build", () => {
-  const dir = tempDir("issuemd-round72-scope-");
-  const cli = (bin: string, args: string[], input?: string) => {
-    const res = spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", input, env: { ...process.env, TZ: "UTC" } });
-    return { code: res.status, stdout: res.stdout, stderr: res.stderr };
-  };
-  seed = 11;
-  for (let n = 0; n < 4; n++) {
-    const text = generated();
-    const path = makeFixture(dir, `${n}.md`, text);
-    const cases: [string[], string?][] = [];
-    for (const form of [[], ["--json"]]) {
-      cases.push([["list", path, ...form]], [["counts", path, ...form]]);
-      for (const id of ["2", "3", "#3", "03", "4", "9", "99"]) cases.push([["show", path, id, ...form]]);
-    }
-    cases.push([["show", path, "2", "--body-only"]], [["show", "-", "2"], text], [["list", "-"], text], [["list", path, "--with-body"]]);
-    // find: text takes the errors scope; its references come from the cached prose scan.
-    for (const needle of ["#3", "3", "说明", "验收判据"]) cases.push([["find", path, needle]], [["find", path, needle, "--json"]], [["find", path, needle, "--positions"]]);
-    for (const [args, input] of cases) {
-      const legacyFile = (result: ReturnType<typeof cli>) => ({ ...result, stdout: legacyLedgerArgument(result.stdout, args[1]!), stderr: legacyLedgerArgument(result.stderr, args[1]!) });
-      const expected = legacyFile(cli(base, args, input));
-      // #325: the old fixture's open #2–4 print the same criteria again
-      // in the body. Drop only the retired text summary, not closed/JSON data.
-      if (args[0] === "show" && !args.includes("--json") && !args.includes("--body-only") &&
-          /\n### Issue [234]:/.test(expected.stdout)) expected.stdout = expected.stdout.replace(/^判据: .*\n/m, "");
-      const actual = legacyFile(cli(built("bin/issuemd.js"), args, input));
-      if (args.includes("--json")) actual.stdout = legacyReadJson(actual.stdout, args[0] !== "find");
-      else actual.stdout = legacyDisplayText(actual.stdout);
-      actual.stderr = legacyDiagnosticText(actual.stderr);
-      expect({ args, ...actual }).toEqual({ args, ...expected });
-    }
-  }
 }, 120_000);

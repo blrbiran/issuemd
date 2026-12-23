@@ -15,7 +15,7 @@ Exit code **3** means structural errors. Fix them before reporting anything as d
 
 The last line of text `check` is a summary such as `0 errors, 5 warnings · strict 2, other 3 · 712.2 KiB / 7526 lines · body 6451`. Its warning groups (a group with 0 is left out) are computed from the advisory set above:
 
-For JSON consumers, read `diagnostics.errors` and `diagnostics.warnings`. The top-level arrays on `check` are compatibility aliases. The schema is shared; a lightweight view need not inspect as much as a named `check`. Each warning has `advisory`. `check --json.strict` reports `{ok, failures}` regardless of `--strict`; `failures` lists blocking warnings. One missing or damaged companion or export file is one diagnostic: `file` names it and `ids` lists every affected issue in place of `id`. Top-level `ok` is the result of the current invocation.
+For JSON consumers, read `diagnostics.errors` and `diagnostics.warnings`. `check` has no top-level `errors` or `warnings`. The schema is shared; a lightweight view need not inspect as much as a named `check`. Each warning has `advisory`. `check --json.strict` reports `{ok, failures}` regardless of `--strict`; `failures` lists blocking warnings. One missing or damaged companion or export file is one diagnostic: `file` names it and `ids` lists every affected issue in place of `id`. Top-level `ok` is the result of the current invocation.
 
 - `format N` — W202 (short hashes; advisory).
 - `artifacts N` — W201, W250 and W272 (size and kept-body archives; advisory).

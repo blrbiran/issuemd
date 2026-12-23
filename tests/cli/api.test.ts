@@ -61,7 +61,7 @@ test("query check on a ledger with errors exits 3 but is a complete report", asy
   expect(result.ok).toBe(true);
   if (!result.ok) return;
   expect(result.data.ok).toBe(false);
-  expect(result.data.errors.length).toBeGreaterThan(0);
+  expect(result.data.diagnostics.errors.length).toBeGreaterThan(0);
 });
 
 test("a document comes with the CLI's stderr hints", async () => {

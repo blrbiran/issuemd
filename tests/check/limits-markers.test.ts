@@ -147,6 +147,6 @@ test("adopt still identifies the committed snapshot if writing its report fails"
   expect(result.code).toBe(2);
   expect(result.stderr).toContain("cannot write --report");
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.errors).toEqual([]);
+  expect(checked.diagnostics.errors).toEqual([]);
   expect(result.stderr).toContain(`wrote ${path} adopted ledger (snapshot ${checked.snapshot})`);
 });

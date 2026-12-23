@@ -48,7 +48,7 @@ for (const [name, open, close, warnings] of [
     for (const [phase, suffix] of [["before", ""], ["after", `\n${close}\n`]]) {
       const ledger = fixture(`comment-${name}-${phase}.md`, source + suffix);
       const result = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-      expect(result.warnings.map((warning: { code: string }) => warning.code)).toEqual([...warnings]);
+      expect(result.diagnostics.warnings.map((warning: { code: string }) => warning.code)).toEqual([...warnings]);
       expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
       expect((await run(["new", ledger, "--id", "21", "--title", "不可用", "--dry-run"])).code).toBe(2);
     }
@@ -62,7 +62,7 @@ for (const [name, source] of [
   test(`#100 a closer in a later ${name} cannot hide an unrelated table`, async () => {
     const ledger = fixture(`comment-boundary-${name}.md`, source);
     const result = JSON.parse((await run(["check", ledger, "--json"])).stdout);
-    expect(result.warnings.map((warning: { code: string }) => warning.code)).toContain("W262");
+    expect(result.diagnostics.warnings.map((warning: { code: string }) => warning.code)).toContain("W262");
     expect(result.citedRows).toEqual([expect.objectContaining({ ids: ["21"] })]);
   });
 }
@@ -132,7 +132,7 @@ for (const [name, bodies, expected] of [
     const check = async () => {
       const result = await run(["check", ledger, "--strict", "--json"]);
       expect(result.code).toBe(3);
-      const diagnostics = JSON.parse(result.stdout) as { errors: { code: string; id: string }[] };
+      const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: { errors: { code: string; id: string }[] } };
       return diagnostics.errors.map(({ code, id }) => `${code}:${id}`).sort();
     };
     expect(await check()).toEqual([...expected]);

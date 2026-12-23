@@ -111,7 +111,7 @@ test.skipIf(!archiveWrites)("closed-body frames still do not reserve", async () 
 
 test.skipIf(!archiveWrites)("after the move, W271 does not advise filing a frame-cited id, and new and show agree", async () => {
   const path = await ledger(["**现象**：见 #2", "", rounds].join("\n"));
-  const warned = (json: { warnings: { code: string; id?: string }[] }) => json.warnings.filter(({ code, id }) => code === "W271" && id === "2");
+  const warned = (json: { diagnostics: { warnings: { code: string; id?: string }[] } }) => json.diagnostics.warnings.filter(({ code, id }) => code === "W271" && id === "2");
   expect(warned(JSON.parse((await run(["check", path, "--json"])).stdout))).toEqual([]);
   const dry = await run(["body", path, "1", "--to-archive", "--keep-latest", "1", "--dry-run"]);
   expect(dry.code).toBe(0);

@@ -16,7 +16,7 @@ const json = async (...argv: string[]) => JSON.parse((await run([...argv, "--jso
 
 test("#399: limits written after a raw HTML preamble block take effect, and set/set/clear restores the bytes", async () => {
   const file = fixture();
-  expect((await json("check", file)).warnings).toEqual([]);
+  expect((await json("check", file)).diagnostics.warnings).toEqual([]);
   const original = readFileSync(file);
   expect((await run(["limits", file, "--body-bytes", "1000"])).code).toBe(0);
   expect((await json("check", file)).limits).toEqual({ bodyBytes: 1000, bodyLines: 300, source: "ledger" });
@@ -31,7 +31,7 @@ test("#399: high-water and skipped markers land outside the block too", async ()
   expect((await run(["new", file, "--title", "jump", "--id", "23"])).code).toBe(0);
   const text = readFileSync(file, "utf8");
   expect(text).toContain("</div>\n\n<!-- issuemd:high-water: 23 -->\n<!-- issuemd:skipped: 21-22 -->\n## 怎么用");
-  expect((await json("check", file)).warnings.map((w: { code: string }) => w.code)).toEqual(["W261"]);
+  expect((await json("check", file)).diagnostics.warnings.map((w: { code: string }) => w.code)).toEqual(["W261"]);
 });
 
 test("#468: an apparent limits marker closing a previous comment is not a limit and is not edited", async () => {
@@ -107,7 +107,7 @@ test.each([false, true])("#468: check and new explain the same hidden reclaim bl
     .replace("## 附录", "## 附录\n\nSee #21.\n");
   const file = fixture(text);
   const line = text.split("\n").lastIndexOf(marker) + 1;
-  const warning = (await json("check", file)).warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21");
+  const warning = (await json("check", file)).diagnostics.warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21");
   const refused = await json("new", file, "--id", "21", "--title", "Check history", "--dry-run");
   expect(refused.code).toBe(3);
   for (const message of [warning.message, refused.error]) {
@@ -122,7 +122,7 @@ test("#468: standalone skip advice is a preview, and known missing evidence take
   const source = clean.replace("## 怎么用", "<!-- issuemd:skipped: 21 -->\n\n## 怎么用")
     .replace("## 附录", "## 附录\n\nSee #21.\n");
   const file = fixture(source);
-  const warning = async (path: string) => (await json("check", path)).warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21").message;
+  const warning = async (path: string) => (await json("check", path)).diagnostics.warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21").message;
   expect(await warning(file)).toContain("--dry-run");
   expect(await json("new", file, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 0, id: "21" });
   const incomplete = source.replace("## 附录", "## 附录\n\n### Issue 20: lost body\n\n<!-- issuemd:archived kind=body key=20 sha256=0123456789abcdef -->\n");
@@ -139,7 +139,7 @@ test("#468: an owned skip cannot offer reclaim when an intact companion frame al
   const frame = serializeArchiveFrame({ kind: "body", key: "21", date: "2026-12-22", payload: ["### Issue 21: historical", "", "original"] });
   writeFileSync(join(dirname(file), "l.archive.md"), `${ARCHIVE_HEADER("l.md").join("\n")}\n\n${frame.join("\n")}\n`);
   const view = await json("check", file);
-  const entry = view.warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21");
+  const entry = view.diagnostics.warnings.find(({ code, id }: { code: string; id?: string }) => code === "W271" && id === "21");
   expect(entry.message).toContain("reserved by archived history");
   expect(entry.message).not.toContain("new --id");
   expect(await json("new", file, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 2, error: expect.stringContaining("reserved by archived history") });
@@ -180,7 +180,7 @@ test.each([
   const source = clean.replace("## 怎么用", `<!-- issuemd:high-water: 20 -->\n\n<div>\n${malformed}\n</div>\n\n## 怎么用`);
   const file = fixture(source);
   const result = await json("check", file);
-  const problems = [...result.errors, ...result.warnings].filter((entry) => entry.code === code);
+  const problems = [...result.diagnostics.errors, ...result.diagnostics.warnings].filter((entry) => entry.code === code);
   const line = source.split("\n").indexOf(malformed) + 1;
   expect(problems).toEqual(expect.arrayContaining([expect.objectContaining({
     line, message: expect.stringContaining(`hidden ${kind}`),

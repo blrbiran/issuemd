@@ -65,7 +65,7 @@ test("sync --guide reports final candidate warnings with shifted line numbers", 
   const applied = await run(["sync", path, "--guide"]);
   expect(applied.code).toBe(0);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const warnings = checked.warnings.filter((w: {code: string}) => w.code === "W203");
+  const warnings = checked.diagnostics.warnings.filter((w: {code: string}) => w.code === "W203");
   expect(warnings).toHaveLength(2);
   for (const warning of warnings) {
     expect(preview.stderr).toContain(`L${warning.line}`);

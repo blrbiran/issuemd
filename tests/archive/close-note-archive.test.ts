@@ -33,7 +33,7 @@ const gateOf = (stderr: string) => /add --if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]
 const planOf = (stderr: string) => /--if-plan (v\d:[^\s)]+)/.exec(stderr)![1]!;
 const showJson = async (path: string, id: string) => JSON.parse((await run(["show", path, id, "--json"])).stdout);
 const checkJson = async (path: string, ...extra: string[]) => JSON.parse((await run(["check", path, "--json", ...extra])).stdout);
-const codes = (report: { warnings: { code: string }[] }) => report.warnings.map(({ code }) => code);
+const codes = (report: { diagnostics: { warnings: { code: string }[] } }) => report.diagnostics.warnings.map(({ code }) => code);
 /** `show` text with the line numbers taken out: they move when frames leave 附录. */
 const withoutLines = (text: string) => text.replace(/^L\d+-\d+$/m, "L…").replace(/, L\d+/g, ", L…");
 
@@ -111,7 +111,7 @@ test.skipIf(!archiveWrites)("apply: 附录 keeps 1.3 and a pointer block; the fr
   expect(moved[0]!.heading).toBe("### #1.1 外移的关闭复核记录（issuemd 外置，勿手改）");
 
   const report = await checkJson(f.path);
-  expect(report.errors).toEqual([]);
+  expect(report.diagnostics.errors).toEqual([]);
   expect(codes(report).filter((code) => ["W273", "W277", "W278", "W279", "W283"].includes(code))).toEqual([]);
 });
 
@@ -265,7 +265,7 @@ test.skipIf(!archiveWrites)("the archive file deleted: W278, and show says the n
   expect((await moveOne(f.path)).code).toBe(0);
   unlinkSync(f.archive);
   const report = await checkJson(f.path);
-  const w278 = report.warnings.filter((warning: { code: string }) => warning.code === "W278");
+  const w278 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W278");
   expect(w278).toMatchObject([{ ids: ["1"], message: expect.stringContaining("2 archive pointer(s)/marker(s) (#1) lead into") }]);
   const view = await showJson(f.path, "1");
   expect(view.closeNotesComplete).toBe(false);
@@ -283,7 +283,7 @@ test("W283: a hand-deleted middle frame leaves a key gap", async () => {
   const gone = frameOf(text, "1.2").join("\n") + "\n";
   writeFileSync(f.path, text.replace(gone, ""));
   const report = await checkJson(f.path);
-  const w283 = report.warnings.filter((warning: { code: string }) => warning.code === "W283");
+  const w283 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W283");
   expect(w283.map((warning: { id: string; message: string }) => [warning.id, warning.message])).toEqual([["1", "#1 close note keys skip 1.2"]]);
   // Advisory: neither check nor --strict fails on it alone.
   expect((await run(["check", f.path])).code).toBe(0);
@@ -375,7 +375,7 @@ test.skipIf(!archiveWrites)("an archive frame of a kind this version does not kn
   expect(archive.frames.some((frame) => frame.kind === "future-kind")).toBe(true);
   expect(archive.problems.map((problem) => problem.message).join("\n")).toContain("kind=future-kind");
   const report = await checkJson(f.path);
-  expect(report.warnings.some((warning: { code: string; message: string }) => warning.code === "W277" && warning.message.includes("future-kind"))).toBe(true);
+  expect(report.diagnostics.warnings.some((warning: { code: string; message: string }) => warning.code === "W277" && warning.message.includes("future-kind"))).toBe(true);
   expect(report.archive.orphanFrames).toEqual([]);
   expect(report.archive.unclaimedFrames).toEqual([]);
   // Reads still work.
@@ -395,7 +395,7 @@ test.skipIf(!archiveWrites)("a pointer block without its label line is W278 and 
   expect((await moveOne(f.path)).code).toBe(0);
   writeFileSync(f.path, read(f.path).split("\n").filter((line) => !line.startsWith("**外移记录**")).join("\n"));
   const report = await checkJson(f.path);
-  expect(report.warnings.some((warning: { code: string; message: string }) => warning.code === "W278" && warning.message.includes("no **外移记录** line"))).toBe(true);
+  expect(report.diagnostics.warnings.some((warning: { code: string; message: string }) => warning.code === "W278" && warning.message.includes("no **外移记录** line"))).toBe(true);
   expect((await showJson(f.path, "1")).closeNotesComplete).toBe(false);
   const refused = await run(["compact", f.path, "--close-notes", "keep-latest=1", "--dry-run"]);
   expect(refused.code).toBe(3);
@@ -425,7 +425,7 @@ test.skipIf(!archiveWrites)("--supersedes refuses while a moved note cannot be r
   const date = /（(\d{4}-\d{2}-\d{2})）/.exec(last)![1]!;
   writeFileSync(f.path, text.replace(last, `${last}\n\n${serializeCloseNote("1", date, 4, ["d"], "1.1").join("\n")}`));
   const report = await checkJson(f.path);
-  const w273 = report.warnings.filter((warning: { code: string }) => warning.code === "W273");
+  const w273 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W273");
   expect(w273.some((warning: { message: string }) => warning.message.includes("superseded by more than one note (1.2, 1.4)"))).toBe(true);
   expect((await run(["check", f.path])).code).toBe(0);
   expect((await run(["check", f.path, "--strict"])).code).toBe(3);

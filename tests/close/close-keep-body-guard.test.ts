@@ -127,7 +127,7 @@ test.skipIf(!archiveWrites)("8: W278 on an open id points at the frame and says 
   const lines = parseLedger(read(path)).lines;
   writeFileSync(path, setArchivedPointer(lines, parseLedger(read(path)), "3", sha16).join("\n") + "\n");
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const w278 = json.warnings.find(({ code, id }: { code: string; id: string }) => code === "W278" && id === "3");
+  const w278 = json.diagnostics.warnings.find(({ code, id }: { code: string; id: string }) => code === "W278" && id === "3");
   expect(w278.message).toContain(`frame sha256 ${sha16} in x.archive.md`);
   expect(w278.message).toContain("compare it with the open body");
   expect(w278.message).not.toMatch(/remove the stale pointer$/);

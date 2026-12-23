@@ -60,7 +60,7 @@ const dir = tempDir("issuemd-comment-lexer-");
 let n = 0;
 const codes = async (text: string) => {
   const path = makeFixture(dir, `${++n}.md`, text);
-  return JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map((warning: { code: string }) => warning.code);
+  return JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map((warning: { code: string }) => warning.code);
 };
 
 test("check: a structural H2 after an empty comment is not hidden; one after a reopened comment is W262", async () => {

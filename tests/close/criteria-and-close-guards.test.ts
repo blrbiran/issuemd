@@ -19,7 +19,7 @@ const fresh = (text: string) => {
 const read = (path: string) => readFileSync(path, "utf8");
 const snapshot = printedToken;
 const checkJson = async (path: string, ...args: string[]) => JSON.parse((await run(["check", path, "--json", ...args])).stdout) as
-  { errors: { code: string; message: string }[]; warnings: { code: string; message: string; line?: number }[] };
+  { diagnostics: { errors: { code: string; message: string }[]; warnings: { code: string; message: string; line?: number }[] } };
 
 const CRITERIA2 = "**验收判据**：重启后保持上次宽度。\n";
 const withRounds = (rounds: string[], text = canonical) => text.replace(CRITERIA2, `${CRITERIA2}\n${rounds.join("\n")}\n`);
@@ -116,7 +116,7 @@ test.skipIf(!archiveWrites)("item 2: check reports W278 for an evidence marker w
   const broken = f.text.replace(`${f.label}\n`, "");
   writeFileSync(f.path, broken);
   const report = await checkJson(f.path);
-  const w278 = report.warnings.filter((warning) => warning.code === "W278");
+  const w278 = report.diagnostics.warnings.filter((warning) => warning.code === "W278");
   expect(w278.length).toBe(1);
   expect(w278[0]!.line).toBe(broken.split("\n").indexOf(f.marker) + 1);
   expect(w278[0]!.message).toContain("**外移记录**");
@@ -126,7 +126,7 @@ test.skipIf(!archiveWrites)("item 2: check reports W278 for an evidence marker w
   expect(added.code).toBe(0);
   // Putting the label back clears the warning.
   writeFileSync(f.path, read(f.path).replace(`${f.marker}\n`, `${f.label}\n${f.marker}\n`));
-  expect((await checkJson(f.path)).warnings.some((warning) => warning.code === "W278")).toBe(false);
+  expect((await checkJson(f.path)).diagnostics.warnings.some((warning) => warning.code === "W278")).toBe(false);
 });
 
 test.skipIf(!archiveWrites)("item 2: a section marker without its label line is W278 and its loss is refused", async () => {
@@ -148,7 +148,7 @@ test.skipIf(!archiveWrites)("item 2: a section marker without its label line is 
   expect(read(f.path)).toBe(moved);
   // By hand: check names it.
   writeFileSync(f.path, moved.replace(`${label}\n`, ""));
-  const w278 = (await checkJson(f.path)).warnings.filter((warning) => warning.code === "W278");
+  const w278 = (await checkJson(f.path)).diagnostics.warnings.filter((warning) => warning.code === "W278");
   expect(w278.length).toBe(1);
   expect(w278[0]!.message).toContain("section marker");
   expect(w278[0]!.message).toContain("**外移记录**");
@@ -174,7 +174,7 @@ test.skipIf(!archiveWrites)("item 3: a 全文已外移 cell without its criteria
   expect(reopened.stderr).toContain("--criteria");
   expect(read(f.path)).toBe(broken);
 
-  const w278 = (await checkJson(f.path)).warnings.filter((warning) => warning.code === "W278");
+  const w278 = (await checkJson(f.path)).diagnostics.warnings.filter((warning) => warning.code === "W278");
   expect(w278.length).toBe(1);
   expect(w278[0]!.message).toContain("全文已外移");
   expect(w278[0]!.message).toContain("criteria pointer");

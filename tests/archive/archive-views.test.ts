@@ -139,7 +139,7 @@ test.skipIf(!archiveWrites)("hand-deleted pointer surfaces as W279", async () =>
   lines.splice(first - 2, 2);
   writeFileSync(f.path, lines.join("\n"));
   const json = await checkJson(f.path);
-  const w279 = codes(json.warnings, "W279");
+  const w279 = codes(json.diagnostics.warnings, "W279");
   expect(w279).toHaveLength(1);
   const sha16 = /sha256=([0-9a-f]{16})/.exec(gone)![1]!;
   expect(json.archive.orphanFrames).toEqual([{ kind: "evidence", key: "2", sha16 }]);
@@ -156,7 +156,7 @@ test.skipIf(!archiveWrites)("restored frame is not an orphan", async () => {
   await apply(f.path, ["2", "--from-archive"]);
   expect(read(f.path)).toBe(with2());
   const json = await checkJson(f.path);
-  expect(codes(json.warnings, "W279")).toEqual([]);
+  expect(codes(json.diagnostics.warnings, "W279")).toEqual([]);
   expect(json.archive.orphanFrames).toEqual([]);
 });
 
@@ -166,7 +166,7 @@ test.skipIf(!archiveWrites)("frames referenced from a body frame or kept body ar
   expect((await run(["close", closed.path, "2", "--status", "已修", "--criteria", "ok"])).code).toBe(0);
   const json = await checkJson(closed.path);
   expect(json.archive.orphanFrames).toEqual([]);
-  expect(codes(json.warnings, "W278")).toEqual([]);
+  expect(codes(json.diagnostics.warnings, "W278")).toEqual([]);
 
   const kept = fresh(with2());
   await moveOld(kept.path);
@@ -174,7 +174,7 @@ test.skipIf(!archiveWrites)("frames referenced from a body frame or kept body ar
   const keptJson = await checkJson(kept.path);
   expect(keptJson.archive.orphanFrames).toEqual([]);
   // An evidence marker inside a kept-body payload is legal (§7, first-draft S5).
-  expect(codes(keptJson.warnings, "W278")).toEqual([]);
+  expect(codes(keptJson.diagnostics.warnings, "W278")).toEqual([]);
 });
 
 test("criteria frames: open id or rewritten cell is not an orphan", async () => {
@@ -188,8 +188,8 @@ test("criteria frames: open id or rewritten cell is not an orphan", async () => 
   ]));
   const json = await checkJson(f.path);
   // Round 74: [] once on Windows (passed on four other Windows runs); the message carries what check saw.
-  expect(json.archive.orphanFrames, JSON.stringify({ archive: json.archive, warnings: json.warnings })).toEqual([{ kind: "criteria", key: "5", sha16: payloadSha(["产品裁决：只支持常青浏览器"]).slice(0, 16) }]);
-  expect(codes(json.warnings, "W279")).toHaveLength(1);
+  expect(json.archive.orphanFrames, JSON.stringify({ archive: json.archive, warnings: json.diagnostics.warnings })).toEqual([{ kind: "criteria", key: "5", sha16: payloadSha(["产品裁决：只支持常青浏览器"]).slice(0, 16) }]);
+  expect(codes(json.diagnostics.warnings, "W279")).toHaveLength(1);
 });
 
 // Round 74: the test above failed twice on real Windows. NTFS file ids are
@@ -213,7 +213,7 @@ test("criteria frames: an orphan is found when the ledger and archive share a lo
   const result = lossyRun("check", f.path, "--json");
   const json = JSON.parse(result.stdout);
   expect(json.archive.orphanFrames, result.stderr).toEqual([{ kind: "criteria", key: "5", sha16: payloadSha(["产品裁决：只支持常青浏览器"]).slice(0, 16) }]);
-  expect(codes(json.warnings, "W279")).toHaveLength(1);
+  expect(codes(json.diagnostics.warnings, "W279")).toHaveLength(1);
 });
 
 test.skipIf(!archiveWrites)("a backed-up body is restored when the ledger and archive share a lossy Number inode", () => {
@@ -233,9 +233,9 @@ test("W278 for evidence marker outside open bodies", async () => {
   expect(codes(stdin.warnings, "W278")).toEqual([expect.objectContaining({ line, id: "2" })]);
   expect(codes(stdin.warnings, "W278")[0]!.message).toContain("outside");
   const f = fresh(text);
-  expect(codes((await checkJson(f.path)).warnings, "W278").map((warning: { line: number }) => warning.line)).toEqual([line]);
+  expect(codes((await checkJson(f.path)).diagnostics.warnings, "W278").map((warning: { line: number }) => warning.line)).toEqual([line]);
   const spawned = checkStdin(text, "--json");
-  expect(codes(JSON.parse(spawned.stdout).warnings, "W278")).toHaveLength(1);
+  expect(codes(JSON.parse(spawned.stdout).diagnostics.warnings, "W278")).toHaveLength(1);
 
   // In another issue's body it is misplaced too.
   const other = with2().replace("**验收判据**：2000 行滚动", `${stray}\n**验收判据**：2000 行滚动`);
@@ -259,7 +259,7 @@ test.skipIf(!archiveWrites)("W278: in-place marker whose frame is missing or amb
   await moveOld(f.path);
   const pointers = markerLines(read(f.path));
   unlinkSync(f.archive);
-  const missing = codes((await checkJson(f.path)).warnings, "W278");
+  const missing = codes((await checkJson(f.path)).diagnostics.warnings, "W278");
   // One cause, one warning: it stands at the first marker and counts them all (round 27).
   expect(missing).toMatchObject([{ line: pointers[0], ids: ["2"], message: expect.stringContaining(`${pointers.length} archive pointer(s)/marker(s) (#2) lead into`) }]);
 
@@ -267,7 +267,7 @@ test.skipIf(!archiveWrites)("W278: in-place marker whose frame is missing or amb
   await moveOld(g.path);
   // Replace the archive by one whose frames do not match the markers' sha.
   writeFileSync(g.archive, archiveText([{ kind: "evidence", key: "2", date: "2026-12-01", label: "x", blocks: 1, payload: ["other"] }]));
-  const gone = codes((await checkJson(g.path)).warnings, "W278");
+  const gone = codes((await checkJson(g.path)).diagnostics.warnings, "W278");
   expect(gone).toHaveLength(2);
   expect(gone[0].message).toContain("no evidence frame");
 });
@@ -285,7 +285,7 @@ test.skipIf(!archiveWrites)("W277 anchors on the first in-place marker when 附�
   const f = fresh(with2());
   await moveOld(f.path);
   writeFileSync(f.archive, read(f.archive) + "torn tail\n");
-  const w277 = codes((await checkJson(f.path)).warnings, "W277");
+  const w277 = codes((await checkJson(f.path)).diagnostics.warnings, "W277");
   expect(w277.length).toBeGreaterThan(0);
   expect(w277[0].line).toBe(markerLines(read(f.path))[0]);
 });
@@ -306,7 +306,7 @@ test.skipIf(!archiveWrites)("restored evidence that later closed into a body fra
   expect((await run(["close", f.path, "2", "--status", "已修", "--criteria", "ok"])).code).toBe(0);
   const json = await checkJson(f.path);
   expect(json.archive.orphanFrames).toEqual([]);
-  expect(codes(json.warnings, "W279")).toEqual([]);
+  expect(codes(json.diagnostics.warnings, "W279")).toEqual([]);
 });
 
 test.skipIf(!archiveWrites)("close then reopen with evidence pointers: no W278, no W279, still readable", async () => {
@@ -319,8 +319,8 @@ test.skipIf(!archiveWrites)("close then reopen with evidence pointers: no W278, 
   expect(markerLines(read(f.path))).toHaveLength(2);
   const json = await checkJson(f.path);
   expect(json.archive.orphanFrames).toEqual([]);
-  expect(codes(json.warnings, "W278")).toEqual([]);
-  expect(codes(json.warnings, "W279")).toEqual([]);
+  expect(codes(json.diagnostics.warnings, "W278")).toEqual([]);
+  expect(codes(json.diagnostics.warnings, "W279")).toEqual([]);
   // reopen adds its own **关闭时判据** note; the moved rounds read back verbatim.
   // The table's `ok` differs from the body, so reopen promotes it and keeps
   // the old criteria as history (round 39 §12-2, #237).
@@ -338,7 +338,7 @@ test.skipIf(!archiveWrites)("a stray evidence marker is reported once, not also 
   // Copy the marker into #4's body: misplaced, and its frame does exist.
   const stray = text.replace("**验收判据**：2000 行滚动", `${marker.replace(/sha256=[0-9a-f]{16}/, "sha256=0123456789abcdef")}\n**验收判据**：2000 行滚动`);
   writeFileSync(f.path, stray);
-  const w278 = codes((await checkJson(f.path)).warnings, "W278");
+  const w278 = codes((await checkJson(f.path)).diagnostics.warnings, "W278");
   expect(w278).toHaveLength(1);
   expect(w278[0].message).toContain("#4's body");
 });

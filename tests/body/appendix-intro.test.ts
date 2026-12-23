@@ -36,7 +36,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const gateOf = (stderr: string) => /--if-unchanged ([0-9a-f]{16}(?:-[0-9a-f]{48})?)/.exec(stderr)![1]!;
 const w284 = async (path: string) => {
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  return json.warnings.filter(({ code }: { code: string }) => code === "W284") as { message: string; line: number }[];
+  return json.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W284") as { message: string; line: number }[];
 };
 
 /** Run the same writes on the canonical fixture and on the one with an intro; return both results. */

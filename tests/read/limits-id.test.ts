@@ -22,7 +22,7 @@ test("limits --id reads one body on the same basis as W201", async () => {
     limits: { bodyBytes: 2, bodyLines: 2 }, remaining: { bodyBytes: -3, bodyLines: -1 },
   });
   const check = JSON.parse((await run(["check", file, "--json"])).stdout);
-  expect(check.warnings).toContainEqual(expect.objectContaining({ id: "2", code: "W201", message: expect.stringContaining("5 UTF-8 bytes (limit 2), 3 lines (limit 2)") }));
+  expect(check.diagnostics.warnings).toContainEqual(expect.objectContaining({ id: "2", code: "W201", message: expect.stringContaining("5 UTF-8 bytes (limit 2), 3 lines (limit 2)") }));
   expect(readFileSync(file, "utf8")).toBe(mixed);
   const text = await run(["limits", file, "--id", "2"]);
   expect(text.stdout).toContain("5 bytes");

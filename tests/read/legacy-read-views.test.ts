@@ -37,7 +37,7 @@ for (const [label, malformed] of [
 
     const checked = await run(["check", file, "--json"]);
     expect(checked.code).toBe(0);
-    expect(JSON.parse(checked.stdout).warnings.filter(({ code }: { code: string }) => code === "W250")).toHaveLength(1);
+    expect(JSON.parse(checked.stdout).diagnostics.warnings.filter(({ code }: { code: string }) => code === "W250")).toHaveLength(1);
     const renamed = await run(["rename", file, "2", "新标题"]);
     expect(renamed.code).toBe(0);
     expect(renamed.stderr.match(/updated #2 archive title:/g)).toHaveLength(1);

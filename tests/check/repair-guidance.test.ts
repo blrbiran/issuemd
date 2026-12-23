@@ -56,7 +56,7 @@ test.skipIf(!archiveWrites)("W250 recommends an executable preservation preview 
   expect(actual.status).toBe(0);
   expect([readFileSync(file), readFileSync(archive)]).toEqual(before);
   const windows = spawnSync(process.execPath, [built("bin/issuemd.js"), "check", file, "--json"], { encoding: "utf8", env: { ...process.env, ISSUEMD_TEST_PLATFORM: "win32" } });
-  const noArchive = JSON.parse(windows.stdout).warnings.find((w: any) => w.code === "W250");
+  const noArchive = JSON.parse(windows.stdout).diagnostics.warnings.find((w: any) => w.code === "W250");
   expect(noArchive.message).toContain("cannot write archive files");
   expect(noArchive.message).not.toContain("--to-archive --dry-run");
 });

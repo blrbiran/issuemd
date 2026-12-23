@@ -29,7 +29,7 @@ async function applied(args: string[]) {
   return must([...args, "--if-unchanged", snapshot]);
 }
 const items = async (path: string, id: string) => JSON.parse((await must(["show", path, id, "--json"])).stdout).criteriaItems;
-const codes = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code);
+const codes = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map(({ code }: { code: string }) => code);
 
 let dirs = 0;
 async function fixture() {

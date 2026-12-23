@@ -22,6 +22,6 @@ for (const flags of [["--keep-body"], ["--status", "已修", "--note", "复核"]
       }
     } finally { delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; }
     const check = JSON.parse((await run(["check", file, "--json"])).stdout);
-    expect(check.warnings.filter((w: { code: string }) => w.code === "W284")).toEqual([]);
+    expect(check.diagnostics.warnings.filter((w: { code: string }) => w.code === "W284")).toEqual([]);
   });
 }

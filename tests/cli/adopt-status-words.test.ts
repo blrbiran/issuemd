@@ -20,7 +20,7 @@ const file = (text: string) => {
 };
 const text = (path: string) => readFileSync(path, "utf8");
 const codes = async (path: string) =>
-  JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code);
+  JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map(({ code }: { code: string }) => code);
 
 const single = "# T\n\n## 状态总览\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | 已完成 | 甲 |\n| 2 | 进行中 | 乙 |\n| 3 | 待处理 | 丙 |\n| 4 | 待处理 | 丁 |\n\n" +
   "## 正文\n\n### Issue 1: 甲\n\n**现象**：a\n\n### Issue 2: 乙\n\n**现象**：b\n\n**验收判据**：\n1. x\n\n### Issue 3: 丙\n\n**现象**：c\n\n### Issue 4: 丁\n\n**现象**：d\n";

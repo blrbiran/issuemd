@@ -99,7 +99,7 @@ test.each(["<!-- note -->", "<!-- note\n-->"])("#453: the type-2 closing line ca
   const { path, result } = await created([`${opening} **验收判据**：fake`]);
   expect(result.code).toBe(0);
   expect((await showJson(path)).criteriaItems).toEqual([]);
-  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).toContain("W261");
+  expect((await checkJson(path)).diagnostics.warnings.map(({ code }: { code: string }) => code)).toContain("W261");
   const preview = await run(["close", path, "1", "--criteria-from-body", "--dry-run"]);
   expect(preview.code).not.toBe(0);
 });
@@ -117,7 +117,7 @@ test.each(["    ", "\t"])("#454: an independent indented code line cannot open a
   const lines = [`${indent}<!-- example`, "visible cafebabe2", "", "**验收判据**：ok"];
   const { path, result } = await created(lines);
   expect(result.code).toBe(0);
-  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
+  expect((await checkJson(path)).diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
   expect((await run(["sync", path, "--fix-hashes", "--dry-run"])).stdout).toContain("`cafebabe2`");
   expect((await created(["Paragraph", `${indent}<!-- example`, "visible text"])).result.code).toBe(2);
 });
@@ -157,7 +157,7 @@ test.each([
 test("#451: hashes in a list comment do not prevent complete repair of visible prose", async () => {
   const { path, result } = await created(["- item", "  <!-- draft", "  deadbeef1", "  -->", "", "prose <!-- c --> 😀 abcdef3", "", "**验收判据**：real"]);
   expect(result.code, result.stderr).toBe(0);
-  const warnings = (await checkJson(path)).warnings as { code: string; message: string; column?: number }[];
+  const warnings = (await checkJson(path)).diagnostics.warnings as { code: string; message: string; column?: number }[];
   expect(warnings.filter(({ code }) => code === "W202").map(({ message, column }) => [message, column])).toEqual([
     ["Possible pinned commit hash: abcdef3", 20],
   ]);
@@ -172,7 +172,7 @@ test.each(["textarea", "script", "style"])("#451: comment syntax in a closed <%s
   const { path, result } = await created(input);
   expect(result.code, result.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(input.join("\n"));
-  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
+  expect((await checkJson(path)).diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
   expect((await showJson(path)).criteria).toBe("real");
 });
 
@@ -197,9 +197,9 @@ test.each([
   expect(after).toContain("### Issue 2: following");
   expect((await run(["show", path, "2"])).code).toBe(0);
   const checked = await checkJson(path);
-  expect(checked.errors).toEqual([]);
-  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
-  expect(checked.warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
+  expect(checked.diagnostics.errors).toEqual([]);
+  expect(checked.diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W270");
+  expect(checked.diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W262");
   const closed = await run(["close", path, "1", "--keep-body"]);
   expect(closed.code, closed.stderr).toBe(0);
   expect(readFileSync(path, "utf8")).toContain(literal.join("\n"));
@@ -255,7 +255,7 @@ test.each([false, true])("#451: leaving a list fence exposes the next paragraph 
   const tail = indented ? ["", "    unrelated code"] : [];
   const { path, result } = await created(["- item", "  ~~~", "  example", "", "visible abcdef3", ...tail, "", "**验收判据**：ok"]);
   expect(result.code, result.stderr).toBe(0);
-  const warnings = (await checkJson(path)).warnings as { code: string; message: string }[];
+  const warnings = (await checkJson(path)).diagnostics.warnings as { code: string; message: string }[];
   expect(warnings.filter(({ code }) => code === "W202").map(({ message }) => message)).toEqual(["Possible pinned commit hash: abcdef3"]);
 });
 
@@ -397,7 +397,7 @@ test("#451: an existing mixed comment with a second opener reports the hidden ap
   expect(result.code).toBe(0);
   const source = readFileSync(path, "utf8").replace("**验收判据**：placeholder", "- > <!-- closed --> <!-- still open\n\n**验收判据**：hidden");
   writeFileSync(path, source);
-  expect((await checkJson(path)).warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W266", message: expect.stringContaining("open comment") })]));
+  expect((await checkJson(path)).diagnostics.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W266", message: expect.stringContaining("open comment") })]));
   expect((await showJson(path)).criteriaItems).toEqual([]);
 });
 
@@ -406,7 +406,7 @@ test("#457: visible text next to inline tags is eligible for reservation and rep
     "<b data-id='#3'>see #2</b> cafebabe1", "", "paragraph", "<span>", "cafebabe2", "", "**验收判据**：ok",
   ]);
   expect(result.code).toBe(0);
-  const warnings = (await checkJson(path)).warnings as { code: string; id?: string }[];
+  const warnings = (await checkJson(path)).diagnostics.warnings as { code: string; id?: string }[];
   expect(warnings.filter(({ code }) => code === "W271").map(({ id }) => id)).toEqual(["2"]);
   const next = await run(["new", path, "--title", "next", "--dry-run", "--json"]);
   expect(JSON.parse(next.stdout).id).toBe("3");
@@ -420,7 +420,7 @@ test("#401: a <pre>-only criteria label is not a label: W261, no criteria items,
   const { path, result } = await created(["**现象**：x", "**根因**：y", "**期望**：z", "<pre>", "**验收判据**：fake", "</pre>"]);
   expect(result.code).toBe(0);
   const report = await checkJson(path);
-  expect(report.warnings.map(({ code }: { code: string }) => code)).toContain("W261");
+  expect(report.diagnostics.warnings.map(({ code }: { code: string }) => code)).toContain("W261");
   const shown = await showJson(path);
   expect(shown.criteriaItems ?? []).toEqual([]);
   const before = readFileSync(path, "utf8");
@@ -433,14 +433,14 @@ test("#401: a <pre>-only criteria label is not a label: W261, no criteria items,
 test("#401: <pre>2. fake</pre> after the list is not an item and raises no W268/W281/W290", async () => {
   const { path } = await created(["**现象**：x", "", "**验收判据**：", "", "1. real", "", "<pre>", "2. fake", "</pre>"]);
   expect((await showJson(path)).criteriaItems).toEqual(["real"]);
-  const codes = (await checkJson(path)).warnings.map(({ code }: { code: string }) => code);
+  const codes = (await checkJson(path)).diagnostics.warnings.map(({ code }: { code: string }) => code);
   for (const code of ["W268", "W281", "W290"]) expect(codes).not.toContain(code);
 });
 
 test("#401: a list that resumes after a raw HTML block is still ambiguous (W268), and HTML is never an item", async () => {
   const { path } = await created(["**现象**：x", "", "**验收判据**：", "", "1. 甲", "<pre>", "x", "</pre>", "2. 乙"]);
   expect((await showJson(path)).criteriaItems).toEqual(["甲", "乙"]);
-  expect((await checkJson(path)).warnings.map(({ code }: { code: string }) => code)).toContain("W268");
+  expect((await checkJson(path)).diagnostics.warnings.map(({ code }: { code: string }) => code)).toContain("W268");
   const close = await run(["close", path, "1", "--status", "已修", "--criteria-from-body", "--dry-run"]);
   expect(close.code).not.toBe(0);
 });
@@ -472,7 +472,7 @@ test("a fence delimiter inside raw HTML that leaves the body view's fence open i
   const text = template.replace("## 附录", "### Issue 1: html fence\n\n<pre>\n```\n</pre>\n\n**验收判据**：\n1. real\n\n```\n\n## 附录")
     .replace(/(\| # \| 状态 \| P \| 摘要 \|\n\|[-| ]+\|\n)/, "$1| 1 | 未决 | P2 | html fence |\n");
   writeFileSync(path, text);
-  const codes = (await checkJson(path)).warnings.map(({ code }: { code: string }) => code);
+  const codes = (await checkJson(path)).diagnostics.warnings.map(({ code }: { code: string }) => code);
   expect(codes).toContain("W270");
 });
 

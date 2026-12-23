@@ -205,7 +205,7 @@ describe("check --json: E124 names the row's id", () => {
       "## 待处理\n\n| # | 状态 | P | 摘要 |\n|---|---|---|---|\n| 500 | 未决 | P2 | 甲 |\n\n## 正文",
     ));
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    const e124 = report.errors.find((error: { code: string }) => error.code === "E124");
+    const e124 = report.diagnostics.errors.find((error: { code: string }) => error.code === "E124");
     expect(e124.id).toBe("500");
   });
 });
@@ -225,7 +225,7 @@ describe("W261: a criteria block holding only an HTML comment is not criteria", 
   test("a comment-only block warns and close refuses it", async () => {
     const path = await withIssue("**验收判据**：\n\n<!-- 只是一条注释 -->\n");
     const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(checked.warnings.some((warning: { code: string }) => warning.code === "W261")).toBe(true);
+    expect(checked.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W261")).toBe(true);
     expect((await run(["check", path, "--strict"])).code).toBe(3);
     expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(2);
   });
@@ -233,7 +233,7 @@ describe("W261: a criteria block holding only an HTML comment is not criteria", 
   test("a comment next to real content does not warn", async () => {
     const path = await withIssue("**验收判据**：\n\n<!-- 说明 -->\n实际命令\n");
     const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(checked.warnings.some((warning: { code: string }) => warning.code === "W261")).toBe(false);
+    expect(checked.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W261")).toBe(false);
     expect((await run(["close", path, "1", "--criteria-from-body", "--drop-body"])).code).toBe(0);
   });
 });

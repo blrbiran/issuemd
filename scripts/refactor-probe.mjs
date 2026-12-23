@@ -450,7 +450,7 @@ if (mode === "parity") {
         const result = cli(build, args, "utf8");
         assert.equal(result.status, 0, result.stderr);
         const report = JSON.parse(result.stdout);
-        assert.ok(report.warnings.some(({ code, message }) => code === "W278" && /previous-0\.archive\.md.*… 1 more.*each hold every frame/.test(message)), "sibling archive hints were not verified");
+        assert.ok(report.diagnostics.warnings.some(({ code, message }) => code === "W278" && /previous-0\.archive\.md.*… 1 more.*each hold every frame/.test(message)), "sibling archive hints were not verified");
       }
     }
     if (name === "100mb-archive-check-advice") {

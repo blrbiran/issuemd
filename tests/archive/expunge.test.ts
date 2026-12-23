@@ -89,8 +89,8 @@ test("success: rows leave the ledger, the marker records them, the target holds 
   expect(text).toContain("<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 1,5 -->\n");
   expect(read(f.target)).toBe(`# Expunged rows from x.md\n\n${HEADER}${ROW1}\n${ROW5}\n`);
   const report = await checkJson(f.path);
-  expect(report.errors).toEqual([]);
-  expect(codes(report.warnings).filter((code) => code === "W271" || code === "W265")).toEqual([]);
+  expect(report.diagnostics.errors).toEqual([]);
+  expect(codes(report.diagnostics.warnings).filter((code) => code === "W271" || code === "W265")).toEqual([]);
   const shown = await run(["show", f.path, "5"]);
   expect(shown.code).toBe(1);
   expect(shown.stderr).toContain("#5 was expunged");
@@ -145,7 +145,7 @@ test("a crash after the target landed: rerunning finishes without duplicating ro
 test("an id in the marker that still has a row: check warns, expunge completes the job", async () => {
   const f = fresh(canonical.replace("# Demo Issue 台账\n", "# Demo Issue 台账\n\n<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 5 -->\n"));
   const report = await checkJson(f.path);
-  const w265 = report.warnings.filter((warning: { code: string }) => warning.code === "W265");
+  const w265 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W265");
   expect(w265.length).toBe(1);
   expect(w265[0].message).toContain("#5 is in the expunged marker but still has a row");
   writeFileSync(f.target, `# Expunged rows from x.md\n\n${HEADER}${ROW5}\n`);
@@ -156,7 +156,7 @@ test("an id in the marker that still has a row: check warns, expunge completes t
   expect(read(f.target)).toBe(target);
   expect(read(f.path)).not.toContain(ROW5);
   expect(read(f.path)).toContain("<!-- issuemd:high-water: 20 -->\n<!-- issuemd:expunged: 5 -->\n");
-  expect(codes((await checkJson(f.path)).warnings)).not.toContain("W265");
+  expect(codes((await checkJson(f.path)).diagnostics.warnings)).not.toContain("W265");
 });
 
 test("refusals: open rows, ranges, shared rows, suffixed and unknown ids", async () => {
@@ -209,8 +209,8 @@ const frameOf = (text: string, key: string) => {
   const end = lines.findIndex((line, index) => index > marker && line === "<!-- issuemd:close-note:end -->");
   return lines.slice(marker - 1, end + 1).join("\n");
 };
-const idWarnings = (report: { warnings: { code: string; id?: string; message: string }[] }, id: string, ...wanted: string[]) =>
-  report.warnings.filter((warning) => wanted.includes(warning.code) && (warning.id === id || warning.message.includes(`#${id} `)));
+const idWarnings = (report: { diagnostics: { warnings: { code: string; id?: string; message: string }[] } }, id: string, ...wanted: string[]) =>
+  report.diagnostics.warnings.filter((warning) => wanted.includes(warning.code) && (warning.id === id || warning.message.includes(`#${id} `)));
 
 test.skipIf(!archiveWrites)("a default-closed id (body pointer) expunges; the pointer line moves into the target", async () => {
   const f = fresh();
@@ -231,9 +231,9 @@ test.skipIf(!archiveWrites)("a default-closed id (body pointer) expunges; the po
   expect(envelope).toBeDefined();
   expect(sectionOf(read(f.target), "4")).toBe(`## Attachments of #4\n\n\`\`\`\n${pointer}\n\`\`\`\n\n\`\`\`issuemd-archive-frame-v2\n${envelope}\n\`\`\`\n`);
   const report = await checkJson(f.path);
-  expect(report.errors).toEqual([]);
+  expect(report.diagnostics.errors).toEqual([]);
   expect(idWarnings(report, "4", "W278", "W279")).toEqual([]);
-  expect(codes(report.warnings)).not.toContain("W279");
+  expect(codes(report.diagnostics.warnings)).not.toContain("W279");
 });
 
 test.skipIf(!archiveWrites)("close notes in 附录 and moved close notes go with the id; another id's notes stay byte for byte", async () => {
@@ -263,10 +263,10 @@ test.skipIf(!archiveWrites)("close notes in 附录 and moved close notes go with
   expect(section).toContain(`\n${pointerBlock}\n`);
   expect(section).toContain(`\n${kept}\n`);
   const report = await checkJson(f.path);
-  expect(report.errors).toEqual([]);
+  expect(report.diagnostics.errors).toEqual([]);
   expect(idWarnings(report, "1", "W278", "W279")).toEqual([]);
-  expect(codes(report.warnings)).not.toContain("W279");
-  expect(codes(report.warnings)).not.toContain("W278");
+  expect(codes(report.diagnostics.warnings)).not.toContain("W279");
+  expect(codes(report.diagnostics.warnings)).not.toContain("W278");
   // The moved frames stay in the archive file as history.
   expect(read(f.archive)).toContain("key=1.1");
 });
@@ -298,9 +298,9 @@ test.skipIf(!archiveWrites)("a kept body, a criteria pointer and a criteria item
   expect(sectionOf(target, "2")).toContain(`\n${record}\n`);
   expect(sectionOf(target, "5")).toContain(`\n${criteriaPointer}\n`);
   const report = await checkJson(f.path);
-  expect(report.errors).toEqual([]);
-  expect(codes(report.warnings)).not.toContain("W279");
-  expect(codes(report.warnings)).not.toContain("W278");
+  expect(report.diagnostics.errors).toEqual([]);
+  expect(codes(report.diagnostics.warnings)).not.toContain("W279");
+  expect(codes(report.diagnostics.warnings)).not.toContain("W278");
   expect(read(f.path)).toContain("<!-- issuemd:expunged: 2-3,5 -->");
 });
 

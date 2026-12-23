@@ -133,7 +133,7 @@ test.skipIf(!archiveWrites)("dry-run lists every pointer as lost, the kept-body 
 test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body's, no new codes, idempotent, other bytes unchanged", async () => {
   const { path } = await lostFixture();
   const before = readFileSync(path, "utf8").split("\n");
-  const beforeCodes = new Set(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code));
+  const beforeCodes = new Set(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map(({ code }: { code: string }) => code));
   await applied(["sync", path, "--archive-lost"]);
   const after = readFileSync(path, "utf8").split("\n");
   const today = "2026-12-08";
@@ -146,13 +146,13 @@ test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body'
 
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
   const kept = keptBodyLines(after);
-  const w278 = check.warnings.filter(({ code }: { code: string }) => code === "W278");
+  const w278 = check.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278");
   expect(w278).toHaveLength(1);
   expect(w278[0].line).toBeGreaterThan(kept.start + 1);
   expect(w278[0].line).toBeLessThan(kept.end + 1);
-  for (const { code } of check.warnings) expect(beforeCodes.has(code)).toBe(true);
-  expect(check.warnings.some(({ code }: { code: string }) => code === "W284")).toBe(false);
-  expect(check.errors).toEqual([]);
+  for (const { code } of check.diagnostics.warnings) expect(beforeCodes.has(code)).toBe(true);
+  expect(check.diagnostics.warnings.some(({ code }: { code: string }) => code === "W284")).toBe(false);
+  expect(check.diagnostics.errors).toEqual([]);
 
   const again = await run(["sync", path, "--archive-lost", "--dry-run"]);
   expect(again.code).toBe(0);
@@ -240,7 +240,7 @@ test.skipIf(!archiveWrites)("W278 and compaction.blocked name the --archive-lost
   const text = (await run(["check", path])).stdout;
   expect(text).toContain(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.warnings.filter(({ code }: { code: string }) => code === "W278").every(({ message }: { message: string }) =>
+  expect(json.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278").every(({ message }: { message: string }) =>
     message.includes(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`))).toBe(true);
   expect(json.compaction.blocked).toContain(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
   expect(json.compaction.blocked).toContain("6 frame(s)");
@@ -274,7 +274,7 @@ test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --ar
   await applied(["sync", path, "--archive-lost"]);
   await must(["close", path, "6", "--status", "已修", "--keep-body"]);
   const after = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(after.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
+  expect(after.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
   expect(after.compaction.blocked).toBeUndefined();
 });
 

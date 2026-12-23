@@ -552,7 +552,7 @@ describe("#9 priority vocabulary", () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
     writeFileSync(path, text(path).replace("| 1 | 未决 | P2 |", "| 1 | 未决 | Q9 |"));
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(report.warnings.map((w: { code: string }) => w.code)).toContain("W221");
+    expect(report.diagnostics.warnings.map((w: { code: string }) => w.code)).toContain("W221");
   });
 });
 
@@ -650,7 +650,7 @@ describe("#40 one archive format, kept in step with rename", () => {
     await run(["close", path, "1", "--keep-body"]);
     writeFileSync(path, text(path).replace("### #1 甲（已关闭", "### #1 旧名（已关闭"));
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(report.warnings.map((w: { code: string }) => w.code)).toContain("W251");
+    expect(report.diagnostics.warnings.map((w: { code: string }) => w.code)).toContain("W251");
   });
 
   test("adopt archives a closed body in the close --keep-body format, so reopen can restore it", async () => {
@@ -681,7 +681,7 @@ describe("#40 one archive format, kept in step with rename", () => {
     expect(out).toContain("### #1 甲（已关闭，正文保留）");
     expect(out).toContain("<!-- issuemd:kept-body:end -->");
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(report.warnings.map((w: { code: string }) => w.code)).toContain("W250");
+    expect(report.diagnostics.warnings.map((w: { code: string }) => w.code)).toContain("W250");
     expect((await run(["reopen", path, "1"])).code).toBe(0);
     expect((await run(["show", path, "1"])).stdout).toContain("**现象**：原来的现象");
   });
@@ -714,7 +714,7 @@ describe("#34 duplicate titles", () => {
     expect(second.code).toBe(0);
     expect(second.stderr).not.toContain("W212");
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(report.warnings.filter((w: { code: string }) => w.code === "W212").length).toBeGreaterThan(0);
+    expect(report.diagnostics.warnings.filter((w: { code: string }) => w.code === "W212").length).toBeGreaterThan(0);
   });
 
   test("rename refuses another open issue's summary unless --allow-duplicate-title", async () => {
@@ -756,7 +756,7 @@ describe("#27 W202 only for hashes that would rot", () => {
     expect((await run(["new", path, "--title", "乙", "--body-file", body("**现象**：a\n\n**验收判据**：y\n")])).code).toBe(0);
     await run(["close", path, "2", "--status", "已修", "--criteria", "commit 1a131d6 修复", "--drop-body"]);
     const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-    const flagged = report.warnings.filter((w: { code: string }) => w.code === "W202").map((w: { message: string }) => w.message);
+    const flagged = report.diagnostics.warnings.filter((w: { code: string }) => w.code === "W202").map((w: { message: string }) => w.message);
     expect(flagged.some((m: string) => m.includes("d0adbee"))).toBe(true);
     expect(flagged.some((m: string) => m.includes("1a131d6"))).toBe(false);
     expect(flagged.some((m: string) => /550e8400|e29b|446655440000/.test(m))).toBe(false);
@@ -892,7 +892,7 @@ describe("#50 adopt keeps a body found inside a table section exactly once", () 
       expect(count(path)).toBe(1);
       expect(text(path)).not.toContain("\\### Issue 1:");
       const checked = await run(["check", path, "--json"]);
-      expect(JSON.parse(checked.stdout).errors).toEqual([]);
+      expect(JSON.parse(checked.stdout).diagnostics.errors).toEqual([]);
     });
   }
 
@@ -918,7 +918,7 @@ describe("#50 adopt keeps a body found inside a table section exactly once", () 
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
     writeFileSync(path, text(path).replace(/\n*$/, "") + "\n\n\\### Issue 1: 甲\n\n**现象**：a\n");
     const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-    expect(checked.warnings.map((w: { code: string }) => w.code)).toContain("W253");
+    expect(checked.diagnostics.warnings.map((w: { code: string }) => w.code)).toContain("W253");
   });
 });
 
@@ -960,9 +960,9 @@ describe("#54 issue-shaped tables under a non-ledger heading are text, said once
     for (const [shape, table] of Object.entries(SHAPES)) {
       test(`${title} / ${shape}: W225 instead of E124, and adopt leaves a clean ledger`, async () => {
         const path = withSection(title, table);
-        const checked = JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: Diag[]; warnings: Diag[] };
-        expect(checked.errors.map((e) => e.code)).not.toContain("E124");
-        const w225 = checked.warnings.filter((w) => w.code === "W225");
+        const checked = JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { errors: Diag[]; warnings: Diag[] } };
+        expect(checked.diagnostics.errors.map((e) => e.code)).not.toContain("E124");
+        const w225 = checked.diagnostics.warnings.filter((w) => w.code === "W225");
         expect(w225.length).toBe(1);
         expect(text(path).split("\n")[w225[0].line - 1]).toStartWith("| 90 |");
         expect(w225[0].message).toContain(title);
@@ -987,7 +987,7 @@ describe("#52 issue tables outside 索引/已关闭 are not invisible", () => {
 
   test("a header-less id table under a ledger-table heading counts too", async () => {
     const path = file(TEMPLATE.replace("## 索引", `${HEADERLESS}## 索引`));
-    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).errors as { code: string }[];
+    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors as { code: string }[];
     expect(errors.filter((e) => e.code === "E124").length).toBe(2);
   });
 
@@ -996,14 +996,14 @@ describe("#52 issue tables outside 索引/已关闭 are not invisible", () => {
     const path = file(TEMPLATE.replace("## 索引", `${notes}## 索引`));
     expect((await run(["new", path, "--title", "甲", "--body-file",
       body("**现象**：见表\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 3 | 未决 | 引用 |\n")])).code).toBe(0);
-    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).errors as { code: string }[];
+    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors as { code: string }[];
     expect(errors.map((e) => e.code)).not.toContain("E124");
   });
 
   test("review: a foreign table with an ID and 状态 but no 摘要 is not an issue table", async () => {
     const plan = "## 版本计划\n\n| ID | 状态 | 说明 |\n|---|---|---|\n| 1 | 进行中 | plan |\n\n";
     const path = file(TEMPLATE.replace("## 索引", `${plan}## 索引`));
-    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).errors as { code: string }[];
+    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors as { code: string }[];
     expect(errors.map((e) => e.code)).not.toContain("E124");
     expect((await run(["new", path, "--title", "甲", "--id", "1"])).code).toBe(0);
   });
@@ -1529,7 +1529,7 @@ test("reopen refuses a summary another open issue already has, like new/rename",
   expect(refused.stderr).toContain("--allow-duplicate-title");
   expect(text(path)).toBe(before);
   expect((await run(["reopen", path, "1", "--allow-duplicate-title"])).code).toBe(0);
-  expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map((w: { code: string }) => w.code)).toContain("W212");
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map((w: { code: string }) => w.code)).toContain("W212");
 });
 
 describe("review10: E124/W225 and adopt agree; top bodies that cannot move stay as text", () => {
@@ -1555,7 +1555,7 @@ describe("review10: E124/W225 and adopt agree; top bodies that cannot move stay 
 
   test("a table adopt migrates under a ledger heading is E124 even without 状态/摘要 columns", async () => {
     const path = file(TEMPLATE.replace("## 索引", "## 待处理\n\n| # | P | 说明 |\n|---|---|---|\n| 90 | P1 | x |\n\n## 索引"));
-    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).errors as { code: string }[];
+    const errors = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors as { code: string }[];
     expect(errors.map((e) => e.code)).toContain("E124");
     const out = await adoptClean(path);
     expect(out).toMatch(/\| 90 \| 未决 \| P1 \| x \|/);
@@ -1678,7 +1678,7 @@ describe("review11", () => {
 
   test("a header with a digit is still a header for adopt (E124 ⇔ adopt migrates)", async () => {
     const path = file(TEMPLATE.replace("## 索引", "## 待处理\n\n| # | 状态 | P | 摘要 | 判据 | 负责人2 |\n|---|---|---|---|---|---|\n| 50 | 未决 | P1 | alpha | c | bob |\n\n## 索引"));
-    expect(JSON.parse((await run(["check", path, "--json"])).stdout).errors.map((e: { code: string }) => e.code)).toContain("E124");
+    expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors.map((e: { code: string }) => e.code)).toContain("E124");
     const adopted = await run(["adopt", path]);
     expect(adopted.code).toBe(0);
     expect(text(path)).toMatch(/\| 50 \| 未决 \| P1 \| alpha \|/);
@@ -1688,7 +1688,7 @@ describe("review11", () => {
   test("bold Q/A lines with a colon inside the bold are not duplicate labels (W206)", async () => {
     const path = file();
     expect((await run(["new", path, "--title", "甲", "--body-file", body("**现象**：x\n\n**Q：** 为什么？\n**A：** 因为。\n**Q：** 还有？\n**A：** 没了。\n")])).code).toBe(0);
-    const warnings = JSON.parse((await run(["check", path, "--json"])).stdout).warnings as { code: string }[];
+    const warnings = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings as { code: string }[];
     expect(warnings.map((w) => w.code)).not.toContain("W206");
   });
 
@@ -1714,13 +1714,13 @@ describe("#56/#57 every issue-table shape: check, adopt and new agree", () => {
     file(TEMPLATE.replace("## 索引", `## ${title}\n\n${table}\n## 索引`));
   type Diag = { code: string; line: number; message: string };
   const diags = async (path: string) =>
-    JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: Diag[]; warnings: Diag[] };
+    JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { errors: Diag[]; warnings: Diag[] } };
   const lineOf7 = (path: string) => text(path).split("\n").findIndex((l) => l.startsWith("| 7 |")) + 1;
 
   for (const [shape, table] of Object.entries({ ...SHAPES, ...LEDGER_ONLY })) {
     test(`待处理 / ${shape}: E124, id reserved, adopt migrates it`, async () => {
       const path = withSection("待处理", table);
-      const { errors } = await diags(path);
+      const { diagnostics: { errors } } = await diags(path);
       expect(errors.filter((e) => e.code === "E124").map((e) => e.line)).toEqual([lineOf7(path)]);
       const copy = file(text(path));
       expect((await run(["new", copy, "--title", "撞号", "--id", "7"])).code).toBe(2);
@@ -1735,7 +1735,7 @@ describe("#56/#57 every issue-table shape: check, adopt and new agree", () => {
   for (const [shape, table] of Object.entries(SHAPES)) {
     test(`变更记录 / ${shape}: W225 once, id reserved, adopt says it keeps the table`, async () => {
       const path = withSection("变更记录", table);
-      const { errors, warnings } = await diags(path);
+      const { diagnostics: { errors, warnings } } = await diags(path);
       expect(errors).toEqual([]);
       const w225 = warnings.filter((w) => w.code === "W225");
       expect(w225.map((w) => w.line)).toEqual([lineOf7(path)]);
@@ -1771,8 +1771,8 @@ describe("review12: numeric headers, narrative tables and the status guess", () 
     file(TEMPLATE.replace("## 索引", `## ${title}\n\n${table}\n## 索引`));
   type Diag = { code: string };
   const codes = async (path: string) => {
-    const r = JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: Diag[]; warnings: Diag[] };
-    return [...r.errors, ...r.warnings].map((d) => d.code);
+    const r = JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { errors: Diag[]; warnings: Diag[] } };
+    return [...r.diagnostics.errors, ...r.diagnostics.warnings].map((d) => d.code);
   };
 
   test("a numeric header row above a real separator is a header (stats table under 总览)", async () => {
@@ -1796,17 +1796,17 @@ describe("probe11: black-box findings after round eleven", () => {
   const before = (section: string) => file(TEMPLATE.replace("## 正文", `${section}\n## 正文`));
   type Diag = { code: string; line: number };
   const check = async (path: string) =>
-    JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: Diag[]; warnings: Diag[] };
+    JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { errors: Diag[]; warnings: Diag[] } };
 
   for (const heading of ["## 索引（旧）", "## 已关闭（2025）", "## 索引"]) {
     test(`a table under '${heading}' (not the one the ledger reads) is E124 and its ids are reserved`, async () => {
       const path = before(`${heading}\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 7 | 未决 | 七 |\n`);
-      expect((await check(path)).errors.map((e) => e.code)).toContain("E124");
+      expect((await check(path)).diagnostics.errors.map((e) => e.code)).toContain("E124");
       expect((await run(["new", file(text(path)), "--title", "新七", "--id", "7"])).code).toBe(2);
       const adopted = await run(["adopt", path]);
       expect(adopted.code).toBe(0);
       expect(text(path)).toContain("七");
-      expect((await check(path)).errors).toEqual([]);
+      expect((await check(path)).diagnostics.errors).toEqual([]);
     });
   }
 
@@ -1835,7 +1835,7 @@ describe("review13: header rule, cited ranges, diffs, kept rows", () => {
   const before = (section: string) => file(TEMPLATE.replace("## 正文", `${section}\n## 正文`));
   type Diag = { code: string; line: number };
   const errorsOf = async (path: string) =>
-    (JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: Diag[] }).errors;
+    (JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { errors: Diag[] } }).diagnostics.errors;
 
   test("one odd row below the separator does not turn issue rows into a header", async () => {
     for (const odd of ["| 9 |  |  |", "| 说明 | 无 | 无 |"]) {
@@ -1903,8 +1903,8 @@ describe("review13: header rule, cited ranges, diffs, kept rows", () => {
 
 describe("round 12 Q3: a year in a title is not a count", () => {
   const codes = async (path: string) => {
-    const report = JSON.parse((await run(["check", path, "--json"])).stdout) as { errors: { code: string }[] };
-    return report.errors.map((e) => e.code);
+    const report = JSON.parse((await run(["check", path, "--json"])).stdout) as { diagnostics: { errors: { code: string }[] } };
+    return report.diagnostics.errors.map((e) => e.code);
   };
 
   test("check does not report E121 for （2025） but still does for （2）", async () => {
@@ -1964,7 +1964,7 @@ describe("round 12 review: count suffix edges", () => {
 
   test("full-width digits count as a count, and a full-width year as a year", async () => {
     const codes = async (heading: string) =>
-      (JSON.parse((await run(["check", file(TEMPLATE.replace("## 正文", `${heading}\n\nx\n\n## 正文`)), "--json"])).stdout) as { errors: { code: string }[] }).errors.map((e) => e.code);
+      (JSON.parse((await run(["check", file(TEMPLATE.replace("## 正文", `${heading}\n\nx\n\n## 正文`)), "--json"])).stdout) as { diagnostics: { errors: { code: string }[] } }).diagnostics.errors.map((e) => e.code);
     expect(await codes("## 发布（２）")).toContain("E121");
     expect(await codes("## 发布（２０２５）")).not.toContain("E121");
     expect((await run(["new", file(), "--title", "缓存（３）"])).code).toBe(2);

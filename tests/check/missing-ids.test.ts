@@ -33,7 +33,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const report = async (path: string, ...extra: string[]) => {
   const result = await run(["check", path, "--json", ...extra]);
   const json = JSON.parse(result.stdout);
-  return { code: result.code, w282: json.warnings.filter((w: { code: string }) => w.code === "W282") as { message: string; missingIds: number[] }[], json };
+  return { code: result.code, w282: json.diagnostics.warnings.filter((w: { code: string }) => w.code === "W282") as { message: string; missingIds: number[] }[], json };
 };
 
 test("reviewed known gaps stay fileable; selecting one does not retire the other", async () => {
@@ -132,8 +132,8 @@ test("a recovered archive owner blocks reclaim and a late appearance invalidates
 
 test("check JSON uses identical diagnostics for both field names", async () => {
   const { json } = await report(fresh(gapped));
-  expect(json.warnings.some((w: { missingIds?: number[] }) => w.missingIds?.includes(5))).toBe(true);
-  expect(json.diagnostics).toEqual({ errors: json.errors, warnings: json.warnings });
+  expect(json.diagnostics.warnings.some((w: { missingIds?: number[] }) => w.missingIds?.includes(5))).toBe(true);
+  expect(json.diagnostics).toEqual({ errors: json.diagnostics.errors, warnings: json.diagnostics.warnings });
 });
 
 test("sync --expunged previews exact retirement candidates and marker transition", async () => {
@@ -314,7 +314,7 @@ test("numeric gap repair carries suffix retirement without inferring that the ba
   const path = fresh(text);
   const { w282, json } = await report(path);
   expect(w282[0]?.missingIds).toEqual([6]);
-  const prose = json.warnings.filter(({ code }: { code: string }) => code === "W271");
+  const prose = json.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W271");
   expect(prose.map(({ id }: { id: string }) => id)).toEqual(["5", "5c"]);
   expect(prose[0].message).not.toContain("its row was removed");
   expect((await run(["sync", path, "--expunged", "--ids", "5b", "--dry-run"])).code).toBe(2);

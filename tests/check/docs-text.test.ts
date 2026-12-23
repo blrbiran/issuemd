@@ -133,7 +133,7 @@ test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W
   expect(w278[0]).toContain(`issuemd archive ${ledgerArgument(copy)} --adopt ${pathArgument(realpathSync(join(copy, "..", "x.archive.md")))} --dry-run`);
   // --json carries the same one entry, naming every issue it affects (round 27).
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
-  const entries = json.warnings.filter((warning: { code: string }) => warning.code === "W278");
+  const entries = json.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W278");
   expect(entries.map((warning: { ids: string[] }) => warning.ids)).toEqual([["2", "3"]]);
   for (const entry of entries) expect(entry.message).toContain("x.archive.md");
 });
@@ -141,7 +141,7 @@ test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W
 test.skipIf(!archiveWrites)("#258: a missing archive is one --json W278 with its file, ids and the advisory flag", async () => {
   const { copy } = await copiedBeside();
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
-  for (const list of [json.warnings, json.diagnostics.warnings]) {
+  for (const list of [json.diagnostics.warnings, json.diagnostics.warnings]) {
     const entries = list.filter((warning: { code: string }) => warning.code === "W278");
     expect(entries).toHaveLength(1);
     expect(Object.keys(entries[0]).sort()).toEqual(["advisory", "code", "file", "ids", "line", "message"]);

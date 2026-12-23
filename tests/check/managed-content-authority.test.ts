@@ -84,12 +84,12 @@ test("#469 W203 names visible code references, not backticks in attributes or li
     "\n<pre>\n## HiddenTarget\n</pre>\n";
   const path = fixture(source);
   const result = JSON.parse((await run(["check", path, "--json"])).stdout);
-  const refs = result.warnings.filter(({ code }: { code: string }) => code === "W203");
+  const refs = result.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W203");
   expect(refs.map(({ message }: { message: string }) => message)).toEqual([
     expect.stringContaining("## Inside. this row is inside"),
     expect.stringContaining("## Outside. this line is outside"),
   ]);
-  expect(result.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W292" })]));
+  expect(result.diagnostics.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W292" })]));
   expect(readFileSync(path, "utf8")).toBe(source);
 });
 

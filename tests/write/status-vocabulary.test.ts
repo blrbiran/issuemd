@@ -52,7 +52,7 @@ test("check, list and counts share the declared classes and order", async () => 
 
 test("the counts breakdown includes undeclared and misplaced statuses in the open table", async () => {
   const path = fixture(custom.replace("| 2 | 未决 |", "| 2 | 10 |").replace("| 3 | 部分解决 |", "| 3 | 已废弃 |").replace("| 4 | 观察 |", "| 4 | 2 |"));
-  const { errors, warnings } = JSON.parse((await refusal("check", path, 3, "--json")).stdout);
+  const { diagnostics: { errors, warnings } } = JSON.parse((await refusal("check", path, 3, "--json")).stdout);
   expect(errors).toContainEqual(expect.objectContaining({ code: "E112", id: "3", message: "Status 已废弃 belongs in the closed table" }));
   expect(warnings.filter(({ code }: { code: string }) => code === "W220").map(({ id }: { id: string }) => id)).toEqual(["2", "4"]);
   expect((await command("counts", path, "--markdown")).stdout).toBe("- open 3 (10 1, 已废弃 1, 2 1) · closed 17\n");
@@ -234,7 +234,7 @@ test("legacy ledgers without a declaration still write with defaults", async () 
 test("missing core sections keep E120 ahead of declaration problems", async () => {
   const path = fixture(`# Legacy\n\n## 状态口径\n\n${begin}\n`);
   const result = await refusal("check", path, 3, "--json");
-  expect(JSON.parse(result.stdout).errors.map(({ code }: { code: string }) => code)).toEqual(["E120"]);
+  expect(JSON.parse(result.stdout).diagnostics.errors.map(({ code }: { code: string }) => code)).toEqual(["E120"]);
   await refusal("new", path, 3, "--title", "x", "--status", "unknown");
 });
 

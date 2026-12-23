@@ -23,7 +23,7 @@ async function show(path: string, id = "2") {
 }
 async function errors(path: string) {
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  return { errors: checked.errors as { code: string }[], warnings: checked.warnings as { code: string; id?: string }[] };
+  return { errors: checked.diagnostics.errors as { code: string }[], warnings: checked.diagnostics.warnings as { code: string; id?: string }[] };
 }
 const bodyOf = (path: string) => {
   const text = readFileSync(path, "utf8");

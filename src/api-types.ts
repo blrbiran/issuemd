@@ -139,8 +139,6 @@ export interface CheckJson {
   /** False when there is an error, or a strict warning under `--strict`. */
   ok: boolean;
   counts: CountsData;
-  errors: DiagnosticJson[];
-  warnings: WarningJson[];
   limits: { bodyBytes: number; bodyLines: number; source: string; [key: string]: unknown };
   size: { bytes: number; lines: number; bodyLines: number; [key: string]: unknown };
   snapshot: string;

@@ -53,7 +53,7 @@ test("the English starter stays English through new, criteria, body, narrow, clo
   await cli("reopen", path, "2");
   english(path);
   const check = await run(["check", path, "--json"]);
-  expect(JSON.parse(check.stdout).errors).toEqual([]);
+  expect(JSON.parse(check.stdout).diagnostics.errors).toEqual([]);
 
   if (archiveWrites) {
     await cli("close", path, "2", "--keep-body");
@@ -73,12 +73,12 @@ test("an English ledger with the 2026-12-14 zh structure still reads, says W293,
   writeFileSync(path, template);
   await cli("new", path, "--title", "Old shape", "--criteria", "Works");
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.errors).toEqual([]);
-  expect(checked.warnings.map(({ code }: { code: string }) => code)).toContain("W293");
+  expect(checked.diagnostics.errors).toEqual([]);
+  expect(checked.diagnostics.warnings.map(({ code }: { code: string }) => code)).toContain("W293");
   await cli("adopt", path);
   const converted = readFileSync(path, "utf8");
   for (const heading of ["## How to use", "## Statuses", "## Index", "## Closed", "## Details"]) expect(converted).toContain(heading);
-  expect(JSON.parse((await run(["check", path, "--json"])).stdout).warnings.map(({ code }: { code: string }) => code)).not.toContain("W293");
+  expect(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map(({ code }: { code: string }) => code)).not.toContain("W293");
   expect(JSON.parse((await run(["show", path, "1", "--json"])).stdout).criteriaItems).toEqual(["Works"]);
 });
 
@@ -92,7 +92,7 @@ test("review findings: adopt keeps an English hand-made ledger's own sections; -
   expect(adopted.match(/^## Details$/gmu)).toHaveLength(1);
   expect(adopted.match(/^## Appendix$/gmu)).toHaveLength(1);
   expect(adopted).toContain("Notes here.");
-  expect(JSON.parse((await run(["check", handMade, "--json"])).stdout).errors).toEqual([]);
+  expect(JSON.parse((await run(["check", handMade, "--json"])).stdout).diagnostics.errors).toEqual([]);
   english(handMade);
 
   const path = join(dir, "issues.md");
@@ -106,5 +106,5 @@ test("review findings: adopt keeps an English hand-made ledger's own sections; -
   }
   writeFileSync(path, readFileSync(path, "utf8").replace("## Details\n", "## Details\n\n### Issue 9: Extra\n\n**Status**: Fixed\n"));
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(checked.errors.find((e: { code: string }) => e.code === "E107")?.message).toContain("**Status**");
+  expect(checked.diagnostics.errors.find((e: { code: string }) => e.code === "E107")?.message).toContain("**Status**");
 });

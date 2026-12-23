@@ -27,10 +27,10 @@ const snapshot = printedToken;
 const criteriaFrames = (path: string) => parseArchive(Buffer.from(read(path))).frames.filter((frame) => frame.kind === "criteria");
 const checkJson = async (path: string) => JSON.parse((await run(["check", path, "--json"])).stdout);
 const w279 = async (path: string) =>
-  (await checkJson(path)).warnings.filter((warning: { code: string }) => warning.code === "W279").map((warning: { message: string }) => warning.message);
+  (await checkJson(path)).diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W279").map((warning: { message: string }) => warning.message);
 const codes = async (path: string) => {
   const json = await checkJson(path);
-  return [...json.errors, ...json.warnings].map((diagnostic: { code: string }) => diagnostic.code);
+  return [...json.diagnostics.errors, ...json.diagnostics.warnings].map((diagnostic: { code: string }) => diagnostic.code);
 };
 
 const FLAT = "1. 甲；2. 乙；3. 丙";
@@ -225,5 +225,5 @@ test.skipIf(!archiveWrites)("compact binds the exact criteria cell before publis
   expect(frames).toHaveLength(2);
   expect(frames[1]!.payload[0]).toBe("1. 甲；  2. 乙；3.  丙");
   expect(read(f.archive).startsWith(archiveBefore)).toBe(true);
-  expect((await checkJson(f.path)).warnings).toEqual([]);
+  expect((await checkJson(f.path)).diagnostics.warnings).toEqual([]);
 });

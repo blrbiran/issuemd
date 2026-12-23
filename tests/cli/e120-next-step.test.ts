@@ -36,11 +36,11 @@ test("a Markdown file that is not a ledger points at adopt, in text and JSON", a
   const checked = await run(["check", path]);
   expect(checked.stdout).toContain(`Canonical ledger sections missing: 索引, 已关闭, 正文; to convert an existing Markdown ledger, preview issuemd adopt ${ledgerArgument(path)} --dry-run`);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.errors[0].message).toContain(`issuemd adopt ${ledgerArgument(path)} --dry-run`);
+  expect(json.diagnostics.errors[0].message).toContain(`issuemd adopt ${ledgerArgument(path)} --dry-run`);
 });
 
 test("the empty-file hint is in JSON too", async () => {
   const path = file("");
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.errors[0].message).toBe(`the file is empty; issuemd new ${ledgerArgument(path)} --title "…" lays out a new ledger in it`);
+  expect(json.diagnostics.errors[0].message).toBe(`the file is empty; issuemd new ${ledgerArgument(path)} --title "…" lays out a new ledger in it`);
 });

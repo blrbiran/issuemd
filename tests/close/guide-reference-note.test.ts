@@ -21,7 +21,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 const snapshot = (stderr: string) => printedToken(stderr);
 const checkCodes = async (path: string, ...args: string[]) => {
   const json = JSON.parse((await run(["check", path, "--json", ...args])).stdout);
-  return [...json.errors, ...json.warnings].map((diagnostic: { code: string }) => diagnostic.code);
+  return [...json.diagnostics.errors, ...json.diagnostics.warnings].map((diagnostic: { code: string }) => diagnostic.code);
 };
 
 // ---- #214 criterion 2 ----

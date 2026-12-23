@@ -33,7 +33,7 @@ test("check notes a committed archive index with the untrack command; an untrack
   expect(noted.stdout).toContain("git --literal-pathspecs rm --cached -- ");
   const json = JSON.parse((await run(["check", file, "--json"])).stdout);
   expect(json.notes.some((note: string) => note.startsWith("ledger.archive.md.idx is tracked by git"))).toBe(true);
-  expect(json.warnings).toEqual([]);
+  expect(json.diagnostics.warnings).toEqual([]);
 });
 
 test("no index file: check never runs git for it", async () => {

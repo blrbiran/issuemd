@@ -75,7 +75,7 @@ test("#432: a visible auto marker in a moved appendix still goes; the first appe
 async function warnings(path: string) {
   const checked = await run(["check", path, "--json"]);
   const json = JSON.parse(checked.stdout);
-  return [...json.errors, ...json.warnings] as { code: string; line: number; next?: string }[];
+  return [...json.diagnostics.errors, ...json.diagnostics.warnings] as { code: string; line: number; next?: string }[];
 }
 
 test("#433: a comment-hidden duplicate appendix: W266 says to close the comment, then merge", async () => {

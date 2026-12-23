@@ -37,7 +37,7 @@ test("#424: reopening a misplaced open row keeps its cell as acceptance criteria
   const path = fresh();
   const closedTable = "| # | 状态 | P | 摘要 | 判据 |\n|---|---|---|---|---|\n";
   writeFileSync(path, zhStarter.replace(closedTable, `${closedTable}| 1 | 未决 | P2 | 甲 | 能登录 |\n| 2 | 决定不改 | P2 | 乙 | 产品裁决 |\n`));
-  const next = JSON.parse((await run(["check", path, "--json"])).stdout).errors.find((e: { code: string }) => e.code === "E112").next as string;
+  const next = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors.find((e: { code: string }) => e.code === "E112").next as string;
   expect(next).toContain("reopen");
   const preview = await run(["reopen", path, "1", "--status", "未决", "--dry-run"]);
   expect((await run(["reopen", path, "1", "--status", "未决", "--if-unchanged", printedToken(preview.stdout + preview.stderr)])).code).toBe(0);

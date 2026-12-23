@@ -17,7 +17,7 @@ test("verify-commits inside Git reports missing commits as W240, not W263", asyn
   writeFileSync(file, canonical);
   const result = await run(["check", file, "--verify-commits", "--json"]);
   expect(result.code).toBe(0);
-  const warnings = JSON.parse(result.stdout).warnings;
+  const warnings = JSON.parse(result.stdout).diagnostics.warnings;
   expect(warnings.some(({ code, message }: { code: string; message: string }) => code === "W240" && message.includes("a1b2c3d"))).toBe(true);
   expect(warnings.some(({ code }: { code: string }) => code === "W263")).toBe(false);
 });
@@ -44,7 +44,7 @@ exit 128
   const env = { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, LC_ALL: "zh_CN.UTF-8", TEST_GIT_FAILURE: "0" };
   const nonRepo = spawnSync(process.execPath, args, { env, encoding: "utf8" });
   expect(nonRepo.status).toBe(0);
-  expect(JSON.parse(nonRepo.stdout).warnings).toContainEqual(expect.objectContaining({ code: "W263" }));
+  expect(JSON.parse(nonRepo.stdout).diagnostics.warnings).toContainEqual(expect.objectContaining({ code: "W263" }));
   const failure = spawnSync(process.execPath, args, { env: { ...env, TEST_GIT_FAILURE: "1" }, encoding: "utf8" });
   expect(failure.status).toBe(2);
   expect(JSON.parse(failure.stdout)).toMatchObject({ ok: false, code: 2, error: expect.stringContaining("git rev-parse") });

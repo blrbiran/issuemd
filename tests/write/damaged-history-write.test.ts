@@ -24,7 +24,7 @@ const damagedLedger = () => fixture(
   `${canonical.trimEnd()}\n\n${validNote("1", "first review")}\n### 关闭复核记录 #1（2026-12-01）\n\n手写的复核段落，没有 marker。\n`,
 );
 const w273 = async (path: string) =>
-  JSON.parse((await run(["check", path, "--json"])).stdout).warnings.filter((w: { code: string }) => w.code === "W273");
+  JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.filter((w: { code: string }) => w.code === "W273");
 
 test("#202 editing the damaged history itself is still refused", async () => {
   const path = damagedLedger();

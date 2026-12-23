@@ -23,7 +23,7 @@ async function state(path: string) {
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   const shown = JSON.parse((await run(["show", path, "1", "--json"])).stdout);
   return {
-    codes: (checked.warnings as { code: string }[]).map(({ code }) => code),
+    codes: (checked.diagnostics.warnings as { code: string }[]).map(({ code }) => code),
     criteria: shown.criteria as string,
     items: (shown.criteriaItems ?? []) as string[],
     text: readFileSync(path, "utf8"),

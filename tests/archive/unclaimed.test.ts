@@ -41,7 +41,7 @@ test("unclaimed evidence and sections still present in the ledger are advisory",
   const { code, report } = await check(f.path, true);
   expect(code).toBe(0);
   expect(report.archive).toEqual({ orphanFrames: [], unclaimedFrames: [identity(evidence), identity(section)] });
-  const messages = report.warnings.filter((item: { code: string }) => item.code === "W288").map((item: { message: string }) => item.message).join("\n");
+  const messages = report.diagnostics.warnings.filter((item: { code: string }) => item.code === "W288").map((item: { message: string }) => item.message).join("\n");
   expect(messages).toContain(sha16(evidence));
   expect(messages).toContain(sha16(section));
   expect(messages).toContain("restored, or left by an interrupted write");

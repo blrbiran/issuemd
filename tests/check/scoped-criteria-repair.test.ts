@@ -39,7 +39,7 @@ test("a scoped merge reviews and applies only that issue", async () => {
     expect(apply.status, apply.stderr).toBe(0);
   }
   expect(readFileSync(file, "utf8")).toBe(merged3);
-  expect((await json(["check", file])).body.warnings.filter((w: { code: string }) => w.code === "W264").map((w: { id: string }) => w.id)).toEqual(["2"]);
+  expect((await json(["check", file])).body.diagnostics.warnings.filter((w: { code: string }) => w.code === "W264").map((w: { id: string }) => w.id)).toEqual(["2"]);
   const noOp = await json([...args, "--dry-run"]);
   expect(noOp.body.noChanges).toBe(true);
   expect(noOp.body.nextCommand).toBeUndefined();
@@ -71,7 +71,7 @@ test("a selected body with unresolved W264 is not silently skipped as no work", 
   const source = two.replace(anchor3 + supplement("Selected criterion"),
     `**验收判据**${supplement("Earlier unresolved criterion")}\n\n${anchor3}`);
   const file = fixture(source);
-  expect((await json(["check", file])).body.warnings.some((w: { code: string; id: string }) => w.code === "W264" && w.id === "3")).toBe(true);
+  expect((await json(["check", file])).body.diagnostics.warnings.some((w: { code: string; id: string }) => w.code === "W264" && w.id === "3")).toBe(true);
   const refused = await json([...scope(file, "2,3"), "--dry-run"]);
   expect(refused.code).toBe(2);
   expect(refused.body.nextCommand).toBeUndefined();
@@ -84,7 +84,7 @@ test("suffix IDs and reordered equivalent selectors share one exact operation", 
   const pre = await json([...scope(file, "2-2,3a"), "--dry-run"]);
   expect(pre.code).toBe(0);
   expect((await json([...scope(file, "3a,2"), "--if-unchanged", pre.body.ifUnchanged])).code).toBe(0);
-  const warnings = (await json(["check", file])).body.warnings;
+  const warnings = (await json(["check", file])).body.diagnostics.warnings;
   expect(warnings.every((w: { code: string }) => w.code !== "W264")).toBe(true);
 });
 
@@ -100,7 +100,7 @@ test.each(["1", "99"])("a closed or absent selected ID does not let another issu
 
 test("both read and close diagnostics preview a scoped command in a shell", async () => {
   const file = fixture(two);
-  const warning = (await json(["check", file])).body.warnings.find((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
+  const warning = (await json(["check", file])).body.diagnostics.warnings.find((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
   const close = await json(["close", file, "3", "--criteria-from-body", "--dry-run"]);
   const preview = `issuemd sync ${shellQuote(file)} --merge-nearby --ids 3 --dry-run`;
   expect(warning.message).toContain(preview);
@@ -120,7 +120,7 @@ test("the prose preview uses the precise occurrence and avoids an occupied name"
   const later = "**补充判据**：This explains why.";
   const source = canonical.replace(anchor3, `${first}\n\n${anchor3}\n\n**Explanation**：Used label.\n\n${later}`);
   const file = fixture(source);
-  const warnings = (await json(["check", file])).body.warnings;
+  const warnings = (await json(["check", file])).body.diagnostics.warnings;
   const prose = warnings.find((w: { code: string }) => w.code === "W264").message;
   const preview = `issuemd body ${shellQuote(file)} 3 --relabel '补充判据' --to 'Explanation 2' --occurrence 2 --dry-run`;
   expect(prose).toContain(preview);
@@ -135,7 +135,7 @@ test("the prose preview uses the precise occurrence and avoids an occupied name"
 
 test.each(["**附加判据**：An explanation.", "**附加判据**（仅 Windows）：An explanation."])("mixed criteria do not advertise an unsafe action: %s", async (prose) => {
   const file = fixture(two.replace("1. Selected criterion", `1. Selected criterion\n\n${prose}`));
-  const warnings = (await json(["check", file])).body.warnings.filter((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
+  const warnings = (await json(["check", file])).body.diagnostics.warnings.filter((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
   expect(warnings).toHaveLength(2);
   for (const { message } of warnings) {
     expect(message).not.toContain("--merge-nearby --ids");
@@ -148,7 +148,7 @@ test("a criterion-shaped block inside a raw HTML example stays in the example", 
   const file = fixture(source);
   // 2026-12-19 (#401): the label inside <pre> is no label, so there is no
   // supplement block to warn about or merge.
-  const warning = (await json(["check", file])).body.warnings.find((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
+  const warning = (await json(["check", file])).body.diagnostics.warnings.find((w: { id: string; code: string }) => w.id === "3" && w.code === "W264");
   expect(warning).toBeUndefined();
   const merge = await json([...scope(file), "--dry-run"]);
   expect(merge.code).toBe(0);
@@ -159,7 +159,7 @@ test("a criterion-shaped block inside a raw HTML example stays in the example", 
 test("a label starting with a hyphen still has an executable prose repair", async () => {
   const source = canonical.replace(anchor3, `${anchor3}\n\n**-补充判据**：Explanation of the preceding criterion.`);
   const file = fixture(source);
-  const warning = (await json(["check", file])).body.warnings.find((w: { code: string }) => w.code === "W264");
+  const warning = (await json(["check", file])).body.diagnostics.warnings.find((w: { code: string }) => w.code === "W264");
   const command = /issuemd body .*? --dry-run/.exec(warning.message)![0];
   expect(command).toContain("--relabel='-补充判据'");
   if (process.platform !== "win32") {

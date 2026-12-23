@@ -124,7 +124,7 @@ test("the move is not the error's identity: a criteria write on a misplaced issu
   const path = file("# T\n\n## 待办\n\n| # | 状态 | 摘要 |\n|---|---|---|\n| 1 | 已上线 | 甲 |\n");
   expect((await run(["adopt", path])).code).toBe(0);
   reclass(path, "已上线", "open", "closed");
-  const errors = JSON.parse((await run(["check", path, "--json"])).stdout).errors;
+  const errors = JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.errors;
   expect(errors).toContainEqual(expect.objectContaining({
     code: "E112", id: "1", message: "Status 已上线 belongs in the closed table",
     next: `preview the move with issuemd close ${ledgerArgument(path)} 1 --status 已上线 --no-criteria --dry-run`,

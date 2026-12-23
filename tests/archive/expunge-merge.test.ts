@@ -46,7 +46,7 @@ test("expunging target and dependent together succeeds", async () => {
   const path = fixture(mergedLedger("| 21 | 并入 | | 重复的导出器 | 并入 #22 |\n| 22 | 已修 | | 旧导出器 | 已替换 |\n"));
   expect((await applyExpungePreview(path, ["21", "22"])).code).toBe(0);
   const report = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect({ errors: report.errors, warnings: report.warnings }).toEqual({ errors: [], warnings: [] });
+  expect({ errors: report.diagnostics.errors, warnings: report.diagnostics.warnings }).toEqual({ errors: [], warnings: [] });
 });
 
 test("expunging only the dependent leaves the target and succeeds", async () => {
