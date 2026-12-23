@@ -33,7 +33,7 @@
 - **整篇。** 已关闭项（伴档里的正文帧，或附录 kept-body）里的 evidence 指针块原位展开，逐处 `note:`。判据尾行规则不变。任一块指不到唯一的帧，或本号可见标记没有标签行 → exit 3、stdout 为空、说明原因，与开放项相同；并指出 `--body-only` 可读其余正文，判据已单独外移的旧行另指 `show --json`。同一标记出现两次时照样各自展开（开放项现状）。
 - **不变量。** `show ID --archived` 的正文在关闭前后逐字节相同；重开后也相同，前提是重开没有并入不同的判据（表格判据与正文一致时）。判据已单独外移的旧形态另有尾行，除外。
 - **`--label X --archived`。** 在展开后的正文里找，`--occurrence` 也按展开后的正文计数。报告的行号是该行真正所在处：台账行，或 `<伴档>:L<n>`；JSON 的 `labelOccurrences` 用现有两种形态。有块读不到时：X 在读得到的部分里且没给 `--occurrence` → 照常输出，stderr 加警告、JSON 带 `archivedIncomplete: <原因>`；否则 exit 3，点名读不到的帧。
-- **`--label X`（不带 `--archived`）未命中。** 正文有 evidence 指针时，在展开后的正文里再找一次：找到 → exit 1，说明它已搬到伴档并给出加 `--archived` 的完整命令，不再推荐别的轮次，JSON 带 `movedToArchive: true`、不带 `suggestion`；有块读不到 → 照旧未命中，另加一句说明读不到的原因（stdin、属主不符、缺帧各说各的）。`--occurrence N` 越界时同样按展开后的正文再数一次。这次读取只发生在未命中或越界、且有指针时。
+- **`--label X`（不带 `--archived`）未命中。** 正文有 evidence 指针时，在展开后的正文里再找一次：找到 → exit 1，说明它已搬到伴档并给出加 `--archived` 的完整命令，不再推荐别的轮次，JSON 带 `movedToArchive: true`、不带 `suggestion`；有块读不到时，在读得到的部分找到且没给 `--occurrence` 仍按找到回答；否则照旧未命中，两种都另加一句说明读不到的原因（stdin、属主不符、缺帧各说各的）。`--occurrence N` 越界时同样按展开后的正文再数一次。这次读取只发生在未命中或越界、且有指针时。
 - **`show --json`。** `archivedEvidence` 对已关闭项同样给出；正文在伴档里时用 `payloadLine`（伴档行）代替 `line`。
 - **不变。** `--body-only`、默认 `show`、`list --with-body` 照旧显示指针块；`--archived --json` 整篇仍 exit 2（同一份正文的行号会来自两个文件），文案里的 JSON 读法更新。
 
@@ -58,3 +58,5 @@
 ## 7. 审阅与实测
 
 规格审阅 0 Blocker／6 Important／5 Minor，第 1–10 条全部采纳并已写入上文；第 3 条把帧头事实由布尔改成候选列表。第 11 条中「`--label 外移记录 --archived` 会未命中」接受为展开的自然结果。
+
+实现审阅 1 Important／4 Minor，全部复现并修正：丢一轮时另一轮读得到却被当作未命中；标签以 `-` 开头时打印的命令要写 `--label=`；没有标签行的标记不再指向 `check`（它只对开放正文报），归档正文里也不建议手改；`--occurrence` 越界按展开后的份数回答，`movedToArchive` 只在所选那份确实搬走时给出；帮助文字更新。审阅另以 2,071 对随机损坏的台账对照新旧 `check`，输出逐字相同。

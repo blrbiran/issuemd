@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-23（第二十九轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
+最近更新：2026-12-23（第三十轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -16,19 +16,26 @@
 
 ## 一句话现状
 
-开发线版本 `0.2.0-rc.1`，尚未发布；npm 上仍是 `0.1.0`。第二十九轮处理了测试者 #489–#497，并建好基于 GitHub Actions 的发布：推 `v*` tag → 完整 CI → 打包并验证 → 等 `npm` 环境批准 → 发布同一个文件。
+开发线版本 `0.2.0-rc.1`，尚未发布；npm 上仍是 `0.1.0`。第三十轮处理了测试者 #498，并让已关闭项不重开也能读到搬走的旧复核。发布走 GitHub Actions（第二十九轮建好）：推 `v*` tag → 完整 CI → 打包并验证 → 等 `npm` 环境批准 → 发布同一个文件。
 
 - 本地合入与全局 CLI：分支快进合入 `main` 后运行 `npm run build`；全局 `issuemd`（npm link 到本 checkout 的 `dist/`）只有 build 后才用新代码。测试者台账保持只读。
-- 远端：第二十九轮的 `origin/main` 推送授权只限该轮，此后恢复由用户手工推送。推送后按实际 SHA 核对 `test`、`windows`、`node-min` 三个 job；定时任务另查。
+- 远端：第三十轮的 `origin/main` 推送授权只限该轮，此后恢复由用户手工推送。推送后按实际 SHA 核对 `test`、`windows`、`node-min` 三个 job；定时任务另查。
 
 ## 等人的事（当前）
 
-1. **发布 `0.2.0-rc.1`（用户，有时限）**：`main` 的 CI 绿后 `git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1`，再到该次 `release` 运行页批准 `npm` 环境。npm 登记须在登记后 2 天内首次成功发布，否则要重新登记。工作流的 OIDC 发布一步只有真正发布时才能验证；npm 侧登记无法只读核对。步骤见 [releasing.md](../releasing.md)。
-2. **测试者复测**：#489–#497，以及此前的 #475/#476/#482/#488、#451。测试者复测后才更新台账状态。#495 所说的 W206/W275 二次告警没有复现，需要能复现的样本。
+1. **发布 `0.2.0-rc.1`（用户，有时限）**：`main` 的 CI 绿后 `git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1`，再到该次 `release` 运行页批准 `npm` 环境。npm 登记于 2026-12-23，须在 2026-12-25 前首次成功发布，否则要重新登记。版本仍是未发布的 `0.2.0-rc.1`，tag 直接打在含第三十轮的 `main` 上，不需要 rc.2。工作流的 OIDC 发布一步只有真正发布时才能验证；npm 侧登记无法只读核对。步骤见 [releasing.md](../releasing.md)。
+2. **测试者复测**：#498，以及同一轮的 `show --archived`／`--label --archived` 新读法。#489–#497 与此前各条测试者已标已修。
 3. **真实迁移 → 正式版**：主反馈副本仍缺原伴档及导出。按原名带齐后用 rc 先 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`；核对确有迁移项且所有跳过可解释，再发正式版 `0.2.0`（CHANGELOG 标题去掉 unreleased/draft）。
 4. **机器消费者**：`check --json` 只剩 `diagnostics.errors`／`diagnostics.warnings`；`compaction.probeDenied` 已删。
-5. **待用户判断**：(a) 第二十八轮退役去掉了两项能力（把长判据单元格单独缩成摘要并保留原文；单独外移重开后开放行上的旧复核记录），请确认接受；(b) `scripts/retirements.json` 有 75 行探测已失效的旧条目（CI 不跑），是否另开一轮清理；(c) 已关闭正文引用的 evidence 帧永久丢失时没有登记出口，只能找回文件，是否等真实案例再做。
-6. **不做**：不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建、缺根帧/缺伴档时强行部分发布；`--occurrence` 不跨名计数（`X` 与 `X 2` 是两个名字）。
+5. **不做**（用户已同意）：`scripts/retirements.json` 旧条目清理；evidence 永久丢失的登记命令（等真实案例）；#495 的 W206/W275 二次告警（没有复现）。第二十八轮去掉的两项能力已确认接受。此外不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建、缺根帧/缺伴档时强行部分发布；`--occurrence` 不跨名计数（`X` 与 `X 2` 是两个名字）。
+
+## 已关闭项的旧复核（第三十轮）
+
+- **#498：漏报丢失帧。** 已关闭正文所指的 evidence 帧丢失时，`check` 报 W278 而 `find` 说搜全了；经 `.idx` 的读取同样漏。根因是数据源接口里这一项可以不填，两处没填就等于“没有”。现在帧头必带 `namesEvidence`，三种来源都走 `resolveDependencies`，漏给编译不过。
+- **候选列表，不是布尔。** 扫描时记下正文各行所指的摘要；全部找得到就不可能丢，不重读正文。重嵌套的 49 MB 归档上 `check` 约 1.2 s → 0.4 s，`find` 不变。
+- **`--archived` 只有一个意思：按没有搬走过来读。** 开放、已关闭、整篇、`--label` 都一样，废除“已关闭项不展开，要读先 reopen”。只有搬走的轮次里有的标签，不带 `--archived` 时说明在哪并给命令，不再推荐别的轮次。
+- **审阅与门禁。** @@GATES@@
+- **教训。** `as` 强转会绕过必填检查（发布路径写索引处就是），加必填字段时先搜强转。
 
 ## 帧闭包、措辞与发布（第二十九轮）
 
@@ -40,14 +47,6 @@
 - **发布。** 原定 npm 暂存发布；用户已配好 GitHub `npm` 环境与 npm 登记（允许 `npm publish`），所以改为环境审批加直接发布。只有 `publish` job 拿得到 OIDC 令牌，且不检出代码。
 - **审阅与门禁。** 规格审阅 13 条、实现审阅 4 条，处置在[规格](../superpowers/specs/2026-12-23-round29-archive-closure-and-release-design.md)第 9、10 节。全量 4,047 过／4 跳过／0 失败；win32 策略模拟、增长门禁通过；黄金重录 255 例（仅文字），Node 24／22 各 8,829/8,829，[审计](../superpowers/audits/2026-12-23-round29-summary.md)。
 - **教训。** `bun test` 在后台跑时会写回快照文件，更新快照前先确认没有别的测试进程；给建议文案取文件名时不能依赖当前目录，测试要在别的目录里断言。
-
-## 退役旧外移写入口（第二十八轮）
-
-- **删了什么。** `close --criteria-to-archive/--summary/--criteria-manifest/--notes-to-archive`、`compact --criteria-manifest/--close-notes`、`sync --criteria-items`、W274、`check --json` 顶层别名。不留兼容别名，一律用法错误 exit 2；`tests/cli/retired-options.test.ts` 钉住零写入，并禁止源码和 skill 文字再提这些选项。
-- **读取全保留。** 旧 `criteria`／`close-note` 指针、`（全文已外移）` 单元格照常读；冻结字节在 `tests/fixtures/legacy-archive/`，测试造旧形态用 `tests/legacy-archive.ts` 或 `ISSUEMD_TEST_CLOSED_RECORDS=off`。
-- **迁移只有一条路。** 单元格已变的条目记录丢弃并列在 `staleCriteriaRecords`；合并行的有效记录照常归档；共享行点名并给 `split` 命令。单元格写着“已外移”却没有判据指针时，附录里还有条目记录的跳过（可能是唯一副本），没有的照迁，W278 一直报到单元格改写为止。
-- **没做。** 导出永久丢失的登记命令（等真实案例）、TypeScript 7 升级。
-- **审阅与门禁。** 独立审阅 0 Blocker／3 Important／7 Minor，处置在[规格](../superpowers/specs/2026-12-23-retire-legacy-archive-writes-design.md)第 10 节。全量 4,023 过／4 跳过／0 失败；win32 策略模拟与增长门禁通过；黄金删 517 例、剩 8,829 例，Node 24／22 全过，[审计](../superpowers/audits/2026-12-23-round28-summary.md)确认退出码和落盘字节零差异。三份真实副本除已删别名和新 JSON 字段外输出不变。
 
 ## 权威资料在哪
 

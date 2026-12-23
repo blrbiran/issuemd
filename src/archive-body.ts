@@ -198,7 +198,7 @@ export type UnmovedBody = {
   origins: BodyLineOrigin[];
   /** The blocks put back: where each pointer is and its frame's archive line. */
   sources: { pointer: BodyLineOrigin; frameLine: number }[];
-  /** The first block that could not be put back (its pointer lines stay), and the check code that reports it. */
+  /** The first block that could not be put back (its pointer lines stay), and the check code that reports it, if one does. */
   incomplete?: { problem: string; code?: string };
 };
 
@@ -215,7 +215,10 @@ export function unmovedBody(body: BodySource, archive: ArchiveRead | undefined, 
   const swaps = unusable ? [] : pointers.flatMap(({ marker, label, labelled, claim }) => {
     const found = matchPointer({ marker, label, sha16: claim.sha16, ...(labelled ? { k: 1 } : {}) }, archive!.parsed!.frames, "evidence", body.id, pointerName, originText(body.at(marker)));
     if ("swap" in found) return [found.swap];
-    incomplete ??= { problem: found.problem, code: "W278" };
+    // An archived payload cannot be mended by hand (its sha256 would no longer
+    // match), and check reports an unlabelled marker in open bodies only.
+    incomplete ??= !found.unlabelled ? { problem: found.problem, code: "W278" }
+      : { problem: `${found.problem}${body.at(marker).archiveFile === undefined ? "; put it back by hand" : ""}` };
     return [];
   });
   const lines: string[] = [];

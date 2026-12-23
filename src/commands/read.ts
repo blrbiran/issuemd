@@ -909,21 +909,27 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const origin = (line: number): BodyLineOrigin => whole ? whole.origins[line - 1]!
       : { line: line + lineOffset, ...(externalBody ? { archiveFile: externalBody.archiveFile } : {}) };
     const labelLocation = (line: number) => originText(origin(line));
-    const labelCommand = `issuemd show ${LEDGER} ${view.id} --label ${shellQuote(wantedLabel)}`;
+    const labelCommand = `issuemd show ${LEDGER} ${view.id} --label${wantedLabel.startsWith("-") ? "=" : " "}${shellQuote(wantedLabel)}`;
     // Not where the reader looked: a round that was moved is named as such,
-    // never answered with another round's name.
-    const inMoved = (): CliResult | string => {
-      if (whole || !moved) return "";
+    // never answered with another round's name. `note` says what was not searched.
+    const amongMoved = (): { answer?: CliResult; note: string } => {
+      if (whole || !moved) return { note: "" };
       const full = unmoved();
-      const copies = [...bodyLabels(full.lines, 1, full.lines.length)].filter(({ label }) => label === wantedLabel);
-      const at = copies[(occurrence ?? 1) - 1];
-      if (at && !full.incomplete) {
-        const places = copies.map(({ line }) => originText(full.origins[line - 1]!)).join(", ");
-        const what = copies.length === 1 ? `**${wantedLabel}** was moved to the archive file (${places})`
-          : `**${wantedLabel}** occurs ${copies.length} times in #${view.id} counting its moved rounds (${places})`;
-        return labelMiss(`(no label: ${v.label})\n`, `${what}; read it: ${labelCommand}${occurrence != null ? ` --occurrence ${occurrence}` : ""} --archived\n`, { movedToArchive: true });
+      const note = full.incomplete ? `some moved rounds of #${view.id} were not searched: ${incompleteText(full.incomplete)}\n` : "";
+      // Copies cannot be numbered while a round is missing; --archived refuses that too.
+      if (occurrence != null && full.incomplete) return { note };
+      const labels = [...bodyLabels(full.lines, 1, full.lines.length)];
+      const copies = labels.filter(({ label }) => label === wantedLabel);
+      const location = (line: number) => originText(full.origins[line - 1]!);
+      if (occurrence != null && occurrence > copies.length && copies.length > 0) {
+        return { answer: selectorFailure(`issuemd show: ${occurrenceOutOfRange(wantedLabel, view.id, occurrence, copies, labels, location)}\n`, 2), note };
       }
-      return full.incomplete ? `some moved rounds of #${view.id} were not searched: ${incompleteText(full.incomplete)}\n` : "";
+      const at = copies[(occurrence ?? 1) - 1];
+      if (!at) return { note };
+      const isMoved = full.origins[at.line - 1]!.moved === true;
+      const what = copies.length === 1 ? `**${wantedLabel}** was moved to the archive file (${location(at.line)})`
+        : `**${wantedLabel}** occurs ${copies.length} times in #${view.id} counting its moved rounds (${copies.map(({ line }) => location(line)).join(", ")}); occurrence ${occurrence ?? 1} is at ${location(at.line)}`;
+      return { answer: labelMiss(`(no label: ${v.label})\n`, `${what}; read it: ${labelCommand}${occurrence != null ? ` --occurrence ${occurrence}` : ""} --archived\n${note}`, isMoved ? { movedToArchive: true } : {}), note };
     };
     const allLabels = [...bodyLabels(labelLines, range.line, range.end)];
     const matched = allLabels.filter(({ label }) => label === wantedLabel);
@@ -934,14 +940,14 @@ function cmdShow(rest: string[], v: Values): CliResult {
       return selectorFailure(`issuemd show: **${wantedLabel}** cannot be looked up in all of #${view.id}'s rounds: ${incomplete}\n`, 3, { archivedIncomplete: incomplete });
     }
     if (occurrence != null && occurrence > Math.max(copyLines.length, 1)) {
-      const elsewhere = inMoved();
-      if (typeof elsewhere !== "string") return elsewhere;
-      return selectorFailure(`issuemd show: ${occurrenceOutOfRange(wantedLabel, view.id, occurrence, matched, allLabels, labelLocation)}\n${elsewhere}`, 2);
+      const elsewhere = amongMoved();
+      if (elsewhere.answer) return elsewhere.answer;
+      return selectorFailure(`issuemd show: ${occurrenceOutOfRange(wantedLabel, view.id, occurrence, matched, allLabels, labelLocation)}\n${elsewhere.note}`, 2);
     }
     const found = findLabel(labelLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
-      const elsewhere = inMoved();
-      if (typeof elsewhere !== "string") return elsewhere;
+      const elsewhere = amongMoved();
+      if (elsewhere.answer) return elsewhere.answer;
       const known = labelsIn(labelLines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
       // comma or parenthesis were cut in half by a `, `-joined list.
@@ -953,7 +959,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
           : `all ${known.length} labels (the labels field): issuemd show ${LEDGER} ${view.id} --json\n`
         : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?${numberedCopiesHint(wantedLabel, allLabels, labelLocation)}\n` : "";
-      return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote + elsewhere, { candidates: known, ...(suggestion ? { suggestion } : {}) });
+      return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote + elsewhere.note, { candidates: known, ...(suggestion ? { suggestion } : {}) });
     }
     if (found.text === "") {
       // An empty label is not a successful read: `close --criteria-from-body`

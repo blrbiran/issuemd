@@ -112,6 +112,7 @@ suite("--occurrence counts the moved copies, and past the copies left in place i
     const beyond = await run(["show", file, "2", "--label", LABEL(1), "--occurrence", "2"]);
     expect(beyond.code).toBe(2);
     expect(beyond.stderr).toContain("--occurrence 2 is out of range");
+    expect(beyond.stderr).toContain("occurs 1 time in #2 (x.archive.md:L");
     expect((await run(["show", file, "2", "--label", LABEL(1), "--occurrence", "2", "--archived"])).code).toBe(2);
     expect((await ok(["show", file, "2", "--label", LABEL(1), "--occurrence", "1", "--archived"])).stdout).toContain("first round");
   }
@@ -207,6 +208,12 @@ suite("a label with one moved copy and one in place is counted over both", async
     const beyond = await run(["show", file, "2", "--label", LABEL(1), "--occurrence", "2"]);
     expect(beyond.code).toBe(1);
     expect(beyond.stderr).toContain("occurs 2 times in #2 counting its moved rounds");
+    // The second copy is the one in place, so nothing says it was moved.
+    expect(beyond.stderr).toMatch(/occurrence 2 is at (?:x\.archive\.md:)?L\d+; read it: /u);
+    expect(JSON.parse((await run(["show", file, "2", "--label", LABEL(1), "--occurrence", "2", "--json"])).stdout).movedToArchive).toBeUndefined();
+    const third = await run(["show", file, "2", "--label", LABEL(1), "--occurrence", "3"]);
+    expect(third.code).toBe(2);
+    expect(third.stderr).toContain("occurs 2 times in #2");
     expect((await ok(["show", file, "2", "--label", LABEL(1), "--occurrence", "1", "--archived"])).stdout).toContain("first round");
     expect((await ok(["show", file, "2", "--label", LABEL(1), "--occurrence", "2", "--archived"])).stdout).toContain("third round");
     const { labelOccurrences } = JSON.parse((await ok(["show", file, "2", "--label", LABEL(1), "--archived", "--json"])).stdout);
@@ -223,7 +230,9 @@ suite("a pointer without its label line is not read past, open or kept closed", 
     const whole = await run(["show", file, "2", "--archived"]);
     expect(whole.code).toBe(3);
     expect(whole.stdout).toBe("");
-    expect(whole.stderr).toContain("has no **外移记录** line above it");
+    expect(whole.stderr).toContain("has no **外移记录** line above it; put it back by hand");
+    // `check` has no W278 for a kept body's marker without a label: do not send the reader there.
+    expect(whole.stderr).not.toContain("see W278");
   }
 });
 
@@ -232,4 +241,30 @@ suite("a CRLF ledger prints its moved rounds with its own line ends", async () =
   await close(file);
   writeFileSync(file, readFileSync(file, "utf8").replaceAll("\n", "\r\n"));
   expect((await ok(["show", file, "2", "--archived"])).stdout).toBe(unmoved.replaceAll("\n", "\r\n"));
+});
+
+suite("a readable moved round is named as moved even when another one is lost", async () => {
+  const { file, archive } = await rounds(3);
+  // Text between the rounds gives each its own pointer block.
+  writeFileSync(file, readFileSync(file, "utf8").replace(`**${LABEL(2)}**`, `**说明**：中间\n\n**${LABEL(2)}**`));
+  const args = ["body", file, "2", "--to-archive", "--keep-latest", "1"];
+  await ok([...args, "--if-unchanged", printedToken((await ok([...args, "--dry-run"])).stderr)]);
+  expect(readFileSync(file, "utf8").match(/kind=evidence/gu)).toHaveLength(2);
+  drop(archive, "first round");
+  const miss = await run(["show", file, "2", "--label", LABEL(2)]);
+  expect(miss.code).toBe(1);
+  expect(miss.stderr).toContain(`--label '${LABEL(2)}' --archived`);
+  expect(miss.stderr).not.toContain("did you mean");
+  expect(miss.stderr).toContain("were not searched");
+  expect((await ok(["show", file, "2", "--label", LABEL(2), "--archived"])).stdout).toContain("second round");
+});
+
+suite("the printed command takes a label that starts with a dash", async () => {
+  const { file } = await rounds(3);
+  writeFileSync(file, readFileSync(file, "utf8").replace(LABEL(1), "-复核记录"));
+  const move = ["body", file, "2", "--to-archive", "--block=-复核记录"];
+  await ok([...move, "--if-unchanged", printedToken((await ok([...move, "--dry-run"])).stderr)]);
+  const miss = await run(["show", file, "2", "--label=-复核记录"]);
+  expect(miss.stderr).toContain(`issuemd show ${file} 2 --label='-复核记录' --archived`);
+  expect((await ok(["show", file, "2", "--label=-复核记录", "--archived"])).stdout).toContain("first round");
 });

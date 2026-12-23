@@ -1038,10 +1038,10 @@ type EvidenceSwap = PointerSwap;
 
 type FoundPointer = { label: number; marker: number; sha16: string; k?: number };
 
-/** The one frame a pointer block names, or why there is none; `at` prints the marker's place. */
+/** The one frame a pointer block names, or why there is none (`unlabelled`: nothing to look up); `at` prints the marker's place. */
 export function matchPointer<T extends FrameIdentity>(pointer: FoundPointer, frames: readonly T[], kind: "evidence" | "section", key: string,
-  label: string, at: string, index?: FrameIdentities<{ meta: T }>): { swap: PointerSwap<T> } | { problem: string } {
-  if (pointer.k === undefined) return { problem: `${kind} marker at ${at} has no **${label}** line above it; put it back by hand` };
+  label: string, at: string, index?: FrameIdentities<{ meta: T }>): { swap: PointerSwap<T> } | { problem: string; unlabelled?: true } {
+  if (pointer.k === undefined) return { problem: `${kind} marker at ${at} has no **${label}** line above it`, unlabelled: true };
   const matches = index && pointer.sha16.length === 16 ? index.prefix(kind, key, pointer.sha16)
     : Array.from(new Map(frames.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16))
         .map((meta) => [meta.sha256, { meta }])).values());
@@ -1063,7 +1063,7 @@ function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: r
   for (const pointer of pointers) {
     const found = matchPointer(pointer, frames, kind, key, label, `L${pointer.marker + 1}`, index);
     if ("problem" in found) {
-      return { error: `${verb}: ${found.problem}${pointer.k === undefined ? " (see 'issuemd check' W278)" : "; see 'issuemd check' W278"}`, code: 3 };
+      return { error: `${verb}: ${found.problem}${found.unlabelled ? "; put it back by hand (see 'issuemd check' W278)" : "; see 'issuemd check' W278"}`, code: 3 };
     }
     swaps.push(found.swap);
   }
