@@ -7,6 +7,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { archiveWrites, printedToken, tempDir, writerInDirs } from "../kit.js";
 
 const starter = readFileSync(new URL("../../TEMPLATE.md", import.meta.url), "utf8");
@@ -46,7 +47,7 @@ test.skipIf(!archiveWrites)("check reports a record that an older writer's close
   const w = report.diagnostics.warnings.filter((d: any) => d.code === "W278" && d.id === "1");
   expect(w).toHaveLength(1);
   expect(w[0].message).toContain("older issuemd");
-  expect(w[0].message).toContain(`issuemd compact ${file} --closed-records --ids 1 --dry-run`);
+  expect(w[0].message).toContain(`issuemd compact ${ledgerArgument(file)} --closed-records --ids 1 --dry-run`);
 });
 
 test.skipIf(!archiveWrites)("with the archive missing, check names only the missing archive, not a merge that must fail", async () => {
@@ -70,7 +71,7 @@ test.skipIf(!archiveWrites)("a write on that id refuses with the merge command i
   const before = readFileSync(file);
   const r = await run(["close", file, "1", "--note", "third", "--dry-run"]);
   expect(r.code).toBe(3);
-  expect(r.stderr).toContain(`issuemd compact ${file} --closed-records --ids 1 --dry-run`);
+  expect(r.stderr).toContain(`issuemd compact ${ledgerArgument(file)} --closed-records --ids 1 --dry-run`);
   expect(readFileSync(file)).toEqual(before);
 });
 
@@ -131,7 +132,7 @@ test.skipIf(!archiveWrites)("show says the close notes are incomplete until the 
   olderWriterNote(file, "1.1", "second");
   const shown = await run(["show", file, "1", "--json"]);
   expect(shown.code).toBe(0);
-  expect(shown.stderr).toContain(`issuemd compact ${file} --closed-records --ids 1 --dry-run`);
+  expect(shown.stderr).toContain(`issuemd compact ${ledgerArgument(file)} --closed-records --ids 1 --dry-run`);
   const payload = JSON.parse(shown.stdout);
   expect(payload.closeNotesComplete).toBe(false);
   expect(payload.recordNeedsMerge).toBe(true);
