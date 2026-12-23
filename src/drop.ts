@@ -7,7 +7,9 @@
  * See docs/superpowers/specs/2026-12-01-round35-compaction-batch-design.md.
  */
 import { bothSpellings, isCanonicalCriteriaLabel, sectionRoleOf } from "./vocabulary.js";
-import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
+import { inventoryCloseNotes } from "./close-notes.js";
+import { occurrenceOutOfRange } from "./label-selection.js";
+import { parseCloseNotePointer } from "./record-pointer.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
@@ -640,7 +642,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
     return { code: 2, error: `**${wanted}** is criteria; edit it with 'issuemd criteria' or 'narrow'` };
   }
   if (occurrence != null && occurrence > matches.length) {
-    return { code: 2, error: `**${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range` };
+    return { code: 2, error: occurrenceOutOfRange(wanted, idText, occurrence, matches, blocks, (line) => `L${block.line + line}`) };
   }
   if (matches.length > 1 && occurrence == null) {
     return { code: 2, error: `**${wanted}** occurs ${matches.length} times in #${idText} (L${matches.map((entry) => block.line + entry.line).join(", L")}); pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body ${LEDGER} ${idText} --relabel "${wanted}" --to "NEW" --occurrence N` };

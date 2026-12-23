@@ -1,3 +1,4 @@
+import { occurrenceOutOfRange } from "./label-selection.js";
 import { contentHidden, sectionName, archiveInventory, parseLedger, requireWritableAppendix } from "./ledger.js";
 import { evidenceLinkLine, isCriteriaAtCloseLabel, ledgerVocabulary, sectionHeading } from "./vocabulary.js";
 import { bodyBlocksFor } from "./document-index.js";
@@ -96,10 +97,11 @@ export function buildMoveEvidence(ledger: Ledger, id: string, requestedLabel: st
   const source = ledger.lines.slice(block.line, block.end);
   const fence = fencedLines(source, true);
   const visibility = bodyVisibility(source, fence);
-  const matches = [...bodyLabels(source, 1, source.length, fence, visibility)].filter(({ label }) => label === requestedLabel);
+  const labels = [...bodyLabels(source, 1, source.length, fence, visibility)];
+  const matches = labels.filter(({ label }) => label === requestedLabel);
   if (matches.length === 0) return fail(`no visible **${requestedLabel}** label in #${id}`);
   if (occurrence != null && occurrence > matches.length) {
-    return fail(`#${id} has ${matches.length} visible **${requestedLabel}** label${matches.length === 1 ? "" : "s"}; --occurrence ${occurrence} is out of range`);
+    return fail(occurrenceOutOfRange(requestedLabel, id, occurrence, matches, labels, (line) => `L${block.line + line}`));
   }
   if (matches.length > 1 && occurrence == null) {
     return fail(`#${id} has ${matches.length} visible **${requestedLabel}** labels; pick one copy with --occurrence N (1–${matches.length}), or rename one with issuemd body ${LEDGER} ${id} --relabel "${requestedLabel}" --to "NEW" --occurrence N`);

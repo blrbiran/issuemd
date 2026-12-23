@@ -83,10 +83,12 @@ export function parseErrorAdvice(argv: string[], rawArgv: string[], error: Error
     }
   }
   const [option] = bad;
-  if (bad.length !== 1 || !option?.rawName.startsWith("--")) return findFallback;
+  // A single dash or a space means text was read as options (a title that
+  // starts with '-'): there the parser's own "put it after '--'" is the fix.
+  if (!option?.rawName.startsWith("--") || /\s/u.test(option.rawName)) return findFallback;
   const problem = `issuemd ${command}: Unknown option '${option.rawName}'.`;
-  const match = nearestMatch(option.name, allowed);
-  if (!match) return findFallback;
+  const match = bad.length === 1 ? nearestMatch(option.name, allowed) : undefined;
+  if (!match) return findFallback ?? `${problem} Try 'issuemd ${command} --help'.\nusage: ${COMMANDS[command].usage}\n`;
   const valueHint = option.inlineValue && OPTIONS[match as keyof typeof OPTIONS]?.type === "boolean" ? " It takes no value." : "";
   return `${problem} did you mean '--${match}'?${valueHint} Try 'issuemd ${command} --help'.\n`;
 }

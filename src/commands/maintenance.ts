@@ -99,7 +99,7 @@ export function cmdPrune(context: RunContext, rest: string[], v: Values): CliRes
     guard: {
       kind: "confirm", confirm: !!v.confirm,
       choose: "issuemd prune: choose exactly one of --dry-run or --confirm\n",
-      needsToken: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview\n",
+      needsToken: "issuemd prune: --confirm requires --if-unchanged S-I from the preview\n",
       tokenWithoutConfirm: "issuemd prune: --if-unchanged belongs with --confirm\n",
       requiresFullToken: needsFullToken("issuemd prune"),
     },

@@ -131,7 +131,7 @@ test.skipIf(!archiveWrites)("new --id: an OPEN row's archived frame cites the id
   const refused = await run(["new", f.path, "--title", "占号", "--id", "485"]);
   expect(refused.code).toBe(2);
   expect(refused.stderr).toContain("archived evidence frame 1");
-  expect(refused.stderr).toContain(`issuemd body ${ledgerArgument(f.path)} 1 --from-archive --dry-run (then --if-unchanged S)`);
+  expect(refused.stderr).toContain(`issuemd body ${ledgerArgument(f.path)} 1 --from-archive --dry-run (then --if-unchanged S-I)`);
 });
 
 test.skipIf(!archiveWrites)("new --id: a CLOSED owner keeps the original wording", async () => {

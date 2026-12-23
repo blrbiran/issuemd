@@ -35,7 +35,7 @@ import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
 import { criteriaAliasWriteHint, escapedTitleNotice, normaliseBodyInput, withBodyBudget, withStampCounts } from "../text.js";
 import { diagnosticsBeyond } from "../../diagnostic-key.js";
 import { bodyIdsOf } from "../../document-index.js";
-import { planReopenCandidate } from "../../reopen-workflow.js";
+import { planReopenCandidate, unreadableReopenNotes } from "../../reopen-workflow.js";
 import { planOnLegacyForm } from "../record-source.js";
 
 type CellInput = {
@@ -298,7 +298,7 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
       return err(
         `issuemd new: id ${idText} is reserved: a table in archived ${framed.archived.kind} frame ${framed.archived.key} cites it; ` +
           (rowHolding(ledger.rows.open, framed.archived.key.replace(/\.\d+$/, ""))
-            ? `to put that round back first: issuemd body ${LEDGER} ${framed.archived.key.replace(/\.\d+$/, "")} --from-archive --dry-run (then --if-unchanged S), then edit the table or pick another id\n`
+            ? `to put that round back first: issuemd body ${LEDGER} ${framed.archived.key.replace(/\.\d+$/, "")} --from-archive --dry-run (then --if-unchanged S-I), then edit the table or pick another id\n`
             : "pick another id\n"),
         2,
       );
@@ -656,6 +656,9 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
     readBodyFrame: (sha16) => snap.archive().readArchivedFrame("body", idText, sha16),
   });
   if ("code" in plan) return err(plan.message, plan.code);
+  const lostNotes = unreadableReopenNotes(ledger, idText, () => snap.archive().archiveForCheck());
+  const lostNotesNote = lostNotes.length === 0 ? "" : `note: #${idText} ${dryRun ? "would be" : "is"} open with ${lostNotes.length} closing review note${lostNotes.length === 1 ? "" : "s"} that cannot be read: ${lostNotes.join("; ")}; ` +
+    "the pointer stays and check reports it (W278) until the archive file is restored\n";
   const { edit: { source: _source, ...change }, criteriaPromoted, skeletonReason, bodyLines, restored } = plan;
   return {
     change,
@@ -671,7 +674,8 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
         ? `note: #${idText} criteria in the table differ from the body; the table's ${criteriaPromoted.to.length} item${criteriaPromoted.to.length === 1 ? "" : "s"} ` +
           `${dryRun ? "would become" : "are now"} ${bodyVocabulary(snap.source.ledger.statuses).criteria}, the old block is kept as **${bodyVocabulary(snap.source.ledger.statuses).reopenHistory}**\n`
         : "";
-      const result = promotedNote ? { ...committed, stderr: committed.stderr + promotedNote } : committed;
+      const noted = promotedNote + lostNotesNote;
+      const result = noted ? { ...committed, stderr: committed.stderr + noted } : committed;
       // With no kept-body archive the reopened body is a skeleton rebuilt from the
       // row, not the text that was there before close. Say so instead of letting an
       // empty `**现象**：` look like the real (now-deleted) body (dogfood #191).

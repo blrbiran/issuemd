@@ -39,18 +39,18 @@ export const COMMANDS = {
     "                or: issuemd new FILE --from-manifest PATH [--create] (--dry-run | --if-plan TOKEN) [--json]",
   options: ["title", "id", "status", "priority", "criteria", "criteria-file", "body-file", "allow-empty-body", "allow-duplicate-title", "create", "from-manifest", "dry-run", "if-unchanged", "if-plan", "json"] },
   close: { mode: "write", tagId: true, usage: `issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] ${CLOSE_PREVIEW} [--json]\n` +
-    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]",
+    "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S-I) [--json]",
   options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "notes-manifest", "notes-dir", "supersedes", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
   reopen: { mode: "write", tagId: true, usage: `issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] ${LEDGER_PREVIEW} [--json]`, options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { mode: "write", tagId: true, usage: `issuemd status  FILE ID [ID…] NEW_STATUS ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   rename: { mode: "write", tagId: true, usage: `issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title] ${LEDGER_PREVIEW} [--json]`, options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
   body: { mode: "write", tagId: true, usage: "issuemd body    FILE ID (--body-file PATH|- [--append [--before LABEL [--occurrence N]]] | --move-evidence LABEL [--occurrence N]) [--drop-criteria] [--allow-archived-drop] [--dry-run | --if-unchanged TOKEN] [--json]\n" +
     "                or: issuemd body FILE ID --drop-block LABEL [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]\n" +
-    "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S) [--json]\n" +
+    "                or: issuemd body FILE ID --relabel \"OLD\" --to \"NEW\" [--occurrence K] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd body FILE [--append] --from-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd body FILE ID --to-archive (--keep-latest N [--keep LABEL …] | --block LABEL … [--occurrence N]) (--dry-run | --if-plan TOKEN | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd body FILE --all-open --to-archive --keep-latest N [--keep LABEL …] (--dry-run | --if-plan TOKEN | --if-unchanged S-I) [--json]\n" +
-    "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S) [--json]",
+    "                or: issuemd body FILE ID --from-archive (--dry-run | --if-unchanged S-I) [--json]",
   options: ["body-file", "from-manifest", "append", "before", "move-evidence", "drop-block", "relabel", "to", "occurrence", "drop-criteria", "allow-archived-drop", "to-archive", "from-archive", "all-open", "keep-latest", "keep", "block", "dry-run", "if-unchanged", "if-plan", "json"] },
   criteria: { mode: "write", tagId: true, usage: "issuemd criteria FILE ID (--criteria TEXT | --criteria-file PATH|-) [--replace-archived-criteria] [--dry-run | --if-unchanged S-I] [--json]\n" +
     "                or: issuemd criteria FILE ID (--add-item TEXT … | --set-item N --item-text TEXT | --remove-item N) (--dry-run | --if-unchanged S-I) [--json]",
@@ -63,11 +63,11 @@ export const COMMANDS = {
   split: { mode: "write", tagId: true, usage: `issuemd split   FILE ID ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
   expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] [--relocate] --to PATH (--dry-run | --if-unchanged S-I) [--json] (records PATH relative to the resolved ledger)", options: ["to", "relocate", "dry-run", "if-unchanged", "json"] },
-  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S) | --archive-lost (--dry-run | --if-unchanged S) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
+  sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S-I) | --archive-lost (--dry-run | --if-unchanged S-I) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I) | --repair-export ID (--dry-run | --if-unchanged S-I)] [--json]" +
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --appendix-strays (--dry-run | --if-unchanged S-I) [--json]", options: ["skipped", "statuses", "add", "class", "guide", "fix-tables", "expunged", "ids", "archive-lost", "repair-export", "blank-lines", "appendix-strays", "titles", "criteria-labels", "force", "merge-nearby", "fix-hashes", "require-complete", "prefer", "move-progress", "drop-progress", "dry-run", "if-unchanged", "json"] },
-  section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged SNAPSHOT) [--json]\n" +
+  section: { mode: "write", usage: "issuemd section FILE \"TITLE\"|\"### TITLE\" (--drop | --to-archive | --from-archive) [--occurrence N] (--dry-run | --if-unchanged S-I) [--json]\n" +
     "                or: issuemd section FILE \"### TITLE\" --retire [--occurrence N] (--dry-run | --if-plan TOKEN) [--json]\n" +
     "                or: issuemd section FILE KEY SHA256 --restore-retired (--dry-run | --if-plan TOKEN) [--json]",
     options: ["drop", "to-archive", "from-archive", "occurrence", "retire", "restore-retired", "dry-run", "if-plan", "if-unchanged", "json"] },
@@ -149,7 +149,7 @@ const OPTION_HELP: Record<string, string> = {
   archived:
     "--archived                show --label: read the archived body of a closed issue instead\n" +
     "                            of its table criteria (the table cell is authoritative by default);\n" +
-    "                            show FILE ID --archived: the body with moved evidence expanded in place;\n" +
+    "                            show FILE ID --archived: the body with moved evidence expanded in place (text only, no --json);\n" +
     "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
   "orphan-section": "--orphan-section KEY SHA256  read: retrieve one unclaimed section frame by exact key and full SHA-256",
   retire: "--retire                  section: replace a pointer-only appendix H3 with one reversible managed line",

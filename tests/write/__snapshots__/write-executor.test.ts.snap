@@ -174,10 +174,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --block 复核记录（2026-11-30）
 exit 2  (run 6)
@@ -299,10 +299,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --keep-latest 1
 exit 2  (run 6)
@@ -426,9 +426,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md --to-archive --all-open --keep-latest 1
 exit 2  (run 6)
@@ -477,10 +477,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --keep-latest 1
 exit 2  (run 4)
@@ -587,10 +587,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "4"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 4 --to-archive --block 复核记录（2026-12-01）
 exit 2  (run 6)
@@ -656,10 +656,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --from-archive
 exit 2  (run 5)
@@ -692,10 +692,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --relabel 外移记录 --to x
 exit 2  (run 4)
@@ -726,7 +726,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\\nissuemd body $DIR/x.md 2 --drop-block '外移记录' --json --dry-run"
+  error: "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I\\nissuemd body $DIR/x.md 2 --drop-block '外移记录' --json --dry-run"
   id: "2"
 stderr:
   |‹run 3 stdout error›
@@ -734,7 +734,7 @@ stderr:
 $ body $DIR/x.md 2 --drop-block 外移记录
 exit 2  (run 4)
 stderr:
-  |issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I
   |issuemd body $DIR/x.md 2 --drop-block '外移记录' --dry-run
 "
 `;
@@ -762,10 +762,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --from-archive
 exit 2  (run 4)
@@ -1428,9 +1428,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT"
+  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I"
 stderr:
-  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I
 
 $ section $DIR/x.md 设计笔记 --drop
 exit 2  (run 5)
@@ -1541,9 +1541,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md 设计笔记 --to-archive
 exit 2  (run 6)
@@ -1647,9 +1647,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md "### 2026-11-20 复核记录" --to-archive
 exit 2  (run 6)
@@ -1689,9 +1689,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md 设计笔记 --to-archive
 exit 2  (run 4)
@@ -1781,9 +1781,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md 设计笔记 --from-archive
 exit 2  (run 6)
@@ -1815,9 +1815,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md 设计笔记 --from-archive
 exit 2  (run 4)
@@ -5396,7 +5396,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "criteria"
-  error: "issuemd criteria: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd criteria: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
   |‹run 4 stdout error›
@@ -5470,7 +5470,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "criteria"
-  error: "issuemd criteria: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd criteria: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "3"
 stderr:
   |‹run 4 stdout error›
@@ -5562,7 +5562,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "narrow"
-  error: "issuemd narrow: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd narrow: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
   |‹run 4 stdout error›
@@ -5640,7 +5640,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "narrow"
-  error: "issuemd narrow: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd narrow: removing or replacing existing criteria needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "4"
 stderr:
   |‹run 4 stdout error›
@@ -6384,10 +6384,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --relabel 根因 --to 原因
 exit 2  (run 5)
@@ -6420,10 +6420,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --relabel 根因 --to 期望
 exit 2  (run 4)
@@ -6454,10 +6454,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --relabel 根因 --to 原因 --occurrence 0
 exit 2  (run 4)
@@ -6488,10 +6488,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body --relabel: needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --relabel 根因 --to " "
 exit 2  (run 4)
@@ -6548,7 +6548,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\\nissuemd body $DIR/x.md 3 --drop-block '期望' --json --dry-run"
+  error: "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I\\nissuemd body $DIR/x.md 3 --drop-block '期望' --json --dry-run"
   id: "3"
 stderr:
   |‹run 4 stdout error›
@@ -6556,7 +6556,7 @@ stderr:
 $ body $DIR/x.md 3 --drop-block 期望
 exit 2  (run 5)
 stderr:
-  |issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I
   |issuemd body $DIR/x.md 3 --drop-block '期望' --dry-run
 
 <token 1> 9982ff0f21b60ba4-<ID>e3b0c44298fc1c149c1b1af8ec9d3d85
@@ -6587,7 +6587,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\\nissuemd body $DIR/x.md 3 --drop-block '期待' --json --dry-run"
+  error: "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I\\nissuemd body $DIR/x.md 3 --drop-block '期待' --json --dry-run"
   id: "3"
 stderr:
   |‹run 3 stdout error›
@@ -6595,7 +6595,7 @@ stderr:
 $ body $DIR/x.md 3 --drop-block 期待
 exit 2  (run 4)
 stderr:
-  |issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I
   |issuemd body $DIR/x.md 3 --drop-block '期待' --dry-run
 "
 `;
@@ -6628,10 +6628,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --from-archive
 exit 2  (run 4)
@@ -6664,10 +6664,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --from-archive --keep x
 exit 2  (run 4)
@@ -6698,10 +6698,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "1"
 stderr:
-  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 1 --from-archive
 exit 2  (run 4)
@@ -6746,10 +6746,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --keep-latest 1
 exit 2  (run 4)
@@ -6791,9 +6791,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md --to-archive --all-open --keep-latest 1
 exit 2  (run 4)
@@ -6826,10 +6826,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --keep-latest 0
 exit 2  (run 4)
@@ -6860,10 +6860,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "1"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 1 --to-archive --keep-latest 1
 exit 2  (run 4)
@@ -6894,10 +6894,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --block 复核记录
 exit 2  (run 4)
@@ -6928,10 +6928,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive
 exit 2  (run 4)
@@ -6962,10 +6962,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "body"
-  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
   id: "2"
 stderr:
-  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd body: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ body $DIR/x.md 2 --to-archive --all-open --keep-latest 0
 exit 2  (run 4)
@@ -7778,9 +7778,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT"
+  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I"
 stderr:
-  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I
 
 $ section $DIR/x.md "### 2026-11-20 复核记录" --drop
 exit 2  (run 5)
@@ -7813,9 +7813,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT"
+  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I"
 stderr:
-  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I
 
 $ section $DIR/x.md 设计笔记 --drop
 exit 2  (run 4)
@@ -7845,9 +7845,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT"
+  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I"
 stderr:
-  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I
 
 $ section $DIR/x.md 索引 --drop
 exit 2  (run 4)
@@ -7877,9 +7877,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT"
+  error: "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I"
 stderr:
-  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT
+  |issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I
 
 $ section $DIR/x.md "### 2026-11-20 复核记录" --drop --occurrence 0
 exit 2  (run 4)
@@ -7945,9 +7945,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md "### 2026-11-20 复核记录" --from-archive
 exit 2  (run 4)
@@ -7980,9 +7980,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --from-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md 设计笔记 --from-archive
 exit 2  (run 4)
@@ -8012,9 +8012,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md "### 2026-11-20 复核记录" --to-archive --occurrence 0
 exit 2  (run 4)
@@ -8045,9 +8045,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "section"
-  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd section: --to-archive needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ section $DIR/x.md 设计笔记 --to-archive
 exit 2  (run 4)
@@ -10711,10 +10711,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "2"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 2 --confirm
 exit 2  (run 5)
@@ -10863,10 +10863,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "2"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 2 --to-archive --confirm
 exit 2  (run 6)
@@ -10904,10 +10904,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "2"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 2 --to-archive --confirm
 exit 2  (run 4)
@@ -10940,10 +10940,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "2"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 2 --confirm
 exit 2  (run 4)
@@ -10979,10 +10979,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "2"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 2 --to-archive --confirm
 exit 2  (run 4)
@@ -11015,10 +11015,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "2"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 2 --to-archive --confirm
 exit 2  (run 4)
@@ -11049,10 +11049,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "3"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 3 --confirm
 exit 2  (run 4)
@@ -11083,10 +11083,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "99"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 99 --confirm
 exit 2  (run 4)
@@ -11117,10 +11117,10 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "prune"
-  error: "issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview"
+  error: "issuemd prune: --confirm requires --if-unchanged S-I from the preview"
   id: "1"
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md 1 --confirm
 exit 2  (run 4)
@@ -11141,7 +11141,7 @@ stderr = run 1 stderr
 $ prune $DIR/x.md 2 --confirm
 exit 2  (run 3)
 stderr:
-  |issuemd prune: --confirm requires --if-unchanged SNAPSHOT from the preview
+  |issuemd prune: --confirm requires --if-unchanged S-I from the preview
 
 $ prune $DIR/x.md
 exit 2  (run 4)
@@ -12500,9 +12500,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --expunged needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --expunged needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --expunged needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --expunged needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --expunged
 exit 2  (run 5)
@@ -12541,9 +12541,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --blank-lines
 exit 2  (run 4)
@@ -12608,9 +12608,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --blank-lines needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --blank-lines
 exit 2  (run 5)
@@ -12838,9 +12838,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --archive-lost
 exit 2  (run 4)
@@ -12905,9 +12905,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --archive-lost
 exit 2  (run 5)
@@ -12939,9 +12939,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --archive-lost
 exit 2  (run 4)
@@ -12984,9 +12984,9 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr:
-  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd sync --archive-lost needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ sync $DIR/x.md --archive-lost
 exit 2  (run 4)
@@ -15449,7 +15449,7 @@ stderr = run 2 stderr
 $ expunge $DIR/x.md 1 --to $DIR/gone.md
 exit 2  (run 4)
 stderr:
-  |issuemd expunge needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply
+  |issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
 
 $ expunge $DIR/x.md 1 --to $DIR/gone.md --json
 exit 2  (run 5)
@@ -15457,7 +15457,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "expunge"
-  error: "issuemd expunge needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply"
+  error: "issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
 stderr = run 4 stderr
 
 $ expunge $DIR/x.md 1 --to $DIR/gone.md --if-unchanged <token 1> --json

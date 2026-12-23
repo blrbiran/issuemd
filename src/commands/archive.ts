@@ -2,7 +2,7 @@ import { lstatSync, realpathSync, readdirSync, statSync, type Stats } from "node
 import { basename, dirname, join } from "node:path";
 import {
   ARCHIVE_HEADER, archiveAdoptionOwnerMatches, archiveAdoptionTarget, archiveWritesSupported, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, parseArchive,
-  publishAdoptedArchive, validFrameKey, type ArchiveRefusal, type Frame, type ParsedArchive,
+  publishAdoptedArchive, validFrameKey, type ArchiveRefusal, type ParsedArchive,
 } from "../archive-file.js";
 import { reliedPointers } from "../archive-edit-plans.js";
 import { manifestPlanToken, parsePlanToken } from "../body-manifest.js";
@@ -13,8 +13,9 @@ import { err, type CliResult } from "../cli-result.js";
 import type { Values } from "../cli-shared.js";
 import { retryPreview } from "../cli-token.js";
 import { parseMovedNotePayload } from "../close-notes.js";
+import { dependencyProblem, frameDependencies, resolveDependencies } from "../frame-dependencies.js";
 import { readBytesNoFollow, sha256Hex, withRegularFileNoFollow } from "../io.js";
-import { contentHidden, archiveMasks, hasPointerLabel, parseArchivedMarker, parseLedger } from "../ledger.js";
+import { parseLedger } from "../ledger.js";
 import { digestFile } from "../sidecar-write.js";
 import { retirementArchiveState } from "../section-retirement-claims.js";
 import { sectionClaimInventory } from "../section-claims.js";
@@ -47,32 +48,19 @@ function matchesReviewed(path: string, parent: Stats, file: FileIdentity, sha: s
     sameFile(file, lstatSync(path)) && sameInode(parent, statSync(dirname(path)));
 }
 
+/** Every frame the ledger relies on, through records and archived bodies, is here once and whole (#490). */
 function resolvePointers(archive: ParsedArchive, pointers: ReturnType<typeof reliedPointers>) {
   const lookup = indexFrameLookup(archive);
-  const verified = new Set<Frame>();
-  const pending = [...pointers];
-  for (let index = 0; index < pending.length; index++) {
-    const { kind, id, sha16 } = pending[index]!;
-    const match = lookup(kind, id, sha16);
-    if (!("frame" in match)) return { problem: `${kind} ${id} sha256 ${sha16} has ${"missing" in match ? "no matching frame" : "ambiguous matching frames"}` };
-    if (isRetirementControl(match.frame, match.frame.payload)) return { problem: `${kind} ${id} names a retirement layout proof, not an ordinary payload` };
-    if (verified.has(match.frame)) continue;
-    verified.add(match.frame);
-    const { kind: frameKind, key, payload } = match.frame;
-    // A closed body restores to its own open issue. Only its labelled
-    // evidence pointers are live there. Appendix markers in prose are text.
-    if (frameKind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived kind=evidence "))) continue;
-    const masks = archiveMasks(payload);
-    let labelledAt = -2;
-    for (const [at, line] of payload.entries()) {
-      if (contentHidden(masks, at)) continue;
-      const marker = parseArchivedMarker(line);
-      if (marker?.kind !== "evidence" || marker.id !== key || !(hasPointerLabel(payload, at + 1) || labelledAt === at - 1)) continue;
-      pending.push(marker);
-      labelledAt = at;
-    }
+  const resolved = resolveDependencies(pointers, (kind, key, sha16) => {
+    const found = lookup(kind, key, sha16);
+    return "ambiguous" in found ? { ambiguous: found.ambiguous.length } : found;
+  }, (frame) => frameDependencies(frame.kind, frame.key, frame.payload));
+  for (const item of resolved) {
+    const problem = dependencyProblem(item);
+    if (problem !== undefined) return { problem };
+    if ("frame" in item && isRetirementControl(item.frame, item.frame.payload)) return { problem: `${item.claim.kind} ${item.claim.id} names a retirement layout proof, not an ordinary payload` };
   }
-  return { matched: verified.size };
+  return { matched: resolved.length };
 }
 
 export function cmdArchive(context: RunContext, args: string[], values: Values): CliResult {

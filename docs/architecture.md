@@ -3,6 +3,10 @@
 改行为之前先在这里找到唯一归属，只改那一处。行为以 [spec.md](spec.md) 为准；这里只说代码在哪。
 条目里的「第 N 轮」指引入它的那一轮，细节见对应规格与 [handoff/history.md](handoff/history.md)。
 
+- 帧的依赖（第二十九轮）：规格 `docs/superpowers/specs/2026-12-23-round29-archive-closure-and-release-design.md`（§9 审阅处置）。`src/frame-dependencies.ts`：`frameDependencies`（每种帧直接依赖什么，唯一定义）、`resolveDependencies`（唯一遍历）、`dependencyProblem`（唯一文案）、record 载荷编解码；它是 `archive-file.ts` 之下的叶子。使用者：`commands/archive.ts`（`--adopt`）、`archive-file.ts` 的 `siblingCoverage`（`check` 与 `--archive-lost` 的同目录伴档）、`ledger-check.ts` 的 `lostBodyEvidence`、`reopen-workflow.ts` 的 `archiveGaps`。更严的「能否证明没有历史」仍是 `archive-claims.ts` 的 `issueArchiveHistoryProblem`。`ArchiveClaim.history` 标出开放项的复核指针，归档写入的前置检查不看它。指针行的读写都在叶子 `record-pointer.ts`。回归 `tests/archive/frame-closure.test.ts`。
+- 归档写权限（第二十九轮，#491）：`archive-file.ts` 的 `archiveFileShape`（两个文件的事实，读写共用）与 `archiveAccessProblem`（本进程能否写，只在 `prepareArchive`）。
+- 标签选择（第二十九轮）：`src/label-selection.ts`，回归 `tests/body/numbered-review-labels.test.ts`。
+- 发布（第二十九轮）：`docs/releasing.md`；`release.yml` 调用 `ci.yml` 作门禁，`scripts/release-check.mjs` 核对 tag、版本与 CHANGELOG，`scripts/pack-consumer-check.mjs --tarball` 校验将发布的那个文件。
 - 归档旧格式（只读）：判据帧的读取与迁移在 `src/criteria-source.ts`（`closedCriteriaSource`、`planCriteriaMove`），复核帧在 `src/compaction.ts`（`planCloseNoteArchive`），两者只由 `src/closed-record.ts` 的 `collapseRecord` 调用；测试用 `tests/legacy-archive.ts` 直接造旧格式，`tests/fixtures/legacy-archive/` 是旧构建的真实输出（第二十八轮）。
 - 外部文件诊断：E134、W278、W287、W291 的合并规则在 `src/ledger-check.ts`（`checkArchiveFile`、`unverifiedExports`），契约测试 `tests/check/external-file-diagnostics.test.ts`（第二十七轮）。
 - 第二十六轮：`findArchiveCoverage`（`ledger-check.ts`）与 `unusableArchiveSource`（`archive-check-facts.ts`）为 `find` 单次扫描提供 W277/W278 和覆盖标志；`inlineCodeSpanEnds` 的 `isolateLine` 与 `archiveMasks.inlineCode`（`scan.ts`／`markdown-blocks.ts`）统一表格行内代码和跨行注释遮罩；`editOpenCriteriaItems`（`ledger-edit.ts`）与 `planNarrow`／`reviewNoteLanded` 校验批量与复核追加；`selectorFailure`（`commands/read.ts`）保留 `show` 失败回执的原始快照与 selector。

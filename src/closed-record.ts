@@ -17,7 +17,7 @@
  * ledger to it.
  */
 import { ledgerVocabulary, type Vocabulary, sectionHeading } from "./vocabulary.js";
-import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } from "./close-notes.js";
+import { closeNotePointerLabel } from "./close-notes.js";
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
 import { closeNoteHistoryRefusal, inventoryCloseNotes } from "./close-notes.js";
@@ -25,57 +25,17 @@ import { archivedCriteriaPointers, criteriaCellFingerprint, hasLostSuffix, hasMo
 import { closedCriteriaItems, closedCriteriaSource, criteriaFramePayload, planCriteriaMove, type ClosedCriteriaSource } from "./criteria-source.js";
 import { removeAppendixBlock } from "./blank-lines.js";
 import { idText } from "./issue-id.js";
-import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
+import { insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
 import type { Section } from "./sections.js";
 import { AMBIGUOUS_APPENDIX_SEE, APPENDIX_AUTO, AppendixRefusal, archiveInventory, archiveMasks, archivedPointers, lostRecordLines, parseLedger, sectionName, writableAppendix, type LedgerRow } from "./ledger.js";
-import { recordPointerText, withRecordPointer } from "./record-pointer.js";
+import { memberOrder, noteSequence, parseRecordPayload, serializeRecordPayload, type FrameLookup, type RecordMember } from "./frame-dependencies.js";
+import { archivedPointerLine, closeNotePointerLine, recordPointerText, withRecordPointer } from "./record-pointer.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
-export type RecordMember = { kind: "body" | "criteria" | "close-note"; key: string; sha16: string };
-
-const RANK: Record<RecordMember["kind"], number> = { body: 0, criteria: 1, "close-note": 2 };
-const sequence = (key: string) => Number(key.slice(key.lastIndexOf(".") + 1));
-
-function memberOrder(left: RecordMember, right: RecordMember): number {
-  return RANK[left.kind] - RANK[right.kind] || (left.kind === "close-note" ? sequence(left.key) - sequence(right.key) : 0);
-}
-
-/** The one canonical payload for a set of members. */
-export function serializeRecordPayload(members: readonly RecordMember[]): string[] {
-  return [...members].sort(memberOrder).map(({ kind, key, sha16 }) =>
-    kind === "close-note" ? closeNotePointerLine(key, sha16) : archivedPointerLine(key, sha16, kind));
-}
-
-/** Members of `id`'s record, or why the payload is not the canonical one this build writes. */
-export function parseRecordPayload(payload: readonly string[], id: string): RecordMember[] | { problem: string } {
-  const members: RecordMember[] = [];
-  for (const [index, line] of payload.entries()) {
-    const note = parseCloseNotePointer(line);
-    if (note) {
-      if (note.id !== id) return { problem: `line ${index + 1} names close note ${note.key}, not #${id}'s` };
-      members.push({ kind: "close-note", key: note.key, sha16: note.sha16 });
-      continue;
-    }
-    const match = /^<!-- issuemd:archived kind=(body|criteria) key=([1-9]\d*[a-z]?) sha256=([0-9a-f]{16}) -->$/u.exec(line);
-    if (!match) return { problem: `line ${index + 1} is not a member pointer` };
-    if (match[2] !== id) return { problem: `line ${index + 1} names #${match[2]}, not #${id}` };
-    members.push({ kind: match[1] as "body" | "criteria", key: id, sha16: match[3]! });
-  }
-  if (members.length === 0) return { problem: "the record names no member" };
-  if (new Set(members.map(({ kind, key }) => `${kind}\0${key}`)).size !== members.length) return { problem: "a member is named twice" };
-  const canonical = serializeRecordPayload(members);
-  if (canonical.length !== payload.length || canonical.some((line, index) => line !== payload[index])) {
-    return { problem: "the members are duplicated or out of order" };
-  }
-  return members;
-}
-
-export type RecordFrameLookup<F> = (kind: string, key: string, sha16: string) => { frame: F } | { missing: true } | { ambiguous: number };
-
 /** Separate the record from its attachments: a readable list need not be complete. */
-export function resolveRecordFrames<F>(id: string, sha16: string, find: RecordFrameLookup<F>, load: (frame: F) => readonly string[] | undefined) {
+export function resolveRecordFrames<F>(id: string, sha16: string, find: FrameLookup<F>, load: (frame: F) => readonly string[] | undefined) {
   const record = find("record", id, sha16);
   if (!("frame" in record)) return record;
   const payload = load(record.frame);
@@ -450,7 +410,7 @@ function renumberLaterNotes(source: readonly string[], id: string, members: read
     ...inventory.lost.filter((lost) => lost.id === id).map(({ key }) => key),
   ];
   if (!inline.some((note) => held.includes(note.key))) return { lines: [...source], renumbered: [] };
-  let next = Math.max(0, ...held.map(sequence)) + 1;
+  let next = Math.max(0, ...held.map(noteSequence)) + 1;
   const keys = new Map(inline.map((note) => [note.key, `${id}.${next++}`]));
   const lines = [...source];
   for (const note of inline) {

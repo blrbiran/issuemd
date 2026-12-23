@@ -43,7 +43,7 @@ import { closedCriteriaEvidence, criteriaRecordLanded } from "../criteria-record
 import { joinDocument } from "../../io.js";
 import { type FrameInput, type PublishedFrame, archiveNameOf, findFrame } from "../../archive-file.js";
 import { planSectionCandidate } from "../../archive-edit-plans.js";
-import { criteriaFramePayload } from "../../criteria-source.js";
+import { closedCriteriaSource, criteriaFramePayload } from "../../criteria-source.js";
 import { conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
 import { collapseRecord, legacyCloseForTest } from "../../closed-record.js";
@@ -375,7 +375,12 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
       resumable = version === "v3";
     }
   }
-  const sameState = (v.status == null || v.status === found.row.status) &&
+  // The one repair for a criteria frame that is gone: the pointer goes even
+  // when the text stays (#496). Its item boundaries went with the frame.
+  const criteriaPointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
+  const lostItems = v["replace-archived-criteria"] === true && criteriaPointer !== undefined && !hasMovedSuffix(found.row.criteria ?? "") &&
+    closedCriteriaSource(ledger, () => snap.archive().archiveForCheck(), idText, found.row.criteria ?? "").itemsUnavailable !== undefined;
+  const sameState = !lostItems && (v.status == null || v.status === found.row.status) &&
     (requested == null || requested === (found.row.criteria ?? "")) &&
     !v["keep-body"] &&
     (!v["criteria-from-body"] || resumable) &&
@@ -410,7 +415,8 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   if (unescapeCell(escapeCell(criteria)) !== criteria) {
     return err(`${verb}: the criteria contain '\\|' (a backslash directly before a pipe), which a table cell cannot store without changing it\n`, 2);
   }
-  if (criteria === found.row.criteria) return { change: { candidate: loaded.lines }, gate: {} };
+  const sameText = criteria === found.row.criteria;
+  if (sameText && !lostItems) return { change: { candidate: loaded.lines }, gate: {} };
   // A correction invalidates the item record it used to match. Deleting it
   // here makes the invalidation permanent: without this, writing A -> B -> A
   // makes the fingerprint match again and revives boundaries the correction
@@ -424,7 +430,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   // short summary, so the criteria pointer goes and the frame becomes an
   // orphan W279 reports. That is never silent: it needs
   // --replace-archived-criteria (dogfood #249).
-  const pointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
+  const pointer = criteriaPointer;
   // #385: a closed record keeps the cell whole and files only its items
   // record as a criteria frame. Its pointer is then a stale items record,
   // not moved text: the correction drops it like the inline record above.
@@ -451,7 +457,8 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   const inferred = (!moved || explicitOverride) && found.row.status !== ledger.statuses.defaults.merged ? criteriaItemsFromCell(decoded).items : [];
   const listed = input.cellItems && input.cellItems.length > 1 && input.cellItems.join("；") === decoded ? input.cellItems : undefined;
   let items: string[] | undefined;
-  if (listed || inferred.length > 1 || explicitOverride) {
+  // Unchanged text states no boundaries: a split guessed from it must not be recorded as proven.
+  if (listed || (!(sameText && lostItems) && (inferred.length > 1 || explicitOverride))) {
     const exact = !listed && inferred.length > 1 ? closedCriteriaEvidence(snap, found, decoded, "issuemd close") : undefined;
     if (exact && "code" in exact) return exact;
     items = listed ?? exact ?? (inferred.length > 1 ? inferred : [decoded]);
@@ -469,7 +476,8 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
       report: `${snap.dryRun ? "would update" : "updated"} #${idText} criteria: ${shortenNote(found.row.criteria ?? "")} → ${shortenNote(criteria)}\n` + criteriaPipeNote(criteria, cellCriteria) +
         (confirmedItems ? `${snap.dryRun ? "would record" : "recorded"} ${confirmedItems.length} criteria items for #${idText}\n`
           : record || itemsOnly ? `${snap.dryRun ? "would remove" : "removed"} the stale criteria items record${record ? ` at L${record.start}` : ""}; item boundaries ${snap.dryRun ? "would be" : "are now"} unknown\n` : "") +
-        (moved ? `note: #${idText} criteria were archived; the new cell ${snap.dryRun ? "would replace" : "replaces"} the short summary, the archived frame ${pointer.sha16} ${snap.dryRun ? "would stay as" : "stays and is now"} an orphan (W279)\n` : ""),
+        (lostItems ? `note: #${idText}'s criteria pointer named a frame that cannot be read (${pointer!.sha16}); the pointer ${snap.dryRun ? "would be" : "is"} dropped${confirmedItems ? "" : `, item boundaries ${snap.dryRun ? "would stay" : "stay"} unknown`}\n`
+          : moved ? `note: #${idText} criteria were archived; the new cell ${snap.dryRun ? "would replace" : "replaces"} the short summary, the archived frame ${pointer.sha16} ${snap.dryRun ? "would stay as" : "stays and is now"} an orphan (W279)\n` : ""),
       receipt: `#${idText} criteria`,
       ...(confirmedItems ? { validateCandidate: (candidate: typeof ledger) =>
         criteriaRecordLanded(candidate, idText, decoded, confirmedItems, ledger) ? undefined

@@ -8,7 +8,8 @@
 import type { FrameInput } from "../archive-file.js";
 import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
-import { collapseRecord, staleCriteriaNote, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
+import { collapseRecord, staleCriteriaNote, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow } from "../closed-record.js";
+import type { RecordMember } from "../frame-dependencies.js";
 import { idText } from "../issue-id.js";
 import { registerLedgerView, sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";

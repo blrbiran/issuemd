@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { payloadSha } from "../../src/archive-file.js";
 import { run } from "../../src/cli.js";
-import { closeNotePointerLine } from "../../src/close-notes.js";
+import { closeNotePointerLine } from "../../src/record-pointer.js";
 import type { IssueView, ListedIssue } from "../../src/ledger-read.js";
 import { canonical, tempDir } from "../kit.js";
 import { ARCHIVE_HEADER, closeNotePointerLabel, serializeArchiveFrame, serializeCloseNote } from "../zh.js";

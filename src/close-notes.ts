@@ -3,6 +3,7 @@ import { anySpelling, escapeRegExp, ledgerVocabulary, qualified, type Vocabulary
 import type { Loaded } from "./edit-plan.js";
 import { appendixContentRefusal, contentHidden, sectionName, archiveInventory, bodyBlocks, KEPT_BODY_END, KEPT_BODY_VERSION_V3, locateArchivePayload, lostRecordLines, namedHiddenHeadings, POINTER_LABEL_LINE, renderHiddenStructure, unhideStep, type HidingBlock, type parseLedger } from "./ledger.js";
 import { idText, parseId } from "./issue-id.js";
+import { parseCloseNotePointer } from "./record-pointer.js";
 import { endsInFence } from "./scan.js";
 import { noteProjection } from "./ledger-facts.js";
 import { fenceFor, readFencedPayload, validDate } from "./frame-grammar.js";
@@ -46,25 +47,10 @@ const ownerAfterHeading = /^[ \t]*#(\d+[a-z]?)(?![\w-])/;
 const marker = /^<!-- issuemd:close-note:v1 key=([1-9]\d*[a-z]?)\.([1-9]\d*)(?: supersedes=([1-9]\d*[a-z]?\.[1-9]\d*))? lines=([1-9]\d*) -->$/;
 const markerSignature = /^[ \t]*(?:>[ \t]*)*<!--[ \t]*issuemd:close-note(?=[:\s]|$)/;
 const endMarker = "<!-- issuemd:close-note:end -->";
-const notePointer = /^<!-- issuemd:archived kind=close-note key=([1-9]\d*[a-z]?)\.([1-9]\d*) sha256=([0-9a-f]{16}) -->$/;
-
-/** Parse one close-note pointer marker line (round 40 §4). */
-export function parseCloseNotePointer(text: string): { id: string; key: string; sha16: string } | undefined {
-  const match = notePointer.exec(text);
-  if (!match) return undefined;
-  const id = owner(match[1]);
-  if (id !== match[1] || !Number.isSafeInteger(Number(match[2]))) return undefined;
-  return { id, key: `${id}.${match[2]}`, sha16: match[3]! };
-}
 
 /** The visible label of one id's pointer block: `count` frames moved. */
 export function closeNotePointerLabel(id: string, count: number, vocabulary: Vocabulary): string {
   return `**${vocabulary.pointer}**${vocabulary.colon}${vocabulary.colon === ":" ? " " : ""}${vocabulary.closeNotesMoved(count, id)}`;
-}
-
-/** One pointer marker line. */
-export function closeNotePointerLine(key: string, sha16: string): string {
-  return `<!-- issuemd:archived kind=close-note key=${key} sha256=${sha16} -->`;
 }
 
 function owner(value: string | undefined): string | undefined {

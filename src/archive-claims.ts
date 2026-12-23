@@ -1,8 +1,9 @@
 import type { FrameIdentities } from "./archive-file.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js";
-import { exactKey, frameIssueId, singletonSpan, type IdSpan } from "./issue-id.js";
-import { resolveRecordFrames, type RecordFrameLookup } from "./closed-record.js";
+import { exactKey, frameIssueId, rowHolding, singletonSpan, type IdSpan } from "./issue-id.js";
+import { resolveRecordFrames } from "./closed-record.js";
+import type { ArchiveClaim, FrameLookup } from "./frame-dependencies.js";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
 
 /**
@@ -21,12 +22,11 @@ export function archiveCloseNoteSpans(frames: readonly { kind: string; key: stri
   return [...ids.values()];
 }
 
-export type ArchiveClaim = { kind: string; id: string; sha16: string };
-
 /** Every live ledger pointer relying on the companion, with notes keyed by ID.N. */
 export function reliedPointers(ledger: ReturnType<typeof parseLedger>): ArchiveClaim[] {
   const notes = ledger.lines.some((line) => line.startsWith("<!-- issuemd:archived kind=close-note "))
-    ? inventoryCloseNotes(ledger).pointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 })) : [];
+    ? inventoryCloseNotes(ledger).pointers.map(({ id, key, sha16 }): ArchiveClaim =>
+      ({ kind: "close-note", id: key, sha16, ...(rowHolding(ledger.rows.open, id) ? { history: true as const } : {}) })) : [];
   // #385: a closed row's record pointer relies on its record frame like any pointer.
   const records = ledger.rows.closed.flatMap(({ record }) => record ? [{ kind: "record", id: record.id, sha16: record.sha16 }] : []);
   return [...archivedPointers(ledger), ...inPlaceMarkers(ledger), ...notes, ...records];
@@ -41,7 +41,7 @@ export function unmatchedArchiveClaim(claims: readonly ArchiveClaim[], identitie
 }
 
 /** Live record → member → archived body evidence. Orphan payloads need not be readable. */
-export function issueArchiveHistoryProblem<F>(claims: readonly ArchiveClaim[], find: RecordFrameLookup<F>, load: (frame: F) => string[]): string | undefined {
+export function issueArchiveHistoryProblem<F>(claims: readonly ArchiveClaim[], find: FrameLookup<F>, load: (frame: F) => string[]): string | undefined {
   const bodies = new Map<string, ArchiveClaim>();
   const addBody = (id: string, sha16: string) => bodies.set(`${id}:${sha16}`, { kind: "body", id, sha16 });
   for (const { kind, id, sha16 } of claims) {

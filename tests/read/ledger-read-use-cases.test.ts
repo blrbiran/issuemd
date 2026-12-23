@@ -4,7 +4,7 @@ import { __setTestHook } from "../../src/io.js";
 import { round42Fixtures } from "../ledger-fixtures.js";
 import { ledgerDocument } from "../../src/ledger-document.js";
 import { inspectLedger, issueReadDiagnostics } from "../../src/ledger-read-use-cases.js";
-import { closeNotePointerLine } from "../../src/close-notes.js";
+import { closeNotePointerLine } from "../../src/record-pointer.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { archiveBodyResolver } from "../../src/archive-body.js";
 import { viewIssue } from "../../src/ledger-read.js";

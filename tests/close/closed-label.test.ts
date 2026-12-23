@@ -102,6 +102,10 @@ test("--archived cannot combine with --body-only; without --label it prints the 
   expect(archived.code).toBe(0);
   expect(archived.stdout).toBe((await run(["show", path, "1", "--body-only"])).stdout);
   expect((await run(["show", path, "1", "--archived", "--body-only"])).code).toBe(2);
-  expect((await run(["show", path, "1", "--archived", "--json"])).code).toBe(2);
+  // #494: the way to the same text in JSON exists, and the refusal names it.
+  const refused = await run(["show", path, "1", "--archived", "--json"]);
+  expect(refused.code).toBe(2);
+  expect(JSON.parse(refused.stdout).error).toContain("body.content");
+  expect(typeof JSON.parse((await run(["show", path, "1", "--json"])).stdout).body.content).toBe("string");
   expect((await run(["show", path, "1", "--label", "验收判据", "--archived", "--body-only"])).code).toBe(2);
 });

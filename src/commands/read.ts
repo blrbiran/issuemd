@@ -15,6 +15,7 @@
 // A test can prove this module did not load for `--version`/`--help` without
 // changing any normal output (the marker is opt-in and goes to stderr).
 if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("commands/read\n");
+import { numberedCopiesHint, occurrenceOutOfRange } from "../label-selection.js";
 import { isCriteriaLabelName, labelLine, ledgerVocabulary, sectionRoleOf } from "../vocabulary.js";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -240,7 +241,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     if (compaction.candidates.length > 0) {
       const held = `compaction: ${compaction.candidates.length} issue(s) hold ${(compaction.bytes / 1024).toFixed(1)} KiB of older rounds`;
       lines.push(compaction.blocked
-        ? `${held}, but ${compaction.probeDenied ? "write access could not be verified" : "archive writes are blocked"}: ${compaction.blocked}`
+        ? `${held}, but archive writes are blocked: ${compaction.blocked}`
         // Stdin has no file to move rounds into: no command to suggest.
         : file === "-" ? held : `${held} — issuemd body ${LEDGER} --all-open --to-archive --keep-latest 1 --dry-run`);
     }
@@ -248,9 +249,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
       const blocked = file === "-" ? undefined : probe();
       const head = `size: open bodies hold ${(size.openBodies.bytes / 1024).toFixed(1)} KiB (${Math.round(size.openBodies.share * 100)}%); largest ${size.openBodies.largest.map(({ id, bytes }) => `#${id} ${(bytes / 1024).toFixed(1)} KiB`).join(", ")}`;
-      if (blocked?.probeDenied) {
-      lines.push(`${head}; archive write access could not be verified${compaction.blocked ? " (see the compaction line above)" : ` (${blocked.reason})`}`);
-    } else if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
+      if (blocked && compaction.candidates.length > 0 && compaction.blocked) {
         // Final review Minor 2: the compaction line already gave the reason and the way out.
         lines.push(`${head}; archive writes are blocked (see the compaction line above), so closing issues will not shrink it`);
       } else if (blocked) {
@@ -677,10 +676,10 @@ function cmdShow(rest: string[], v: Values): CliResult {
   if (occurrence != null && v.label == null) return err("issuemd show: --occurrence needs --label NAME\n", 2);
   // Round 37 §7: without --label, --archived prints the body with every
   // moved-evidence pointer expanded in place (open) or the backed-up body
-  // (closed). JSON names the frames instead: show --json → archivedEvidence.
+  // (closed). It is a text view: --json already carries both.
   const archivedBody = v.archived === true && v.label == null;
   if (archivedBody && v.json) {
-    return err("issuemd show: --archived without --label prints the body as text; show --json lists moved evidence in archivedEvidence\n", 2);
+    return err("issuemd show: --archived without --label prints text and takes no --json; drop --archived: show --json has a closed issue's backed-up body in body.content and an open issue's moved evidence in archivedEvidence\n", 2);
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
@@ -907,10 +906,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
       return selectorFailure(`issuemd show: #${view.id}'s archived body cannot be read: ${view.bodyUnavailable.problem}\n`,
         view.bodyUnavailable.recordPointerLine === undefined ? 1 : 3, { bodyUnavailable: view.bodyUnavailable });
     }
-    const copyLines = [...bodyLabels(sourceLines, range.line, range.end)].filter(({ label }) => label === wantedLabel).map(({ line }) => line);
+    const allLabels = [...bodyLabels(sourceLines, range.line, range.end)];
+    const matched = allLabels.filter(({ label }) => label === wantedLabel);
+    const copyLines = matched.map(({ line }) => line);
     const copies = copyLines.map(labelLocation).join(", ");
     if (occurrence != null && occurrence > Math.max(copyLines.length, 1)) {
-      return selectorFailure(`issuemd show: **${wantedLabel}** occurs ${copyLines.length} time${copyLines.length === 1 ? "" : "s"} in #${view.id}${copies ? ` (${copies})` : ""}; --occurrence ${occurrence} is out of range\n`, 2);
+      return selectorFailure(`issuemd show: ${occurrenceOutOfRange(wantedLabel, view.id, occurrence, matched, allLabels, labelLocation)}\n`, 2);
     }
     const found = findLabel(sourceLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
@@ -923,7 +924,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       const knownNote = !known.length ? ""
         : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${LEDGER} ${view.id} --json\n`
         : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
-      const suggestNote = suggestion ? `did you mean **${suggestion}**?\n` : "";
+      const suggestNote = suggestion ? `did you mean **${suggestion}**?${numberedCopiesHint(wantedLabel, allLabels, labelLocation)}\n` : "";
       return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
     }
     if (found.text === "") {
@@ -1120,7 +1121,7 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
 function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, probe: () => ReturnType<typeof archiveWriteBlocked>) {
   const report: {
     keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
-    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string; probeDenied?: string;
+    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
   } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
   const all = planAllOpenEvidence(ledger, 1, [], [], () => archiveForReservations(file).archive?.frames ?? []);
@@ -1151,10 +1152,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
   }
   if (report.candidates.length > 0 && file !== "-") {
     const blocked = probe();
-    if (blocked) {
-      report.blocked = blocked.reason;
-      if (blocked.probeDenied) report.probeDenied = blocked.probeDenied;
-    }
+    if (blocked) report.blocked = blocked.reason;
   }
   return report;
 }
@@ -1165,11 +1163,11 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
  * missing archive the ledger points into, a damaged or foreign archive), or
  * undefined. Read-only.
  */
-function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean; probeDenied?: string } | undefined {
+function archiveWriteBlocked(file: string, ledger: ReturnType<typeof parseLedger>, siblings?: SiblingScan): { reason: string; archiveMissing: boolean } | undefined {
   if (!archiveWritesSupported()) return { reason: "archive file writes are not supported on this platform", archiveMissing: false };
   try {
     const refused = probeArchive(file, { pointers: reliedPointers(ledger), siblings });
-    return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true, ...(refused.probeDenied ? { probeDenied: refused.probeDenied } : {}) };
+    return refused && { reason: refused.refusal, archiveMissing: refused.archiveMissing === true };
   } catch (error) {
     return { reason: (error as Error).message, archiveMissing: false };
   }

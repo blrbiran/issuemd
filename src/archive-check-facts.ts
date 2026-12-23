@@ -1,6 +1,7 @@
 import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ArchivePhysicalFacts, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
-import { inventoryCloseNotes, parseCloseNotePointer } from "./close-notes.js";
+import { inventoryCloseNotes } from "./close-notes.js";
+import { parseCloseNotePointer } from "./record-pointer.js";
 import { splitRecordCell } from "./record-pointer.js";
 
 /**
@@ -48,6 +49,8 @@ export type CheckFrameSource = {
    * the producing callback; a materialized source keeps them for its lifetime.
    */
   load(frame: FrameHeader, retention?: "transient"): readonly string[] | undefined;
+  /** Whether a body frame's payload has an evidence marker line at all, so others are never loaded to look. */
+  nestsEvidence?(frame: FrameHeader): boolean;
   /**
    * The conservative claim set (W279/W288): markers on the ledger, its
    * pointers and every payload line, folded once. A streamed source folds
@@ -66,6 +69,8 @@ type MaterializedArchiveRead = {
   ledgerName?: string;
   siblings?: readonly { name: string; parsed: unknown }[];
 };
+
+const isEvidenceLine = (text: string) => text.startsWith("<!-- issuemd:archived kind=evidence ");
 
 const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0${sha16}`;
 
@@ -146,6 +151,7 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
     frames,
     identities: parsed ? materializedFrameIdentities(parsed) : compatibilityFrameIdentities(frames),
     load: (frame) => payloads.get(frameIdentityKey(frame)),
+    nestsEvidence: (frame) => payloads.get(frameIdentityKey(frame))?.some(isEvidenceLine) === true,
     claims: (ledger) => {
       if (claims?.ledger === ledger) return claims.value;
       const lines = (function* () {
@@ -209,10 +215,12 @@ export function withArchiveFacts<T>(
 ): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
   const payloadClaims = new Set<string>();
   const bytesByIdentity = new Map<string, number>();
+  const evidenceBodies = new Set<string>();
   let hasCloseNote = false;
   const observe: PayloadObserver = {
     line(frame, text) {
       if (frame.kind === "close-note") hasCloseNote = true;
+      if (frame.kind === "body" && isEvidenceLine(text)) evidenceBodies.add(frameIdentityKey(frame));
       foldClaimLine(text, payloadClaims);
     },
     frame(frame, bytes) {
@@ -244,6 +252,7 @@ export function withArchiveFacts<T>(
         if (retention !== "transient") cache.set(key, payload);
         return payload;
       },
+      nestsEvidence: (frame) => evidenceBodies.has(frameIdentityKey(frame)),
       claims: (target) => claims ??= ledgerClaims(target, payloadClaims, hasCloseNote),
     });
     return consume(source);

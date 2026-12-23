@@ -1,6 +1,6 @@
-# 第二十九轮：归档依赖只有一个定义；命令行收敛；CI 暂存发布
+# 第二十九轮：归档依赖只有一个定义；命令行收敛；CI 发布
 
-来源：测试者台账 #489–#497（在 `main` 上全部复现）与用户的发布要求。用户已裁定四点：`reopen` 缺判据帧拒绝、缺复核帧放行并提示；`check` 不探测写权限；发布走 npm 暂存加 2FA；真实台账迁移前先发 rc。
+来源：测试者台账 #489–#497（在 `main` 上全部复现）与用户的发布要求。用户已裁定四点：`reopen` 缺判据帧拒绝、缺复核帧放行并提示；`check` 不探测写权限；发布要经人批准（先定为 npm 暂存加 2FA，后按用户实际配置改为 GitHub `npm` 环境审批，见 §6）；真实台账迁移前先发 rc。
 
 ## 1. 归档依赖闭包（#489、#490）
 
@@ -21,12 +21,15 @@ record 载荷的编解码（`parseRecordPayload`、`serializeRecordPayload`、`R
 | `archive --adopt` | 删除自己的遍历；任何一项有问题即 exit 3、零写入、不给 `--if-plan`。退役控制帧的检查保留，对解析出的每个帧执行 |
 | `missingArchiveRecovery`（`check` 与 `--archive-lost` 共用） | 同目录伴档「holds every frame」= 闭包无缺失且无坏载荷；可执行的 `--adopt` 建议还要求每项唯一 |
 | `check` 的 W278 | 改传 `reliedPointers(ledger)`，与 `--archive-lost`、`--adopt` 同一指针集 |
-| `issueArchiveHistoryProblem` | record 到成员的一段改用闭包；正文内的严格检查（畸形指针、丢失记录）仍由 `resolveBodyEvidence` 负责，它回答的是「能否证明没有历史」，比「帧是否在」更严 |
-| `check` 逐帧 W278 | 不变：继续用 `resolveRecordFrames` 逐成员报，文案不同但成员规则同源 |
+| `issueArchiveHistoryProblem` | 不改：它已复用成员解析与更严的正文检查，换成闭包只会多扫一遍（审阅第 13 条） |
+| `check` 逐帧 W278 | 成员仍逐个报；新增第三层：已关闭正文引用的 evidence 帧缺失也报 W278（审阅第 5 条）。扫描时只记下含 evidence 标记的正文，别的正文不载入 |
 
 同目录伴档扫描仍是流式：每帧只留 `{kind, key, sha256}` 与它的直接依赖，载荷用完即弃。只有自己的伴档缺失时才扫描（现状），文件数与大小上限不变。
 
-**部分匹配。** 同目录伴档含部分但不是全部依赖时，不推荐它，也不拦 `--archive-lost`（现状），但两处都要说出来：`'old.archive.md' beside it lacks close-note 2.1 (a member of record 2)`。只对「至少含一个台账直接指向的帧、属主头合法」的伴档说，最多点名一个文件和一个缺项。`--archive-lost` 不可逆，用户应在确认前知道旁边还有残本。
+**同目录伴档不完整。** 分两种：
+
+- 台账直接指向的帧都在、只缺它们依赖的帧（如少一条复核）：`--adopt` 拒绝，`--archive-lost` 也继续拒绝。为一个帧放弃全部归档是最坏的结果（审阅第 2 条）。文案点名缺项，并给出实测可行的保留办法：把它复制成 `<stem>.archive.md`、把第 2 行改成 `ledger=<新名>`，之后 `check` 只报真正缺的帧。
+- 只有部分直接指向的帧：不推荐它，`--archive-lost` 照旧可用，但两处都点名一个文件和一个缺项。这句话对没有 record 的旧台账同样出现，是旧形态唯一的文案变化。
 
 **不改。** 普通归档写入的前置检查只看根帧：根帧缺失说明伴档是旧副本，继续追加会掩盖回退；单个成员缺失不是这种情形，拒绝会让一条旧记录的丢失卡住整本台账。
 
@@ -36,9 +39,11 @@ record 载荷的编解码（`parseRecordPayload`、`serializeRecordPayload`、`R
 
 - **正文帧**：现状（exit 3，`--skeleton` 出口）。
 - **判据帧**：缺失、重复时 exit 3，点名帧，给出口 `close FILE ID --criteria "TEXT" --replace-archived-criteria`，与已有的「判据已外移但读不到」同一处拒绝、同一出口。现状是静默删掉指针，丢失从此查不到。帧里存的是条目边界，单元格本身完整，所以出口不要求找回文件。
-- **复核帧**：放行。指针随重开回到附录，W278 继续报，没有静默丢失；预演和回执加 `note:` 点名缺的帧。拒绝没有出口（`--archive-lost` 只管整个文件缺失），会让一条丢失的旧复核挡住重新开工。
+- **复核帧**：放行。指针随重开回到附录，W278 继续报，没有静默丢失；预演和回执加 `note:` 点名缺的帧。重开后它从 record 成员变成台账直接指向的帧，会让普通归档写入的前置检查拒绝**整本**台账的写入（审阅第 1 条，已复现）。所以开放项的复核指针标为 `history`，前置检查不看它：重开前后它都只是 W278。整个文件缺失时仍计入，不会另起一份新归档。
+- **正文里的 evidence 帧**：exit 3 并点名。没有找回以外的出口：放行会留下一个指不到帧的正文标记，挡住之后的归档写入。单帧登记命令不在本轮。
+- **旧理由**：拒绝没有出口（`--archive-lost` 只管整个文件缺失），会让一条丢失的旧复核挡住重新开工。
 
-**出口要真能走通。** `close --criteria TEXT --replace-archived-criteria` 在 TEXT 与现单元格相同时返回 `(no changes)`，指针还在。改为：该选项下，单元格相同但本号仍有判据指针，且该帧读不到时，照样去掉指针（record 重写为不含该成员）。帧可读时维持 `(no changes)`。
+**出口要真能走通。** `close --criteria TEXT --replace-archived-criteria` 在 TEXT 与现单元格相同时返回 `(no changes)`，指针还在；正文帧也缺时更早就被拒。改为：带该选项、本号有判据指针、该帧读不到时，先于「已是目标状态」的判断处理，去掉指针。同文字时不从单元格猜条目，也不写新的判据帧（猜出的边界不能记成已证明的），回执说明边界未知；不同文字维持现有的更正行为。要重新写明条目用 `issuemd criteria FILE ID --criteria-file … --replace-archived-criteria`。帧可读时维持 `(no changes)`。
 
 ## 3. `check` 不探测写权限（#491）
 
@@ -58,7 +63,7 @@ record 载荷的编解码（`parseRecordPayload`、`serializeRecordPayload`、`R
 
 ## 5. 命令行文案（#492、#493、#494）
 
-- **#492**：预演给出的令牌都是 `S-I`，所有写命令都接受它。帮助、usage、拒绝文案、`docs/spec.md` 的命令行与 skill 一律写 `S-I`；裸 `S` 仍按现状兼容，只在 `--if-unchanged` 自己的说明里提一次。新增测试：usage 与 skill 里 `--if-unchanged` 的占位只能是 `S-I`，禁止 `SNAPSHOT`。
+- **#492**：凡接受 `--if-unchanged` 的命令，预演给出的都是 `S-I`（`archive --adopt`、`compact`、`close --note` 等只用 `--if-plan`，不在此列）。帮助、usage、拒绝文案、`docs/spec.md` 的命令行与 skill 一律写 `S-I`；裸 `S` 仍按现状兼容，只在 `--if-unchanged` 自己的说明里提一次。新增测试：usage 与 skill 里 `--if-unchanged` 的占位只能是 `S-I`，禁止 `SNAPSHOT`。
 - **#493**：已知命令上的未知选项统一为 `issuemd <cmd>: Unknown option '--x'.`，近似时加 did-you-mean，否则加 `Try 'issuemd <cmd> --help'.` 与 usage。Node 的 `To specify a positional…` 只在命令名未知时出现。`find` 的模式提示不变。`SKILL.md` 与 `reading.md` 写明 `list --closed`／`--all`。
 - **#494**：`show ID --archived --json` 仍 exit 2，文案改为：`--archived` 无 `--label` 时只输出文本；JSON 读法是 `show FILE ID --json` 的 `body.content`。帮助、规格、`reading.md` 同步。
 
@@ -68,18 +73,23 @@ record 载荷的编解码（`parseRecordPayload`、`serializeRecordPayload`、`R
 - `release.yml`：`push: tags: v*` 正式走；`workflow_dispatch` 是演练，走到打包校验为止。
   1. `gates`：调用 `ci.yml`。
   2. `pack`：`scripts/release-check.mjs TAG` 核对 tag 等于 `v` + `package.json` 版本、`CHANGELOG.md` 有该版本小节、提交在 `main` 上，并输出 dist-tag（含 `-` 的预发布版为 `next`，否则 `latest`）；`npm pack` 一次；`pack-consumer-check.mjs --tarball` 校验这个 tgz；上传为 artifact。
-  3. `stage`：只在 tag 触发时运行；只下载 artifact，不检出仓库、不装依赖；`id-token: write` 只给这一个 job；`npm stage publish ./x.tgz --tag <dist-tag>`。
-- 人在 npm 上用 2FA 批准后才公开。信任配置只开暂存、不开直接发布，所以工作流被攻破也发不出去。
-- 版本改为 `0.2.0-rc.1`，正式版另改。推 tag、配置信任关系、批准都由用户做。
+  3. `publish`：只在 tag 触发时运行；声明 `environment: npm`；只下载 artifact，不检出仓库、不装依赖；`id-token: write` 只给这一个 job；`npm publish ./x.tgz --tag <dist-tag>`。
+- 批准点是 GitHub 的 `npm` 环境：必须由指定的人批准，管理员不能绕过，只接受 `v*` tag。npm 的信任登记绑定工作流文件名与环境名，允许 `npm publish`。
+- 被 `ci.yml` 调用时并发组带调用方工作流名，演练与 `main` 的 CI 互不取消；nightly 不是发布门禁。演练用「当前版本应得的 tag」跑同一套核对。
+- 版本改为 `0.2.0-rc.1`，正式版另改。推 tag 与批准由用户做；环境与信任登记用户已完成。
 
 ## 7. 验收
 
 - 台账各条的最小复现写成回归测试，先红后绿；另加：伴档缺 evidence 帧（record → body → evidence 三层）、部分匹配的提示、复核族以外的带数字标签不受影响、同文字 `--replace-archived-criteria`。
-- 三种成员种类 × 缺失／重复／坏载荷：`--adopt`、`check`、`--archive-lost` 三处结论一致。
-- 黄金差异逐例归类，只允许：§3 的字段与措辞、§4–§5 的文案、§2 的新拒绝与提示。其余为缺陷。
+- 三种成员种类 × 缺失：`--adopt`、`check`、`--archive-lost` 三处结论一致。
+- 黄金差异逐例归类，只允许：§1 的 adopt 拒绝、W278 与 `--archive-lost` 文案、§3 的字段与措辞、§4–§5 的文案、§2 的新拒绝与提示。其余为缺陷。
 - 没有 record 的旧形态，`adopt` 与 W278 行为不变。
 - 三份真实副本 `check --json` 前后对比，差异只来自 §3。
 
 ## 8. 不做
 
 `--label 基名 --occurrence N` 跨名计数；`show --archived --json` 的新字段；单个丢失帧的登记命令；重写参数解析；收养残缺伴档。
+
+## 9. 独立审阅的处置
+
+13 条全部核实。采纳：2、3、4、5（`check` 与 `reopen` 的拒绝；不加登记出口）、6（两种指针行的编解码都下沉到 `record-pointer.ts`，全仓库无模块环）、7、8、9、10、12、13。第 1 条的事实成立，改法不同：审阅建议把读不到的复核指针改写成丢失记录行，这会在没有确认的情况下把可恢复的状态写死，也违背「指针保留、W278 继续报」的裁定，所以改前置检查的范围。第 11 条不做：`--adopt` 对完全相同的重复帧维持现有拒绝。

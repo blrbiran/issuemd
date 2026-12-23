@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { ARCHIVE_HEADER, archiveNameOf, payloadSha, serializeArchiveFrame, type FrameInput } from "../src/archive-file.js";
-import { closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "../src/close-notes.js";
+import { closeNotePointerLabel, inventoryCloseNotes } from "../src/close-notes.js";
+import { closeNotePointerLine } from "../src/record-pointer.js";
 import { criteriaItemsFromCell, criteriaItemsRecordFor, inventoryCriteriaItemsRecords } from "../src/criteria-items-record.js";
 import { insertLines, rawCellAt, removeLines, replaceCell, setArchivedPointer } from "../src/ledger-edit.js";
 import { rowHolding } from "../src/issue-id.js";

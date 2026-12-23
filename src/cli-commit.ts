@@ -183,7 +183,7 @@ export type CommitOptions = {
     receipt?: string;
     /** Prospective form for JSON previews; text applies still use receipt. */
     previewReceipt?: string;
-    /** How the preview is applied (#242); default `--if-unchanged S[-I]`. */
+    /** How the preview is applied (#242); default `--if-unchanged S-I`. */
     apply?: ApplyMode;
   datedClose?: { date: string; planApply?: true }; // An ordinary close that emits a dated record or backup.
     /**

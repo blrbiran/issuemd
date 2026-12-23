@@ -18,6 +18,7 @@ import { stripSeqStamp, visibleStamp } from "./round-stamp-syntax.js";
 import { hashSpans } from "./hash-scan.js";
 import { appendixTopAnchor } from "./stray-appendix.js";
 import { spliceLines } from "./splice-lines.js";
+import { archivedPointerLine } from "./record-pointer.js";
 import { LEDGER, shellQuote } from "./cli-text.js";
 import { bodyFences, bodyVisibility, type BodyVisibility, fencedAfter, fencedLines, mayContainFence, withoutComments } from "./scan.js";
 import { CRITERIA_ITEM_MARKER } from "./criteria-list-item.js";
@@ -205,8 +206,6 @@ export function serializeKeptBodyV3(id: string, summary: string, payloadLines: s
 // ---- archive pointers (round 36 spec §3) --------------------------------
 
 type AppendixPointerKind = "body" | "criteria";
-/** Any marker kind; only `body`/`criteria` belong in the appendix pointer block, `evidence`/`section` stay in place. */
-export const archivedPointerLine = (id: string, sha16: string, kind: AppendixPointerKind | "evidence" | "section" = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=${sha16} -->`;
 
 /**
  * Rewrite the pointer block at the top of 附录 with `(kind, id)` set to

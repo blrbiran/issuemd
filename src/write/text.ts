@@ -22,7 +22,7 @@ import { trimmedBodyAdvice, type ArchiveAdviceSource } from "../body-advice.js";
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "../criteria-repair.js";
 
 /** The guard wording of a verb whose apply needs a reviewed preview: `SUBJECT needs --dry-run …`. */
-export const needsPreview = (subject: string) => `${subject} needs --dry-run to preview, then --if-unchanged SNAPSHOT (from the preview) to apply\n`;
+export const needsPreview = (subject: string) => `${subject} needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply\n`;
 
 /** A destructive apply must carry S-I: a bare S binds content only, not the reviewed operation (#308/S3b). */
 export const needsFullToken = (verb: string, action = "delete") =>

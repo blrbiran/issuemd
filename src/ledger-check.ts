@@ -18,6 +18,7 @@ import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings, malformedHighWater } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
+import { frameDependencies } from "./frame-dependencies.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
 import { archivedIssueOwners, hiddenSkipRecovery } from "./issue-allocation.js";
@@ -1153,8 +1154,18 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * older writer) is reported too, since its history would otherwise read as
  * empty. Ledger-only shape problems are in checkRecordRows.
  */
-type ArchiveDependencySource = Pick<CheckFrameSource, "frames" | "identities" | "load" | "encoding" | "problems" | "tornTail">;
+type ArchiveDependencySource = Pick<CheckFrameSource, "frames" | "identities" | "load" | "nestsEvidence" | "encoding" | "problems" | "tornTail">;
 type ArchiveSearchCoverage = { incomplete: boolean; skipped: boolean; stdin: boolean };
+
+/** Evidence a closed issue's archived body points to but the archive does not hold: its reopen could not restore it. */
+function lostBodyEvidence(facts: ArchiveDependencySource, frame: FrameHeader, find: (kind: string, key: string, sha16: string) => object): string[] {
+  if (!facts.nestsEvidence?.(frame)) return [];
+  const claims = frameDependencies(frame.kind, frame.key, facts.load(frame, "transient") ?? []);
+  return "problem" in claims ? [] : claims.filter(({ kind, id, sha16 }) => !("frame" in find(kind, id, sha16))).map(({ sha16 }) => sha16);
+}
+
+const lostEvidenceMessage = (id: string, sha16: string, name: string) =>
+  `#${id}'s archived body names an evidence frame sha256 ${sha16} that ${name} does not hold once; reopen refuses until it is restored`;
 
 function checkRecordFrames(
   ledger: Ledger, archive: ArchiveCheckRead, facts: ArchiveDependencySource | undefined,
@@ -1188,6 +1199,9 @@ function checkRecordFrames(
       if (count === 0) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
       else w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${count} frames in ${name}`);
     }
+    const body = members.find(({ kind }) => kind === "body");
+    const frame = body && find("body", id, body.sha16);
+    if (frame && "frame" in frame) for (const sha16 of lostBodyEvidence(facts, frame.frame as FrameHeader, find)) w278(lostEvidenceMessage(id, sha16, name));
     if (hasMovedSuffix(row.criteria) && !criteriaPointers.has(id) && !members.some(({ kind }) => kind === "criteria")) {
       w278(movedCellWithoutPointer(row, id, sectionName(ledger, "appendix")));
     }
@@ -1292,6 +1306,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const frame = find(kind, id, own[0]!.sha16);
     if ("missing" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`); }
     else if ("ambiguous" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`); }
+    else if (kind === "body") for (const sha16 of lostBodyEvidence(facts!, frame.frame as FrameHeader, find)) { dependencyGap(); w278(lostEvidenceMessage(id, sha16, name)); }
   }
 
   checkRecordFrames(ledger, archive, facts, find, unreachable, search);
@@ -1349,7 +1364,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       : search?.stdin || archive.name === undefined ? "which cannot be located from stdin"
       : search ? "which is missing"
       : `which is missing; ${missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName, retiredSections: retiredSectionsLost }, archive.siblings ?? [],
-        [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))]).hint}`;
+        reliedPointers(ledger)).hint}`;
     dependents.sort((a, b) => a.line - b.line);
     const affected = [...new Set(dependents.flatMap(({ id: affectedId }) => affectedId ?? []))];
     warnings.push({

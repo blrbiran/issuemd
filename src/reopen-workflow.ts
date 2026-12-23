@@ -1,6 +1,8 @@
 import { bodyVocabulary, criteriaVocabulary, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary } from "./vocabulary.js";
 import { closedCellIsCriteria } from "./statuses.js";
-import type { ArchiveRead, Frame } from "./archive-file.js";
+import { findFrame, type ArchiveRead, type Frame } from "./archive-file.js";
+import { inventoryCloseNotes } from "./close-notes.js";
+import { dependencyProblem, frameDependencies, resolveDependencies, type FrameDependencies } from "./frame-dependencies.js";
 import { bodyBlocksFor } from "./document-index.js";
 import { hasLostBody } from "./archive-lost.js";
 import { appendixBlankLines, removeAppendixBlock } from "./blank-lines.js";
@@ -260,6 +262,22 @@ function verifyRestoredPayload(
   return undefined;
 }
 
+/** The claims the archive does not hold once, as sentences. */
+function archiveGaps(readArchive: () => ArchiveRead | undefined, claims: FrameDependencies): string[] {
+  if ("problem" in claims || claims.length === 0) return [];
+  const parsed = readArchive()?.parsed;
+  return resolveDependencies(claims, (kind, key, sha16) => {
+    const found = parsed ? findFrame(parsed, kind, key, sha16) : { missing: true as const };
+    return "ambiguous" in found ? { ambiguous: found.ambiguous.length } : found;
+  }, () => []).flatMap((item) => dependencyProblem(item) ?? []);
+}
+
+/** Close notes that come back as pointers to frames the archive does not hold: kept, still W278, and said (#496). */
+export function unreadableReopenNotes(ledger: ReturnType<typeof parseLedger>, id: string, readArchive: () => ArchiveRead | undefined): string[] {
+  return archiveGaps(readArchive, inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id)
+    .map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 })));
+}
+
 /** Construct and prove the closed-row candidate from the original write snapshot. */
 export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | ReopenRefusal {
   const { source, found, idText, reopenStatus, skeleton, readCriteriaArchive, readBodyFrame } = input;
@@ -274,6 +292,13 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
       `If the frame is lost for good, rewrite the cell first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
       "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
+  }
+  if (criteriaSource.itemsUnavailable !== undefined) {
+    // The pointer goes with the closed row, so nothing would name the loss any more (#496).
+    return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${criteriaSource.itemsUnavailable}. ` +
+      "Restore the archive file (for example from git) and retry; reopening now would drop the item boundaries without a trace. " +
+      `If the frame is lost for good, drop its pointer first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria --dry-run ` +
+      `(TEXT may be the cell as it is; to name the items again use issuemd criteria ${LEDGER} ${idText} --criteria-file ITEMS --replace-archived-criteria --dry-run), then reopen\n`, 3);
   }
   if (criteriaSource.lost) {
     // Round 41 E3: the summary is all that is left; it must not become the criteria.
@@ -354,6 +379,10 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       return refuse(`issuemd reopen: #${idText}'s backed-up body is available in '${frame.name}'; --skeleton would discard it. Reopen without --skeleton\n`, 2);
     } else {
       framePayload = frame.frame.payload;
+      const gap = archiveGaps(readCriteriaArchive, frameDependencies("body", idText, framePayload))[0];
+      if (gap) {
+        return refuse(`issuemd reopen: #${idText}'s backed-up body points to moved evidence that cannot be read: ${gap} in '${frame.name}' (W278). Restore the archive file (for example from git) and retry\n`, 3);
+      }
     }
   } else if (skeleton && (archived || !hasLostBody(ledger, idText))) {
     // Round 41 E3: a body recorded as lost by sync --archive-lost reopens as a skeleton either way.

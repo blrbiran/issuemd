@@ -1,17 +1,13 @@
 # 发布
 
-推送 `v*` tag 后，`.github/workflows/release.yml` 跑完整 CI、核对版本、打一次包、用消费者工程验证这个 tgz，再把**同一个文件**暂存到 npm。CI 没有直接发布的权限；由维护者在 npm 上用 2FA 批准后才公开。仓库里不存 npm token。
+推送 `v*` tag 后，`.github/workflows/release.yml` 跑完整 CI、核对版本、打一次包、用消费者工程验证这个 tgz，然后停下来等人批准；批准后把**同一个文件**发布到 npm。仓库里不存 npm token。
 
-## 一次性配置
+## 一次性配置（2026-12-23 已完成）
 
-在工作流进入 `main`、第一个 tag 准备好之后再配：npm 要求新的信任配置在 2 天内完成首次成功发布，否则失效。需要 npm 11.15 以上，本机已登录。
+- GitHub：Settings → Environments → `npm`。Required reviewers 为 `blrbiran`，不勾 Prevent self-review，不允许管理员绕过；部署来源只允许 tag `v*`。
+- npm：包的 Access 页 → Trusted Publisher → GitHub Actions。仓库 `blrbiran/issuemd`，工作流 `release.yml`，环境 `npm`，允许的动作勾选 `npm publish`。
 
-```bash
-npm trust github @blrbiran/issuemd --repo blrbiran/issuemd --file release.yml --allow-stage-publish
-npm trust list @blrbiran/issuemd
-```
-
-不要加 `--allow-publish`：只允许暂存，工作流即使出问题也发不出去。
+工作流文件名、环境名和 npm 登记必须一致，改一处就要改另一处。npm 要求新登记在 2 天内完成首次成功发布，否则失效，需要重新登记。
 
 ## 每次发布
 
@@ -24,14 +20,7 @@ npm trust list @blrbiran/issuemd
    git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1
    ```
 
-4. `release` 工作流全绿后批准。先下载核对也可以：
-
-   ```bash
-   npm stage list @blrbiran/issuemd
-   npm stage download STAGE_ID
-   npm stage approve STAGE_ID      # 或 reject；都要 2FA
-   ```
-
+4. 等 `release` 工作流的 `gates` 和 `pack` 变绿，在该次运行页面点 Review deployments，批准 `npm`。批准即公开，npm 版本号不能重用。要先看包，可从同一页面下载 `package` artifact。
 5. 确认：`npm view @blrbiran/issuemd dist-tags`。
 
-在 Actions 页手动运行 `release` 是演练：跑到打包验证为止，不暂存。
+在 Actions 页手动运行 `release` 是演练：跑到打包验证为止，不发布。

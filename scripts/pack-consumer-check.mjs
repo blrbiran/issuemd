@@ -3,7 +3,7 @@
  * The packed library, from a consumer's side (round 74, spec §4.2 and §10 M4).
  *
  *   1. `npm pack` (its prepack builds dist/), offline, or the tarball given
- *      with --tarball: a release checks the very file it stages;
+ *      with --tarball: a release checks the very file it publishes;
  *   2. install the tarball into a scratch project, offline;
  *   3. type-check a TypeScript consumer that imports the package by name with
  *      `moduleResolution: "node16"` (`tsc --noEmit`, library declarations

@@ -33,8 +33,8 @@ Use the ledger’s status names. In examples replace `FILE` with the current pat
 
 | Task | Command | Read |
 |---|---|---|
-| Survey / read | `issuemd list FILE` · `issuemd show FILE 65` | `references/reading.md` |
-| All bodies, one snapshot | `issuemd list FILE --json --with-body` | `references/reading.md` |
+| Read | `issuemd list FILE` (`--closed`, `--all`) · `issuemd show FILE 65` | `references/reading.md` |
+| All bodies | `issuemd list FILE --json --with-body` | `references/reading.md` |
 | Search | `issuemd find FILE '词' --json` | `references/reading.md` |
 | Counts by status and priority | `issuemd counts FILE --json` → `counts.byStatus`, `counts.byPriority` | `references/reading.md#counts-by-priority` |
 | New issue | `issuemd new FILE --title "…" --criteria "…"` · `--body-file body.md` | `references/new-and-close.md` |

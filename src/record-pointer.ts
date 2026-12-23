@@ -1,9 +1,29 @@
 /**
- * The closed row's record pointer (#385, 2026-12-18): one hidden comment in
+ * The pointer lines a ledger and a record payload spell alike, and the closed
+ * row's record pointer (#385, 2026-12-18): one hidden comment in
  * the criteria cell names the archive frame that holds the issue's pointer
  * block (src/closed-record.ts). A leaf module so the table parser can split
- * the cell without importing the archive code.
+ * the cell, and the archive scanner read a record, without importing the
+ * archive code.
  */
+import { idText, parseId } from "./issue-id.js";
+
+/** Any marker kind; only `body`/`criteria` belong in the appendix pointer block, `evidence`/`section` stay in place. */
+export const archivedPointerLine = (id: string, sha16: string, kind: "body" | "criteria" | "evidence" | "section" = "body") => `<!-- issuemd:archived kind=${kind} key=${id} sha256=${sha16} -->`;
+
+const notePointer = /^<!-- issuemd:archived kind=close-note key=([1-9]\d*[a-z]?)\.([1-9]\d*) sha256=([0-9a-f]{16}) -->$/;
+
+/** Parse one close-note pointer marker line (round 40 §4). */
+export function parseCloseNotePointer(text: string): { id: string; key: string; sha16: string } | undefined {
+  const match = notePointer.exec(text);
+  const span = match && parseId(match[1]!);
+  if (!span || idText(span) !== match[1] || !Number.isSafeInteger(Number(match[2]))) return undefined;
+  return { id: match[1]!, key: `${match[1]}.${match[2]}`, sha16: match[3]! };
+}
+
+/** One close-note pointer marker line. */
+export const closeNotePointerLine = (key: string, sha16: string) => `<!-- issuemd:archived kind=close-note key=${key} sha256=${sha16} -->`;
+
 const RECORD_COMMENT = /<!-- issuemd:archived kind=record key=([1-9]\d*[a-z]?) sha256=([0-9a-f]{16}) -->/gu;
 
 export type RecordPointer = { id: string; sha16: string; count: number };

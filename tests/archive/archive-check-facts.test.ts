@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { linkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as archive from "../../src/archive-file.js";
 import { foldClaims, ledgerClaims, materializedSource, withArchiveFacts, type FrameHeader } from "../../src/archive-check-facts.js";
@@ -155,6 +155,14 @@ test("metadata append probes and buffered preparation agree on refusal and recov
     if (problem) expect(probe?.refusal, name).toContain(problem);
     else expect(probe, name).toBeUndefined();
   }
+});
+
+test("the probe reads the files, not this process's permissions; preparing a write still asks (#491)", () => {
+  const path = stored(makeArchive(...body("1", ["text"]), ""));
+  chmodSync(join(path, "..", "x.archive.md"), 0o444);
+  if (process.getuid?.() === 0) return; // root ignores the mode
+  expect(archive.probeArchive(path)).toBeUndefined();
+  expect(archive.prepareArchive(path)).toMatchObject({ code: 2 });
 });
 
 test("a shared archive is refused before the probe decodes payloads", () => {

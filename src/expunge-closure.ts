@@ -1,7 +1,7 @@
 import type { FrameIdentity } from "./archive-file.js";
 import { anySpelling, escapeRegExp, spellingsOf } from "./vocabulary.js";
 const ARCHIVED_TEXT = new RegExp(String.raw`issuemd:archived|issuemd-evidence-|${[...spellingsOf((v) => v.lostRecordPrefix.replace(/[：:]\s*$/u, ""))].map(escapeRegExp).join("|")}`, "u");
-import { parseCloseNotePointer } from "./close-notes.js";
+import { parseCloseNotePointer } from "./record-pointer.js";
 import { exactKey, frameIssueId } from "./issue-id.js";
 import { archiveMasks, LOST_RECORD, parseArchivedMarker } from "./ledger.js";
 import { bodyVisibility, fencedLines } from "./ledger-edit.js";

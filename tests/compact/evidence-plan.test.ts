@@ -8,7 +8,7 @@ import {
   type EvidencePlan,
 } from "../../src/compaction.js";
 import { parseLedger } from "../../src/ledger.js";
-import { archivedPointerLine } from "../../src/ledger-edit.js";
+import { archivedPointerLine } from "../../src/record-pointer.js";
 import { spliceLines } from "../../src/splice-lines.js";
 import { tempDir } from "../kit.js";
 

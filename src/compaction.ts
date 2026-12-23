@@ -5,7 +5,7 @@ import { appendixBlankLines, collapseDeletionBlanks } from "./blank-lines.js";
 import { createHash } from "node:crypto";
 import { isRetirementControl } from "./section-retirement-proof.js";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
-import { closeNoteHistoryRefusal, closeNotePointerLabel, closeNotePointerLine, inventoryCloseNotes } from "./close-notes.js";
+import { closeNoteHistoryRefusal, closeNotePointerLabel, inventoryCloseNotes } from "./close-notes.js";
 import { closeNoteHistoryKept } from "./close-note-protection.js";
 import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
@@ -13,7 +13,9 @@ import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
 import { contentHidden, archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
 import { legacySectionPointers, resolveLiveSections, sectionClaimInventory } from "./section-claims.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
-import { archivedPointerLine, bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
+import { occurrenceOutOfRange } from "./label-selection.js";
+import { archivedPointerLine, closeNotePointerLine } from "./record-pointer.js";
+import { bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBlock } from "./ledger-edit.js";
 import { spliceLines } from "./splice-lines.js";
 import { isThematicBreak, scanFences, withoutComments } from "./scan.js";
 import { LEDGER } from "./cli-text.js";
@@ -905,7 +907,7 @@ export function planEvidenceMove(ledger: Ledger, id: string, select: EvidenceSel
       return { error: `${verb}: **${label}** appears ${hits.length} times in #${id} (L${hits.map((hit) => hit.line + body.start).join(", L")}); pass --occurrence N`, code: 2 };
     }
     const hit = hits[(occurrence ?? 1) - 1];
-    if (!hit) return { error: `${verb}: **${label}** has ${hits.length} occurrence(s) in #${id}; --occurrence ${occurrence} is out of range`, code: 2 };
+    if (!hit) return { error: `${verb}: ${occurrenceOutOfRange(label, id, occurrence!, hits, labels, (line) => `L${line + body.start}`)}`, code: 2 };
     if (isStop(hit)) return stopError;
     const at = body.start + hit.line - 1;
     let range = blocks.find((block) => block.from === at);

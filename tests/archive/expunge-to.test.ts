@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
-import { closeNotePointerLine } from "../../src/close-notes.js";
+import { closeNotePointerLine } from "../../src/record-pointer.js";
 import { __setTestHook } from "../../src/io.js";
 import { parseLedger } from "../../src/ledger.js";
 import { findLedgerText } from "../../src/ledger-search.js";

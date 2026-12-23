@@ -1,13 +1,13 @@
-# Release: a `v*` tag stages the package on npm; a person approves it there.
+# Release: a `v*` tag publishes the package once a person approves it here.
 #
-#   gates  the whole of ci.yml, on the tagged commit;
-#   pack   the tag, the version and CHANGELOG.md agree, then one `npm pack`
-#          whose tarball a TypeScript consumer installs and runs;
-#   stage  tags only: `npm stage publish` of that same tarball over OIDC.
+#   gates    ci.yml's per-push jobs, on the tagged commit;
+#   pack     the tag, the version and CHANGELOG.md agree, then one `npm pack`
+#            whose tarball a TypeScript consumer installs and runs;
+#   publish  tags only: `npm publish` of that same tarball over OIDC.
 #
-# Nothing here can publish. npm's trusted publisher for this file allows
-# staging only, so a release goes public when a maintainer approves it with
-# 2FA (npmjs.com → Staged Packages, or `npm stage approve ID`). See
+# `publish` runs in the `npm` environment, which waits for a required
+# reviewer and accepts `v*` tags only; npm's trusted publisher names this
+# file and that environment, so no other job or workflow can publish. See
 # docs/releasing.md. Run by hand (workflow_dispatch) it is a rehearsal that
 # stops after `pack`.
 name: release
@@ -44,10 +44,11 @@ jobs:
           cache: npm
       - name: the tag, the version and the changelog agree
         id: check
-        if: github.ref_type == 'tag'
+        # A rehearsal checks the tag this version would get.
         run: |
-          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
-          dist_tag=$(node scripts/release-check.mjs "$GITHUB_REF_NAME")
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=v$(node -p 'require("./package.json").version'); fi
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$tag is not on main"; exit 1; }
+          dist_tag=$(node scripts/release-check.mjs "$tag")
           echo "dist-tag=$dist_tag" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: mkdir package-out && npm pack --pack-destination package-out
@@ -62,11 +63,12 @@ jobs:
 
   # The only job that can get an npm token: it runs no repository code and
   # installs nothing.
-  stage:
+  publish:
     needs: pack
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: npm
     permissions:
       id-token: write
     steps:
@@ -77,6 +79,6 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - run: npm stage publish ./package-out/*.tgz --tag "$DIST_TAG" --access public
+      - run: npm publish ./package-out/*.tgz --tag "$DIST_TAG" --access public
         env:
           DIST_TAG: ${{ needs.pack.outputs.dist-tag }}

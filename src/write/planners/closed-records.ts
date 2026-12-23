@@ -7,7 +7,8 @@
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
 import { LEDGER } from "../../cli-text.js";
-import { collapseRecord, staleCriteriaNote, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
+import { collapseRecord, staleCriteriaNote, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type Renumbered } from "../../closed-record.js";
+import type { FrameLookup, RecordMember } from "../../frame-dependencies.js";
 import { idText, rowHolding } from "../../issue-id.js";
 import { lostRecordLines, parseLedger, requireWritableAppendix } from "../../ledger.js";
 import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
@@ -49,7 +50,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const parsed = archive.problem ? undefined : archive.parsed;
   const identities = parsed && materializedFrameIdentities(parsed);
   const payloads = parsed && new Map(parsed.frames.map((frame) => [frameIdentityKey(frame), frame]));
-  const find: RecordFrameLookup<Frame> = (kind, key, sha) => {
+  const find: FrameLookup<Frame> = (kind, key, sha) => {
     const matches = identities?.prefix(kind, key, sha) ?? [];
     const count = matches.reduce((total, match) => total + (match.count ?? 1), 0);
     if (count > 1) return { ambiguous: count } as const;

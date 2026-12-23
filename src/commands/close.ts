@@ -170,7 +170,7 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   if (file == null || title == null || rest.length !== 2 || modes.length === 0) return err(`usage: ${COMMANDS.section.usage}\n`, 2);
   const mode = modes[0]!;
   const message = mode === "drop"
-    ? "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n"
+    ? "issuemd section: --drop deletes a section; preview with --dry-run, then pass --if-unchanged S-I\n"
     : needsPreview(`issuemd section: --${mode}`);
   const occurrence = parseOccurrence(v, "section");
   // The archive modes report a bad --occurrence before the ledger opens; --drop after (today's order).

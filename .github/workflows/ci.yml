@@ -11,7 +11,7 @@
 #            package.json `engines` promises;
 #   nightly  scheduled: the full suite and the growth gate with more
 #            rounds.
-# release.yml calls this file as its gate, then packs and stages the package.
+# release.yml calls this file as its gate, then packs and publishes the package.
 name: ci
 
 on:
@@ -26,8 +26,10 @@ on:
 permissions:
   contents: read
 
+# `github.workflow` is the caller's name in a called run, so a release
+# rehearsal on main and main's own CI never cancel each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -108,7 +110,7 @@ jobs:
   # the test-retirement mutation check is gone; the curated corpus cannot
   # authorize a retirement).
   nightly:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.workflow == 'ci' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

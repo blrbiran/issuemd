@@ -25,7 +25,8 @@ test.skipIf(!archiveWrites || process.getuid?.() === 0 || skipOnWin32(WIN32.posi
       expect(result.stderr).not.toMatch(/--keep-body|--drop-body/);
     }
     const check = await run(["check", path, "--json"]);
-    expect(JSON.parse(check.stdout).compaction.blocked).not.toMatch(/--keep-body|--drop-body/);
+    // #491: this process's permissions are not the ledger's state; only the writes above report them.
+    expect(JSON.parse(check.stdout).compaction.blocked).toBeUndefined();
     const close = await run(["close", path, "2", "--criteria-from-body", "--dry-run"]);
     expect(close.code).toBe(2);
     expect(close.stderr).toContain("Choose: --keep-body");
@@ -38,10 +39,9 @@ test.skipIf(!archiveWrites || process.getuid?.() === 0 || skipOnWin32(WIN32.posi
 
 test("EPERM cannot establish that an archive is read-only", () => {
   const uncertain = archiveAccessRefusal("ledger.archive.md", 0o644, "EPERM");
-  expect(uncertain).toMatchObject({ code: 2, probeDenied: "EPERM" });
+  expect(uncertain).toMatchObject({ code: 2 });
   expect(uncertain.refusal).toContain("this process was denied the write probe");
   expect(uncertain.refusal).not.toContain("read-only");
   const confirmed = archiveAccessRefusal("ledger.archive.md", 0o444, "EACCES");
   expect(confirmed.refusal).toContain("read-only");
-  expect(confirmed.probeDenied).toBeUndefined();
 });

@@ -13,6 +13,7 @@
 import { bodyVocabulary, criteriaLabelName, isCanonicalCriteriaLabel, ledgerVocabulary } from "../../vocabulary.js";
 import { err, type CliResult, missingIssue } from "../../cli-result.js";
 import { labelKey, renameCopyHint, suggestLabel } from "../../cli-shared.js";
+import { numberedCopiesHint, occurrenceOutOfRange } from "../../label-selection.js";
 import { isPointerLabel, planEvidenceRestore, conservationProblem, planEvidenceMove, REVIEW_HEAD_WITHOUT_ORDER, type EvidencePlan, type EvidenceSelect } from "../../compaction.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { preservesProseRelabel } from "../../criteria-repair.js";
@@ -80,6 +81,13 @@ function formatLabelChoices(available: string[], more: string, detail?: Map<stri
   const lines = [`available (${available.length}):`, ...shown.map((label) => `  **${label}**${detail?.get(label) ?? ""}`)];
   if (available.length > shown.length) lines.push(`  … ${available.length - shown.length} more; all of them (the labels field): ${more}`);
   return lines.join("\n");
+}
+
+/** The end of a label miss: the near name, the same day's other reviews (a suggestion hides the list), then where to look. */
+function labelMissTail(wanted: string, available: string[], idText: string): string {
+  const suggestion = suggestLabel(wanted, available);
+  const copies = suggestion ? numberedCopiesHint(wanted, available.map((label) => ({ label }))) : "";
+  return `${suggestion}${copies}\n${labelMissChoices(suggestion, available, `issuemd show ${LEDGER} ${idText} --json`)}`;
 }
 
 function labelMissChoices(suggestion: string, available: string[], more: string, detail?: Map<string, string>): string {
@@ -354,6 +362,7 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
         const anchor = ({ label, line }: { label: string; line: number }) =>
           !isSentenceLikeLabel(label) || !!visibleStamp(currentBody[line - 1] ?? "");
         const matches = labels.filter(({ label }) => label === wanted);
+        const at = (line: number) => `L${block.line + line - 1}`;
         if (matches.length === 0) {
           const available = [...new Set(labels.filter(anchor).map(({ label }) => label))];
           const suggestion = suggestLabel(wanted, available);
@@ -370,13 +379,13 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
           const choices = labelMissChoices(suggestion, available, `issuemd show ${LEDGER} ${idText} --json`, detail);
           const hint = "--before LABEL inserts the new text just before that label" +
             (near && isSentenceLikeLabel(near) ? detail.get(near) : "");
-          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
+          return err(`issuemd body: no visible label **${wanted}** in #${idText}${suggestion}${suggestion ? numberedCopiesHint(wanted, labels, at) : ""}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
         }
         if (occurrence != null && occurrence > matches.length) {
-          return err(`issuemd body: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
+          return err(`issuemd body: ${occurrenceOutOfRange(wanted, idText, occurrence, matches, labels, at)}\n`, 2);
         }
         if (matches.length > 1 && occurrence == null) {
-          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => `L${block.line + line - 1}`).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(idText, wanted)}\n`, 2);
+          return err(`issuemd body: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => at(line)).join(", ")}); ${occurrenceHint(matches.length)}${renameCopyHint(idText, wanted)}\n`, 2);
         }
         const chosen = matches[(occurrence ?? 1) - 1]!;
         // Round 39 #155 (§12 item 1): an unstamped sentence bold is content,
@@ -386,24 +395,24 @@ export const planBodyReplace: Planner<ReplaceInput> = (snap, { idText, append, b
           return err(`issuemd body: '${wanted}' is a sentence, not a label; --before needs a label\n` +
             `labels of #${idText} (the labels field): issuemd show ${LEDGER} ${idText} --json\n`, 2);
         }
-        const at = block.line - 1 + chosen.line;
-        if (snap.dryRun) appendLocation = `append in #${idText} (heading L${block.line}) before **${wanted}** at L${at}\n`;
-        const padded = padBlock(addition, lines[at - 2], lines[at - 1]);
-        const candidate = insertLines(lines, at, padded);
+        const target = block.line - 1 + chosen.line;
+        if (snap.dryRun) appendLocation = `append in #${idText} (heading L${block.line}) before **${wanted}** at L${target}\n`;
+        const padded = padBlock(addition, lines[target - 2], lines[target - 1]);
+        const candidate = insertLines(lines, target, padded);
         const candidateLedger = parseLedger(candidate.join("\n"));
         const candidateBlock = bodyBlocksFor(candidateLedger, idText)[0];
         if (!candidateBlock) return err("issuemd body: could not locate the body after inserting\n", 3);
         const candidateBody = candidate.slice(candidateBlock.line - 1, candidateBlock.end);
         const duplicate = appendedDuplicate(currentBody, candidateBody, idText, block.line - 1, {
-          at: at - candidateBlock.line + 1, padded, inputLine: prepared.inputLine,
+          at: target - candidateBlock.line + 1, padded, inputLine: prepared.inputLine,
         });
         if (duplicate) return duplicate;
         // Judge the body as it will be written, stamps included (round 41
         // E2): the stamp is what marks the inserted text as its own round.
         const stamped = stampWrittenRound(candidate, { from: candidateBlock.line - 1, to: candidateBlock.end },
-          { from: at - 1, to: at - 1 + candidate.length - lines.length }, () => snap.archive().nextStampSeq(ledger, idText), today);
+          { from: target - 1, to: target - 1 + candidate.length - lines.length }, () => snap.archive().nextStampSeq(ledger, idText), today);
         const stampedBody = stamped.lines.slice(candidateBlock.line - 1, candidateBlock.end);
-        const boundaryRefusal = appendBoundaryRefusal(currentBody, stampedBody, at - candidateBlock.line, padded.length, idText);
+        const boundaryRefusal = appendBoundaryRefusal(currentBody, stampedBody, target - candidateBlock.line, padded.length, idText);
         if (boundaryRefusal) return boundaryRefusal;
         const beforeOccurrences = criteriaOccurrences(currentBody);
         const afterOccurrences = criteriaOccurrences(stampedBody);
@@ -588,7 +597,7 @@ export const planBodyMoveEvidence: Planner<MoveEvidenceInput> = (snap, { idText,
     const owned = bodyBlocksFor(ledger, idText)[0];
     const available = owned ? [...new Set(visibleBlocks(trimBlank(ledger.lines.slice(owned.line, owned.end))).map((block) => block.label))] : [];
     const miss = built.error.startsWith("no visible ") && available.length > 0
-      ? `${suggestLabel(requested, available)}\n${labelMissChoices(suggestLabel(requested, available), available, `issuemd show ${LEDGER} ${idText} --json`)}`
+      ? labelMissTail(requested, available, idText)
       : "";
     return err(`issuemd body --move-evidence: ${built.error}${miss}\n`, built.code);
   }
@@ -645,10 +654,10 @@ export const planBodyRelabel: Planner<RelabelInput> = (snap, { idText, wanted, n
     const suggestion = suggestLabel(wanted, available);
     const choices = labelMissChoices(suggestion, available, `issuemd show ${LEDGER} ${idText} --json`, labelListingDetail(labels, block.line, available));
     const hint = "--relabel OLD renames one existing label line";
-    return err(`issuemd body --relabel: no visible label **${wanted}** in #${idText}${suggestion}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
+    return err(`issuemd body --relabel: no visible label **${wanted}** in #${idText}${suggestion}${suggestion ? numberedCopiesHint(wanted, labels, at) : ""}\n${suggestion ? `${hint}\n${choices}` : `${choices}\n${hint}`}\n`, 2);
   }
   if (occurrence != null && occurrence > matches.length) {
-    return err(`issuemd body --relabel: **${wanted}** occurs ${matches.length} time${matches.length === 1 ? "" : "s"} in #${idText}; --occurrence ${occurrence} is out of range\n`, 2);
+    return err(`issuemd body --relabel: ${occurrenceOutOfRange(wanted, idText, occurrence, matches, labels, at)}\n`, 2);
   }
   if (matches.length > 1 && occurrence == null) {
     return err(`issuemd body --relabel: **${wanted}** occurs ${matches.length} times in #${idText} (${matches.map(({ line }) => at(line)).join(", ")}); ${occurrenceHint(matches.length).replace(/, or $/, "")}\n`, 2);
@@ -714,8 +723,7 @@ export const planBodyDropBlock: Planner<DropBlockInput> = (snap, { idText, block
   if (pointer) return pointer;
   const plan = planBlockDrop(ledger, idText, block, occurrence, snap.archive().reservations().archive);
   if ("error" in plan) {
-    const suggestion = plan.candidates?.length ? suggestLabel(label, plan.candidates) : "";
-    const miss = plan.candidates?.length ? `${suggestion}\n${labelMissChoices(suggestion, plan.candidates, `issuemd show ${LEDGER} ${idText} --json`)}` : "";
+    const miss = plan.candidates?.length ? labelMissTail(label, plan.candidates, idText) : "";
     return err(`issuemd body --drop-block: ${plan.error}; nothing written${miss}\n`, plan.code);
   }
   const kept = plan.removed.filter((line) => line.trim() !== "");

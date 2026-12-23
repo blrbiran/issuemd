@@ -39,6 +39,8 @@ export type ClosedCriteriaSource = {
   archived?: { file: string; sha256: string; frameLine: number };
   /** Set when the cell moved but its frame cannot be read; `cell` is then the short summary and must not be split. */
   unavailable?: string;
+  /** The cell reads in full, but the frame that proves its item boundaries cannot be read (#496). */
+  itemsUnavailable?: string;
   /** Round 41 E3: the cell ends with （全文已丢失）; the frame is gone for good and `cell` is only the summary. */
   lost?: true;
 };
@@ -77,6 +79,7 @@ export function closedCriteriaSource(
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
     const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell) ?? recordInArchive(ledger, archive, id, cell);
+    if (recorded && "problem" in recorded) return { cell, itemsUnavailable: recorded.problem };
     return { cell, ...(recorded ? { record: recorded.items, ...(recorded.explicit ? { explicit: true } : {}) } : {}) };
   }
   if (pointers.length > 1) {
@@ -87,13 +90,16 @@ export function closedCriteriaSource(
   if (!read.parsed || read.problem) return { cell, unavailable: read.problem ?? `${read.name ?? "the archive file"} is unreadable` };
   const sha16 = pointers[0]!.sha16;
   const found = findFrame(read.parsed, "criteria", id, sha16);
-  if ("missing" in found) return { cell, unavailable: `no criteria frame for #${id} with sha256 ${sha16} in '${read.name}'` };
-  if ("ambiguous" in found) return { cell, unavailable: `sha256 ${sha16} matches ${found.ambiguous.length} criteria frames for #${id} in '${read.name}'` };
+  if (!("frame" in found)) return { cell, unavailable: criteriaFrameProblem(found, id, sha16, read.name) };
   const { payload, sha256, line } = found.frame;
   const { cell: original, record, explicit } = criteriaFramePayload(payload, id);
   const archived = { file: read.name!, sha256, frameLine: line };
   return { cell: original, ...(record ? { record } : {}), ...(explicit ? { explicit } : {}), archived };
 }
+
+const criteriaFrameProblem = (found: { missing: true } | { ambiguous: readonly unknown[] }, id: string, sha16: string, name: string | undefined) =>
+  "missing" in found ? `no criteria frame for #${id} with sha256 ${sha16} in '${name}'`
+    : `sha256 ${sha16} matches ${found.ambiguous.length} criteria frames for #${id} in '${name}'`;
 
 const keptCellPointers = new WeakMap<readonly string[], Map<string, ArchivedPointer[]>>();
 
@@ -102,11 +108,12 @@ const keptCellPointers = new WeakMap<readonly string[], Map<string, ArchivedPoin
  * `kind=criteria` frame whose cell is the row's own (expanded, its pointer
  * sits in 附录 with no `（全文已外移）` cell). The items apply while that
  * frame's cell is still the row's cell and its record fingerprints it; an
- * unreadable frame leaves the cell to the heuristic (the record's W278 says why).
+ * unreadable frame leaves the cell to the heuristic (the record's W278 says why)
+ * and is named, so a reopen that would drop the pointer can refuse.
  */
 function recordInArchive(
   ledger: Ledger, archive: ArchiveRead | undefined | (() => ArchiveRead | undefined), id: string, cell: string,
-): { items: string[]; explicit?: true } | undefined {
+): { items: string[]; explicit?: true } | { problem: string } | undefined {
   let byId = keptCellPointers.get(ledger.lines);
   if (!byId) {
     byId = new Map();
@@ -120,9 +127,11 @@ function recordInArchive(
   const pointers = byId.get(id);
   if (pointers?.length !== 1) return undefined;
   const read = typeof archive === "function" ? archive() : archive;
-  if (!read?.parsed || read.problem) return undefined;
-  const found = findFrame(read.parsed, "criteria", id, pointers[0]!.sha16);
-  if (!("frame" in found)) return undefined;
+  if (!read) return undefined;
+  const sha16 = pointers[0]!.sha16;
+  if (!read.parsed || read.problem) return { problem: read.problem ?? `${read.name ?? "the archive file"} is unreadable` };
+  const found = findFrame(read.parsed, "criteria", id, sha16);
+  if (!("frame" in found)) return { problem: criteriaFrameProblem(found, id, sha16, read.name) };
   const carried = criteriaFramePayload(found.frame.payload, id);
   return carried.cell === cell && carried.record ? { items: carried.record, ...(carried.explicit ? { explicit: true } : {}) } : undefined;
 }

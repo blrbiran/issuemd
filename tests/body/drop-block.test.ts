@@ -31,7 +31,7 @@ test.skipIf(skipOnWin32(WIN32.binSh))("bare --drop-block refuses without touchin
   const before = readFileSync(path);
   const r = await run(["body", path, "1", "--drop-block", "根因"]);
   expect(r.code).toBe(2);
-  expect(r.stderr).toContain("--drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT");
+  expect(r.stderr).toContain("--drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I");
   const command = r.stderr.split("\n").find((line) => line.includes("issuemd body ") && line.endsWith("--dry-run"));
   expect(command).toBeDefined();
   expect((await run(printedArgs(command!))).code).toBe(0);

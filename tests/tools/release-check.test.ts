@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+// @ts-ignore: a plain .mjs script without declarations
 import { checkRelease } from "../../scripts/release-check.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -33,14 +34,17 @@ test("the repository's own version could be tagged as it stands, or says why not
   expect(bad.stdout).toBe("");
 });
 
-test("only the stage job can mint a token, and nothing publishes directly", () => {
+test("only the publish job can mint a token, and it waits for the npm environment", () => {
   const text = readFileSync(`${root}.github/workflows/release.yml`, "utf8");
   const jobs = text.slice(text.indexOf("\njobs:"));
   expect(jobs.match(/id-token: write/g)).toHaveLength(1);
-  expect(jobs.indexOf("id-token: write")).toBeGreaterThan(jobs.indexOf("\n  stage:"));
-  const stage = jobs.slice(jobs.indexOf("\n  stage:"));
-  expect(stage).not.toContain("actions/checkout");
-  expect(jobs).toContain("npm stage publish");
-  expect(jobs).not.toMatch(/npm publish/);
+  const publish = jobs.slice(jobs.indexOf("\n  publish:"));
+  expect(publish).toContain("id-token: write");
+  // The name is half of the npm registration; without it there is no approval.
+  expect(publish).toContain("\n    environment: npm\n");
+  expect(publish).toContain("if: github.event_name == 'push' && github.ref_type == 'tag'");
+  expect(publish).not.toContain("actions/checkout");
+  expect(jobs.match(/npm publish/g)).toHaveLength(1);
+  expect(publish).toContain("npm publish ./package-out/*.tgz");
   expect(text).not.toContain("NPM_TOKEN");
 });

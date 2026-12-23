@@ -3,7 +3,8 @@
 ## 0.2.0 — unreleased (draft)
 
 > Draft release notes, kept current on `main` until the release is cut. The
-> published package is still `0.1.0`; its README and skill live at tag
+> `latest` package is still `0.1.0`; release candidates (`0.2.0-rc.N`) go to
+> the `next` tag. The 0.1.0 README and skill live at tag
 > [`v0.1.0`](https://github.com/blrbiran/issuemd/tree/v0.1.0).
 
 0.2.0 is a large release (more than 1,100 commits since 0.1.0). The ledger
@@ -25,6 +26,13 @@ notes** before you upgrade scripts or agents.
 - Default allocation avoids exact, unresolved existing references without jumping to faraway numbers or making an ambiguous skipped number reclaimable. A cited table or close history takes priority over prose. W271 shows the actual hidden record or incomplete archive before suggesting a refile preview.
 - Number markers inside examples keep their historical reservations without becoming write locations. If a skipped ID is recorded only in a hidden example, verify its history and repair the marker before reclaiming it. The newer CLI should own writes to ledgers using the new archive and numbering rules.
 - Standalone indented code is protected from hash repair. Closed HTML comments in supported list and quote forms cannot supply acceptance criteria. `list --open` selects the open table explicitly, `show` elides a proven duplicate criteria line on closed issues, and manifest receipts identify escaped titles and body overages per item.
+
+### Archives that lack a frame
+
+- `archive --adopt` verifies everything the ledger relies on: a record's members and the evidence frames an archived body names, not only the frames the ledger points to. `check` and `sync --archive-lost` judge a sibling archive the same way and name what it lacks. A sibling that lacks only such a frame blocks `--archive-lost`, and the message says how to keep the rest.
+- `reopen` refuses (exit 3) when a record's criteria frame or a body's evidence frame cannot be read. A lost close note is named and keeps its pointer and W278, and no longer stops other issues from being archived. `close ID --criteria TEXT --replace-archived-criteria` drops a dead criteria pointer even when TEXT is the current cell.
+- `check` no longer tests whether this process may write the archive: `compaction.probeDenied` is gone and `compaction.blocked` speaks only of the files. Writes still test it and exit 2.
+- An `--occurrence` out of range, or a missed name, lists the same day's numbered reviews (`… 2`). An unknown option is answered for its command with the usage line.
 
 ### Upgrade notes (breaking)
 

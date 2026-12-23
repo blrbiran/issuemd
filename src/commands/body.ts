@@ -130,7 +130,7 @@ export function cmdBody(context: RunContext, rest: string[], v: Values): CliResu
     const guard = {
       kind: "preview-required" as const,
       requiresFullToken: needsFullToken("issuemd body"),
-      message: () => "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged SNAPSHOT\n" +
+      message: () => "issuemd body: --drop-block deletes a block; preview with --dry-run, then pass --if-unchanged S-I\n" +
         `${replayCommand(context.argv, new Set(), "--dry-run")}\n`,
     };
     return executeWrite(context, file, !!v["dry-run"], { guard }, planBodyDropBlock, { idText, block: v["drop-block"], occurrence });
