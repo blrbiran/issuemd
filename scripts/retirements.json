@@ -1189,7 +1189,6 @@
     "oracle": "golden",
     "source": "src/criteria-items-sync.test.ts:38",
     "cases": [
-      "3284aa3737b5b79e",
       "b972ef69beae991f"
     ]
   },
@@ -4639,7 +4638,6 @@
     "source": "src/round36-criteria-split.test.ts:48",
     "cases": [
       "09c796d25afecf61",
-      "648e76a0bf1b4b0f",
       "f69e39d70667463d"
     ]
   },
@@ -4660,36 +4658,11 @@
     ]
   },
   {
-    "old": "round37-criteria-archive > refusals: open id, merged row, missing id exit 2",
-    "oracle": "golden",
-    "source": "src/round37-criteria-archive.test.ts:215",
-    "cases": [
-      "1a76996c3df38e54",
-      "1c5e65b6e3cda971",
-      "e9eaa92011404ba6"
-    ]
-  },
-  {
-    "old": "round37-criteria-archive > manifest: a merged row or an open id refuses the whole batch",
-    "oracle": "golden",
-    "source": "src/round37-criteria-archive.test.ts:278",
-    "cases": [
-      "36c5373e0ffac001",
-      "3a7d0e96190b3933",
-      "3c999bf63290d4a3",
-      "49736f1a6bcd5ba1",
-      "93e7095f38395bd5",
-      "9911f3691f25f27b",
-      "b693222b3aed0e44"
-    ]
-  },
-  {
     "old": "round37-criteria-archive > review: a merge-pointer cell (并入 #N) is not criteria; exit 2, check --strict stays clean",
     "oracle": "golden",
     "source": "src/round37-criteria-archive.test.ts:328",
     "cases": [
-      "332b68ed90f42a48",
-      "f331f052f4829942"
+      "332b68ed90f42a48"
     ]
   },
   {
@@ -7634,10 +7607,7 @@
     "oracle": "golden",
     "source": "src/round39-next-command.test.ts:87",
     "cases": [
-      "2ac5a2fe44aebfdf",
-      "58e8b4f34bcd4f10",
-      "8f47ebbc2b417224",
-      "a48b67ba69ed06b5"
+      "58e8b4f34bcd4f10"
     ]
   },
   {
@@ -7715,11 +7685,7 @@
     "oracle": "golden",
     "source": "src/round40-appendix-intro.test.ts:97",
     "cases": [
-      "08a55c935c1b22cb",
-      "1c1f0903a2f49718",
       "2927c0bfa701fa2e",
-      "4448f4e8eb63c0d6",
-      "9b58f0f513071f4e",
       "f7193f8f9fbceb94"
     ]
   },
@@ -8608,9 +8574,7 @@
     "source": "src/criteria-items-sync.test.ts:38",
     "cases": [
       "0e0fce55590f0fb6",
-      "3284aa3737b5b79e",
       "b972ef69beae991f",
-      "e2c1d57d45217fc0",
       "e57cb203124a4521"
     ]
   },
@@ -8707,7 +8671,6 @@
     "cases": [
       "2766095fc079883d",
       "a66b87b436c13cf4",
-      "d4f3e789d8c55b3d",
       "e403fa3dee389480",
       "e60885ac6744ad7f"
     ]
@@ -8770,7 +8733,6 @@
     "oracle": "golden",
     "source": "src/criteria-record-limits.test.ts:58",
     "cases": [
-      "0176ab58c2f25c89",
       "6a3866f3ee59d783"
     ]
   },
@@ -9187,10 +9149,7 @@
     "oracle": "golden",
     "source": "src/round36-small.test.ts:131",
     "cases": [
-      "28ef67ba36e3a6f4",
-      "52a84ebbb3d81770",
-      "d00af379fc807dec",
-      "d102371e6aaa042b"
+      "28ef67ba36e3a6f4"
     ]
   },
   {
