@@ -62,11 +62,27 @@ export function parseRecordPayload(payload: readonly string[], id: string): Reco
   return members;
 }
 
+/** The member a record's dependency stands for. */
+export const recordMember = ({ kind, id, sha16 }: ArchiveClaim): RecordMember => ({ kind: kind as RecordMember["kind"], key: id, sha16 });
+
 // ---- dependencies -----------------------------------------------------------
 
 export type FrameDependencies = readonly ArchiveClaim[] | { problem: string };
 
 const NONE: readonly ArchiveClaim[] = [];
+
+export const EVIDENCE_POINTER_START = "<!-- issuemd:archived kind=evidence ";
+
+/**
+ * The evidence digest a body line names for its own issue. Over a payload
+ * these are a superset of the body's dependencies (a hidden or unlabelled
+ * marker is text), so when all of them resolve nothing can be lost.
+ */
+export function namedEvidence(line: string, key: string): string | undefined {
+  if (!line.startsWith(EVIDENCE_POINTER_START)) return undefined;
+  const marker = parseArchivedMarker(line);
+  return marker?.kind === "evidence" && marker.id === key ? marker.sha16 : undefined;
+}
 
 /** The frames `payload` relies on directly. Only these two kinds have any, so a reader need not keep other payloads. */
 export function frameDependencies(kind: string, key: string, payload: readonly string[]): FrameDependencies {
@@ -74,7 +90,7 @@ export function frameDependencies(kind: string, key: string, payload: readonly s
     const members = parseRecordPayload(payload, key);
     return "problem" in members ? members : members.map((member) => ({ kind: member.kind, id: member.key, sha16: member.sha16 }));
   }
-  if (kind !== "body" || !payload.some((line) => line.startsWith("<!-- issuemd:archived kind=evidence "))) return NONE;
+  if (kind !== "body" || !payload.some((line) => namedEvidence(line, key) !== undefined)) return NONE;
   // A closed body restores to its own open issue. Only its labelled evidence
   // pointers are live there; appendix markers in prose are text.
   const masks = archiveMasks(payload as string[]);
@@ -88,6 +104,22 @@ export function frameDependencies(kind: string, key: string, payload: readonly s
     labelledAt = at;
   }
   return claims;
+}
+
+type FrameHead = { kind: string; key: string; sha256: string };
+
+/** `frameDependencies` over frames known by their headers: a payload is loaded only when it can name any. */
+export function dependencyReader<F extends FrameHead>(
+  frames: readonly (FrameHead & { namesEvidence: readonly string[] })[], load: (frame: F) => readonly string[] | undefined,
+): (frame: F) => FrameDependencies {
+  const identity = ({ kind, key, sha256 }: FrameHead) => `${kind}\0${key}\0${sha256}`;
+  let nesting: Set<string> | undefined;
+  return (frame) => {
+    nesting ??= new Set(frames.filter(({ namesEvidence }) => namesEvidence.length > 0).map(identity));
+    if (frame.kind !== "record" && !nesting.has(identity(frame))) return NONE;
+    const payload = load(frame);
+    return payload ? frameDependencies(frame.kind, frame.key, payload) : { problem: "its payload cannot be read" };
+  };
 }
 
 export type FrameLookup<F> = (kind: string, key: string, sha16: string) => { frame: F } | { missing: true } | { ambiguous: number };

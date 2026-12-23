@@ -18,7 +18,7 @@ export type ManifestFacts = {
   encoding: string;
   finalNewline: boolean;
   /** Scanned payload windows; the buffered scan loses them, so it writes no index. */
-  frames: readonly (FrameMeta | { kind: string; key: string; sha256: string; line: number; end: number })[];
+  frames: readonly (FrameMeta | { kind: string; key: string; sha256: string; line: number; end: number; namesEvidence: readonly string[] })[];
   problems: readonly { line: number; message: string }[];
   tornTail?: number;
   duplicates: number;
@@ -41,6 +41,7 @@ export function indexFrames(manifest: ManifestFacts, offsets: readonly number[])
       line: frame.line,
       end: frame.end,
       ...(frame.kind === "section" && "heading" in frame && typeof frame.heading === "string" ? { heading: frame.heading } : {}),
+      namesEvidence: frame.namesEvidence,
       offset: offsets[at] ?? 0,
       payloadOffset: start ?? 0,
       payloadBytes: start !== undefined && end !== undefined ? end - start : 0,

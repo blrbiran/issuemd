@@ -24,7 +24,7 @@ import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
 import { trackedArchiveIndexNote } from "../archive-index-tracked.js";
-import { noteFrameSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
+import { noteFrameSource, scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
 import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
@@ -302,16 +302,11 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     let controlFrames = 0;
     const matchingFrames = exportHits?.frames.size ? new Set<string>() : undefined;
     const late: ({ key: string; sha256: string; line: number; index: number; text: string; columns: number[] } | { hit: SearchMatch })[] = [];
-    const read = withArchivePhysicalFacts(ledgerFilePath(file), ({ manifest, exact, prefix, loadPayload }) => {
-      const name = manifest.name ?? archiveNameHint(file);
+    const read = withArchivePhysicalFacts(ledgerFilePath(file), (facts) => {
+      const { manifest } = facts;
       const headings = new Map<string, string | undefined>();
       for (const frame of manifest.frames) if (frame.kind === "section") headings.set(frameIdentityKey(frame), frame.heading);
-      const coverage = findArchiveCoverage(ledger, { name }, {
-        ...manifest, identities: { exact, prefix }, load(frame) {
-          const physical = exact(frame.kind, frame.key, frame.sha256);
-          return physical && loadPayload(physical.meta);
-        },
-      });
+      const coverage = findArchiveCoverage(ledger, { name: manifest.name ?? archiveNameHint(file) }, scannedSource(facts));
       return { frames: manifest.frames.length - controlFrames, headings, coverage };
     }, { observe: {
       line(frame, text, index) {

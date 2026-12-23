@@ -3,6 +3,7 @@ import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { parseCloseNotePointer } from "./record-pointer.js";
 import { splitRecordCell } from "./record-pointer.js";
+import { dependencyReader, namedEvidence, type FrameDependencies } from "./frame-dependencies.js";
 
 /**
  * One archive frame as `check` needs it: identity and position only.
@@ -14,14 +15,16 @@ export type FrameHeader = FrameIdentity & {
   end: number;
   /** Only section frames keep their heading: W278 checks where a section moved from. */
   heading?: string;
+  /** See `namedEvidence`. Required, so that no source can leave it out and read as "none" (#498). */
+  namesEvidence: readonly string[];
 };
 
 /**
  * A frame's header fields. The heading is kept for a section frame, or for
  * any frame that has one with `anyHeading` (the manifest scan's frames).
  */
-export const frameHeader = ({ kind, key, sha256, line, end, heading }: FrameHeader, anyHeading = false): FrameHeader =>
-  ({ kind, key, sha256, line, end, ...((anyHeading || kind === "section") && heading !== undefined ? { heading } : {}) });
+export const frameHeader = ({ kind, key, sha256, line, end, heading, namesEvidence }: FrameHeader, anyHeading = false): FrameHeader =>
+  ({ kind, key, sha256, line, end, namesEvidence, ...((anyHeading || kind === "section") && heading !== undefined ? { heading } : {}) });
 
 /** The parts of a parsed ledger the claim fold needs. */
 type ClaimLedger = { lines: readonly string[] };
@@ -49,8 +52,8 @@ export type CheckFrameSource = {
    * the producing callback; a materialized source keeps them for its lifetime.
    */
   load(frame: FrameHeader, retention?: "transient"): readonly string[] | undefined;
-  /** Whether a body frame's payload has an evidence marker line at all, so others are never loaded to look. */
-  nestsEvidence?(frame: FrameHeader): boolean;
+  /** The frames `frame` relies on directly. */
+  dependencies(frame: FrameIdentity): FrameDependencies;
   /**
    * The conservative claim set (W279/W288): markers on the ledger, its
    * pointers and every payload line, folded once. A streamed source folds
@@ -69,8 +72,6 @@ type MaterializedArchiveRead = {
   ledgerName?: string;
   siblings?: readonly { name: string; parsed: unknown }[];
 };
-
-const isEvidenceLine = (text: string) => text.startsWith("<!-- issuemd:archived kind=evidence ");
 
 const claimKey = (kind: string, id: string, sha16: string) => `${kind}\0${id}\0${sha16}`;
 
@@ -132,9 +133,11 @@ export function ledgerClaims(ledger: ClaimLedger, payloadClaims: Iterable<string
  */
 export function materializedSource(read: MaterializedArchiveRead): CheckFrameSource {
   const parsed = read.parsed;
-  const frames: FrameHeader[] = (parsed?.frames ?? []).map((frame) => frameHeader(frame));
+  const frames: FrameHeader[] = (parsed?.frames ?? []).map((frame) =>
+    frameHeader({ ...frame, namesEvidence: frame.kind === "body" ? frame.payload.flatMap((line) => namedEvidence(line, frame.key) ?? []) : [] }));
   const payloads = new Map<string, readonly string[]>();
   for (const frame of parsed?.frames ?? []) payloads.set(frameIdentityKey(frame), frame.payload);
+  const load = (frame: FrameIdentity) => payloads.get(frameIdentityKey(frame));
   let claims: { ledger: ClaimLedger; value: Set<string> } | undefined;
   return {
     ...(read.name !== undefined ? { name: read.name } : {}),
@@ -150,8 +153,8 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
     duplicates: parsed?.duplicates ?? 0,
     frames,
     identities: parsed ? materializedFrameIdentities(parsed) : compatibilityFrameIdentities(frames),
-    load: (frame) => payloads.get(frameIdentityKey(frame)),
-    nestsEvidence: (frame) => payloads.get(frameIdentityKey(frame))?.some(isEvidenceLine) === true,
+    load,
+    dependencies: dependencyReader(frames, load),
     claims: (ledger) => {
       if (claims?.ledger === ledger) return claims.value;
       const lines = (function* () {
@@ -190,6 +193,7 @@ export function unusableArchiveSource(read: {
     frames,
     identities: compatibilityFrameIdentities(frames),
     load: () => undefined,
+    dependencies: () => [],
     claims: () => new Set<string>(),
   };
 }
@@ -204,6 +208,38 @@ function streamingSource(source: CheckFrameSource): CheckFrameSource {
 }
 
 /**
+ * What a scanned archive says about its frames, over the descriptor that is
+ * still open: headers from the manifest, payloads read back on demand.
+ */
+export function scannedSource({ manifest, exact, prefix, loadPayload }: Pick<ArchivePhysicalFacts, "manifest" | "exact" | "prefix" | "loadPayload">) {
+  const frames = manifest.frames.map((meta) => frameHeader(meta, true));
+  const cache = new Map<string, readonly string[]>();
+  const load = (frame: FrameIdentity, retention?: "transient") => {
+    const key = frameIdentityKey(frame);
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const meta = exact(frame.kind, frame.key, frame.sha256)?.meta;
+    if (!meta) return undefined;
+    const payload = loadPayload(meta);
+    if (retention !== "transient") cache.set(key, payload);
+    return payload;
+  };
+  return {
+    ...(manifest.name !== undefined ? { name: manifest.name } : {}),
+    bytes: manifest.bytes,
+    encoding: manifest.encoding,
+    finalNewline: manifest.finalNewline,
+    problems: manifest.problems,
+    ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
+    duplicates: manifest.duplicates,
+    frames,
+    identities: { exact, prefix },
+    load,
+    dependencies: dependencyReader(frames, (frame: FrameIdentity) => load(frame, "transient")),
+  };
+}
+
+/**
  * A streamed source: the scan folds claims and byte counts; payloads are read
  * on demand from the same descriptor, one array per frame per callback.
  * `consume` runs inside the descriptor scope; the returned value must not
@@ -215,44 +251,21 @@ export function withArchiveFacts<T>(
 ): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
   const payloadClaims = new Set<string>();
   const bytesByIdentity = new Map<string, number>();
-  const evidenceBodies = new Set<string>();
   let hasCloseNote = false;
   const observe: PayloadObserver = {
     line(frame, text) {
       if (frame.kind === "close-note") hasCloseNote = true;
-      if (frame.kind === "body" && isEvidenceLine(text)) evidenceBodies.add(frameIdentityKey(frame));
       foldClaimLine(text, payloadClaims);
     },
     frame(frame, bytes) {
       bytesByIdentity.set(frameIdentityKey(frame), bytes);
     },
   };
-  const read = withArchiveCheckPhysicalFacts(ledgerPath, ({ manifest, loadPayload, exact, prefix }) => {
-    const cache = new Map<string, readonly string[]>();
-    const frames = manifest.frames.map((meta) => frameHeader(meta, true));
+  const read = withArchiveCheckPhysicalFacts(ledgerPath, (facts) => {
     let claims: ReadonlySet<string> | undefined;
     const source: CheckFrameSource = streamingSource({
-      ...(manifest.name !== undefined ? { name: manifest.name } : {}),
-      bytes: manifest.bytes,
-      encoding: manifest.encoding,
-      finalNewline: manifest.finalNewline,
-      problems: manifest.problems,
-      ...(manifest.tornTail !== undefined ? { tornTail: manifest.tornTail } : {}),
-      duplicates: manifest.duplicates,
-      frames,
-      identities: { exact, prefix },
+      ...scannedSource(facts),
       bytesByIdentity,
-      load: (frame, retention) => {
-        const key = frameIdentityKey(frame);
-        const cached = cache.get(key);
-        if (cached) return cached;
-        const meta = exact(frame.kind, frame.key, frame.sha256)?.meta;
-        if (!meta) return undefined;
-        const payload = loadPayload(meta);
-        if (retention !== "transient") cache.set(key, payload);
-        return payload;
-      },
-      nestsEvidence: (frame) => evidenceBodies.has(frameIdentityKey(frame)),
       claims: (target) => claims ??= ledgerClaims(target, payloadClaims, hasCloseNote),
     });
     return consume(source);

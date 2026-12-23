@@ -30,10 +30,10 @@ const VERSION = 1;
 
 /**
  * Parse-schema fingerprint. Bump when the frame grammar, the payload hash or
- * the identity rules change, so a stale index from an older build is ignored
+ * the identity rules change, or a row gains a fact, so a stale index from an older build is ignored
  * rather than trusted.
  */
-const PARSER = "archive-frame-v1";
+const PARSER = "archive-frame-v2";
 
 /** One index row: the frame's identity (with the full 64-hex payload sha256) plus where it sits. */
 export type ArchiveIndexFrame = FrameIdentity & {
@@ -43,6 +43,8 @@ export type ArchiveIndexFrame = FrameIdentity & {
   end: number;
   /** Section frames only: the heading the section was moved from (W278). */
   heading?: string;
+  /** The evidence frames a body names (W278); never a guess, so an index without it is not read. */
+  namesEvidence: readonly string[];
   /** Byte offset of the frame heading. */
   offset: number;
   /** Byte offset of the first payload line. */
@@ -82,6 +84,7 @@ export type IndexSource = {
     end: number;
     /** Section frames only: the heading the section was moved from (W278). */
     heading?: string;
+    namesEvidence: readonly string[];
     offset: number;
     payloadOffset: number;
     payloadBytes: number;
@@ -175,6 +178,7 @@ function validIndex(value: unknown): value is ArchiveIndex {
     const f = frame as ArchiveIndexFrame;
     if (typeof f.kind !== "string" || typeof f.key !== "string" || typeof f.sha256 !== "string") return false;
     if (f.heading !== undefined && typeof f.heading !== "string") return false;
+    if (!Array.isArray(f.namesEvidence) || !f.namesEvidence.every((sha16) => typeof sha16 === "string")) return false;
     if (!/^[0-9a-f]{64}$/.test(f.sha256)) return false;
     for (const n of [f.line, f.end, f.offset, f.payloadOffset, f.payloadBytes, f.lines]) {
       if (!Number.isSafeInteger(n) || n < 0) return false;

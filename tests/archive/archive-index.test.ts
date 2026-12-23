@@ -43,6 +43,7 @@ function makeArchive(name: string, payloads: { kind: string; key: string; lines:
       end: startLine + block.length - 1,
       offset,
       payloadOffset,
+      namesEvidence: [],
       payloadBytes: bytesOf(payload.lines.join("\n")),
       lines: payload.lines.length,
     });
@@ -84,7 +85,7 @@ test("a section frame's heading survives into the index rows", () => {
     name: "x.archive.md",
     encoding: "ok",
     finalNewline: true,
-    frames: [{ kind: "section", key: "s-0123456789ab", sha256: sha("a"), line: 4, end: 9, heading: "## 旧章节" }],
+    frames: [{ kind: "section", key: "s-0123456789ab", sha256: sha("a"), line: 4, end: 9, heading: "## 旧章节", namesEvidence: [] }],
     problems: [],
     duplicates: 0,
   }, [0]);

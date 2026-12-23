@@ -10,15 +10,16 @@
  * back, never answer differently.
  *
  * The one shortcut is `claims`: when every non-body frame is already named by
- * the ledger, marker lines inside payloads cannot change any emitted warning
- * (body frames never produce W279/W288 text), so the payload fold can be
- * skipped. Any unnamed non-body frame throws and takes the full scan.
+ * the ledger, marker lines inside payloads cannot change a W279/W288 (body
+ * frames never produce one), so the payload fold can be skipped; what a body
+ * names (W278) is in its row. Any unnamed non-body frame throws and takes the full scan.
  */
 
 import { basename } from "node:path";
 import type { CheckFrameSource, FrameHeader } from "./archive-check-facts.js";
-import { compatibilityFrameIdentities } from "./archive-file.js";
+import { compatibilityFrameIdentities, type FrameIdentity } from "./archive-file.js";
 import { frameHeader, ledgerClaims } from "./archive-check-facts.js";
+import { dependencyReader } from "./frame-dependencies.js";
 import { indexMatches, readArchiveIndex, readIndexedFrame, readIndexedFrameHeader } from "./archive-index.js";
 
 /** The index cannot prove this answer; rerun on the verified scan. */
@@ -50,6 +51,13 @@ export function indexedCheckSource(archivePath: string, expectedLedgerName?: str
   }
   const frames: FrameHeader[] = index.frames.map((frame) => frameHeader(frame));
   const identities = compatibilityFrameIdentities(index.frames);
+  const load = (frame: FrameIdentity) => {
+    const row = identities.exact(frame.kind, frame.key, frame.sha256)?.meta;
+    if (!row) throw new IndexFallback("frame is not in the index");
+    const read = readIndexedFrame(archivePath, row);
+    if (!("payload" in read)) throw new IndexFallback("frame no longer verifies");
+    return read.payload;
+  };
   return {
     name: index.archive.name,
     bytes: index.archive.size,
@@ -61,13 +69,8 @@ export function indexedCheckSource(archivePath: string, expectedLedgerName?: str
     frames,
     // The sidecar stores de-duplicated offsets and only a global duplicate count.
     identities,
-    load(frame) {
-      const row = identities.exact(frame.kind, frame.key, frame.sha256)?.meta;
-      if (!row) throw new IndexFallback("frame is not in the index");
-      const read = readIndexedFrame(archivePath, row);
-      if (!("payload" in read)) throw new IndexFallback("frame no longer verifies");
-      return read.payload;
-    },
+    load,
+    dependencies: dependencyReader(frames, load),
     claims(ledger) {
       const named = ledgerClaims(ledger, [], frames.some(({ kind }) => kind === "close-note"));
       for (const frame of frames) {

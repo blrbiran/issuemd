@@ -18,7 +18,7 @@ import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings, malformedHighWater } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
-import { frameDependencies } from "./frame-dependencies.js";
+import { recordMember, resolveDependencies, type FrameDependencies, type FrameLookup } from "./frame-dependencies.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
 import { archivedIssueOwners, hiddenSkipRecovery } from "./issue-allocation.js";
@@ -42,7 +42,7 @@ import { appendixBlankRuns } from "./blank-lines.js";
 import type { ReadBodyScan } from "./parse-index.js";
 
 import { STATUS_CLASSES } from "./statuses.js";
-import { mergeBlocker, mixedRecordAdvice, resolveRecordFrames, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
+import { mergeBlocker, mixedRecordAdvice, recordsWithLegacyAttachments, singleRecordRow } from "./closed-record.js";
 import { maskRecordPointers } from "./record-pointer.js";
 export { STATUS_CLASSES };
 /** Priorities `new` accepts and `check` knows; "" means "not prioritised". */
@@ -930,7 +930,7 @@ function evidenceReachableBodies<F extends FrameHeader>(ledger: Ledger, archive:
   return [];
 }
 
-function* reachableBodies<F extends FrameHeader>(ledger: Ledger, frames: readonly F[], load: (frame: F) => readonly string[] | undefined): Iterable<{ lines: string[]; pointerLine: number }> {
+function* reachableBodies<F extends Pick<FrameHeader, "kind" | "key" | "sha256">>(ledger: Ledger, frames: readonly F[], load: (frame: F) => readonly string[] | undefined): Iterable<{ lines: string[]; pointerLine: number }> {
   const find = indexFrameLookup({ frames });
   for (const { kind, id, sha16, line } of archivedPointers(ledger)) {
     if (kind !== "body") continue;
@@ -1154,22 +1154,17 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
  * older writer) is reported too, since its history would otherwise read as
  * empty. Ledger-only shape problems are in checkRecordRows.
  */
-type ArchiveDependencySource = Pick<CheckFrameSource, "frames" | "identities" | "load" | "nestsEvidence" | "encoding" | "problems" | "tornTail">;
+type ArchiveDependencySource = Pick<CheckFrameSource, "frames" | "identities" | "load" | "dependencies" | "encoding" | "problems" | "tornTail">;
+/** What a claim resolves to: enough to name the frame, never its payload. */
+type FoundFrame = Omit<FrameHeader, "namesEvidence">;
 type ArchiveSearchCoverage = { incomplete: boolean; skipped: boolean; stdin: boolean };
-
-/** Evidence a closed issue's archived body points to but the archive does not hold: its reopen could not restore it. */
-function lostBodyEvidence(facts: ArchiveDependencySource, frame: FrameHeader, find: (kind: string, key: string, sha16: string) => object): string[] {
-  if (!facts.nestsEvidence?.(frame)) return [];
-  const claims = frameDependencies(frame.kind, frame.key, facts.load(frame, "transient") ?? []);
-  return "problem" in claims ? [] : claims.filter(({ kind, id, sha16 }) => !("frame" in find(kind, id, sha16))).map(({ sha16 }) => sha16);
-}
 
 const lostEvidenceMessage = (id: string, sha16: string, name: string) =>
   `#${id}'s archived body names an evidence frame sha256 ${sha16} that ${name} does not hold once; reopen refuses until it is restored`;
 
 function checkRecordFrames(
-  ledger: Ledger, archive: ArchiveCheckRead, facts: ArchiveDependencySource | undefined,
-  find: ((kind: string, key: string, sha16: string) => ReturnType<ReturnType<typeof indexFrameLookup>>) | undefined,
+  ledger: Ledger, archive: ArchiveCheckRead, losses: (frame: FoundFrame) => FrameDependencies,
+  find: FrameLookup<FoundFrame> | undefined,
   unreachable: (line: number, id: string) => void, search?: ArchiveSearchCoverage,
 ): void {
   const { warnings } = ledger;
@@ -1182,34 +1177,29 @@ function checkRecordFrames(
   const criteriaPointers = archivedCriteriaPointers(ledger);
   for (const row of recorded) {
     const id = row.record!.id;
-    if (!find || !facts) { unreachable(row.line, id); continue; }
+    if (!find) { unreachable(row.line, id); continue; }
     const w278 = (message: string) => {
       if (search) search.incomplete = true;
       warnings.push({ code: "W278", id, line: row.line, message });
     };
-    const resolved = resolveRecordFrames(id, row.record!.sha16, (kind, key, sha) => {
-      const match = find(kind, key, sha);
-      return "ambiguous" in match ? { ambiguous: match.ambiguous.length } : match;
-    }, (frame) => facts.load(frame as FrameHeader, "transient"));
-    if ("missing" in resolved) { w278(`#${id}'s record pointer names no record frame with sha256 ${row.record!.sha16} in ${name}; its archived history is unreachable`); continue; }
-    if ("ambiguous" in resolved) { w278(`#${id}'s record pointer sha256 ${row.record!.sha16} matches ${resolved.ambiguous} record frames in ${name}`); continue; }
-    if ("problem" in resolved) { w278(`#${id}'s record frame in ${name} is not valid: ${resolved.problem}`); continue; }
-    const { members, unresolved } = resolved;
-    for (const { member, count } of unresolved) {
-      if (count === 0) w278(`#${id}'s record names a ${member.kind} frame ${member.key} sha256 ${member.sha16} that ${name} does not hold`);
-      else w278(`#${id}'s record member ${member.kind} ${member.key} sha256 ${member.sha16} matches ${count} frames in ${name}`);
+    const [record, ...rest] = resolveDependencies([{ kind: "record", id, sha16: row.record!.sha16 }], find, losses);
+    if (!record || "missing" in record) { w278(`#${id}'s record pointer names no record frame with sha256 ${row.record!.sha16} in ${name}; its archived history is unreachable`); continue; }
+    if ("ambiguous" in record) { w278(`#${id}'s record pointer sha256 ${row.record!.sha16} matches ${record.ambiguous} record frames in ${name}`); continue; }
+    if ("damaged" in record) { w278(`#${id}'s record frame in ${name} is not valid: ${record.damaged}`); continue; }
+    const members = rest.filter(({ owner }) => owner === record.claim);
+    for (const { claim, ...found } of members) {
+      if ("missing" in found) w278(`#${id}'s record names a ${claim.kind} frame ${claim.id} sha256 ${claim.sha16} that ${name} does not hold`);
+      else if ("ambiguous" in found) w278(`#${id}'s record member ${claim.kind} ${claim.id} sha256 ${claim.sha16} matches ${found.ambiguous} frames in ${name}`);
     }
-    const body = members.find(({ kind }) => kind === "body");
-    const frame = body && find("body", id, body.sha16);
-    if (frame && "frame" in frame) for (const sha16 of lostBodyEvidence(facts, frame.frame as FrameHeader, find)) w278(lostEvidenceMessage(id, sha16, name));
-    if (hasMovedSuffix(row.criteria) && !criteriaPointers.has(id) && !members.some(({ kind }) => kind === "criteria")) {
+    for (const item of rest) if (item.owner !== record.claim && !("frame" in item)) w278(lostEvidenceMessage(id, item.claim.sha16, name));
+    if (hasMovedSuffix(row.criteria) && !criteriaPointers.has(id) && !members.some(({ claim }) => claim.kind === "criteria")) {
       w278(movedCellWithoutPointer(row, id, sectionName(ledger, "appendix")));
     }
     // The merge reads the record, so it is advised only once the record reads
     // whole, and only as the merge itself (run dry) would do it (#411, #414).
-    if (mixed.has(id) && unresolved.length === 0) {
+    if (mixed.has(id) && members.every((item) => "frame" in item)) {
       w278(`#${id} has a closed record and also close notes or pointers in ${sectionName(ledger, "appendix")}; an older issuemd, which cannot see records, or a hand edit added them, ` +
-        `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members, undefined, ledger), LEDGER)}`);
+        `and writes on #${id} refuse until they are merged; ${mixedRecordAdvice(id, mergeBlocker(ledger.lines, id, members.map(({ claim }) => recordMember(claim)), undefined, ledger), LEDGER)}`);
     }
   }
 }
@@ -1235,13 +1225,23 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const fullFacts = source ?? (parsed ? materializedSource(archive) : undefined);
   const facts = searchSource ?? fullFacts;
   const legacyLookup = !search && facts && !archive.problem ? indexFrameLookup({ frames: facts.frames }) : undefined;
-  const find = facts && !archive.problem ? (kind: string, key: string, sha16: string) => {
-    if (!search && (kind !== "section" || sha16.length !== 16)) return legacyLookup!(kind, key, sha16);
+  const find: FrameLookup<FoundFrame> | undefined = facts && !archive.problem ? (kind, key, sha16) => {
+    if (!search && (kind !== "section" || sha16.length !== 16)) {
+      const found = legacyLookup!(kind, key, sha16);
+      return "ambiguous" in found ? { ambiguous: found.ambiguous.length } : found;
+    }
     const matches = facts.identities.prefix(kind, key, sha16);
-    if (matches.length === 0) return { missing: true } as const;
-    if (matches.length > 1) return { ambiguous: matches.map(({ meta }) => meta) };
+    if (matches.length === 0) return { missing: true };
+    if (matches.length > 1) return { ambiguous: matches.length };
     return { frame: matches[0]!.meta };
   } : undefined;
+  // A body all of whose candidate pointers resolve has lost nothing: only one with a gap is read back.
+  const named = new Map<string, readonly string[]>();
+  for (const { kind, key, sha256, namesEvidence } of facts?.frames ?? []) if (namesEvidence.length > 0) named.set(`${kind}\0${key}\0${sha256}`, namesEvidence);
+  const losses = (frame: FoundFrame): FrameDependencies => {
+    if (frame.kind === "body" && (named.get(`body\0${frame.key}\0${frame.sha256}`) ?? []).every((sha16) => "frame" in find!("evidence", frame.key, sha16))) return [];
+    return facts!.dependencies(frame);
+  };
   // A file that could not be read at all (no derivable name, e.g. a
   // hard-linked ledger; not a regular file) only matters to a pointer that
   // relies on it, so it is reported once per pointer as W278 below, never as
@@ -1303,13 +1303,13 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     if (!closed && !open) { w278(`#${id} is not in the ledger but ${sectionName(ledger, "appendix")} has an ${what} for it`); continue; }
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
     if (!find) { unreachable(own[0]!.line, id); continue; }
-    const frame = find(kind, id, own[0]!.sha16);
-    if ("missing" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`); }
-    else if ("ambiguous" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`); }
-    else if (kind === "body") for (const sha16 of lostBodyEvidence(facts!, frame.frame as FrameHeader, find)) { dependencyGap(); w278(lostEvidenceMessage(id, sha16, name)); }
+    const [frame, ...nested] = resolveDependencies([{ kind, id, sha16: own[0]!.sha16 }], find, losses);
+    if (!frame || "missing" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`); }
+    else if ("ambiguous" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous} ${kind} frames in ${name}`); }
+    else for (const item of nested) if (!("frame" in item)) { dependencyGap(); w278(lostEvidenceMessage(id, item.claim.sha16, name)); }
   }
 
-  checkRecordFrames(ledger, archive, facts, find, unreachable, search);
+  checkRecordFrames(ledger, archive, losses, find, unreachable, search);
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
@@ -1325,7 +1325,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const frame = find(kind, id, sha16);
     if (!("frame" in frame)) dependencyGap();
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
-    else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`);
+    else if ("ambiguous" in frame) w278(`${who} marker${where} sha256 ${sha16} matches ${frame.ambiguous} ${kind} frames in ${name}`);
     else if (kind === "section" && !inKeptBody && !legacySections.get(line)?.misplaced) {
       // §4.2: the frame heading names the section it came from; the marker must sit under that heading.
       const title = sectionFrameTitle(frame.frame.heading);
@@ -1344,7 +1344,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const frame = find("close-note", key, sha16);
     if (!("frame" in frame)) dependencyGap();
     if ("missing" in frame) w278(`#${id}'s close-note pointer ${key} names no close-note frame with sha256 ${sha16} in ${name}; the moved note is gone or was edited`);
-    else if ("ambiguous" in frame) w278(`#${id}'s close-note pointer ${key} sha256 ${sha16} matches ${frame.ambiguous.length} close-note frames in ${name}`);
+    else if ("ambiguous" in frame) w278(`#${id}'s close-note pointer ${key} sha256 ${sha16} matches ${frame.ambiguous} close-note frames in ${name}`);
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
   }
 
