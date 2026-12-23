@@ -2,7 +2,8 @@
 /**
  * The packed library, from a consumer's side (round 74, spec §4.2 and §10 M4).
  *
- *   1. `npm pack` (its prepack builds dist/), offline;
+ *   1. `npm pack` (its prepack builds dist/), offline, or the tarball given
+ *      with --tarball: a release checks the very file it stages;
  *   2. install the tarball into a scratch project, offline;
  *   3. type-check a TypeScript consumer that imports the package by name with
  *      `moduleResolution: "node16"` (`tsc --noEmit`, library declarations
@@ -10,7 +11,7 @@
  *   4. run it: one `query` on the packed TEMPLATE.md, and a deep import of an
  *      internal module, which the exports map must refuse.
  *
- * Usage: node scripts/pack-consumer-check.mjs [SCRATCH_DIR]
+ * Usage: node scripts/pack-consumer-check.mjs [--tarball FILE.tgz] [SCRATCH_DIR]
  * SCRATCH_DIR must be empty or missing; without it a temporary directory is
  * used and removed afterwards. Exit 0 when every step passes.
  */
@@ -20,6 +21,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -27,7 +29,7 @@ const ts = require("typescript");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-const given = process.argv[2];
+const { values: { tarball }, positionals: [given] } = parseArgs({ options: { tarball: { type: "string" } }, allowPositionals: true });
 if (given && existsSync(given) && readdirSync(given).length > 0) {
   console.error(`pack-consumer-check: ${given} is not empty`);
   process.exit(2);
@@ -47,13 +49,17 @@ function step(label, command, args, cwd) {
 }
 
 try {
-  const packed = JSON.parse(step("npm pack", npm, ["pack", "--offline", "--json", "--pack-destination", scratch], root))[0];
-  console.log(`     ${packed.filename}: ${packed.entryCount} files, ${packed.size} bytes`);
+  let file = tarball && resolve(tarball);
+  if (!file) {
+    const packed = JSON.parse(step("npm pack", npm, ["pack", "--offline", "--json", "--pack-destination", scratch], root))[0];
+    console.log(`     ${packed.filename}: ${packed.entryCount} files, ${packed.size} bytes`);
+    file = join(scratch, packed.filename);
+  }
 
   const project = join(scratch, "consumer");
   mkdirSync(project);
   writeFileSync(join(project, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }, null, 2) + "\n");
-  step("npm install (offline)", npm, ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", join(scratch, packed.filename)], project);
+  step("npm install (offline)", npm, ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", file], project);
   copyFileSync(join(project, "node_modules", manifest.name, "TEMPLATE.md"), join(project, "ledger.md"));
 
   writeFileSync(join(project, "tsconfig.json"), JSON.stringify({
