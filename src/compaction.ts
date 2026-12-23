@@ -1038,27 +1038,34 @@ type EvidenceSwap = PointerSwap;
 
 type FoundPointer = { label: number; marker: number; sha16: string; k?: number };
 
+/** The one frame a pointer block names, or why there is none; `at` prints the marker's place. */
+export function matchPointer<T extends FrameIdentity>(pointer: FoundPointer, frames: readonly T[], kind: "evidence" | "section", key: string,
+  label: string, at: string, index?: FrameIdentities<{ meta: T }>): { swap: PointerSwap<T> } | { problem: string } {
+  if (pointer.k === undefined) return { problem: `${kind} marker at ${at} has no **${label}** line above it; put it back by hand` };
+  const matches = index && pointer.sha16.length === 16 ? index.prefix(kind, key, pointer.sha16)
+    : Array.from(new Map(frames.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16))
+        .map((meta) => [meta.sha256, { meta }])).values());
+  if (matches.length !== 1) {
+    const what = matches.length === 0 ? "no archive frame" : `${matches.length} archive frames`;
+    return { problem: `${what} for ${kind} ${key} sha256=${pointer.sha16} (${at})` };
+  }
+  return { swap: { label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: matches[0]!.meta } };
+}
+
 /**
- * Match each pointer block to its one frame `(kind, key, sha256 prefix)`, in
- * document order. A missing or ambiguous frame, or a marker without its label
- * line, is code 3. Shared by evidence and section restore and read views.
+ * Match each pointer block in document order. A missing or ambiguous frame, or
+ * a marker without its label line, is code 3. Shared by evidence and section
+ * restore and section reads.
  */
 function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: readonly T[], kind: "evidence" | "section", key: string, verb: string,
   label: string, index?: FrameIdentities<{ meta: T }>): { swaps: PointerSwap<T>[] } | PlanError {
   const swaps: PointerSwap<T>[] = [];
-  const who = kind === "evidence" ? `evidence ${key}` : `section ${key}`;
   for (const pointer of pointers) {
-    if (pointer.k === undefined) {
-      return { error: `${verb}: ${kind} marker at L${pointer.marker + 1} has no **${label}** line above it; put it back by hand (see 'issuemd check' W278)`, code: 3 };
+    const found = matchPointer(pointer, frames, kind, key, label, `L${pointer.marker + 1}`, index);
+    if ("problem" in found) {
+      return { error: `${verb}: ${found.problem}${pointer.k === undefined ? " (see 'issuemd check' W278)" : "; see 'issuemd check' W278"}`, code: 3 };
     }
-    const matches = index && pointer.sha16.length === 16 ? index.prefix(kind, key, pointer.sha16)
-      : Array.from(new Map(frames.filter((frame) => frame.kind === kind && frame.key === key && frame.sha256.startsWith(pointer.sha16))
-          .map((meta) => [meta.sha256, { meta }])).values());
-    if (matches.length !== 1) {
-      const what = matches.length === 0 ? "no archive frame" : `${matches.length} archive frames`;
-      return { error: `${verb}: ${what} for ${who} sha256=${pointer.sha16} (L${pointer.marker + 1}); see 'issuemd check' W278`, code: 3 };
-    }
-    swaps.push({ label: pointer.label, marker: pointer.marker, sha16: pointer.sha16, frame: matches[0]!.meta });
+    swaps.push(found.swap);
   }
   return { swaps };
 }
@@ -1066,8 +1073,9 @@ function matchSwaps<T extends FrameIdentity>(pointers: FoundPointer[], frames: r
 /**
  * Every evidence pointer block in open issue `id`'s body, each matched to its
  * one frame `(evidence, id, sha256 prefix)`, in document order. A missing or
- * ambiguous frame, or a marker without its label line, is code 3. Shared by
- * `--from-archive` (§5.7) and the `show --archived` read view (§7).
+ * ambiguous frame, or a marker without its label line, is code 3. For
+ * `--from-archive` (§5.7) and the write check; `show --archived` reads closed
+ * bodies too, by the same `matchPointer` and `swappedLines`.
  */
 export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame[], verb: string,
   index?: FrameIdentities<{ meta: Frame }>): { swaps: EvidenceSwap[] } | PlanError {
@@ -1076,20 +1084,25 @@ export function evidenceSwaps(ledger: Ledger, id: string, frames: readonly Frame
   return matchSwaps(pointerBlocks(ledger, body), frames, "evidence", id, verb, ledgerVocabulary(ledger.lines).pointer, index);
 }
 
-/** Marker-order restore, including the empty separator of each continuation. */
-export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly PointerSwap[]): string[] {
-  const out: string[] = [];
+/**
+ * Marker-order restore, including the empty separator of each continuation.
+ * Every line says where it was read: its index in `lines`, or in a frame's payload.
+ */
+export function* swappedLines<T extends Pick<Frame, "payload">>(lines: readonly string[], swaps: readonly { label: number; marker: number; frame: T }[]): Generator<{ text: string; at: number; frame?: T }> {
   let cursor = 0;
   for (const swap of [...swaps].sort((a, b) => a.marker - b.marker)) {
     const first = swap.marker === swap.label + 1;
     const start = first ? swap.label : swap.marker;
-    for (; cursor < start; cursor++) out.push(lines[cursor]!);
-    if (!first) out.push("");
-    for (const line of swap.frame.payload) out.push(line);
+    for (; cursor < start; cursor++) yield { text: lines[cursor]!, at: cursor };
+    if (!first) yield { text: "", at: swap.marker };
+    for (const [at, text] of swap.frame.payload.entries()) yield { text, at, frame: swap.frame };
     cursor = swap.marker + 1;
   }
-  for (; cursor < lines.length; cursor++) out.push(lines[cursor]!);
-  return out;
+  for (; cursor < lines.length; cursor++) yield { text: lines[cursor]!, at: cursor };
+}
+
+export function applyEvidenceSwaps(lines: readonly string[], swaps: readonly PointerSwap[]): string[] {
+  return Array.from(swappedLines(lines, swaps), ({ text }) => text);
 }
 
 /**

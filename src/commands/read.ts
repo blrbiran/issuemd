@@ -27,17 +27,17 @@ import { trackedArchiveIndexNote } from "../archive-index-tracked.js";
 import { noteFrameSource, scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
 import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, sectionFrameTitle, validFrameKey, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
-import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, expandEvidence, type ArchiveBodyResolver } from "../archive-body.js";
+import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, hasMovedEvidence, originText, unmovedBody, type ArchiveBodyResolver, type BodyLineOrigin, type BodySource, type UnmovedBody } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
 import { citedRowsField, criteriaCutNote, diagnosticsField, diagnosticText, framesByKind, structureNote, unreadableHolding, unreadableNote } from "../cli-format.js";
 import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS, LIST_BODY_FIELDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
 import {
-  archiveForCheck, archiveNameHint, archiveReadThrew, bodyContentEnd, expungedRefusal, isExpunged, ledgerFilePath,
+  archiveForCheck, archiveNameHint, archiveReadThrew, expungedRefusal, isExpunged, ledgerFilePath,
   isFindPattern, loadFile, nearestMatch, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
 } from "../cli-shared.js";
-import { LEDGER } from "../cli-text.js";
+import { LEDGER, shellQuote } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
 import { reliedPointers } from "../archive-edit-plans.js";
 import { closedCriteriaSource } from "../criteria-source.js";
@@ -674,7 +674,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   // (closed). It is a text view: --json already carries both.
   const archivedBody = v.archived === true && v.label == null;
   if (archivedBody && v.json) {
-    return err("issuemd show: --archived without --label prints text and takes no --json; drop --archived: show --json has a closed issue's backed-up body in body.content and an open issue's moved evidence in archivedEvidence\n", 2);
+    return err("issuemd show: --archived without --label prints text and takes no --json; drop --archived: show --json has a closed issue's backed-up body in body.content and lists moved rounds in archivedEvidence\n", 2);
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
@@ -787,13 +787,21 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const recordFailure = () => selectorFailure(`issuemd show: #${view.id}'s closed record cannot be read: ${unavailable!.reason}\n`, 3, unavailableFields(unavailable));
   const ownBody = view.body?.inherited ? undefined : view.body;
 
-  // Label scans address lines by number. An archive-file payload is scanned
-  // as its own array (1-based); `lineOffset` turns those numbers into
-  // archive-file lines for every L-number reported.
-  const sourceLines = externalBody ? externalBody.payload : physical.lines;
+  // The body's own lines, from the ledger or from its frame, and where each
+  // is; an open body starts below its heading. `unmoved` is the same body with
+  // every moved round put back (round 30): what `--archived` reads.
+  const physicalLines = externalBody ? externalBody.payload : physical.lines;
   const lineOffset = externalBody ? externalBody.payloadLine - 1 : 0;
-  const labelPosition = (line: number) => line + lineOffset;
-  const labelLocation = (line: number) => `${externalBody ? `${externalBody.archiveFile}:` : ""}L${labelPosition(line)}`;
+  const bodyStart = shown.body ? shown.body.line - lineOffset - (view.body!.archived ? 1 : 0) : 0;
+  const bodySource: BodySource = {
+    id: view.body?.id ?? view.id,
+    lines: shown.body ? physicalLines.slice(bodyStart, shown.body.end - lineOffset) : [],
+    at: (index) => ({ line: bodyStart + index + 1 + lineOffset, ...(externalBody ? { archiveFile: externalBody.archiveFile } : {}) }),
+  };
+  const moved = hasMovedEvidence(bodySource);
+  const unmoved = () => unmovedBody(bodySource, archiveFile.archive(), ledgerVocabulary(ledger.lines).pointer);
+  const incompleteText = ({ problem, code }: NonNullable<UnmovedBody["incomplete"]>) =>
+    `${problem}${code ? `; see ${code} in: issuemd check ${LEDGER}` : ""}`;
 
   // `show --archived` on a closed id (§7): the body frame plus the original
   // criteria of a moved cell, as one `**判据（外移原文）**` line after the body.
@@ -826,29 +834,23 @@ function cmdShow(rest: string[], v: Values): CliResult {
       return withNote(err(`issuemd show: #${id} has no body of its own\n`));
     }
     const eol = opened.src.includes("\r\n") ? "\r\n" : "\n";
-    // `--archived` on an open body reads the bytes `body --from-archive` would
-    // restore; every pointer block lies inside this body, so its end moves by
-    // the length difference alone.
-    let openLines = physical.lines;
+    // `--archived` prints the body as if none of its rounds had moved.
+    let content = bodySource.lines;
     let evidenceNote = "";
-    if (archivedBody && !view.body.archived) {
-      const archive = archiveFile.archive();
-      const expanded = expandEvidence(physical, archive, view.body.id);
-      if ("problem" in expanded) {
-        return withNote(err(`issuemd show: ${expanded.problem}; see W278 in: issuemd check ${LEDGER}\n`, 3));
+    if (archivedBody && moved) {
+      const whole = unmoved();
+      if (whole.incomplete) {
+        return withNote(err(`issuemd show: ${incompleteText(whole.incomplete)}\n` +
+          `the rest of the body: issuemd show ${LEDGER} ${id} --body-only\n` +
+          (criteriaTail.length > 0 ? `the original criteria (criteriaItems): issuemd show ${LEDGER} ${id} --json\n` : ""), 3));
       }
-      openLines = expanded.lines;
-      evidenceNote = expanded.sources.map(({ pointerLine, frameLine }) => `note: L${pointerLine} expanded from ${archive!.name} frame L${frameLine}\n`).join("");
+      content = whole.lines;
+      evidenceNote = whole.sources.map(({ pointer, frameLine }) => `note: ${originText(pointer)} expanded from ${archiveFile.archive()!.name} frame L${frameLine}\n`).join("");
     }
-    const { line, end } = shown.body!;
-    const openEnd = end + openLines.length - physical.lines.length;
     // One read-view rule for both states (dogfood #144): trim leading/trailing
     // blank lines, then exactly one trailing EOL. The archived branch no longer
     // prints the raw payload, which keeps framing blanks reopen depends on.
-    const slice = view.body.archived
-      ? sourceLines.slice(line - 1 - lineOffset, end - lineOffset)
-      : openLines.slice(line, bodyContentEnd(openLines, line, openEnd));
-    const body = bodyContentLines(slice);
+    const body = bodyContentLines([...content]);
     const withEvidence = (result: CliResult): CliResult => evidenceNote === "" ? result : { ...result, stderr: result.stderr + evidenceNote };
     const printed = criteriaTail.length > 0 ? [...body, ...(body.length > 0 ? [""] : []), ...criteriaTail] : body;
     if (printed.length === 0) return withEvidence(withNote(ok("")));
@@ -856,9 +858,6 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
 
   if (v.label != null) {
-    const range = shown.body
-      ? { line: shown.body.line - lineOffset, end: shown.body.end - lineOffset }
-      : { line: shown.line, end: shown.line };
     // `--before` accepts `**LABEL**`, but `--label` used to hand the raw text
     // to findLabel, so the starred form the docs teach failed here (dogfood
     // #194). Normalize both to the same bare name.
@@ -901,57 +900,94 @@ function cmdShow(rest: string[], v: Values): CliResult {
       return selectorFailure(`issuemd show: #${view.id}'s archived body cannot be read: ${view.bodyUnavailable.problem}\n`,
         view.bodyUnavailable.recordPointerLine === undefined ? 1 : 3, { bodyUnavailable: view.bodyUnavailable });
     }
-    const allLabels = [...bodyLabels(sourceLines, range.line, range.end)];
+    // Labels are looked up by line number in one array: the lines the body is
+    // in, or with --archived the body with its moved rounds put back.
+    const whole = v.archived && moved ? unmoved() : undefined;
+    const labelLines = whole ? whole.lines : physicalLines;
+    const range = whole ? { line: 1, end: whole.lines.length }
+      : shown.body ? { line: shown.body.line - lineOffset, end: shown.body.end - lineOffset } : { line: shown.line, end: shown.line };
+    const origin = (line: number): BodyLineOrigin => whole ? whole.origins[line - 1]!
+      : { line: line + lineOffset, ...(externalBody ? { archiveFile: externalBody.archiveFile } : {}) };
+    const labelLocation = (line: number) => originText(origin(line));
+    const labelCommand = `issuemd show ${LEDGER} ${view.id} --label ${shellQuote(wantedLabel)}`;
+    // Not where the reader looked: a round that was moved is named as such,
+    // never answered with another round's name.
+    const inMoved = (): CliResult | string => {
+      if (whole || !moved) return "";
+      const full = unmoved();
+      const copies = [...bodyLabels(full.lines, 1, full.lines.length)].filter(({ label }) => label === wantedLabel);
+      const at = copies[(occurrence ?? 1) - 1];
+      if (at && !full.incomplete) {
+        const places = copies.map(({ line }) => originText(full.origins[line - 1]!)).join(", ");
+        const what = copies.length === 1 ? `**${wantedLabel}** was moved to the archive file (${places})`
+          : `**${wantedLabel}** occurs ${copies.length} times in #${view.id} counting its moved rounds (${places})`;
+        return labelMiss(`(no label: ${v.label})\n`, `${what}; read it: ${labelCommand}${occurrence != null ? ` --occurrence ${occurrence}` : ""} --archived\n`, { movedToArchive: true });
+      }
+      return full.incomplete ? `some moved rounds of #${view.id} were not searched: ${incompleteText(full.incomplete)}\n` : "";
+    };
+    const allLabels = [...bodyLabels(labelLines, range.line, range.end)];
     const matched = allLabels.filter(({ label }) => label === wantedLabel);
     const copyLines = matched.map(({ line }) => line);
     const copies = copyLines.map(labelLocation).join(", ");
-    if (occurrence != null && occurrence > Math.max(copyLines.length, 1)) {
-      return selectorFailure(`issuemd show: ${occurrenceOutOfRange(wantedLabel, view.id, occurrence, matched, allLabels, labelLocation)}\n`, 2);
+    const incomplete = whole?.incomplete && incompleteText(whole.incomplete);
+    if (incomplete && (occurrence != null || copyLines.length === 0)) {
+      return selectorFailure(`issuemd show: **${wantedLabel}** cannot be looked up in all of #${view.id}'s rounds: ${incomplete}\n`, 3, { archivedIncomplete: incomplete });
     }
-    const found = findLabel(sourceLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
+    if (occurrence != null && occurrence > Math.max(copyLines.length, 1)) {
+      const elsewhere = inMoved();
+      if (typeof elsewhere !== "string") return elsewhere;
+      return selectorFailure(`issuemd show: ${occurrenceOutOfRange(wantedLabel, view.id, occurrence, matched, allLabels, labelLocation)}\n${elsewhere}`, 2);
+    }
+    const found = findLabel(labelLines, occurrence != null && copyLines.length > 0 ? copyLines[occurrence - 1]! : range.line, range.end, wantedLabel);
     if (!found) {
-      const known = labelsIn(sourceLines, range.line, range.end);
+      const elsewhere = inMoved();
+      if (typeof elsewhere !== "string") return elsewhere;
+      const known = labelsIn(labelLines, range.line, range.end);
       // One label per line, each ready to copy (dogfood #192): names with a
       // comma or parenthesis were cut in half by a `, `-joined list.
       // Same near-miss rule as `body --before` (a prefix or edit distance ≤ 2);
       // with a suggestion only point at the full list (round 38 #199).
       const suggestion = /\*\*(.+)\*\*\?$/.exec(suggestLabel(wantedLabel, known))?.[1];
       const knownNote = !known.length ? ""
-        : suggestion ? `all ${known.length} labels (the labels field): issuemd show ${LEDGER} ${view.id} --json\n`
+        : suggestion ? whole ? `all ${known.length} labels (the candidates field): ${labelCommand} --archived --json\n`
+          : `all ${known.length} labels (the labels field): issuemd show ${LEDGER} ${view.id} --json\n`
         : `labels in #${view.id}:\n${known.map((name) => `  **${name}**`).join("\n")}\n`;
       const suggestNote = suggestion ? `did you mean **${suggestion}**?${numberedCopiesHint(wantedLabel, allLabels, labelLocation)}\n` : "";
-      return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote, { candidates: known, ...(suggestion ? { suggestion } : {}) });
+      return labelMiss(`(no label: ${v.label})\n`, suggestNote + knownNote + elsewhere, { candidates: known, ...(suggestion ? { suggestion } : {}) });
     }
     if (found.text === "") {
       // An empty label is not a successful read: `close --criteria-from-body`
       // would promote it as an empty cell.
       const why = `label ${v.label} in #${view.id} exists but is empty (${labelLocation(found.line)})\n`;
-      return labelMiss(`(empty label: ${v.label})\n`, why, payloadPosition(labelPosition(found.line), externalBody?.archiveFile));
+      return labelMiss(`(empty label: ${v.label})\n`, why, payloadPosition(origin(found.line).line, origin(found.line).archiveFile));
     }
     // A repeated label is ambiguous; say which copy this is instead of
     // silently returning the first (dogfood #216).
     const duplicateNote = copyLines.length > 1
       ? occurrence != null
         ? `note: **${wantedLabel}** occurs ${copyLines.length} times in #${view.id} (${copies}); showing occurrence ${occurrence} (${labelLocation(found.line)})\n`
-        : `note: **${wantedLabel}** occurs ${copyLines.length} times in #${view.id} (${copies}); showing the first (${labelLocation(found.line)}). Pick another with --occurrence N, or ${renameCopyHint(view.id, wantedLabel)}\n`
+        : `note: **${wantedLabel}** occurs ${copyLines.length} times in #${view.id} (${copies}); showing the first (${labelLocation(found.line)}). Pick another with --occurrence N${whole ? "" : `, or ${renameCopyHint(view.id, wantedLabel)}`}\n`
       : "";
     // A stamped sentence label is a review head, not a sentence (round 39 #155).
-    const sentenceNote = visibleStamp(sourceLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
-    const archivedResult = (result: CliResult): CliResult =>
-      archivedNote === "" && duplicateNote === "" && sentenceNote === "" ? result : { ...result, stderr: archivedNote + duplicateNote + sentenceNote + result.stderr };
+    const sentenceNote = visibleStamp(labelLines[found.line - 1] ?? "") ? "" : sentenceAnchorNote(wantedLabel, "--label");
+    const place = origin(found.line);
+    const movedNote = place.moved ? `note: **${wantedLabel}** was moved to the archive file; read from ${originText(place)}\n` : "";
+    const incompleteNote = incomplete ? `warning: some moved rounds of #${view.id} were not searched: ${incomplete}\n` : "";
+    const labelNotes = archivedNote + incompleteNote + movedNote + duplicateNote + sentenceNote;
+    const archivedResult = (result: CliResult): CliResult => labelNotes === "" ? result : { ...result, stderr: labelNotes + result.stderr };
     if (v.json) {
-      const labelOccurrences = copyLines.length < 2 ? undefined : copyLines.map((line) => externalBody
-        ? payloadPosition(labelPosition(line), externalBody.archiveFile) : labelPosition(line));
-      return archivedResult(showJson({ paragraph: found.text, paragraphLines: found.lines, labelOccurrences }));
+      const labelOccurrences = copyLines.length < 2 ? undefined : copyLines.map((line) => {
+        const at = origin(line);
+        return at.archiveFile === undefined ? at.line : payloadPosition(at.line, at.archiveFile);
+      });
+      return archivedResult(showJson({ paragraph: found.text, paragraphLines: found.lines, labelOccurrences, ...(incomplete ? { archivedIncomplete: incomplete } : {}) }));
     }
     return archivedResult(withNote(ok(found.lines.join("\n"))));
   }
 
   if (v.json) {
-    // Moved evidence of an open body (§7): where each frame is, never its text.
-    const evidence = view.table === "open" && ownBody && opened.src.includes("<!-- issuemd:archived kind=evidence ")
-      ? archivedEvidence(physical, archiveFile.archive(), ownBody.id)
-      : [];
+    // Moved rounds of the issue's own body (§7): where each frame is, never its text.
+    const evidence = ownBody && moved ? archivedEvidence(bodySource, archiveFile.archive()) : [];
     return showJson(evidence.length ? { archivedEvidence: evidence } : {});
   }
 

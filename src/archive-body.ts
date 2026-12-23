@@ -11,10 +11,11 @@
 
 import { findFrame, type ArchiveRead } from "./archive-file.js";
 import type { RecordReadLines } from "./closed-record.js";
-import { applyEvidenceSwaps, evidenceSwaps } from "./compaction.js";
+import { matchPointer, swappedLines } from "./compaction.js";
+import { evidencePointers } from "./frame-dependencies.js";
 import { attachNoteSource, type NoteFrameSource } from "./close-notes.js";
 import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
-import { archivedPointers, inPlaceMarkers, type ArchivedPointer, type parseLedger } from "./ledger.js";
+import { archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 
 export type ArchiveFileBody = {
   id: string;
@@ -175,64 +176,81 @@ export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: st
 
 // ---- moved evidence (round 37 C, spec §7) ----------------------------------
 
-type Ledger = ReturnType<typeof parseLedger>;
+/** A line's place, 1-based: in the ledger, or in the archive file when `archiveFile` is set; `moved` when it is in a round put back from there. */
+export type BodyLineOrigin = { line: number; archiveFile?: string; moved?: true };
+export const originText = ({ line, archiveFile }: BodyLineOrigin) => `${archiveFile === undefined ? "" : `${archiveFile}:`}L${line}`;
+
+/** A body as `show` holds it: its lines, whose it is, and where line `index` (0-based) is. */
+export type BodySource = { lines: readonly string[]; id: string; at(index: number): BodyLineOrigin };
 
 /** Why the archive file cannot serve a frame, or undefined when it can. */
-function unusableArchive(archive: ArchiveRead | undefined): string | undefined {
-  if (!archive) return "the ledger was read from stdin, so its archive file cannot be located; pass the ledger's path instead of '-'";
-  if (!archive.parsed || archive.problem) return archive.problem ?? `${archive.name ?? "the archive file"} is unreadable`;
+function unusableArchive(archive: ArchiveRead | undefined): { problem: string; code?: string } | undefined {
+  if (!archive) return { problem: "the ledger was read from stdin, so its archive file cannot be located; pass the ledger's path instead of '-'" };
+  if (!archive.parsed || archive.problem) return { problem: archive.problem ?? `${archive.name ?? "the archive file"} is unreadable`, code: "W277/W278" };
   return undefined;
 }
 
-/** The live evidence markers of `id` (a kept body's frozen copies excluded). */
-const evidenceMarkersOf = (ledger: Ledger, id: string) =>
-  inPlaceMarkers(ledger).filter((marker) => marker.kind === "evidence" && marker.id === id && !marker.inKeptBody);
+/** Whether any round of the body was moved: cheap, and reads no archive. */
+export const hasMovedEvidence = (body: BodySource) => evidencePointers(body.lines, body.id).length > 0;
+
+export type UnmovedBody = {
+  lines: string[];
+  origins: BodyLineOrigin[];
+  /** The blocks put back: where each pointer is and its frame's archive line. */
+  sources: { pointer: BodyLineOrigin; frameLine: number }[];
+  /** The first block that could not be put back (its pointer lines stay), and the check code that reports it. */
+  incomplete?: { problem: string; code?: string };
+};
 
 /**
- * `ledger.lines` with every evidence pointer block of open issue `id` put back
- * as its frame payload — the bytes `body --from-archive` would write, so a
- * read view of them equals the pre-move view (§4.1 byte conservation).
- * `sources` names each expanded block: the marker's ledger line and the
- * frame heading's archive-file line. An id without pointers comes back
- * unchanged; a pointer that leads nowhere is a `problem` (W278).
+ * The body as if none of its rounds had been moved (round 30): each evidence
+ * pointer block replaced by its frame's payload, the bytes `body
+ * --from-archive` would write. The same for an open body, a kept one and a
+ * frame of the archive file.
  */
-export function expandEvidence(
-  ledger: Ledger,
-  archive: ArchiveRead | undefined,
-  id: string,
-): { lines: string[]; sources: { pointerLine: number; frameLine: number }[] } | { problem: string } {
-  if (evidenceMarkersOf(ledger, id).length === 0) return { lines: ledger.lines, sources: [] };
-  const unusable = unusableArchive(archive);
-  if (unusable) return { problem: `#${id} has moved evidence but ${unusable}` };
-  const found = evidenceSwaps(ledger, id, archive!.parsed!.frames, "issuemd show --archived");
-  if ("error" in found) return { problem: found.error.replace(/^issuemd show --archived: /, "") };
-  return {
-    lines: applyEvidenceSwaps(ledger.lines, found.swaps),
-    sources: found.swaps.map((swap) => ({ pointerLine: swap.marker + 1, frameLine: swap.frame.line })),
-  };
+export function unmovedBody(body: BodySource, archive: ArchiveRead | undefined, pointerName: string): UnmovedBody {
+  const pointers = evidencePointers(body.lines, body.id);
+  const unusable = pointers.length > 0 ? unusableArchive(archive) : undefined;
+  let incomplete: UnmovedBody["incomplete"] = unusable && { ...unusable, problem: `#${body.id} has moved evidence but ${unusable.problem}` };
+  const swaps = unusable ? [] : pointers.flatMap(({ marker, label, labelled, claim }) => {
+    const found = matchPointer({ marker, label, sha16: claim.sha16, ...(labelled ? { k: 1 } : {}) }, archive!.parsed!.frames, "evidence", body.id, pointerName, originText(body.at(marker)));
+    if ("swap" in found) return [found.swap];
+    incomplete ??= { problem: found.problem, code: "W278" };
+    return [];
+  });
+  const lines: string[] = [];
+  const origins: BodyLineOrigin[] = [];
+  for (const { text, at, frame } of swappedLines(body.lines, swaps)) {
+    lines.push(text);
+    origins.push(frame ? { line: frame.line + 3 + at, archiveFile: archive!.name!, moved: true } : body.at(at));
+  }
+  return { lines, origins, sources: swaps.map(({ marker, frame }) => ({ pointer: body.at(marker), frameLine: frame.line })), ...(incomplete ? { incomplete } : {}) };
 }
 
-type ArchivedEvidence =
-  | { file: string; sha256: string; lines: number; bytes: number; line: number }
-  | { file?: string; sha256: string; line: number; problem: string };
+type EvidencePlace = { line: number } | { payloadLine: number };
+type ArchivedEvidence = EvidencePlace & (
+  | { file: string; sha256: string; lines: number; bytes: number }
+  | { file?: string; sha256: string; problem: string });
 
 /**
- * `show --json`'s `archivedEvidence` (§7): one entry per evidence pointer
- * block of `id`, in ledger order, naming its frame without inlining it.
- * `line` is the marker's ledger line. A pointer whose frame cannot be found
- * keeps its 16-hex sha prefix and says why.
+ * `show --json`'s `archivedEvidence` (§7): one entry per evidence pointer of
+ * the body, in order, naming its frame without inlining it. `line` is the
+ * marker's ledger line, `payloadLine` its archive-file line when the body is
+ * itself a frame. A pointer whose frame cannot be found keeps its 16-hex sha
+ * prefix and says why.
  */
-export function archivedEvidence(ledger: Ledger, archive: ArchiveRead | undefined, id: string): ArchivedEvidence[] {
-  const markers = evidenceMarkersOf(ledger, id);
-  if (markers.length === 0) return [];
-  const unusable = unusableArchive(archive);
+export function archivedEvidence(body: BodySource, archive: ArchiveRead | undefined): ArchivedEvidence[] {
+  const { id } = body;
+  const unusable = unusableArchive(archive)?.problem;
   const named = archive?.name ? { file: archive.name } : {};
-  return markers.map(({ sha16, line }): ArchivedEvidence => {
-    if (unusable) return { ...named, sha256: sha16, line, problem: unusable };
+  return evidencePointers(body.lines, id).map(({ marker, claim: { sha16 } }): ArchivedEvidence => {
+    const { line, archiveFile } = body.at(marker);
+    const place: EvidencePlace = archiveFile === undefined ? { line } : { payloadLine: line };
+    if (unusable) return { ...named, sha256: sha16, ...place, problem: unusable };
     const found = findFrame(archive!.parsed!, "evidence", id, sha16);
-    if ("missing" in found) return { ...named, sha256: sha16, line, problem: `no evidence frame for #${id} with sha256 ${sha16}` };
-    if ("ambiguous" in found) return { ...named, sha256: sha16, line, problem: `sha256 ${sha16} matches ${found.ambiguous.length} evidence frames for #${id}` };
+    if ("missing" in found) return { ...named, sha256: sha16, ...place, problem: `no evidence frame for #${id} with sha256 ${sha16}` };
+    if ("ambiguous" in found) return { ...named, sha256: sha16, ...place, problem: `sha256 ${sha16} matches ${found.ambiguous.length} evidence frames for #${id}` };
     const { payload, sha256 } = found.frame;
-    return { file: archive!.name!, sha256, lines: payload.length, bytes: Buffer.byteLength(payload.join("\n")), line };
+    return { file: archive!.name!, sha256, lines: payload.length, bytes: Buffer.byteLength(payload.join("\n")), ...place };
   });
 }

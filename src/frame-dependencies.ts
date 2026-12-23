@@ -84,26 +84,39 @@ export function namedEvidence(line: string, key: string): string | undefined {
   return marker?.kind === "evidence" && marker.id === key ? marker.sha16 : undefined;
 }
 
+/**
+ * Where a body names evidence frames of its own issue: 0-based lines, visible
+ * ones only (a marker shown in a code fence or comment is text). `labelled` is
+ * false for a marker without its pointer label; consecutive markers share one.
+ */
+export type EvidencePointer = { marker: number; label: number; labelled: boolean; claim: ArchiveClaim };
+
+export function evidencePointers(body: readonly string[], key: string): EvidencePointer[] {
+  if (!body.some((line) => namedEvidence(line, key) !== undefined)) return [];
+  const masks = archiveMasks(body as string[]);
+  const out: EvidencePointer[] = [];
+  for (const [marker, line] of body.entries()) {
+    if (contentHidden(masks, marker)) continue;
+    const claim = parseArchivedMarker(line);
+    if (claim?.kind !== "evidence" || claim.id !== key) continue;
+    const previous = out.at(-1);
+    const own = hasPointerLabel(body, marker + 1);
+    const shared = !own && previous?.labelled === true && previous.marker === marker - 1;
+    out.push({ marker, label: shared ? previous.label : marker - 1, labelled: own || shared, claim });
+  }
+  return out;
+}
+
 /** The frames `payload` relies on directly. Only these two kinds have any, so a reader need not keep other payloads. */
 export function frameDependencies(kind: string, key: string, payload: readonly string[]): FrameDependencies {
   if (kind === "record") {
     const members = parseRecordPayload(payload, key);
     return "problem" in members ? members : members.map((member) => ({ kind: member.kind, id: member.key, sha16: member.sha16 }));
   }
-  if (kind !== "body" || !payload.some((line) => namedEvidence(line, key) !== undefined)) return NONE;
+  if (kind !== "body") return NONE;
   // A closed body restores to its own open issue. Only its labelled evidence
   // pointers are live there; appendix markers in prose are text.
-  const masks = archiveMasks(payload as string[]);
-  const claims: ArchiveClaim[] = [];
-  let labelledAt = -2;
-  for (const [at, line] of payload.entries()) {
-    if (contentHidden(masks, at)) continue;
-    const marker = parseArchivedMarker(line);
-    if (marker?.kind !== "evidence" || marker.id !== key || !(hasPointerLabel(payload, at + 1) || labelledAt === at - 1)) continue;
-    claims.push(marker);
-    labelledAt = at;
-  }
-  return claims;
+  return evidencePointers(payload, key).flatMap(({ labelled, claim }) => labelled ? [claim] : []);
 }
 
 type FrameHead = { kind: string; key: string; sha256: string };
