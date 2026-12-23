@@ -1,6 +1,6 @@
 # issuemd 交接文档
 
-最近更新：2026-12-23（第二十八轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
+最近更新：2026-12-23（第二十九轮）。本文留当前状态、最近两轮和工作约定；更早的轮次、旧分诊、旧待办和参考章节见 [history.md](history.md)。
 
 > **版本定位方式**：本文档自身的提交就是最新一次改动，所以**不要**在此写死 commit hash。
 > 需要基线时现查：
@@ -16,18 +16,30 @@
 
 ## 一句话现状
 
-`issuemd` 开发线 `0.2.0`，未发布 npm。第二十八轮退役了旧的单独外移写入口、`sync --criteria-items`/W274 和 `check --json` 顶层别名；旧格式全部继续可读，由 `compact FILE --closed-records` 一条命令迁移。
+开发线版本 `0.2.0-rc.1`，尚未发布；npm 上仍是 `0.1.0`。第二十九轮处理了测试者 #489–#497，并建好基于 GitHub Actions 的发布：推 `v*` tag → 完整 CI → 打包并验证 → 等 `npm` 环境批准 → 发布同一个文件。
 
 - 本地合入与全局 CLI：分支快进合入 `main` 后运行 `npm run build`；全局 `issuemd`（npm link 到本 checkout 的 `dist/`）只有 build 后才用新代码。测试者台账保持只读。
-- 远端：第二十八轮经用户授权推送 `origin/main`；授权只限该轮，此后恢复由用户手工推送。推送后按实际 SHA 核对 `test`、`windows`、`node-min` 三个 job；定时任务另查。
+- 远端：第二十九轮的 `origin/main` 推送授权只限该轮，此后恢复由用户手工推送。推送后按实际 SHA 核对 `test`、`windows`、`node-min` 三个 job；定时任务另查。
 
 ## 等人的事（当前）
 
-1. **测试者台账**：不代改。请测试者在最新构建上复测 #475/#476/#482/#488，以及 #451 的跨行行内代码判据（特别是表格行、缩进续行和 type-7 标签）；#477/#482 的既有读取路径也可一并复测。测试者复测后才更新台账状态。#285 的机器消费者复开条件已满足，建议测试者复测单台账 depends-on/blocks；通用 supersedes 不做。第二十七轮新行为也请看一眼：缺伴档或缺导出时 `check` 只剩一条 W278／W291 且 exit 0，`--strict` 仍 exit 3；脚本若靠普通 `check` 的退出码发现导出缺失，要改用 `--strict`。
-2. **真实迁移与发布**：主反馈副本仍缺原伴档及导出。按原名带齐先 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`，核对确有迁移项且所有跳过可解释，才讨论发布 0.2.0。npm 发布始终由用户做。
-3. **机器消费者**：`check --json` 只剩 `diagnostics.errors`／`diagnostics.warnings`；读顶层 `errors`／`warnings` 的脚本要改。
-4. **待用户判断**：(a) 退役去掉了两项能力（把长判据单元格单独缩成摘要并保留原文；单独外移重开后开放行上的旧复核记录），当时的选项文字误称“已被取代”，请确认接受；(b) `scripts/retirements.json` 有 75 行探测已失效的旧条目（本轮前就有，CI 不跑），是否另开一轮清理。
-5. **不做**：不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建及缺根帧/缺伴档时强行部分发布。
+1. **发布 `0.2.0-rc.1`（用户，有时限）**：`main` 的 CI 绿后 `git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1`，再到该次 `release` 运行页批准 `npm` 环境。npm 登记须在登记后 2 天内首次成功发布，否则要重新登记。工作流的 OIDC 发布一步只有真正发布时才能验证；npm 侧登记无法只读核对。步骤见 [releasing.md](../releasing.md)。
+2. **测试者复测**：#489–#497，以及此前的 #475/#476/#482/#488、#451。测试者复测后才更新台账状态。#495 所说的 W206/W275 二次告警没有复现，需要能复现的样本。
+3. **真实迁移 → 正式版**：主反馈副本仍缺原伴档及导出。按原名带齐后用 rc 先 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`；核对确有迁移项且所有跳过可解释，再发正式版 `0.2.0`（CHANGELOG 标题去掉 unreleased/draft）。
+4. **机器消费者**：`check --json` 只剩 `diagnostics.errors`／`diagnostics.warnings`；`compaction.probeDenied` 已删。
+5. **待用户判断**：(a) 第二十八轮退役去掉了两项能力（把长判据单元格单独缩成摘要并保留原文；单独外移重开后开放行上的旧复核记录），请确认接受；(b) `scripts/retirements.json` 有 75 行探测已失效的旧条目（CI 不跑），是否另开一轮清理；(c) 已关闭正文引用的 evidence 帧永久丢失时没有登记出口，只能找回文件，是否等真实案例再做。
+6. **不做**：不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建、缺根帧/缺伴档时强行部分发布；`--occurrence` 不跨名计数（`X` 与 `X 2` 是两个名字）。
+
+## 帧闭包、措辞与发布（第二十九轮）
+
+- **依赖只写一处。** `src/frame-dependencies.ts` 说明每种帧依赖什么；`archive --adopt`、`check` 与 `sync --archive-lost` 的同目录伴档判断、`check` 的正文 evidence、`reopen` 都走它。以前各写一份，所以 `check` 说“全在”而 `--adopt` 拒绝。
+- **缺一帧不等于丢整份。** 伴档里只缺成员时，`--adopt` 与 `--archive-lost` 都拒绝，并给出复制加改第 2 行的保留办法。比规格初稿更严，是有意的。
+- **`reopen`。** 判据帧或正文引用的 evidence 帧读不到 → exit 3；复核帧读不到 → 放行、点名、保留指针和 W278。开放项丢失的复核不拦其他条目归档。`close ID --criteria TEXT --replace-archived-criteria` 在文字不变时也能去掉死指针；但伴档整体缺失或改名时不走这条路，先修文件。
+- **`check` 不探测写权限（#491）。** 它是本进程的事实，不是台账的事实；写命令仍会检查并 exit 2。
+- **标签与措辞。** 带日期复核的第二份叫 `… 2`，之后用全名引用；越界或未命中时列出同日其他名字。令牌占位统一 `S-I`。
+- **发布。** 原定 npm 暂存发布；用户已配好 GitHub `npm` 环境与 npm 登记（允许 `npm publish`），所以改为环境审批加直接发布。只有 `publish` job 拿得到 OIDC 令牌，且不检出代码。
+- **审阅与门禁。** 规格审阅 13 条、实现审阅 4 条，处置在[规格](../superpowers/specs/2026-12-23-round29-archive-closure-and-release-design.md)第 9、10 节。全量 4,047 过／4 跳过／0 失败；win32 策略模拟、增长门禁通过；黄金重录 255 例（仅文字），Node 24／22 各 8,829/8,829，[审计](../superpowers/audits/2026-12-23-round29-summary.md)。
+- **教训。** `bun test` 在后台跑时会写回快照文件，更新快照前先确认没有别的测试进程；给建议文案取文件名时不能依赖当前目录，测试要在别的目录里断言。
 
 ## 退役旧外移写入口（第二十八轮）
 
@@ -36,16 +48,6 @@
 - **迁移只有一条路。** 单元格已变的条目记录丢弃并列在 `staleCriteriaRecords`；合并行的有效记录照常归档；共享行点名并给 `split` 命令。单元格写着“已外移”却没有判据指针时，附录里还有条目记录的跳过（可能是唯一副本），没有的照迁，W278 一直报到单元格改写为止。
 - **没做。** 导出永久丢失的登记命令（等真实案例）、TypeScript 7 升级。
 - **审阅与门禁。** 独立审阅 0 Blocker／3 Important／7 Minor，处置在[规格](../superpowers/specs/2026-12-23-retire-legacy-archive-writes-design.md)第 10 节。全量 4,023 过／4 跳过／0 失败；win32 策略模拟与增长门禁通过；黄金删 517 例、剩 8,829 例，Node 24／22 全过，[审计](../superpowers/audits/2026-12-23-round28-summary.md)确认退出码和落盘字节零差异。三份真实副本除已删别名和新 JSON 字段外输出不变。
-
-## 外部文件诊断（第二十七轮）
-
-- **分类只看坏在哪里。** E134 只表示台账**内**的导出记录损坏（error，拦写入）；v2 导出**文件**缺失、损坏或未检查是 W291（`integrity`，`--strict` 失败，普通 `check` exit 0，写入照常）。以前同一情形下 `check` 报错而写入放行，两处口径不一致。
-- **一个原因一条。** 缺失或不可读的伴档是一条 W278（`checkArchiveFile` 的 `unreachable` 收集全部指针、复核、退休小节）；导出按「登记路径 + 原因」一条 W291（v2，`unverifiedExports`）或 W287（v1）。诊断带 `file` 与 `ids`（此时没有 `id`），`strict.failures` 同样带；消息写出编号。`MISSING_ARCHIVE_ADVICE` 的展示层折叠已删，文本与 JSON 同源。逐帧问题（读得到伴档但缺某帧、指针挂错）仍逐条。
-- **建议必须走得通。** `inspectRecordedExport` 按路由登记的属主验证，与 `--relocate` 同口径：内容完好且台账已改名才给 `--relocate`，否则报真实原因。有退休小节时 `missingArchiveRecovery` 不给必然被拒的 `--archive-lost`，仍给 `--adopt`。
-- **#475 措辞。** `body --append` 遇判据标签时点名能一次写完的 `narrow --note-file … --add-item …`，纯判据用可重复的 `criteria --add-item`。
-- **原生 Windows 教训。** 首次推送后只有 `windows` job 失败：新测试用裸路径比对打印出的命令，而含反斜杠的路径会加引号。断言命令里的路径一律用 `ledgerArgument`／`pathArgument`；本地可把 `TMPDIR` 指到带空格的目录复现，win32 策略模拟测不出。
-- **没做。** 导出并入伴档、导出永久丢失的登记命令（等真实案例）。
-- **审阅、门禁与对照。** 规格与实现各经独立审阅，处置在规格末两节。全量 4,105 过／6 跳过／0 失败；win32 策略模拟 3,313 过／788 跳过／0 失败；Node 24／22 黄金各 9,346/9,346（重录 43 例，仅文字）；增长与打包门禁通过。三份真实副本的诊断从 241／213／200 条降到 2／5／5 条，[审计](../superpowers/audits/2026-12-23-round27-summary.md)。
 
 ## 权威资料在哪
 
