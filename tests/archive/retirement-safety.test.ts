@@ -35,7 +35,7 @@ test.skipIf(!archiveWrites).each(["body", "criteria"])("expunge won't remove the
   const before = readFileSync(f.ledger);
   const check = await run(["check", f.ledger, "--strict", "--json"]);
   expect(check.code).toBe(3);
-  expect(JSON.parse(check.stdout).strict.failures).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W278", id: "2" })]));
+  expect(JSON.parse(check.stdout).strict.failures).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W278", ids: ["2"] })]));
   const result = await run(["expunge", f.ledger, "2", "--to", f.target, "--dry-run"]);
   expect(result.code, result.stderr).toBe(3);
   expect(result.stderr).toContain(`archive pointer ${mode} 2`);

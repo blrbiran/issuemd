@@ -58,7 +58,8 @@ for (const [description, bytes] of [
     const file = fixtureWith(bytes);
     const { code, data } = await check(file);
     expect(code).toBe(3);
-    expect(data.errors).toEqual(expect.arrayContaining([expect.objectContaining({ code: "E134", id: "8b" })]));
+    expect(data.errors).toEqual([]);
+    expect(data.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W291", file: "cold.md", ids: ["8b"] })]));
     const search = JSON.parse((await run(["find", file, "真实细节", "--include-expunged", "--json"])).stdout);
     expect(search.matches).toEqual([]);
     expect(search.scope.complete).toBe(false);

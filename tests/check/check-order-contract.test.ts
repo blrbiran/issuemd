@@ -18,7 +18,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkLedgerWithIndex } from "../../src/ledger-check.js";
 import { renderLedgerArgument } from "../../src/cli-text.js";
-import { MISSING_ARCHIVE_ADVICE, parseLedger } from "../../src/ledger.js";
+import { parseLedger } from "../../src/ledger.js";
 import { built } from "../built.js";
 import { canonical, tempDir } from "../kit.js";
 
@@ -165,14 +165,14 @@ test("archive pointer ownership handles ranges and misses without scanning the t
     });
   }
   const report = checkLedgerWithIndex(parsed, "ledger.md", { archive: { name: "ledger.archive.md", missing: true } });
-  const missing = report.warnings.filter((warning) => warning[MISSING_ARCHIVE_ADVICE] !== undefined);
-  expect(missing.map(({ id }) => id)).toEqual([...Array.from({ length: 96 }, (_, n) => String(21 + n)), "20"]);
+  const missing = report.warnings.filter(({ file }) => file === "ledger.archive.md");
+  expect(missing.map(({ ids }) => ids)).toEqual([[...Array.from({ length: 96 }, (_, n) => String(21 + n)), "20"]]);
   const w278 = report.warnings.filter(({ code }) => code === "W278");
-  expect(w278.filter((warning) => warning[MISSING_ARCHIVE_ADVICE] === undefined).map(({ id }) => id)).toEqual(["20a", "99999999999999999", "2", "3"]);
+  expect(w278.filter(({ file }) => file === undefined).map(({ id }) => id)).toEqual(["20a", "99999999999999999", "2", "3"]);
   expect(scans).toBeLessThan(16);
 });
 
-test.skipIf(!hasBase)("text folds only missing archive pointers while JSON preserves the mixed W278 group", () => {
+test.skipIf(!hasBase)("a missing archive is one W278 and every other W278 reads as before", () => {
   const dir = tempDir("issuemd-check-missing-group-");
   const path = join(dir, "ledger.md");
   writeFileSync(path, missingArchiveLedger(96));
@@ -182,16 +182,22 @@ test.skipIf(!hasBase)("text folds only missing archive pointers while JSON prese
   const text = cli(candidate, args);
   expect(text.stdout).toContain("97 archive pointer(s)/marker(s)");
   expect(text.stdout).toContain("… (1 more, use --json for all)");
-  // Only the recovery recipe may differ: the collapse, order, counts and
-  // individual W278 facts are still compared with the frozen reader.
+  // The recovery recipe and the counts differ (round 27: one cause, one
+  // warning); the text, order and individual W278 facts still match the frozen reader.
   const advice = (value: string) => legacyLedgerArgument(value, path).replace(/restore it \(for example from git\); (?:if this ledger was copied or renamed, copy |if this ledger was copied or renamed and you have the original companion, preview it with |archive adoption requires a platform)[^;\n]+; if it cannot be found, record the loss with issuemd sync (?:FILE|'[^']+') --archive-lost --dry-run/gu, "<ARCHIVE-RECOVERY>");
   const baseText = cli(baseBin, args);
-  expect({ ...text, stdout: advice(text.stdout) }).toEqual({ ...baseText, stdout: advice(baseText.stdout) });
+  const counted = (value: string) => advice(value).replace("W278 x101", "W278 x5").replace("101 warnings · strict 101", "5 warnings · strict 5");
+  expect({ ...text, stdout: advice(text.stdout) }).toEqual({ ...baseText, stdout: counted(baseText.stdout) });
   const currentJson = cli(candidate, [...args, "--json"]);
   const baseJson = cli(baseBin, [...args, "--json"]);
   const { diagnostics, errors, warnings } = JSON.parse(currentJson.stdout);
   const { diagnostics: _new, ...current } = JSON.parse(legacyReadJson(currentJson.stdout));
   const { diagnostics: _legacy, ...previous } = JSON.parse(baseJson.stdout);
   expect(diagnostics).toEqual({ errors, warnings });
-  expect({ ...currentJson, stdout: advice(JSON.stringify(current)) }).toEqual({ ...baseJson, stdout: advice(JSON.stringify(previous)) });
+  const individual = (list: { message: string }[]) => list.filter(({ message }) => !message.includes("which is missing;"));
+  expect(current.warnings).toHaveLength(5);
+  expect(previous.warnings).toHaveLength(101);
+  expect(individual(current.warnings)).toEqual(individual(previous.warnings));
+  const rest = ({ warnings: _warnings, strict: _strict, ...others }: Record<string, unknown>) => JSON.stringify(others);
+  expect({ ...currentJson, stdout: advice(rest(current)) }).toEqual({ ...baseJson, stdout: advice(rest(previous)) });
 });

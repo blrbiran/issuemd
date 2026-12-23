@@ -126,25 +126,25 @@ test.skipIf(!archiveWrites)("#258: text check rolls a missing archive into one W
   expect(checked.code).toBe(0);
   const w278 = checked.stdout.split("\n").filter((line) => line.includes("y.archive.md"));
   expect(w278).toHaveLength(1);
-  expect(checked.stdout).toContain("warning W278 x2");
+  expect(checked.stdout).toContain("warning W278 x1");
   expect(w278[0]).toContain("copied or renamed");
   expect(w278[0]).toContain("'x.archive.md'");
   expect(w278[0]).toContain("preview recovery: issuemd archive");
   expect(w278[0]).toContain(`issuemd archive ${ledgerArgument(copy)} --adopt ${pathArgument(realpathSync(join(copy, "..", "x.archive.md")))} --dry-run`);
-  // --json keeps one entry per pointer.
+  // --json carries the same one entry, naming every issue it affects (round 27).
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   const entries = json.warnings.filter((warning: { code: string }) => warning.code === "W278");
-  expect(entries.map((warning: { id: string }) => warning.id).sort()).toEqual(["2", "3"]);
+  expect(entries.map((warning: { ids: string[] }) => warning.ids)).toEqual([["2", "3"]]);
   for (const entry of entries) expect(entry.message).toContain("x.archive.md");
 });
 
-test.skipIf(!archiveWrites)("#258: the rollup flag stays internal: --json W278 entries keep their data and add the advisory flag", async () => {
+test.skipIf(!archiveWrites)("#258: a missing archive is one --json W278 with its file, ids and the advisory flag", async () => {
   const { copy } = await copiedBeside();
   const json = JSON.parse((await run(["check", copy, "--json"])).stdout);
   for (const list of [json.warnings, json.diagnostics.warnings]) {
     const entries = list.filter((warning: { code: string }) => warning.code === "W278");
-    expect(entries).toHaveLength(2);
-    for (const entry of entries) expect(Object.keys(entry).sort()).toEqual(["advisory", "code", "id", "line", "message"]);
+    expect(entries).toHaveLength(1);
+    expect(Object.keys(entries[0]).sort()).toEqual(["advisory", "code", "file", "ids", "line", "message"]);
   }
 });
 

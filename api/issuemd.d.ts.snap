@@ -93,6 +93,10 @@ export interface DiagnosticJson {
 /** A warning and its policy under strict validation. */
 export interface WarningJson extends DiagnosticJson {
     advisory: boolean;
+    /** The archive or export file that is missing or cannot be verified. */
+    file?: string;
+    /** Every issue one shared cause affects; such a diagnostic has no `id`. */
+    ids?: string[];
 }
 /** Every diagnostic of the ledger: the read commands print warnings too in JSON. */
 export interface DiagnosticsJson {
@@ -239,6 +243,8 @@ export interface CheckJson {
             code: string;
             line: number;
             id?: string;
+            file?: string;
+            ids?: string[];
         }[];
     };
     diagnostics: DiagnosticsJson;

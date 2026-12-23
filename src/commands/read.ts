@@ -52,7 +52,7 @@ import { findOutputChunks, renderFindOutput } from "../find-output.js";
 import { parseId, spanCovers } from "../issue-id.js";
 import {
   AppendixRefusal, archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
-  MISSING_ARCHIVE_ADVICE, type Diagnostic, type LedgerRow, type TableKind,
+  type Diagnostic, type LedgerRow, type TableKind,
   sectionName,
 } from "../ledger.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, findArchiveCoverage, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
@@ -178,7 +178,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     const strictWarnings = report.warnings.filter(({ code }) => !isAdvisoryWarning(code));
     if (v.json) {
       const { diagnostics } = diagnosticsField(report.errors, report.warnings);
-      const failures = strictWarnings.map(({ code, id, line }) => ({ code, line, ...(id != null ? { id } : {}) }));
+      const failures = strictWarnings.map(({ code, id, line, file: about, ids }) => ({ code, line, ...(id != null ? { id } : {}), ...(about != null ? { file: about } : {}), ...(ids ? { ids } : {}) }));
       const strict = { ok: report.errors.length === 0 && failures.length === 0, failures };
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };
       const compaction = compactionReport(ledger, file, probe);
@@ -198,15 +198,10 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       }
       for (const [groupCode, all] of groups) {
         lines.push(`${severity} ${groupCode} x${all.length}`);
-        // A missing archive file makes every pointer into it a W278 with the
-        // same advice: one line here, every entry in --json (#258).
-        const rolled = groupCode === "W278" && archive?.name ? all.filter((diagnostic) => diagnostic[MISSING_ARCHIVE_ADVICE] !== undefined) : [];
-        if (rolled.length > 0) {
-          const advice = rolled[0]![MISSING_ARCHIVE_ADVICE]!;
-          lines.push(`  L${Math.min(...rolled.map(({ line }) => line))}: ${rolled.length} archive pointer(s)/marker(s) lead into ${archive!.name}, which is missing; ${advice}`);
-        }
-        const group = rolled.length > 0 ? all.filter((diagnostic) => diagnostic[MISSING_ARCHIVE_ADVICE] === undefined) : all;
-        const displayed = groupCode === "W202" ? group : group.slice(0, 3);
+        // A cause several issues share comes first and is never cut off.
+        const shared = all.filter(({ ids }) => (ids?.length ?? 0) > 1);
+        const group = shared.length > 0 ? all.filter((diagnostic) => !shared.includes(diagnostic)) : all;
+        const displayed = groupCode === "W202" ? group : [...shared, ...group.slice(0, 3)];
         for (const { line, column, id, message, next, expected, actual } of displayed) {
           const details = expected === undefined
             ? ""

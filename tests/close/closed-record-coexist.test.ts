@@ -54,10 +54,10 @@ test.skipIf(!archiveWrites)("with the archive missing, check names only the miss
   olderWriterNote(file, "1.1", "second");
   renameSync(file.replace(/\.md$/u, ".archive.md"), join(dirname(file), "moved-away.md"));
   const report = await json("check", file);
-  const w = report.warnings.filter((d: any) => d.code === "W278" && d.id === "1");
-  expect(w).toHaveLength(1);
+  const w = report.warnings.filter((d: any) => d.code === "W278");
+  expect(w.map((d: any) => d.ids)).toEqual([["1"]]);
+  expect(w[0].message).toContain("which is missing");
   expect(w[0].message).not.toContain("--closed-records");
-  expect(w[0].message).toContain("closed record");
   const refused = await run(["close", file, "1", "--note", "third", "--dry-run"]);
   expect(refused.code).toBe(3);
   expect(refused.stderr).toContain("cannot be read");

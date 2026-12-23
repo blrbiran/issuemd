@@ -21,9 +21,9 @@ import { keptReservationLosses } from "./drop.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
 import { archivedIssueOwners, hiddenSkipRecovery } from "./issue-allocation.js";
-import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind, MISSING_ARCHIVE_ADVICE } from "./ledger.js";
+import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStructure, archivedPointers, archiveInventory, inPlaceMarkers, inPlacePointerLabels, strayEvidenceMarkers, hiddenArchiveReason, hiddenAppendixHeadings, hiddenAppendixReason, archivePayloadRange, bodyBlocks, bodyBytesOf, closedPhysicalRows, countSuffix, evidenceAnchorsWithoutMentions, effectiveLimits, mergeTargetOf, type EffectiveLimits, highWaterRecords, allocatedMax, expungedIds, formatRetirementIds, retirementBase, retirementId, skippedIds, limitsRecords, LOST_RECORD, maxIssueId, parseLedger, prunableArchive, ISSUE_HEADING, type Diagnostic, type LedgerRow, type RetirementId, type TableKind } from "./ledger.js";
 import { differentExpungeAliasPath, exportReadPaths, inspectExpungeTarget, inventoryExpungeTo, legacyExportRecords } from "./expunge-to.js";
-import { inspectVerifiedExport, proofRoutesByPath, type ExportProofResult } from "./expunge-proof.js";
+import { inspectVerifiedExport, proofRoutesByPath, WRONG_ROUTE_OWNER, type ExportProofResult } from "./expunge-proof.js";
 import { diagnosticHashSpans, hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
 import { archivedCitations, archivedCitationsOf, missingProseReferences, proseScan, referenceCeiling, reservesProseAt, suffixedFamilies, type ProseReference } from "./ledger-search.js";
@@ -1159,7 +1159,7 @@ type ArchiveSearchCoverage = { incomplete: boolean; skipped: boolean; stdin: boo
 function checkRecordFrames(
   ledger: Ledger, archive: ArchiveCheckRead, facts: ArchiveDependencySource | undefined,
   find: ((kind: string, key: string, sha16: string) => ReturnType<ReturnType<typeof indexFrameLookup>>) | undefined,
-  missing: string, missingFlag: Record<string, string>, recordCriteria?: Map<string, boolean>, search?: ArchiveSearchCoverage,
+  unreachable: (line: number, id: string) => void, recordCriteria?: Map<string, boolean>, search?: ArchiveSearchCoverage,
 ): void {
   const { warnings } = ledger;
   const name = archive.name ?? "the archive file";
@@ -1170,12 +1170,11 @@ function checkRecordFrames(
   const mixed = !search && recorded.length > 0 ? new Set(recordsWithLegacyAttachments(ledger)) : new Set<string>();
   for (const row of recorded) {
     const id = row.record!.id;
-    const w278 = (message: string, flag = {}) => {
+    if (!find || !facts) { unreachable(row.line, id); continue; }
+    const w278 = (message: string) => {
       if (search) search.incomplete = true;
-      warnings.push({ code: "W278", id, line: row.line, message, ...flag });
+      warnings.push({ code: "W278", id, line: row.line, message });
     };
-    if (archive.missing) { w278(`#${id}'s closed record is in ${missing}`, missingFlag); continue; }
-    if (!find || !facts) { w278(`#${id}'s closed record cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
     const resolved = resolveRecordFrames(id, row.record!.sha16, (kind, key, sha) => {
       const match = find(kind, key, sha);
       return "ambiguous" in match ? { ambiguous: match.ambiguous.length } : match;
@@ -1254,21 +1253,18 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     else entries.push(pointer);
   }
   const kept = new Set(archiveInventory(ledger).archives.map(({ id }) => id));
-  // A missing archive is usually a copied or renamed ledger (#258): say so,
-  // and name a sibling archive that holds the frames. Text `check` folds the
-  // per-pointer lines into one; --json keeps them.
-  const missingAdvice = archive.missing && !search
-    ? missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName }, archive.siblings ?? [],
-      [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))]).hint
-    : "";
-  const missing = search?.stdin ? "the companion archive, which cannot be located from stdin"
-    : search ? `${name}, which is missing` : `${name}, which is missing; ${missingAdvice}`;
-  const missingFlag = search ? {} : { [MISSING_ARCHIVE_ADVICE]: missingAdvice };
+  // Without a companion (`find` is undefined) everything that leads into it
+  // has one cause, so it is one W278, not one per pointer (#258, round 27).
+  const dependents: { line: number; id?: string }[] = [];
+  const unreachable = (line: number, id?: string) => {
+    dependencyGap();
+    dependents.push({ line, ...(id === undefined ? {} : { id }) });
+  };
   const dependencyGap = () => { if (search) search.incomplete = true; };
   for (const own of byKindId.values()) {
     const { kind, id } = own[0]!;
     const what = kind === "body" ? "archive pointer" : `${kind} archive pointer`;
-    const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line: own[0]!.line, message, ...flag });
+    const w278 = (message: string) => warnings.push({ code: "W278", id, line: own[0]!.line, message });
     if (own.length > 1) {
       w278(`#${id} has ${own.length} ${what}s (${own.map(({ line }) => `L${line}`).join(", ")}); keep the one for the current frame`);
       continue;
@@ -1289,15 +1285,13 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     if (kind === "criteria" && open) continue;
     if (!closed && !open) { w278(`#${id} is not in the ledger but ${sectionName(ledger, "appendix")} has an ${what} for it`); continue; }
     if (kind === "body" && kept.has(id)) { w278(`#${id} has both a kept-body archive and an archive pointer; keep one`); continue; }
-    const backup = kind === "body" ? "backed-up body" : `archived ${kind}`;
-    if (archive.missing) { dependencyGap(); w278(`#${id}'s ${backup} is in ${missing}`, missingFlag); continue; }
-    if (!find) { dependencyGap(); w278(`#${id}'s ${backup} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    if (!find) { unreachable(own[0]!.line, id); continue; }
     const frame = find(kind, id, own[0]!.sha16);
     if ("missing" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} names no ${kind} frame with sha256 ${own[0]!.sha16} in ${name}; the backup is gone or was edited`); }
     else if ("ambiguous" in frame) { dependencyGap(); w278(`#${id}'s ${kind === "body" ? "pointer" : `${kind} pointer`} sha256 ${own[0]!.sha16} matches ${frame.ambiguous.length} ${kind} frames in ${name}`); }
   }
 
-  checkRecordFrames(ledger, archive, facts, find, missing, missingFlag, recordCriteria, search);
+  checkRecordFrames(ledger, archive, facts, find, unreachable, recordCriteria, search);
 
   // In-place markers (evidence, section, and any marker frozen in a kept
   // body) rely on the archive file just as 附录 pointers do (§7).
@@ -1308,9 +1302,8 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     if (stray.has(line)) continue;
     const who = kind === "section" ? `section ${id}` : `#${id}'s ${kind}`;
     const where = inKeptBody ? " (in a kept body)" : "";
-    const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message, ...flag });
-    if (archive.missing) { dependencyGap(); w278(`${who} marker${where} names a frame in ${missing}`, missingFlag); continue; }
-    if (!find) { dependencyGap(); w278(`${who} marker${where} cannot be resolved: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    if (!find) { unreachable(line, kind === "section" ? undefined : id); continue; }
+    const w278 = (message: string) => warnings.push({ code: "W278", line, ...(kind === "section" ? {} : { id }), message });
     const frame = find(kind, id, sha16);
     if (!("frame" in frame)) dependencyGap();
     if ("missing" in frame) w278(`${who} marker${where} names no ${kind} frame with sha256 ${sha16} in ${name}; the moved text is gone or was edited`);
@@ -1328,9 +1321,8 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
 
   const unreadableNoteReasons = new Map(notes?.unreadable.map(({ line, reason }) => [line, reason]));
   for (const { id, key, sha16, line, labelled } of notePointers) {
-    const w278 = (message: string, flag = {}) => warnings.push({ code: "W278", id, line, message, ...flag });
-    if (archive.missing) { dependencyGap(); w278(`#${id}'s moved close note ${key} is in ${missing}`, missingFlag); continue; }
-    if (!find) { dependencyGap(); w278(`#${id}'s moved close note ${key} cannot be read: ${archive.problem ?? `${name} is unreadable`}`); continue; }
+    if (!find) { unreachable(line, id); continue; }
+    const w278 = (message: string) => warnings.push({ code: "W278", id, line, message });
     const frame = find("close-note", key, sha16);
     if (!("frame" in frame)) dependencyGap();
     if ("missing" in frame) w278(`#${id}'s close-note pointer ${key} names no close-note frame with sha256 ${sha16} in ${name}; the moved note is gone or was edited`);
@@ -1341,9 +1333,28 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const canResolve = facts && !archive.problem ? { ...facts.identities, loadPayload: (frame: FrameHeader) => facts.load(frame, "transient") } : undefined;
   const hasControls = facts?.frames.some(({ kind, key, sha256 }) => kind === "section" && facts.identities.exact(kind, key, sha256)?.meta.proofTagPrefix) === true;
   const retirement = hasControls || hasRetirementSyntax(ledger) ? retirementArchiveState(ledger, facts?.frames ?? [], canResolve) : undefined;
-  for (const { line, problem } of retirement?.problems ?? []) {
+  let slotsNeedArchive = false;
+  for (const { line, problem, noArchive } of retirement?.problems ?? []) {
+    if (noArchive) { slotsNeedArchive = true; unreachable(line); continue; }
     dependencyGap();
     warnings.push({ code: "W278", line, message: `retirement slot: ${problem}; recover the matching ledger and archive` });
+  }
+  if (dependents.length > 0) {
+    // A missing archive is usually a copied or renamed ledger (#258): say so,
+    // and name a sibling archive that holds the frames. A retired section can
+    // only be proved by its own companion, so `--archive-lost` refuses there.
+    const reason = !archive.missing ? `which cannot be read: ${archive.problem ?? "it is unreadable"}`
+      : search?.stdin || archive.name === undefined ? "which cannot be located from stdin"
+      : search ? "which is missing"
+      : slotsNeedArchive ? "which is missing; restore the companion that matches this ledger (for example from git): its retired sections cannot be read or recorded as lost without it"
+      : `which is missing; ${missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName }, archive.siblings ?? [],
+        [...pointers, ...inPlace, ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note", id: key, sha16 }))]).hint}`;
+    dependents.sort((a, b) => a.line - b.line);
+    const affected = [...new Set(dependents.flatMap(({ id: affectedId }) => affectedId ?? []))];
+    warnings.push({
+      code: "W278", line: dependents[0]!.line, ...(archive.name === undefined ? {} : { file: archive.name }), ...(affected.length ? { ids: affected } : {}),
+      message: `${dependents.length} archive pointer(s)/marker(s) lead into ${archive.name ?? "the companion archive"}, ${reason}`,
+    });
   }
   const retired = retirement?.controls ?? new Set<string>();
   const retiredSections = retirement?.active.map(({ record, layout, children, restoreProblem }) => {
@@ -1801,6 +1812,51 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
   return checkLedgerWithIndex(parsed, file, options);
 }
 
+/** One sentence for every export the ledger points to and cannot use. */
+function exportWarning(code: "W287" | "W291", { path, line }: { path: string; line: number }, ids: readonly RetirementId[], problem: string): Diagnostic {
+  return {
+    code, line, file: path, ids: ids.map(String),
+    message: `expunged rows #${formatRetirementIds(ids).replaceAll("-", "–")} were moved to '${path}', ${problem}`,
+  };
+}
+
+/**
+ * Verify an export under the owner its routes record, as `--relocate` does:
+ * after a rename the content is still provable, so a missing or damaged file
+ * is reported as that, and only sound content as belonging to another name.
+ */
+function inspectRecordedExport(target: string, ledgerName: string, claims: Omit<Parameters<typeof inspectVerifiedExport>[1], "owner">) {
+  const recorded = claims.routes[0]!.owner;
+  const owner = claims.routes.every((route) => route.owner === recorded) ? recorded : ledgerName;
+  const checked = inspectVerifiedExport(target, { ...claims, owner });
+  if (owner === ledgerName) return checked;
+  return { ...checked, proofs: checked.proofs.map((proof): ExportProofResult => proof.state === "verified" || proof.state === "legacy-unverified"
+    ? { id: proof.id, state: "damaged", reason: WRONG_ROUTE_OWNER } : proof) };
+}
+
+/** W291 (v2, provable) and W287 (legacy, advisory): one per recorded path and reason, not one per id. */
+function unverifiedExports(proofs: readonly ExportProofResult[], routes: ReadonlyMap<string, { path: string; line: number; owner: string }>,
+  legacy: ReadonlyMap<string, { path: string; line: number }>): Diagnostic[] {
+  const groups = new Map<string, { code: "W287" | "W291"; record: { path: string; line: number }; ids: RetirementId[]; problem: string }>();
+  for (const { id, state, reason } of proofs) {
+    if (state === "verified" || state === "legacy-unverified") continue;
+    const route = routes.get(id);
+    if (!route && state === "not-checked") continue;
+    const record = route ?? legacy.get(id)!;
+    const problem = state === "missing" ? "which is missing; restore it (for example from git)"
+      : state === "not-checked" ? `which was not checked: ${reason}`
+      : route && reason === WRONG_ROUTE_OWNER ? `which is recorded for ledger '${route.owner}'; if this ledger was copied or renamed, ` +
+        `preview issuemd expunge ${LEDGER} ID… --relocate --to NEW.md --dry-run`
+      : `but ${reason}; restore the matching copy (for example from git)`;
+    const code = route ? "W291" : "W287";
+    const key = `${code}\0${record.path}\0${problem}`;
+    const group = groups.get(key);
+    if (group) { group.ids.push(retirementId(parseExactId(id)!)); group.record = record.line < group.record.line ? record : group.record; }
+    else groups.set(key, { code, record, ids: [retirementId(parseExactId(id)!)], problem });
+  }
+  return [...groups.values()].map(({ code, record, ids, problem }) => exportWarning(code, record, ids, problem));
+}
+
 export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan, scope: CheckScope = "full") {
   testStage("check-parsed-ledger");
   // Round 69: the "errors" scope (W201 advice, which reads only the
@@ -1926,10 +1982,12 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const countTargets = new Set(destinations.filter(({ ids }) => ids.length > 1 || closedTableEmpty).map(({ path }) => path));
   const readPath = targetDir !== undefined && proofRoutes.size ? exportReadPaths(targetDir) : (path: string) => resolve(targetDir ?? ".", path);
   const recordedTargets = new Map<string, Set<RetirementId>>();
+  const legacyRecords = new Map<string, { path: string; line: number }>();
   const legacyAliases = new Map<string, Set<string>>();
-  if (targetDir !== undefined && file !== "-") for (const { path, ids } of destinations) {
+  if (targetDir !== undefined && file !== "-") for (const { path, ids, line } of destinations) {
     const target = readPath(path);
     if (proofRoutes.size) {
+      for (const id of ids) legacyRecords.set(String(id), { path, line });
       const aliases = legacyAliases.get(target) ?? new Set<string>();
       aliases.add(resolve(targetDir, path));
       legacyAliases.set(target, aliases);
@@ -1944,26 +2002,16 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     const path = routes[0]!.path;
     if (targetDir === undefined) {
       const reason = "stdin has no ledger directory";
-      warnings.push({ code: "W291", line: routes[0]!.line, message: `v2 export '${path}' was not checked: ${reason}` });
+      warnings.push({ code: "W291", line: routes[0]!.line, file: path, message: `v2 export '${path}' was not checked: ${reason}` });
       proofExports.push({ path, ids: routes.map(({ id }) => retirementId(parseExactId(id)!)), proofs: routes.map(({ id }) => ({ id, state: "not-checked", reason })) });
       continue;
     }
     const legacy = new Set(Array.from(recordedTargets.get(target) ?? [], String));
     const aliases = [...routes.map((route) => resolve(targetDir, route.path)), ...(legacyAliases.get(target) ?? [])];
-    const checked = inspectVerifiedExport(target, { owner: ledgerName, routes, legacy, aliases });
+    const checked = inspectRecordedExport(target, ledgerName, { routes, legacy, aliases });
     proofTargets.set(target, checked);
-    if (checked.budget) warnings.push({ code: "W291", line: routes[0]!.line, message: `v2 export '${path}' was not checked: ${checked.budget}` });
-    const byId = new Map(routes.map((route) => [route.id, route]));
-    for (const { id, state, reason } of checked.proofs) {
-      const route = byId.get(id);
-      if (!route) {
-        if (state === "missing" || state === "damaged") warnings.push({ code: "W287", id, line: routes[0]!.line, message: `legacy export #${id} in '${path}': ${reason}` });
-        continue;
-      }
-      const line = route.line;
-      if (state === "missing" || state === "damaged") errors.push({ code: "E134", id, line, message: `#${id}: ${reason} in '${route.path}'; restore the matching export` });
-      else if (state === "not-checked") warnings.push({ code: "W291", id, line, message: `#${id}: '${route.path}' was not checked: ${reason}` });
-    }
+    if (checked.budget) warnings.push({ code: "W291", line: routes[0]!.line, file: path, message: `v2 export '${path}' was not checked: ${checked.budget}` });
+    warnings.push(...unverifiedExports(checked.proofs, new Map(routes.map((route) => [route.id, route])), legacyRecords));
     const alternate = targetDir !== dirname(resolve(file)) ? differentExpungeAliasPath(file, target, path) : undefined;
     if (alternate !== undefined) notes.push(`v2 export ${JSON.stringify(path)} resolves to ${JSON.stringify(target)} from the real ledger directory and to ${JSON.stringify(alternate)} from the supplied directory; issuemd uses the real ledger directory`);
     proofExports.push({ path, ids: [...routes.map(({ id }) => id), ...legacy].map((id) => retirementId(parseExactId(id)!)), exists: checked.exists,
@@ -1985,11 +2033,10 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     const shown = missingIds?.slice(0, 5).map((id) => `#${id}`).join(", ");
     const readProblem = problem ?? (missingIds?.length ? `is missing recorded export rows (${shown}${missingIds.length > 5 ? ` and ${missingIds.length - 5} more` : ""})` : undefined);
     if (!exists || readProblem) {
-      const range = formatRetirementIds(ids).replaceAll("-", "–");
       const recovery = owner !== undefined && expectedOwner !== undefined
         ? `use the export for '${expectedOwner}', or check whether this ledger was copied or renamed; do not rewrite a shared export's owner`
         : "restore it (for example from git)";
-      warnings.push({ code: "W287", line, message: `expunged rows #${range} were moved to '${path}', which ${readProblem ?? "is missing"}; ${recovery}` });
+      warnings.push(exportWarning("W287", { path, line }, ids, `which ${readProblem ?? "is missing"}; ${recovery}`));
     }
     if (compareAlias) {
       if (!aliasPaths.has(path)) aliasPaths.set(path, differentExpungeAliasPath(file, target, path));

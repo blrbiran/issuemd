@@ -22,6 +22,10 @@ export interface DiagnosticJson {
 /** A warning and its policy under strict validation. */
 export interface WarningJson extends DiagnosticJson {
   advisory: boolean;
+  /** The archive or export file that is missing or cannot be verified. */
+  file?: string;
+  /** Every issue one shared cause affects; such a diagnostic has no `id`. */
+  ids?: string[];
 }
 
 /** Every diagnostic of the ledger: the read commands print warnings too in JSON. */
@@ -142,7 +146,7 @@ export interface CheckJson {
   snapshot: string;
   compaction: { keepLatest: number; candidates: unknown[]; bytes: number; [key: string]: unknown };
   /** The result under strict validation regardless of the caller's flags. Only warnings appear in failures. */
-  strict: { ok: boolean; failures: { code: string; line: number; id?: string }[] };
+  strict: { ok: boolean; failures: { code: string; line: number; id?: string; file?: string; ids?: string[] }[] };
   diagnostics: DiagnosticsJson;
   [key: string]: unknown;
 }

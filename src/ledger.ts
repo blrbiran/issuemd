@@ -60,23 +60,19 @@ export function lostRecordLine(kind: string, key: string, sha16: string, archive
 const CORE = ["index", "closed", "body"] as const satisfies readonly SectionRole[];
 
 export type TableKind = "open" | "closed";
-/**
- * Internal flag on a W278 whose pointer/marker leads into a missing archive
- * file; the value is the shared advice. A symbol key, so JSON output never
- * carries it; text `check` folds every flagged W278 into one line (#258).
- */
-export const MISSING_ARCHIVE_ADVICE: unique symbol = Symbol("missingArchiveAdvice");
-
 export type GapScope = "ledger-only" | "archive-absent" | "archive-checked" | "archive-incomplete";
 
 export type Diagnostic = {
-  [MISSING_ARCHIVE_ADVICE]?: string;
   code: string;
   line: number;
   column?: number;
   cue?: string;
   message: string;
   id?: string;
+  /** The external file (companion or export) this is about, as the ledger names it. */
+  file?: string;
+  /** Every issue one shared cause affects, in ledger order, instead of one diagnostic per id. */
+  ids?: string[];
   /**
    * The command that repairs it (E112: how a misplaced row moves). Printed
    * after the message, carried as `next` in --json, and not part of the

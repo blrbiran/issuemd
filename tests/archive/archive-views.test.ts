@@ -260,7 +260,8 @@ test.skipIf(!archiveWrites)("W278: in-place marker whose frame is missing or amb
   const pointers = markerLines(read(f.path));
   unlinkSync(f.archive);
   const missing = codes((await checkJson(f.path)).warnings, "W278");
-  expect(missing.map((warning: { line: number }) => warning.line)).toEqual(pointers);
+  // One cause, one warning: it stands at the first marker and counts them all (round 27).
+  expect(missing).toMatchObject([{ line: pointers[0], ids: ["2"], message: expect.stringContaining(`${pointers.length} archive pointer(s)/marker(s) lead into`) }]);
 
   const g = fresh(with2());
   await moveOld(g.path);

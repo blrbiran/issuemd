@@ -36,7 +36,7 @@ test("bug 2: a <div>x</div> line directly above an expunged-to record makes the 
   expect((await run([...args, "--if-unchanged", preview.ifUnchanged ?? preview.snapshot])).code).toBe(0);
   renameSync(join(sub, "closed.md"), join(sub, "renamed.md"));
   const reportBefore = JSON.parse((await run(["check", file, "--json"])).stdout);
-  expect(reportBefore.errors).toContainEqual(expect.objectContaining({ code: "E134", id: "1", message: expect.stringContaining("missing") }));
+  expect(reportBefore.warnings).toContainEqual(expect.objectContaining({ code: "W291", ids: ["1"], message: expect.stringContaining("missing") }));
   const record = /^<!-- issuemd:expunged-to:v2 .* -->$/mu;
   writeFileSync(file, readFileSync(file, "utf8").replace(record, (line) => `<div>x</div>\n${line}`));
   const report = JSON.parse((await run(["check", file, "--json"])).stdout);

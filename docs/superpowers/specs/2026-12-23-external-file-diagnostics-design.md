@@ -30,7 +30,7 @@
 ## 不变
 
 - 磁盘格式、token、写入门、`show`/`list`/`find` 的命中与 scope。`check --json.expunged[].proofs` 继续逐编号给状态。
-- `--strict` 不放宽：原来失败的都仍失败。`strict.failures` 每条诊断一项，合并的项带 `file`。
+- `--strict` 不放宽：原来失败的都仍失败。`strict.failures` 每条诊断一项，合并的项带 `file` 与 `ids`。
 - `find` 的覆盖判定（`archiveFileSkipped`/`archiveFilePartial`/`complete`）；它的 W278 与 `check` 来自同一处，也变成一条。
 - v1 目标的 W287 仍是 advisory（没有内容证明）。
 

@@ -607,7 +607,7 @@ test("a missing target reports W287 at the record line and passes strict check",
   expect(checked.code).toBe(0);
   const report = JSON.parse(checked.stdout);
   expect(report.expunged).toMatchObject([{ ids: [1, 5, 6], path: "closed.md", exists: false }]);
-  expect(report.warnings).toEqual([{ code: "W287", advisory: true, line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1,
+  expect(report.warnings).toEqual([{ code: "W287", advisory: true, line: readFileSync(file, "utf8").split("\n").indexOf(line) + 1, file: "closed.md", ids: ["1", "5", "6"],
     message: "expunged rows #1,5–6 were moved to 'closed.md', which is missing; restore it (for example from git)" }]);
   expect((await run(["check", file, "--strict"])).stdout).toContain("warning W287 x1");
 });
@@ -912,12 +912,12 @@ test("a closed suffix that claims moved criteria requires its own pointer", asyn
 });
 
 
-test("a generated v2 export that loses its recorded suffix row fails E134 and retains its reservation", async () => {
+test("a generated v2 export that loses its recorded suffix row reports W291 and retains its reservation", async () => {
   const file = fixture(withSiblings);
   const target = join(dirname(file), "exact.md");
   await expunge(file, target, "27b");
   writeFileSync(target, readFileSync(target, "utf8").replace(row27b, row27a));
-  expect((await checkJson(file)).errors).toContainEqual(expect.objectContaining({ code: "E134", id: "27b" }));
+  expect((await checkJson(file)).warnings).toContainEqual(expect.objectContaining({ code: "W291", ids: ["27b"] }));
   const allocation = await run(["new", file, "--id", "27b", "--title", "still retired", "--json"]);
   expect(allocation.code).toBe(2);
   expect(JSON.parse(allocation.stdout).expungedTo).toBe("exact.md");

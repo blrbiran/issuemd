@@ -22,7 +22,7 @@ export function formatDiagnostics(diagnostics: Diagnostic[]): string {
 export const diagnosticText = ({ message, next }: Pick<Diagnostic, "message" | "next">): string => next ? `${message}; ${next}` : message;
 
 const readFields = [
-  "code", "line", "id", "column", "cue", "message", "next", "expected", "actual", "lines", "candidates", "missingIds", "gapScope",
+  "code", "line", "id", "file", "ids", "column", "cue", "message", "next", "expected", "actual", "lines", "candidates", "missingIds", "gapScope",
 ] as const satisfies readonly (keyof Diagnostic)[];
 const readDiagnosticKeys: ReadonlySet<string> = new Set(readFields);
 type ReadDiagnostic = Pick<Diagnostic, typeof readFields[number]>;

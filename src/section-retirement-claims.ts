@@ -7,7 +7,8 @@ type Meta = FrameIdentity & { line: number; end: number; heading?: string; paylo
 type Archive<F extends Meta> = FrameIdentities<{ meta: F; count?: number }> & { loadPayload(meta: F): readonly string[] | undefined };
 export type RetirementRecord = { line: number; identity?: SectionFrameRef; problem?: { reason: string } };
 type ActiveRetirement<F extends Meta> = { record: RetirementRecord & { identity: SectionFrameRef }; layout: RetirementLayout; children: F[]; restoreProblem?: string };
-type RetirementProblem = { line: number; problem: string };
+/** `noArchive`: the slot itself is sound; only the companion is out of reach. */
+type RetirementProblem = { line: number; problem: string; noArchive?: true };
 
 export const sectionFrameIdentity = ({ key, sha256 }: SectionFrameRef) => frameIdentityKey({ kind: "section", key, sha256 });
 
@@ -22,7 +23,7 @@ export function resolveRetiredSections<F extends Meta>(records: readonly Retirem
   for (const record of records) {
     const { identity, line } = record;
     if (!identity || record.problem) { note(line, record.problem?.reason ?? "invalid retirement slot"); continue; }
-    if (!archive) { note(line, "retirement proof requires the matching companion archive"); continue; }
+    if (!archive) { problems.push({ line, problem: "retirement proof requires the matching companion archive", noArchive: true }); continue; }
     const exact = archive.exact("section", identity.key, identity.sha256);
     if (exact?.count !== 1) { note(line, `retirement proof ${identity.key} is missing or physically ambiguous`); continue; }
     if (exact.meta.payloadBytes === undefined || exact.meta.payloadBytes > MAX_RETIREMENT_PROOF_BYTES) {

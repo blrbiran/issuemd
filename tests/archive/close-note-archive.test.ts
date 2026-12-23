@@ -266,8 +266,7 @@ test.skipIf(!archiveWrites)("the archive file deleted: W278, and show says the n
   unlinkSync(f.archive);
   const report = await checkJson(f.path);
   const w278 = report.warnings.filter((warning: { code: string }) => warning.code === "W278");
-  expect(w278.length).toBe(2);
-  expect(w278[0].message).toContain("moved close note 1.1");
+  expect(w278).toMatchObject([{ ids: ["1"], message: expect.stringContaining("2 archive pointer(s)/marker(s) lead into") }]);
   const view = await showJson(f.path, "1");
   expect(view.closeNotesComplete).toBe(false);
   expect(view.closeNotes.map((note: { key: string }) => note.key)).toEqual(["1.3"]);

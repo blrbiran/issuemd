@@ -17,7 +17,7 @@ const MAX_ROWS = 100_000;
 export const MAX_EXPORT_CLAIMS = 100_000;
 const MAX_HITS = 100_000;
 const TABLE_LINE = /^ {0,3}\|/u;
-const WRONG_ROUTE_OWNER = "v2 route names a different ledger owner";
+export const WRONG_ROUTE_OWNER = "v2 route names a different ledger owner";
 export const EMBEDDED_FRAME_INFO = "issuemd-archive-frame-v2";
 export type ExportChunkProof = { kind: "inline" | "frame"; lines: readonly string[] };
 export type ExportProofState = "verified" | "legacy-unverified" | "missing" | "damaged" | "not-checked";
@@ -83,9 +83,9 @@ class DamagedExport extends Error {}
 class ExportBudget extends Error {}
 const damaged = (reason: string): never => { throw new DamagedExport(reason); };
 const status = (claims: Claims, state: ExportProofState, reason: string, exists = true): ExportRead => {
-  const proofs = claims.routes.map(({ id, owner }): ExportProofResult => owner === claims.owner
-    ? { id, state, reason }
-    : { id, state: "damaged", reason: WRONG_ROUTE_OWNER });
+  // What a whole-file result proves wins; a known wrong owner outlives only an unfinished read.
+  const proofs = claims.routes.map(({ id, owner }): ExportProofResult => state === "not-checked" && owner !== claims.owner
+    ? { id, state: "damaged", reason: WRONG_ROUTE_OWNER } : { id, state, reason });
   for (const id of claims.legacy ?? []) proofs.push({ id, state, reason });
   return { exists, proofs, hits: [] };
 };
