@@ -344,9 +344,7 @@ export type FrameMeta = Omit<Frame, "payload" | "heading"> & {
 };
 type ArchiveManifest = Omit<ParsedArchive, "frames"> & { frames: readonly FrameMeta[]; bytes: number; name?: string };
 
-type PhysicalFrameMeta = FrameMeta & { payloadBytes?: number; proofTagPrefix?: string };
-const SECTION_PROOF_TAG = '{"issuemd:section-retirement":';
-const SECTION_PROOF_TAG_BYTES = Buffer.from(SECTION_PROOF_TAG);
+type PhysicalFrameMeta = FrameMeta & { payloadBytes?: number };
 const EVIDENCE_POINTER_BYTES = Buffer.from(EVIDENCE_POINTER_START);
 type FrameRead = { frame: PhysicalFrameMeta; payload?: string[] } | { problem: string };
 const truncated = "archive frame is truncated or its fence is missing";
@@ -391,7 +389,6 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   let breaksFence = false;
   let cr = heading.text.includes("\r") || marker!.text.includes("\r");
   let bytes = 0;
-  let proofTagPrefix: string | undefined;
   const namesEvidence: string[] = [];
   const noteEvidence = (text: string) => { const sha16 = namedEvidence(text, key); if (sha16) namesEvidence.push(sha16); };
   const observed: string[] | undefined = observe ? [] : undefined;
@@ -403,9 +400,6 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
       if (!item) { cursor.endPayloadDigest?.(); return { problem: truncated }; }
       payloadEnd = item.end;
       const raw = item.bytes;
-      if (physical && kind === "section" && i === 0 && raw.subarray(0, SECTION_PROOF_TAG_BYTES.length).equals(SECTION_PROOF_TAG_BYTES)) {
-        proofTagPrefix = SECTION_PROOF_TAG;
-      }
       if (raw[0] === 0x3c && kind === "body" && raw.subarray(0, EVIDENCE_POINTER_BYTES.length).equals(EVIDENCE_POINTER_BYTES)) noteEvidence(raw.toString("utf8"));
       // Keep the cheap ASCII case, but agree with the buffered parser for Unicode whitespace.
       nonBlank ||= raw.some((byte) => byte > 0x20 && byte < 0x7f) || raw.toString("utf8").trim() !== "";
@@ -421,7 +415,6 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
     const item = cursor.next();
     if (!item) return { problem: truncated };
     const text = item.text;
-    if (physical && kind === "section" && i === 0 && text.startsWith(SECTION_PROOF_TAG)) proofTagPrefix = SECTION_PROOF_TAG;
     if (kind === "body") noteEvidence(text);
     payloadEnd = item.end;
     nonBlank ||= text.trim() !== "";
@@ -458,7 +451,6 @@ function readFrame(cursor: ArchiveCursor, heading: ArchiveLine, line: number, co
   }
   const frame: PhysicalFrameMeta = { kind, key, sha256, date, line, end: line + size + 4, heading: heading.text, payloadStart, payloadEnd, namesEvidence };
   if (physical) frame.payloadBytes = encoded === undefined ? payloadEnd - payloadStart : Buffer.byteLength(encoded);
-  if (proofTagPrefix !== undefined) frame.proofTagPrefix = proofTagPrefix;
   return { frame, payload };
 }
 
@@ -547,7 +539,7 @@ function encodingOf(raw: Buffer): ParsedArchive["encoding"] {
 /** Buffered compatibility API; no byte offsets leak to existing consumers. */
 export function parseArchive(raw: Buffer): ParsedArchive {
   const physical = frameIdentityIndex<ObservedFrame>();
-  const parsed = scanBufferedArchive(raw, ({ payloadStart: _start, payloadEnd: _end, payloadBytes: _bytes, proofTagPrefix: _tag, namesEvidence: _names, ...frame }, payload): Frame =>
+  const parsed = scanBufferedArchive(raw, ({ payloadStart: _start, payloadEnd: _end, payloadBytes: _bytes, namesEvidence: _names, ...frame }, payload): Frame =>
     ({ ...frame, payload: payload! }), (frame) => physical.add({ meta: observedFrameMeta(frame), count: 1 }));
   materializedIdentities.set(parsed, physical);
   return parsed;
@@ -724,10 +716,9 @@ const printable = (text: string) => text.replace(/[\u0000-\u001f\u007f]/g, "?");
  * A sibling that holds every frame the ledger names blocks loss, but only an
  * unambiguous plausible source that also holds what those frames rely on gets
  * a runnable preview: the same walk `archive --adopt` verifies with (#489, #490).
- * `--archive-lost` refuses a ledger with retired sections, so it is not offered there.
  */
 export function missingArchiveRecovery(
-  location: { dir?: string; ledgerName?: string; retiredSections?: boolean },
+  location: { dir?: string; ledgerName?: string },
   siblings: readonly SiblingIdentity[],
   pointers: readonly PointerLike[],
 ): ArchiveRecovery {
@@ -760,7 +751,7 @@ export function missingArchiveRecovery(
   }
   const available = holders.length > 0;
   const kept = pointers.length > 0 && pointers.every(({ inKeptBody }) => inKeptBody) ? pointers[0]!.keptId ?? pointers[0]!.id : undefined;
-  const lost = available || location.retiredSections ? "" : kept !== undefined
+  const lost = available ? "" : kept !== undefined
     ? `; if it cannot be found, the pointers left are inside kept body #${kept}: reopen it first (issuemd reopen ${target} ${kept}), then follow check again; close ${kept} --keep-body later if you still want it kept`
     : `; if it cannot be found, record the loss with issuemd sync ${target} --archive-lost --dry-run`;
   const restore = "restore it (for example from git)";
@@ -913,7 +904,7 @@ function verifyArchiveEntry(path: string, observed: BigIntStats) {
   }
 }
 
-function manifestFrame({ heading, payloadBytes: _bytes, proofTagPrefix: _tag, ...frame }: PhysicalFrameMeta): FrameMeta {
+function manifestFrame({ heading, payloadBytes: _bytes, ...frame }: PhysicalFrameMeta): FrameMeta {
   // W278 checks where a section moved from; other kinds carry no heading key.
   return heading !== undefined && frame.kind === "section" ? { ...frame, heading } : frame;
 }
@@ -985,7 +976,7 @@ export function withArchiveManifestOffsets<T>(
 
 export const frameIdentityKey = ({ kind, key, sha256 }: FrameIdentity) => `${kind}\0${key}\0${sha256}`;
 
-type IdentityMeta = FrameIdentity & Pick<PhysicalFrameMeta, "line" | "end" | "heading" | "payloadBytes" | "proofTagPrefix"> & { date?: string };
+type IdentityMeta = FrameIdentity & Pick<PhysicalFrameMeta, "line" | "end" | "heading" | "payloadBytes"> & { date?: string };
 export type FrameIdentities<Entry = { meta: IdentityMeta; count?: number }> = {
   exact(kind: string, key: string, sha256: string): Readonly<Entry> | undefined;
   prefix(kind: string, key: string, sha16: string): readonly Readonly<Entry>[];
@@ -1253,7 +1244,7 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
   const prepared = prepareArchiveWith(ledgerPath, (raw): ParsedArchive => {
     const markers: string[] = [];
     const physical = frameIdentityIndex<ObservedFrame>();
-    const scanned = scanCleanArchive(raw, ({ payloadStart, payloadEnd, payloadBytes: _bytes, proofTagPrefix: _tag, namesEvidence: _names, ...frame }): Frame => {
+    const scanned = scanCleanArchive(raw, ({ payloadStart, payloadEnd, payloadBytes: _bytes, namesEvidence: _names, ...frame }): Frame => {
       const bytes = raw.subarray(payloadStart, payloadEnd);
       for (let at = bytes.indexOf(archiveClaimPrefix); at !== -1; at = bytes.indexOf(archiveClaimPrefix, at + archiveClaimPrefix.length)) {
         if (at !== 0 && bytes[at - 1] !== 10) continue;
@@ -1287,7 +1278,6 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
 export function prepareArchiveForPublish(ledgerPath: string, vocabulary: Vocabulary, options?: Parameters<typeof prepareArchive>[1] & {
   frames?: readonly FrameInput[];
   reviewDates?: true;
-  checkedSection?: { key: string; sha256: string; witness: ArchiveWitness };
 }): PreparedPublication | ArchiveRefusal {
   const prepared = prepareArchiveWith<PublicationArchive>(ledgerPath, (raw) => {
     const physicalDates = options?.reviewDates ? new Map<string, string | null>() : undefined;
@@ -1309,13 +1299,7 @@ export function prepareArchiveForPublish(ledgerPath: string, vocabulary: Vocabul
   if (sections?.length) {
     const existing = publication.current.parsed.frames.filter(({ kind }) => kind === "section");
     const prefixes = new Set(existing.map(({ key, sha256 }) => `${key}\0${sha256.slice(0, 16)}`));
-    const checked = options?.checkedSection;
-    const approved = checked && checked.witness.path === join(realpathSync(dirname(prepared.path)), basename(prepared.path)) && checked.witness.sha256 === prepared.sha &&
-      checked.witness.stat.dev === BigInt(publication.current.dev) && checked.witness.stat.ino === BigInt(publication.current.ino);
-    if (prefixes.size && sections.some(({ key, payload }) => {
-      const sha256 = payloadSha(payload);
-      return prefixes.has(`${key}\0${sha256.slice(0, 16)}`) && !(approved && checked.key === key && checked.sha256 === sha256);
-    })) {
+    if (prefixes.size && sections.some(({ key, payload }) => prefixes.has(`${key}\0${payloadSha(payload).slice(0, 16)}`))) {
       return { refusal: `'${prepared.name}' has a matching section frame not verified during selection; re-run --dry-run`, code: 4 };
     }
   }

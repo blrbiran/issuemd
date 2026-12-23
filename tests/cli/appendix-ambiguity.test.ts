@@ -177,9 +177,8 @@ function movedSection(): string {
   return path;
 }
 const secondAppendix = (path: string) => writeFileSync(path, `${readFileSync(path, "utf8")}\n## 附录\n\nextra\n`);
-const DUPLICATE_ZH = /W266 multiple ## 附录 sections \(L\d+, L\d+\); preview the merge with issuemd adopt .* --dry-run, then retry/u;
 
-test("N4: a section moved out of a 附录 H3 is read across a duplicate 附录; writes to it give the gate's sentence", async () => {
+test("N4: a section moved out of a 附录 H3 is read across a duplicate 附录", async () => {
   const path = movedSection();
   secondAppendix(path);
   const found = await codes(path);
@@ -189,18 +188,6 @@ test("N4: a section moved out of a 附录 H3 is read across a duplicate 附录; 
   const read = await run(["read", path, `### ${SECTION_TITLE}`, "--archived"]);
   expect(read.code, read.stderr).toBe(0);
   expect(read.stdout).toContain("Original section evidence.");
-  if (archiveWrites) await refused(path, ["section", path, `### ${SECTION_TITLE}`, "--retire", "--dry-run"], DUPLICATE_ZH);
-});
-
-test.skipIf(!archiveWrites)("N4: a retirement slot under a duplicate 附录 is still the slot: no W278, no orphan W279", async () => {
-  const path = movedSection();
-  const dry = JSON.parse((await run(["section", path, `### ${SECTION_TITLE}`, "--retire", "--dry-run", "--json"])).stdout);
-  expect((await run(["section", path, `### ${SECTION_TITLE}`, "--retire", "--if-plan", dry.plan])).code).toBe(0);
-  secondAppendix(path);
-  const found = await codes(path);
-  expect(found).toContain("W266");
-  expect(found).not.toContain("W278");
-  expect(found).not.toContain("W279");
 });
 
 for (const kind of Object.keys(AMBIGUOUS)) {
@@ -245,8 +232,7 @@ async function contentFixture(kind: string | undefined, damaged: boolean): Promi
 
 /**
  * Writes that change the appendix; the second element says whether they write
- * the companion. (`section --retire` needs a companion already there: N4
- * covers it. `close 1 --keep-body` takes #1's body, and with it a hiding
+ * the companion. (`close 1 --keep-body` takes #1's body, and with it a hiding
  * block opened at that body's end, so it only counts for a duplicate.)
  */
 const APPENDIX_WRITERS: [(path: string) => string[], boolean][] = [

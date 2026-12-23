@@ -1,6 +1,4 @@
 import { legacySectionInventory } from "./section-claims.js";
-import { retirementArchiveState, sectionFrameIdentity } from "./section-retirement-claims.js";
-import { hasRetirementSyntax } from "./section-retirement-guard.js";
 import { bodyVocabulary, criteriaLabelName, labelLine, ledgerVocabulary, mixedCriteriaLines, type Vocabulary } from "./vocabulary.js";
 import { blankComments, blankHtmlTags, inlineCodeFacts, multilineInlineCodeRanges } from "./scan.js";
 import { spawnSync } from "node:child_process";
@@ -1032,11 +1030,10 @@ export function misplacedSectionMarkers(ledger: Ledger) {
 /** Identity of an archive frame listed by check (W279/W288). */
 type OrphanFrame = { kind: string; key: string; sha16: string; sha256?: string; title?: string; frameLine?: number; code?: "W279" };
 
-type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[];
-  retiredSections?: { line: number; title: string; key: string; sha256: string; restoreProblem?: string }[] };
+type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
-function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics, retired: ReadonlySet<string>): FrameDiagnostics {
+function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics): FrameDiagnostics {
   const frames = source.frames;
   const unclaimed = out.unclaimedFrames;
   if (frames.length === 0) return out;
@@ -1077,7 +1074,6 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
   const expunged = expungedIds(ledger).ids;
   let live: IdSet | undefined;
   const namedOrRetired = ({ kind, key, sha256 }: FrameHeader): boolean => {
-    if (kind === "section" && retired.has(sectionFrameIdentity({ key, sha256 }))) return true;
     if (named.has(`${kind}\0${key}\0${sha256.slice(0, 16)}`)) return true;
     // Body frames use equalsOpenBody below, not the retired-ID test.
     if (kind === "body" || kind === "section") return false;
@@ -1348,22 +1344,13 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     else if (labelled && unreadableNoteReasons.has(line)) w278(`#${id}'s moved close note ${key} cannot be read: ${unreadableNoteReasons.get(line)}`);
   }
 
-  const canResolve = facts && !archive.problem ? { ...facts.identities, loadPayload: (frame: FrameHeader) => facts.load(frame, "transient") } : undefined;
-  const hasControls = facts?.frames.some(({ kind, key, sha256 }) => kind === "section" && facts.identities.exact(kind, key, sha256)?.meta.proofTagPrefix) === true;
-  const retirement = hasControls || hasRetirementSyntax(ledger) ? retirementArchiveState(ledger, facts?.frames ?? [], canResolve) : undefined;
-  let retiredSectionsLost = false;
-  for (const { line, problem, noArchive } of retirement?.problems ?? []) {
-    if (noArchive) { retiredSectionsLost = true; unreachable(line); continue; }
-    dependencyGap();
-    warnings.push({ code: "W278", line, message: `retirement slot: ${problem}; recover the matching ledger and archive` });
-  }
   if (dependents.length > 0) {
     // A missing archive is usually a copied or renamed ledger (#258): say so,
     // and name a sibling archive that holds the frames.
     const reason = !archive.missing ? `which cannot be read: ${(archive.problem ?? "it is unreadable").replace(`${archive.name}: `, "")}`
       : search?.stdin || archive.name === undefined ? "which cannot be located from stdin"
       : search ? "which is missing"
-      : `which is missing; ${missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName, retiredSections: retiredSectionsLost }, archive.siblings ?? [],
+      : `which is missing; ${missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName }, archive.siblings ?? [],
         reliedPointers(ledger)).hint}`;
     dependents.sort((a, b) => a.line - b.line);
     const affected = [...new Set(dependents.flatMap(({ id: affectedId }) => affectedId ?? []))];
@@ -1372,14 +1359,8 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
       message: `${dependents.length} archive pointer(s)/marker(s)${affected.length ? ` (${idListText(affected.map((text) => { const exact = parseExactId(text); return exact ? retirementId(exact) : text; }))})` : ""} lead into ${archive.name ?? "the companion archive"}, ${reason}`,
     });
   }
-  const retired = retirement?.controls ?? new Set<string>();
-  const retiredSections = retirement?.active.map(({ record, layout, children, restoreProblem }) => {
-    for (const child of children) retired.add(sectionFrameIdentity(child));
-    if (restoreProblem) warnings.push({ code: "W278", line: record.line, message: `retirement slot: ${restoreProblem}; exact retired content remains readable` });
-    return { line: record.line, title: layout.title, ...record.identity, ...(restoreProblem ? { restoreProblem } : {}) };
-  });
-  const result: FrameDiagnostics = { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}), ...(retiredSections?.length ? { retiredSections } : {}) };
-  const diagnostics = fullFacts && !archive.problem ? frameDiagnostics(ledger, fullFacts, result, retired) : result;
+  const result: FrameDiagnostics = { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}) };
+  const diagnostics = fullFacts && !archive.problem ? frameDiagnostics(ledger, fullFacts, result) : result;
   const orphans = diagnostics.orphanFrames;
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
@@ -1639,7 +1620,7 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: 
   const broken = source?.problem ?? (source?.foreign || archive?.foreign ? "the companion belongs to a different ledger (W277)" : undefined) ?? (missing ? undefined : archive?.problem) ?? (source?.tornTail !== undefined ? `incomplete archive frame at L${source.tornTail}` : undefined) ??
     (source?.encoding != null && source.encoding !== "ok" ? "the archive lacks clean LF UTF-8 (W277)" : undefined);
   const mismatch = source && unmatchedArchiveClaim(claims, source.identities);
-  const scope = missing ? claims.length || hasRetirementSyntax(ledger) ? "archive-incomplete" : "archive-absent"
+  const scope = missing ? claims.length ? "archive-incomplete" : "archive-absent"
     : !source || broken || mismatch || source.problems.length ? "archive-incomplete" : "archive-checked";
   let unrepairable: { kind: string; id: string }[] | undefined;
   const keptBlocker = (id: string) => {
@@ -2050,7 +2031,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);
     // errors-scope: end
   }
-  const archive = options.archive || options.archiveSource || (file === "-" && hasRetirementSyntax(ledger))
+  const archive = options.archive || options.archiveSource
     ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource)
     : undefined;
   if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, referenceCheck.gapFramed, checkSource);

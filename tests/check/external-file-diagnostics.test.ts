@@ -170,25 +170,6 @@ test("legacy ids in a shared export are grouped under their own record and stay 
   expect(lines[of(data, "W287")[0]!.line - 1]).toContain("expunged-to: 23-24");
 });
 
-test("retirement slots join the missing companion's one diagnostic, on file and on stdin", async () => {
-  const slot = `### 已退休小节 <!-- issuemd:section-retired:v1 key=s-95b408eabb3c sha256=${"0".repeat(64)} -->`;
-  const text = canonical.trimEnd() + `\n\n${slot}\n`;
-  const pointer = "<!-- issuemd:archived kind=body key=20 sha256=0123456789abcdef -->\n";
-  const report = checkLedger(text.replace("\n### 已退休", `\n${pointer}\n### 已退休`), "x.md", { archive: { name: "x.archive.md", missing: true } });
-  const w278 = report.warnings.filter(({ code }) => code === "W278");
-  expect(w278).toHaveLength(1);
-  expect(w278[0]!.message).toStartWith("2 archive pointer(s)/marker(s) (#20) lead into x.archive.md");
-  // Adoption proves retired sections too; `sync --archive-lost` refuses them, so only that is not offered.
-  expect(w278[0]!.message).toContain("restore it (for example from git)");
-  if (archiveWrites) expect(w278[0]!.message).toContain("--adopt SOURCE --dry-run");
-  expect(w278[0]!.message).not.toContain("--archive-lost");
-  const stdin = checkLedger(text, "-");
-  const unnamed = stdin.warnings.filter(({ code }) => code === "W278");
-  expect(unnamed).toHaveLength(1);
-  expect(unnamed[0]!.message).toBe("1 archive pointer(s)/marker(s) lead into the companion archive, which cannot be located from stdin");
-  expect(unnamed[0]!.file).toBeUndefined();
-});
-
 const v1Records = (ranges: string[], path = "cold.md") => {
   const all = ranges.join(",");
   return `<!-- issuemd:expunged: ${all} -->\n${ranges.map((ids) => `<!-- issuemd:expunged-to: ${ids} path="${path}" -->\n`).join("")}${canonical}`;

@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
-import { locateSection } from "../../src/drop.js";
-import { sectionClaimInventory } from "../../src/section-claims.js";
 import { archiveInventory, archiveMasks, parseLedger, sectionOwners } from "../../src/ledger.js";
 import { archiveWrites, canonical, makeFixture, tempDir } from "../kit.js";
 
@@ -127,18 +125,6 @@ test("a fenced kept body is still W269: only a fence quotes a frame", async () =
   const text = `${canonical.trimEnd()}\n\n~~~md\n${keptFrame}\n~~~\n`;
   const report = await check(fixture(text));
   expect(report.diagnostics.warnings.some((warning: { code: string; message: string }) => warning.code === "W269" && warning.message.includes("code fence"))).toBe(true);
-});
-
-test("a slot-shaped heading inside a comment is a protected boundary, never a user section", async () => {
-  const slot = `### 已退休小节 <!-- issuemd:section-retired:v1 key=s-0123456789ab sha256=${"a".repeat(64)} -->`;
-  const path = fixture(`${canonical.trimEnd()}\n\n<!-- quoted\n${slot}\n-->\n\n### Real\nordinary\n`);
-  const ledger = parseLedger(readFileSync(path, "utf8"));
-  expect(ledger.sections.some((section) => section.line_start === ledger.lines.indexOf(slot) + 1)).toBe(true);
-  const claims = sectionClaimInventory(ledger);
-  expect(claims.slots).toEqual([]);
-  expect(claims.boundaries.find((boundary) => boundary.raw === slot)?.managed).toBe("appendix");
-  expect(locateSection(ledger, slot)).toMatchObject({ code: 2 });
-  expect(locateSection(ledger, "### Real")).toMatchObject({ title: "Real" });
 });
 
 // Code review follow-ups (2026-12-19).

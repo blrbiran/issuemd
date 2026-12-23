@@ -34,7 +34,8 @@ import {
 import { parsePlanToken } from "../body-manifest.js";
 import { targetPublicationGuards } from "./target-dependency.js";
 import { archivePublicationGuard } from "./archive-publication-guard.js";
-import { guardedRetirementOptions, replaceAfterArchiveFrames, ungatedRetirementOptions } from "./retirement-dependency.js";
+import { replaceAfterArchiveFrames } from "./archive-replace.js";
+import { liveSectionRefusal } from "../section-guard.js";
 import { noChanges } from "./noop.js";
 import { openWriteSnapshot, type OpenHow, type WriteSnapshot } from "./snapshot.js";
 import type { ApplyPolicy, ArchivePreview, CellReceiptFacts, ExpungeToTarget, FileTarget, InputThunk, NoGate, Planner, PlannerInput, PreviewGuard, WritePlan } from "./types.js";
@@ -195,9 +196,8 @@ function commitPlan(context: RunContext, file: string, dryRun: boolean, policy: 
   if (forged) return finish(forged);
   const gate = plan.receiptFacts ? { ...plan.gate, ...renderCellReceipt(plan.receiptFacts), ...(plan.receiptFacts.verb === "priority" ? { neutralSectionClaims: true as const } : {}) } : plan.gate;
   const report = gatesApply != null && dryRun ? { report: `${gate.report ?? ""}plan: ${gatesApply}\n` } : {};
-  const options = guardedRetirementOptions(context, snap.source, { ...gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}),
-    ...(policy.reviewedLedger ? { beforeReplace: snap.reviewedReadGuard() } : {}) }, plan.frames);
-  if ("code" in options) return finish(options);
+  const options: CommitOptions = { ...gate, ...report, baselineWarnings: { parsed: snap.source.ledger, warnings: snap.source.warnings }, ...(apply ? { apply } : {}),
+    ...(policy.reviewedLedger ? { beforeReplace: snap.reviewedReadGuard() } : {}) };
   const planned = (result: CliResult): CliResult => gatesApply != null && result.code === 0 && result.meta
     ? { ...result, meta: { ...result.meta, plan: gatesApply } }
     : result;
@@ -416,8 +416,8 @@ function commitWithTarget(
 function commitUngated(context: RunContext, file: string, source: EditSource, candidate: string[], dryRun: boolean, gate: NoGate, files: FileTarget[]): CliResult {
   const refused = gate.refuse(candidate);
   if (refused) return refused;
-  const options = ungatedRetirementOptions(context, source, candidate);
-  if ("code" in options) return options;
+  const refusedSection = liveSectionRefusal(source.ledger, parseLedger(candidate.join("\n")));
+  if (refusedSection) return refusedSection;
   const { loaded } = source, { report, receipt } = gate;
   const writeFiles = (phases: readonly FileTarget["phase"][]): CliResult | undefined => {
     for (const target of files) {
@@ -442,7 +442,7 @@ function commitUngated(context: RunContext, file: string, source: EditSource, ca
   if (!unchanged) {
     const changedInputs = inputsRefusal(context, file, loaded.path);
     if (changedInputs) return changedInputs;
-    const written = writeLedger(context, file, loaded, content, options);
+    const written = writeLedger(context, file, loaded, content);
     if (typeof written !== "string") return written;
     releaseWarning = written;
   }
@@ -542,9 +542,8 @@ function commitWithFrames(
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const first = archivePublicationGuard(context, file, loaded, newLines, options, prepared.path);
-      const witness = options.retirementArchive || options.archiveMoveReview;
       const mayIndex = indexWrite && (!options.archiveMoveReview || append.described.some(({ appended }) => appended));
-      const published = publishFrames(prepared, frames, ownsLock, mayIndex, first.beforePublish, witness ? { onReplace: () => { archiveReplaced = true; } } : undefined);
+      const published = publishFrames(prepared, frames, ownsLock, mayIndex, first.beforePublish, options.archiveMoveReview ? { onReplace: () => { archiveReplaced = true; } } : undefined);
       const lateDrift = first.failure();
       if (lateDrift) return { refusal: () => lateDrift };
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };
@@ -554,8 +553,8 @@ function commitWithFrames(
       testStage("ledger-write");
       const dependencyDrift = !published.appended ? first.afterReuse() : undefined;
       if (dependencyDrift) return { refusal: () => dependencyDrift };
-      const written = replaceAfterArchiveFrames(context, loaded, content, ownsLock, published, options.retirementArchive, !!options.archiveMoveReview);
-      if ("retirementRefusal" in written) return { refusal: () => written.retirementRefusal };
+      const written = replaceAfterArchiveFrames(context, loaded, content, ownsLock, published, !!options.archiveMoveReview);
+      if ("archiveRefusal" in written) return { refusal: () => written.archiveRefusal };
       if (!written.ok) {
         const frameState = published.appended ? `the backup frame was written to '${published.name}' (a retry reuses an identical frame)` : `'${published.name}' was not changed`;
         if ("lockLost" in written) return { refusal: () => lockLost(context, file, `the ledger was not changed; ${frameState}`) };

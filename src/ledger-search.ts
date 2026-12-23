@@ -1,7 +1,6 @@
 import type { StatusClass } from "./statuses.js";
 import { PARSE_FRAME } from "./vocabulary.js";
 import { sectionFrameTitle } from "./archive-file.js";
-import { isRetirementControl } from "./section-retirement-proof.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -564,7 +563,6 @@ function hasArchivedProse(kind: string): boolean {
 }
 
 function collectArchivedProse(found: ProseReference[], frame: ArchiveIdentity, payload: readonly string[], statuses: StatusLookup) {
-  if (isRetirementControl(frame, payload)) return;
   const { kind, key } = frame;
   const { ledger, first } = framePseudo(kind, payload, statuses);
   for (const reference of allocationEvidence(scanProse(ledger, [{ start: first, end: first + payload.length - 1, where: "archive" }]))) {
@@ -809,7 +807,7 @@ function appendArchiveHits<F extends SearchFrame>(
     // A closed record (#385) holds only pointers to frames searched in their own right.
     if (frame.kind === "record") continue;
     const payload = load(frame);
-    if (!payload || isRetirementControl(frame, payload)) continue;
+    if (!payload) continue;
     let owner: Pick<SearchMatch, "id" | "section" | "table"> | undefined;
     payload.forEach((text, index) => {
       if (!text.includes(pattern)) return;

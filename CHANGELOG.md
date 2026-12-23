@@ -84,7 +84,7 @@ notes** before you upgrade scripts or agents.
   its target and its input bytes (`--if-plan TOKEN` for manifest and
   multi-step plans). A preview of one copy of a ledger no longer applies to
   another copy. A bare `S` still checks ledger content only. Destructive
-  forms (`prune`, `expunge`, `compact`, `section --retire`, batch manifests,
+  forms (`prune`, `expunge`, `compact`, batch manifests,
   `sync --expunged`, …) require a preview first.
 - **`close` keeps records in a companion file.** Where archive writes are
   supported (not on native Windows, where companions are read-only), the
@@ -135,8 +135,8 @@ notes** before you upgrade scripts or agents.
 - Batches: `new --from-manifest`, `body --from-manifest`,
   multi-ID `close` with notes manifests.
 - Size and history: `limits` (per-ledger W201 thresholds), `body --to-archive`
-  / `--from-archive`, `section --to-archive | --from-archive | --drop |
-  --retire`, `compact` (one previewed plan for bodies and sections, or for
+  / `--from-archive`, `section --to-archive | --from-archive | --drop`,
+  `compact` (one previewed plan for bodies and sections, or for
   closed records), `prune`, `expunge --to` (retire closed rows into an export
   file), `archive --adopt` (attach a companion after a copy or rename).
 - Maintenance: `sync --criteria-labels`, `--merge-nearby`, `--fix-hashes`,
@@ -242,12 +242,12 @@ notes** before you upgrade scripts or agents.
 - On a ledger that needs no conversion, `adopt` says how many `--strict`
   warnings remain in its text instead of "already a canonical ledger".
 - With two appendices, or a hidden one, everything under an appendix is
-  still read: `check` no longer reports intact close notes as W273,
-  retirement slots as W278 or their companion frames as orphans (W279), and
+  still read: `check` no longer reports intact close notes as W273
+  or their companion frames as orphans (W279), and
   `show` lists the close notes. Instead, every write that would change the
   appendix is refused at commit with the appendix sentence, exit 3 — moving
-  close notes out, `compact --closed-records` (it used to skip each id),
-  `section --retire` and the rest. `rename` still retitles kept bodies in
+  close notes out, `compact --closed-records` (it used to skip each id)
+  and the rest. `rename` still retitles kept bodies in
   every appendix; `sync --fix-hashes` skips the appendix's lines and repairs
   the bodies. `body --move-evidence` refuses an ambiguous appendix with exit
   3 (it used 2).

@@ -5,18 +5,19 @@ import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir } from "../kit.js";
 
-/** Options 0.2.0 removed (round 28); the closed record replaced the writes behind them. */
+/** Options 0.2.0 removed: the closed record replaced the writes behind them (round 28); section retirement went in round 31. */
 const RETIRED: [command: string, option: string, value?: string][] = [
   ["close", "--criteria-to-archive"], ["close", "--criteria-manifest", "m.json"], ["close", "--summary", "auto"],
   ["close", "--notes-to-archive"], ["compact", "--criteria-manifest", "m.json"], ["compact", "--close-notes"],
   ["sync", "--criteria-items"],
+  ["section", "--retire"], ["section", "--restore-retired"], ["read", "--retired-section"], ["read", "--orphan-section"],
 ];
 const dir = tempDir("issuemd-retired-options-");
 
 test.each(RETIRED)("%s %s is an unknown option: exit 2, nothing written", async (command, option, value) => {
   const path = join(dir, `${command}${option}.md`);
   writeFileSync(path, canonical);
-  const result = await run([command, path, ...(command === "close" ? ["1"] : []), option, ...(value ? [value] : []), "--dry-run"]);
+  const result = await run([command, path, ...(command === "close" ? ["1"] : command === "section" || command === "read" ? ["### X"] : []), option, ...(value ? [value] : []), "--dry-run"]);
   expect(result.code).toBe(2);
   expect(result.stderr).toContain(option);
   expect(readFileSync(path, "utf8")).toBe(canonical);

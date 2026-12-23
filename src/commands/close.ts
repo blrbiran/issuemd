@@ -4,7 +4,6 @@
  */
 import { retryPreview } from "../cli-token.js";
 import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../write/executor.js";
-import { cmdSectionRetirement } from "./section-retirement.js";
 import type { ApplyPolicy } from "../write/types.js";
 import {
   planClose, planCloseBatch, planSection, type CloseBatchInput,
@@ -162,8 +161,6 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
 }
 
 export function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
-  if (v.retire || v["restore-retired"]) return cmdSectionRetirement(context, rest, v);
-  if (v["if-plan"] !== undefined) return err("issuemd section: --if-plan applies to --retire or --restore-retired\n", 2);
   const [file, title] = rest;
   const modes = (["drop", "to-archive", "from-archive"] as const).filter((mode) => !!v[mode]);
   if (modes.length > 1) return err(`issuemd section: ${modes.map((mode) => `--${mode}`).join(", ")} are mutually exclusive\n`, 2);

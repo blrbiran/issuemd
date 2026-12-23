@@ -1,15 +1,13 @@
 import { noteProjection } from "./ledger-facts.js";
 import { bothSpellings } from "./vocabulary.js";
 import { frameIdentityKey, type FrameIdentities } from "./archive-file.js";
-import { sectionName,
+import {
   isAutoMarker, archiveMarkerScope, isCoreSectionTitle, hasPointerLabel, inPlaceMarkers, inPlacePointerLabels,
   isTableSection, parseArchivedMarker, physicalSectionLayout, sectionOwners, type parseLedger,
-  retirementShape,
 } from "./ledger.js";
 import { lowerBound, sectionSpan, type LineSpan } from "./sections.js";
 
 export const MANAGED_APPENDIX_H3 = new RegExp(String.raw`^(?:Evidence from Issue #|(?:${bothSpellings((v) => v.closeNote)}|${bothSpellings((v) => v.criteriaRecord)})(?=[\s#（(]|$)|#[1-9]\d*[a-z]?\b.*(?:${bothSpellings((v) => v.keptBodySuffix)})$)`, "u");
-const RETIREMENT = new RegExp(String.raw`^### (?:${bothSpellings((v) => v.retiredSection)}) <!-- issuemd:section-retired:v1 key=(s-[0-9a-f]{12}) sha256=([0-9a-f]{64}) -->$`, "u");
 const blank = (text: string) => /^[ \t]*$/.test(text);
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -23,19 +21,7 @@ type Boundary = {
   physicalEnd: number;
   span: LineSpan;
   appendix?: Boundary;
-  managed?: "retired" | "appendix";
-};
-type Problem = { line: number; reason: string };
-export type SectionFrameRef = { key: string; sha256: string };
-type Slot = {
-  line: number;
-  raw: string;
-  span: LineSpan;
-  previous?: Boundary;
-  next?: Boundary;
-  appendix?: Boundary;
-  identity?: SectionFrameRef;
-  problem?: Problem;
+  managed?: true;
 };
 type Pointer = {
   key: string;
@@ -58,13 +44,11 @@ type LegacyPointer = {
 
 type SectionPositions = {
   boundaries: readonly Boundary[];
-  appendices: readonly Boundary[];
   ordinaryHeadings: readonly Boundary[];
   ownerAt(line: number): Boundary | undefined;
 };
 export type SectionClaimInventory = SectionPositions & {
   pointers: readonly Pointer[];
-  slots: readonly Slot[];
   legacyByLine: ReadonlyMap<number, LegacyPointer>;
   legacyByOwner: ReadonlyMap<number, readonly LegacyPointer[]>;
 };
@@ -79,11 +63,10 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
   const cached = positionsCache.get(lines);
   if (cached) return cached;
   noteProjection("sectionPositions");
-  const { sections, managedSlots } = physicalSectionLayout(ledger);
+  const { sections } = physicalSectionLayout(ledger);
   const { inPayload, inventory: { masks } } = archiveMarkerScope(ledger);
   const ordinals = new Map<string, number>();
   const boundaries: Boundary[] = [];
-  const appendices: Boundary[] = [];
   let appendix: Boundary | undefined;
   let footer: number | undefined;
   for (const section of sections) {
@@ -100,14 +83,10 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
     const physicalEnd = span.end;
     if (level === 3 && footer !== undefined && line < footer) span.end = Math.min(span.end, footer);
     const boundary: Boundary = { line, raw, level, title, ordinal, physicalEnd, span, ...(appendix && { appendix }) };
-    if (managedSlots.has(line)) boundary.managed = "retired";
-    // A slot-shaped heading that is not a managed slot (quoted in a comment or
-    // raw HTML, malformed) is a protected boundary, never a user section.
-    else if (appendix && level === 3 && (MANAGED_APPENDIX_H3.test(title) || retirementShape(raw))) boundary.managed = "appendix";
+    if (appendix && level === 3 && MANAGED_APPENDIX_H3.test(title)) boundary.managed = true;
     boundaries.push(boundary);
     if (section.role === "appendix") {
       appendix = boundary;
-      appendices.push(boundary);
       let last = span.end - 1;
       while (last > line && blank(lines[last - 1]!)) last--;
       if (last > line && isAutoMarker(lines, masks, last) && !inPayload(last)) footer = last;
@@ -125,7 +104,7 @@ export function sectionPositions(ledger: Ledger): SectionPositions {
     if (heading.level === 2 && (isCoreSectionTitle(heading.title) || isTableSection(heading.title))) return undefined;
     return heading;
   };
-  const positions = { boundaries, appendices, ordinaryHeadings: boundaries.filter(ordinary), ownerAt };
+  const positions = { boundaries, ordinaryHeadings: boundaries.filter(ordinary), ownerAt };
   positionsCache.set(lines, positions);
   return positions;
 }
@@ -144,31 +123,6 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
     const range = layout.uncertain[lowerBound(layout.uncertain, line + 1, ({ start }) => start) - 1];
     return range && line < range.end ? `kept-body extent is uncertain (${range.reason})` : undefined;
   };
-  const slots: Slot[] = [];
-  positions.boundaries.forEach((boundary, index) => {
-    if (boundary.managed !== "retired") return;
-    const { line, raw, span, appendix } = boundary;
-    const previous = positions.boundaries[index - 1];
-    const next = positions.boundaries[index + 1];
-    const record: Slot = { line, raw, span, previous, next, appendix };
-    const marker = RETIREMENT.exec(raw);
-    const uncertainty = uncertainAt(line);
-    if (uncertainty) record.problem = { line, reason: uncertainty };
-    else if (!appendix) {
-      record.problem = { line, reason: `section retirement marker is not under ## ${sectionName(ledger, "appendix")}` };
-    } else if (!marker) {
-      record.problem = { line, reason: "malformed or unsupported section retirement marker" };
-    } else {
-      for (let at = line + 1; at < span.end; at++) {
-        if (blank(lines[at - 1]!)) continue;
-        record.problem = { line: at, reason: "section retirement slot contains additional content" };
-        break;
-      }
-      if (!record.problem) record.identity = { key: marker[1]!, sha256: marker[2]! };
-    }
-    slots.push(record);
-  });
-
   const pointers: Pointer[] = [];
   let headingIndex = 0;
   for (const [index, text] of lines.entries()) {
@@ -198,7 +152,7 @@ export function sectionClaimInventory(ledger: Ledger): SectionClaimInventory {
       : { key, sha16, line, owner, labelLine, status: "whole" });
   }
   const inventory = {
-    ...positions, pointers, slots,
+    ...positions, pointers,
     get legacyByLine() { return legacySectionInventory(ledger).byLine; },
     get legacyByOwner() { return legacySectionInventory(ledger).byOwner; },
   };
@@ -238,44 +192,17 @@ export function legacySectionPointers(ledger: Ledger, ownerLine: number): readon
   return legacySectionInventory(ledger).byOwner.get(ownerLine) ?? [];
 }
 
-type LiveClaim = { identity: SectionFrameRef; pointer: Pointer };
-type Unresolved = {
-  pointer: Pointer;
-  reason: "invalid-position" | "missing-frame" | "ambiguous-prefix" | "unknown-count" | "duplicate-frame" | "competing-pointers";
-};
-
-/** Only one whole pointer and one physical frame can establish a live claim. */
-export function resolveLiveSections(inventory: SectionClaimInventory, identities: FrameIdentities) {
-  const claims = new Map<string, LiveClaim>();
+/** Every whole pointer that names exactly one archived frame, by that frame. */
+export function sectionClaimants(inventory: SectionClaimInventory, identities: FrameIdentities): Map<string, Pointer[]> {
   const claimants = new Map<string, Pointer[]>();
-  const unresolved = new Map<number, Unresolved>();
   for (const pointer of inventory.pointers) {
-    const { key, sha16, line } = pointer;
-    if (pointer.status !== "whole") {
-      unresolved.set(line, { pointer, reason: "invalid-position" });
-      continue;
-    }
-    const matches = identities.prefix("section", key, sha16);
-    const frame = matches[0];
-    if (matches.length !== 1 || !frame) {
-      unresolved.set(line, { pointer, reason: frame ? "ambiguous-prefix" : "missing-frame" });
-      continue;
-    }
-    const { sha256 } = frame.meta;
-    const exact = frameIdentityKey(frame.meta);
+    if (pointer.status !== "whole") continue;
+    const matches = identities.prefix("section", pointer.key, pointer.sha16);
+    if (matches.length !== 1) continue;
+    const exact = frameIdentityKey(matches[0]!.meta);
     const group = claimants.get(exact);
     if (group) group.push(pointer);
     else claimants.set(exact, [pointer]);
-    if (frame.count !== 1) {
-      unresolved.set(line, { pointer, reason: frame.count === undefined ? "unknown-count" : "duplicate-frame" });
-    } else claims.set(exact, { identity: { key, sha256 }, pointer });
   }
-  for (const [identity, group] of claimants) {
-    if (group.length === 1) continue;
-    claims.delete(identity);
-    for (const pointer of group) {
-      if (!unresolved.has(pointer.line)) unresolved.set(pointer.line, { pointer, reason: "competing-pointers" });
-    }
-  }
-  return { claims, claimants, unresolved };
+  return claimants;
 }

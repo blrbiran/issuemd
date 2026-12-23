@@ -25,9 +25,8 @@ import { diagnosticText, formatDiagnostics } from "./cli-format.js";
 import { err, CliResult, RetryDetail, RetryReason } from "./cli-result.js";
 import { lostArchiveMarkers, markerLossRefusal, orphanWarning, unexcusedMarkers, MarkerAllowance } from "./marker-guard.js";
 import { reliedPointers } from "./archive-edit-plans.js";
-import { liveSectionRefusal, retirementSlotRefusal, type RetirementTransition } from "./section-retirement-guard.js";
+import { liveSectionRefusal } from "./section-guard.js";
 import { relationTransitionRefusal } from "./issue-relations.js";
-import type { RetirementArchiveDependency } from "./write/retirement-dependency.js";
 import { createLockFile, describeLock, describeSentinel, lockContent, lockPath, readLock, reclaimStaleLock } from "./lock.js";
 import type { ArchivePreview, ArchiveReceiptFacts } from "./write/types.js";
 import { LEDGER } from "./cli-text.js";
@@ -157,8 +156,6 @@ function closeNoteRefusal(source: string[], candidate: string[]): CliResult {
 export type CommitOptions = {
   beforeWrite?: () => CliResult | undefined; // Last ledger-only read-dependent check, under the lock.
   beforeReplace?: { verify(): CliResult | undefined; recheck(): CliResult | undefined }; // Finalized dependencies at atomic replace.
-  retirement?: RetirementTransition;
-  retirementArchive?: RetirementArchiveDependency;
   sectionTransfer?: ReadonlySet<number>;
   neutralSectionClaims?: true;
   /** Optional insertion-only preview hint; verified against the final lines. */
@@ -312,7 +309,7 @@ function gateCandidateIn(
   loaded: Pick<Loaded, "doc" | "lines" | "normalized">,
   before: Diagnostic[],
   candidate: string[],
-  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, retirement, sectionTransfer, neutralSectionClaims, relationBlock, judged }: CommitOptions,
+  { tolerate, allowLost, observeCheck, validateCandidate, candidateParse, baselineWarnings, preserveTrailingBlanks, report, appendedNote, appendedItems, archivedMarkers, expunged, lostNotes, sectionTransfer, neutralSectionClaims, relationBlock, judged }: CommitOptions,
 ): GatedCandidate | CliResult {
   const writtenLines = terminate(candidate, loaded.doc, loaded.lines, preserveTrailingBlanks);
   if (writtenLines.some((line) => line.includes("\r"))) return err("issuemd: refusing a candidate containing a bare CR\n", 2);
@@ -327,8 +324,8 @@ function gateCandidateIn(
   // A close judges the file's own source (only its candidate collapsed): reuse that parse.
   const judgedText = judged && judged.source !== loaded.lines ? joinDocument(judged.source, loaded.doc) : loaded.doc.text;
   const source = judgedText !== loaded.doc.text ? parseLedger(judgedText) : diskSource;
-  const protectedSlots = retirementSlotRefusal(source, parsed, retirement) ?? relationTransitionRefusal(source, parsed, relationBlock);
-  if (protectedSlots) return protectedSlots;
+  const relation = relationTransitionRefusal(source, parsed, relationBlock);
+  if (relation) return relation;
   // The marker guard (spec §15.6): a write that loses an evidence or section
   // marker leaves its frames unreachable while check stays green. Every verb
   // passes here; only an explicit allowance lets one through.
@@ -339,7 +336,7 @@ function gateCandidateIn(
     const warning = archivedMarkers?.warn ? orphanWarning(lost, archivedMarkers.warn) : "";
     if (warning) report = report ? `${report.endsWith("\n") ? report : `${report}\n`}${warning}` : warning;
   }
-  const live = neutralSectionClaims ? undefined : liveSectionRefusal(source, parsed, sectionTransfer, retirement);
+  const live = neutralSectionClaims ? undefined : liveSectionRefusal(source, parsed, sectionTransfer);
   if (live) return live;
   const unchangedCandidate = writtenLines.length === loaded.lines.length && writtenLines.every((line, index) => line === loaded.lines[index]);
   // An appended criteria-items frame is proved first, on its own: remove that
