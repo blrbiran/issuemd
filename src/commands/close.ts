@@ -25,7 +25,7 @@ import { ifUnchangedNotHere, labelArgument, readCriteriaFile } from "./write-sha
 import { needsFullToken, needsPreview } from "../write/text.js";
 import { LEDGER } from "../cli-text.js";
 import { planClosedRecords } from "../write/planners/closed-records.js";
-import { parseIdRanges } from "../ledger.js";
+import { parseRetirementIds } from "../ledger.js";
 
 function closeBatch(context: RunContext, rest: string[], v: Values): CliResult {
   const input = closeBatchInput(context, rest, v);
@@ -192,7 +192,7 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
     if (v.bodies != null || v.keep?.length || v.section?.length) {
       return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep and --section\n`, 2);
     }
-    const listed = v.ids ? parseIdRanges(v.ids.join(",")) : undefined;
+    const listed = v.ids ? parseRetirementIds(v.ids.join(",")) : undefined;
     if (v.ids && !listed) return err(`${verb} --closed-records: --ids needs a bounded comma list of ids or ranges, e.g. 1-10,15\n`, 2);
     return executeWrite(context, file, !!v["dry-run"], {
       guard: dryRunOrIfPlan(verb), sourceGate: false,

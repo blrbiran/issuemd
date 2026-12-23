@@ -14,7 +14,7 @@ import { err, type CliResult } from "../../cli-result.js";
 import { findRow } from "../../ledger-read.js";
 import { formatDiagnostics } from "../../cli-format.js";
 import { bodyIdsOf, bodyBlocksFor } from "../../document-index.js";
-import { AMBIGUOUS_APPENDIX_SEE, AppendixRefusal, parseLedger, type Diagnostic, GUIDE_BEGIN, GUIDE_END, guideMarkerPair, firstProtectedGuideLine, archiveMasks, contentHidden, archiveInventory, bodyBlocks, archivePayloadRange, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, skippedIds, sectionName, writableAppendix } from "../../ledger.js";
+import { AMBIGUOUS_APPENDIX_SEE, AppendixRefusal, parseLedger, type Diagnostic, GUIDE_BEGIN, GUIDE_END, guideMarkerPair, firstProtectedGuideLine, archiveMasks, contentHidden, archiveInventory, bodyBlocks, archivePayloadRange, boundedRetirementList, expungedIds, formatIdRanges, formatRetirementIds, ID_MARKER_LIMIT, setIdMarker, sectionName, writableAppendix } from "../../ledger.js";
 import {
   formatRow, guideBlockLines, insertLines, replaceCell, tableRange, unescapeCell, blockHasListItems, criteriaAliasRepair,
   applyNearbyMerge, labelBlock, mergeNearbyCriteria, relabelAdvice, type NearbyMerge, bodyVisibility,
@@ -33,6 +33,7 @@ import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, has
 import { inCommentSpan } from "../../round-stamps.js";
 import { bodyFences, commentCloseAt, commentOpenAtLineStart, structuralFences } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
+import { idMarkerProblem } from "../../archived-row.js";
 import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedIssueOwners } from "../../issue-allocation.js";
@@ -540,7 +541,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   const { file } = snap;
   const { loaded, ledger } = snap.source;
   const marker = expungedIds(ledger);
-  const badMarker = [...marker.problems, ...skippedIds(ledger).problems][0];
+  const badMarker = idMarkerProblem(ledger);
   if (badMarker) return err(`issuemd sync --expunged: E133 at L${badMarker.line}: ${badMarker.message}; repair it before retiring more ids; nothing written\n`, 3);
   const archive = snap.archive().archiveForCheck(false);
   if (archive && !archive.missing && (archive.problem || !archive.parsed || archive.parsed.problems.length > 0 || archive.parsed.tornTail != null)) {
@@ -598,6 +599,8 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
 
 export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
   const { loaded, ledger } = snap.source;
+  const badMarker = idMarkerProblem(ledger);
+  if (badMarker) return err(`issuemd sync --archive-lost: E133 at L${badMarker.line}: ${badMarker.message}; repair it first, so that every lost row is named; nothing written\n`, 3);
   const relied = reliedPointers(ledger);
   if (relied.length === 0) return { change: { candidate: loaded.lines }, gate: { receipt: "sync --archive-lost" } };
   const refused = previewFirst(snap, "archive-lost");

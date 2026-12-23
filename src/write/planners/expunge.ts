@@ -4,7 +4,7 @@
  * it), then moves byte for byte into a `row` frame that both retirement
  * markers name; src/archived-row.ts reads it back.
  */
-import { archivedRows, insertRows, movedRows, retirementFits, setRetiredRows, soleId } from "../../archived-row.js";
+import { archivedRows, idMarkerProblem, insertRows, movedRows, retirementFits, setRetiredRows, soleId } from "../../archived-row.js";
 import { payloadSha, type ArchiveRead, type Frame, type FrameInput } from "../../archive-file.js";
 import { receiptIds } from "../../cli-format.js";
 import { err, type CliResult } from "../../cli-result.js";
@@ -17,7 +17,7 @@ import { dependencyProblem, frameDependencies, resolveDependencies, type Archive
 import { compareIds, exactKey, IdSet, idText, parseExactId, singletonSpan, SPLIT_ID_LIMIT, type ExactId } from "../../issue-id.js";
 import {
   archiveInventory, contentHidden, evidenceHeadingId, expungedIds, ID_MARKER_LIMIT, lostRecordLines, lostRecordOwner, parseLedger, retirementId,
-  sectionName, skippedIds, strayEvidenceMarkers, type LedgerRow,
+  sectionName, strayEvidenceMarkers, type LedgerRow,
 } from "../../ledger.js";
 import { archiveReservationFactsOf } from "../../ledger-search.js";
 import { spanText } from "../../ledger-read.js";
@@ -93,7 +93,7 @@ export const planExpungeRows: Planner<{ ids: readonly string[]; json: boolean }>
 
 /** Every id must be one closed row of its own that this verb may touch. Rows come back in table order. */
 function selectRows(ledger: Ledger, given: readonly string[]): { ids: string[]; exact: ExactId[]; rows: LedgerRow[] } | Refusal {
-  const problem = [...expungedIds(ledger).problems, ...skippedIds(ledger).problems, ...archivedRows(ledger).problems][0];
+  const problem = idMarkerProblem(ledger);
   if (problem) return { error: `E133 at L${problem.line}: ${problem.message}; repair it before expunging more ids`, code: 3 };
   const wanted = new Map<string, ExactId>();
   for (const text of given) {
@@ -132,6 +132,7 @@ function selectRows(ledger: Ledger, given: readonly string[]): { ids: string[]; 
       const remedy = members <= SPLIT_ID_LIMIT ? `split the row first: issuemd split ${LEDGER} ${id}` : "separate the row by hand, preserving each exact id";
       return { error: `#${id} shares a row (${row.ids.map(spanText).join(", ")}); expunge takes single-id rows: ${remedy}`, code: 2 };
     }
+    if (!ledger.lines[row.line - 1]!.startsWith("|")) return { error: `#${id}'s row at L${row.line} does not start with '|'; remove what stands before it (an indent), then retry`, code: 3 };
     const body = bodyBlocksFor(ledger, id)[0];
     if (body) return { error: `#${id} still has a body under ## ${sectionName(ledger, "body")} (L${body.line}); a closed issue's body belongs in the archive file: repair it by hand first`, code: 3 };
     rows.push(row);

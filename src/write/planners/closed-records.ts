@@ -9,10 +9,12 @@ import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
 import { LEDGER } from "../../cli-text.js";
 import { legacyRecordAttachmentIds, singleRecordRow, staleCriteriaNote } from "../../closed-record.js";
+import { movedRowOf } from "../../archived-row.js";
 import { idText, rowHolding } from "../../issue-id.js";
 import { sectionName } from "../../ledger.js";
 import { compactExportMarkers } from "../../legacy-exports.js";
 import { collapseClosedRows, type SkippedRow } from "../collapse-closed.js";
+import { missingRow } from "../refusals.js";
 import { planBound } from "../text.js";
 import { noChanges } from "../noop.js";
 import type { Planner } from "../types.js";
@@ -44,6 +46,8 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     const absent = [...ids].filter((id) => !present.has(id));
     const sharing = absent.find((id) => rowHolding(shared, id));
     if (sharing) return err(`${verb}: #${sharing} ${splitFirst(sharing)}; nothing written\n`, 2);
+    const moved = absent.find((id) => movedRowOf(ledger, id));
+    if (moved) return missingRow("compact --closed-records", ledger, moved);
     if (absent.length > 0) return err(`${verb}: no single-id closed row for ${absent.map((id) => `#${id}`).join(", ")}; nothing written\n`, 2);
   }
   const skipped: SkippedRow[] = ids ? [] : misplaced.map((row) => ({ id: row.record!.id, reason: "a shared row cannot own a closed record (W278)" }));

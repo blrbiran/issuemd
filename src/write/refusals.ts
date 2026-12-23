@@ -5,11 +5,11 @@
  * and reopen share.
  */
 import { err, missingIssue, type CliResult } from "../cli-result.js";
-import { countSuffix, expungedIds, lostRecordLines, highWaterRecords, malformedHighWater, retirementId, skippedIds, type parseLedger } from "../ledger.js";
+import { countSuffix, highWaterRecords, malformedHighWater, retirementId, type parseLedger } from "../ledger.js";
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
-import { movedRowOf } from "../archived-row.js";
+import { archivedRows, idMarkerProblem, lostRows, movedRowOf } from "../archived-row.js";
 import { exactKey, parseExactId } from "../issue-id.js";
 import { exportedTo, legacyExports } from "../legacy-exports.js";
 import { commentCloseAt } from "../scan.js";
@@ -17,7 +17,7 @@ import { commentCloseAt } from "../scan.js";
 /** Allocation must not guess which history an unreadable marker protects. */
 export function allocationMarkerRefusal(verb: string, ledger: ReturnType<typeof parseLedger>): CliResult | undefined {
   const water = malformedHighWater(highWaterRecords(ledger));
-  const ids = water ? undefined : expungedIds(ledger).problems[0] ?? skippedIds(ledger).problems[0];
+  const ids = water ? undefined : idMarkerProblem(ledger);
   const problem = water ?? (ids && { ...ids, code: "E133" });
   if (problem) return err(`issuemd ${verb}: ${problem.code} at L${problem.line}: ${problem.message}; nothing written\n`, 3);
 }
@@ -35,11 +35,11 @@ export function missingRow(verb: string, ledger: ReturnType<typeof parseLedger>,
 export function expungedIssue(ledger: ReturnType<typeof parseLedger>, idText: string, code: number, message: (where: string) => string): CliResult {
   const id = parseExactId(idText);
   const path = id && exportedTo(ledger, retirementId(id));
-  const lost = id && lostRecordLines(ledger).find(({ kind, key }) => kind === "row" && key === exactKey(id));
-  const unread = path === undefined ? legacyExports(ledger).problems : [];
+  const lost = id && lostRows(ledger).get(exactKey(id));
+  const unread = path === undefined ? [...archivedRows(ledger).problems, ...legacyExports(ledger).problems] : [];
   const where = path !== undefined ? `moved to ${path}`
     : movedRowOf(ledger, idText) !== undefined ? "its row is in the archive file"
-    : lost !== undefined ? `its row was lost with the archive file; recorded at L${lost.line}`
+    : lost !== undefined ? `its row was lost with the archive file; recorded at L${lost}`
     : `destination not recorded${unread.length > 0 ? `; L${unread.map(({ line }) => line).join(", L")} cannot be read` : ""}`;
   return { ...err(`${message(` (${where})`)}\n`, code), ...(path === undefined ? {} : { expungedTo: path }) };
 }

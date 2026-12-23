@@ -15,7 +15,7 @@
 import { archiveNameOf, findFrame, type ArchiveRead } from "./archive-file.js";
 import { parseRowPayload } from "./frame-dependencies.js";
 import { compareIds, exactKey, IdSet, idText, parseExactId, parseId, singletonSpan } from "./issue-id.js";
-import { boundedRetirementList, expungedIds, ID_MARKER_LIMIT, numberedPreambleLines, parseLedger, retirementId, setIdMarker, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
+import { boundedRetirementList, expungedIds, ID_MARKER_LIMIT, lostRecordLines, numberedPreambleLines, parseLedger, retirementId, setIdMarker, skippedIds, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
 import { insertLines, tableRange } from "./ledger-edit.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -74,6 +74,10 @@ export function archivedRows(ledger: Preamble): ArchivedRows {
   return facts;
 }
 
+/** The first id marker nothing may be allocated, retired or rewritten past (E133). */
+export const idMarkerProblem = (ledger: Preamble) =>
+  [...expungedIds(ledger).problems, ...skippedIds(ledger).problems, ...archivedRows(ledger).problems][0];
+
 /** The ids whose row is only in the archive file: a row in a table (readable or not) wins. */
 export function movedRows(ledger: Ledger): ReadonlyMap<string, string> {
   const { rows } = archivedRows(ledger);
@@ -81,6 +85,10 @@ export function movedRows(ledger: Ledger): ReadonlyMap<string, string> {
   const live = new IdSet([...ledger.rows.open, ...ledger.rows.closed, ...ledger.unreadable].flatMap(({ ids }) => ids ?? []));
   return new Map([...rows].filter(([id]) => !live.has(parseId(id)!)));
 }
+
+/** Moved rows that went with a lost archive file: id → the line that records it (`sync --archive-lost`). */
+export const lostRows = (ledger: Ledger): ReadonlyMap<string, number> =>
+  new Map(lostRecordLines(ledger).filter(({ kind }) => kind === "row").map(({ key, line }) => [key, line]));
 
 /** Write both retirement markers: every retired id, and the rows of those whose row is in the archive file. */
 export function setRetiredRows(lines: readonly string[], retired: Iterable<RetirementId>, rows: ReadonlyMap<string, string>): string[] {

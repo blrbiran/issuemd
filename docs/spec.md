@@ -920,7 +920,7 @@ issuemd counts FILE [--json | --markdown]
 
 **判据不变（终审 C1）**：丢失记录行像 `**外移记录**` 标签行一样结束它上方的标签块（`ledger-edit.ts` 的 `endsLabelBlock`：标签行或丢失记录行；所有块边界判定都经过它），所以紧跟 `**验收判据**` 的 evidence 指针块换成记录行后不会变成判据条目。兜底：写入前对每个开放 id 比较改写前后的 `criteriaItems`、判据边界提示（W268 的来源），以及 check 对该 id 报的判据类诊断 W206/W261/W264/W268/W281/W285（码 + 文案，行号屏蔽；例如 `**外移记录**` 下续编号的 `3. 丙` 的 W281 不得悄悄消失），任一不同 → exit 3，消息点名这些 id，`nothing written`。
 
-归档缺失的 W278 文案、`check --json.compaction.blocked` 与写入拒绝都在末尾给出这个出口：`if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run`。丢失记录行不是指针，不报 W278。当剩下的指针全是 kept-body 载荷里的 marker 时，这一句换成 reopen 建议：`if it cannot be found, the pointers left are inside kept body #ID: reopen it first (issuemd reopen FILE ID), then follow check again; close ID --keep-body later if you still want it kept`。有丢失记录行的号不能 `expunge`：行与记录留在一起。前言里 `archived-rows` 指向的行随伴档一起丢失时，标记去掉，丢失的号列为 `row ID`，号仍不再分配。
+归档缺失的 W278 文案、`check --json.compaction.blocked` 与写入拒绝都在末尾给出这个出口：`if it cannot be found, record the loss with issuemd sync FILE --archive-lost --dry-run`。丢失记录行不是指针，不报 W278。当剩下的指针全是 kept-body 载荷里的 marker 时，这一句换成 reopen 建议：`if it cannot be found, the pointers left are inside kept body #ID: reopen it first (issuemd reopen FILE ID), then follow check again; close ID --keep-body later if you still want it kept`。有丢失记录行的号不能 `expunge`：行与记录留在一起。前言里 `archived-rows` 指向的行随伴档一起丢失时，标记去掉，附录为每行加一条 `kind=row` 的丢失记录，号仍不再分配，`show` 说明行已丢失，`并入` 它的行不报 W210。
 
 ### 7.7b `sync --blank-lines`（第四十二轮 A4/#271）
 
@@ -955,9 +955,9 @@ issuemd expunge FILE ID [ID…] --if-unchanged S-I
 把已关闭表里的单号行**逐字节**搬进 `<stem>.archive.md` 的 `row` 帧，只留一份伴档。设计与判据见 `docs/superpowers/specs/2026-12-24-round31-one-companion-design.md`。
 
 - **先收成最终形态。** 该号在附录里还有的东西（kept body、关闭复核、指针、判据条目记录）先走 `compact --closed-records` 的同一段代码并进一条关闭记录；收不进去就拒绝并说明原因，行不动。然后整行（含行尾的记录指针）成为一个单行 `row` 帧。
-- **标记。** 号并入 `expunged`（§4.4），紧接着的 `<!-- issuemd:archived-rows: 5=0123456789abcdef,22a=… -->` 记下每号的行帧 sha 前 16 位。它必须是 `expunged` 的子集；格式错、重复、不是子集是 E133。表里仍有该号的行时以表为准，并报 W265。
-- **读回。** `show N` 照常给出内容，`table` 为 `expunged`，另有 `archiveFile`，行号指向伴档。行帧、记录帧或成员帧缺失、不唯一时 `check` 报 W278，`show`、`reopen` 说明原因后 exit 3。从 stdin 读台账时没有伴档，`show N` exit 3。
-- **搬回。** `reopen N` 把行放回去再重开，结果与没有搬走时重开相同；两个标记里的号随之取消。号仍由高水位保留。其他写命令遇到这样的号 exit 2，并给出 `issuemd reopen FILE N`。
+- **标记。** 号并入 `expunged`（§4.4），紧接着的 `<!-- issuemd:archived-rows: 5=0123456789abcdef,22a=… -->` 记下每号的行帧 sha 前 16 位。它必须是 `expunged` 的子集；格式错、重复、不是子集是 E133，此时 `new`、`expunge`、`sync --expunged`、`sync --archive-lost` 与搬回都拒绝。号在 `expunged` 里、行帧在伴档里、而标记没有写它时报 W278，并给出要补的那一项。表里仍有该号的行时以表为准，并报 W265。
+- **读回。** `show N` 照常给出内容，`table` 为 `expunged`，另有 `archiveFile`，行号指向伴档。行帧读不到时 `show`、`reopen` exit 3；行帧在而记录帧或成员帧读不到时，与没有搬走的行一样：`show` 给出能读的部分并警告，`reopen` 拒绝。`check` 都报 W278，恢复办法只由 `check` 给出（只有它会找改名的伴档）。从 stdin 读台账时没有伴档，`show N` exit 3。
+- **搬回。** `reopen N` 把行放回去再重开，结果与没有搬走时重开相同；两个标记里的号随之取消。号仍由高水位保留。其他写命令遇到这样的号 exit 2；按号改行的动词给出 `issuemd reopen FILE N`。
 - **拒绝。** exit 1：没有这个号。exit 2：开放行（给出 close 命令）、共享行或区间行（给出 split 命令）、已经搬走的号（给出 show 与 reopen 命令）、裸命令、不支持归档写入的平台（Windows）。exit 3：正文里还有它的块；附录里有写出的 `### Evidence from Issue #N`，或正文之外有它的 evidence 指针；关闭复核历史损坏（W273）；有丢失记录行；依赖的帧缺失（W278）；标记损坏（E133）；搬走会让别的号失去保留。任一号被拒则整条命令不写。
 - **自证与守恒。** 写之前把行放回候选台账，必须与搬走前一致。帧先发布并落盘，再替换台账；中途崩溃时重跑会复用已有的同一帧。`S-I` 绑定台账、伴档与操作，任何一项变了都是 exit 4；裸 `S` 不能应用。
 - `并入 #N` 的目标搬走后仍算存在（行读得到），不报 W210。

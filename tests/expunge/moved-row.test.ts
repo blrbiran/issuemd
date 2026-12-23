@@ -223,3 +223,71 @@ test.skipIf(!archiveWrites)("a missing archive sends show and reopen to check, w
   expect(checked.stdout).toContain("--adopt");
   expect(checked.stderr + checked.stdout).not.toContain("closed rows are in");
 });
+
+// ---- findings of the implementation review -------------------------------------
+
+/** What a merge that keeps both sides leaves: one marker line per id. */
+const splitMarker = (file: string) => {
+  const text = read(file);
+  const [, one, two] = /<!-- issuemd:archived-rows: ([^,]+),(\S+) -->/u.exec(text)!;
+  writeFileSync(file, text.replace(/<!-- issuemd:archived-rows: .*-->/u, `<!-- issuemd:archived-rows: ${two} -->\n<!-- issuemd:archived-rows: ${one} -->`));
+};
+
+test.skipIf(!archiveWrites)("a damaged archived-rows marker stops every write that would rewrite it", async () => {
+  const file = await ledger();
+  await apply("expunge", file, "1", "2");
+  splitMarker(file);
+  const before = read(file);
+  for (const args of [["reopen", file, "2"], ["new", file, "--title", "x", "--criteria", "c"], ["sync", file, "--expunged", "--dry-run"]]) {
+    const refused = await run(args);
+    expect(refused.code, args.join(" ")).toBe(3);
+    expect(refused.stderr).toContain("E133 at L");
+  }
+  // The id only the second line names: show says which line it cannot read.
+  expect((await run(["show", file, "1"])).stderr).toMatch(/L\d+ cannot be read/u);
+  rmSync(archiveOf(file));
+  const lost = await run(["sync", file, "--archive-lost", "--dry-run"]);
+  expect(lost.code).toBe(3);
+  expect(lost.stderr).toContain("E133 at L");
+  expect(read(file)).toBe(before);
+});
+
+test.skipIf(!archiveWrites)("a lost merge target is on record: --archive-lost runs and W210 stays quiet", async () => {
+  const file = await ledger();
+  await ok(["close", file, "3", "--status", "并入", "--criteria", "并入 #2"]);
+  await apply("expunge", file, "2");
+  rmSync(archiveOf(file));
+  await apply("sync", file, "--archive-lost");
+  expect((await check(file)).diagnostics.warnings.map(({ code }: any) => code)).not.toContain("W210");
+});
+
+test.skipIf(!archiveWrites)("check names an expunged row whose marker is gone, with the entry that restores it", async () => {
+  const file = await ledger();
+  await apply("expunge", file, "2");
+  const [marker] = /<!-- issuemd:archived-rows: .*-->/u.exec(read(file))!;
+  writeFileSync(file, read(file).replace(`${marker}\n`, ""));
+  expect(await w278(file)).toContain(marker);
+  writeFileSync(file, read(file).replace(/<!-- issuemd:expunged: .*-->/u, `$&\n${marker}`));
+  expect(await w278(file)).toBe("");
+  expect((await show(file, "2")).table).toBe("expunged");
+  // A row brought back and retired without a move is history, once a table has it.
+  await ok(["reopen", file, "2"]);
+  expect(await w278(file)).toBe("");
+});
+
+test.skipIf(!archiveWrites)("an indented row and a moved id get a message that says what to do", async () => {
+  const file = await ledger();
+  await apply("expunge", file, "1");
+  expect((await run(["compact", file, "--closed-records", "--ids", "1", "--dry-run"])).stderr).toContain("issuemd reopen");
+  writeFileSync(file, read(file).replace(/^\| 2 \|/mu, " | 2 |"));
+  const refused = await run(["expunge", file, "2", "--dry-run"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("remove what stands before it (an indent)");
+});
+
+test.skipIf(!archiveWrites)("compact --closed-records --ids takes a suffix id", async () => {
+  const file = await ledger();
+  await ok(["new", file, "--id", "2b", "--title", "b", "--criteria", "c"]);
+  await ok(["close", file, "2b", "--status", "已修", "--keep-body"]);
+  expect((await ok(["compact", file, "--closed-records", "--ids", "2b", "--dry-run"])).stderr).toContain("next:");
+});

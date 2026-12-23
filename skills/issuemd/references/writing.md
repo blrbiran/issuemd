@@ -249,7 +249,7 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 
 `issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I)` moves closed single-id rows, byte for byte, into `<stem>.archive.md`, the file that already holds their closed records. The table shrinks; nothing is lost. `27`, `27a` and `27b` are independent ids.
 
-- `show N` reads the row as before. `reopen N` puts it back and reopens it. Every other write on the id exits 2 and prints that `reopen` command. The number is never handed out again.
+- `show N` reads the row as before. `reopen N` puts it back and reopens it. Every other write on the id exits 2. The number is never handed out again.
 - The preamble markers `<!-- issuemd:expunged: … -->` and `<!-- issuemd:archived-rows: … -->` say which rows moved. Never hand-edit them or the frames.
 - Whatever the issue still has in the appendix (an inline kept body, close notes, pointers) goes into its closed record first, as `compact --closed-records` does. If that cannot be done the row stays, with the reason.
 - Exit 2: an open issue, a shared or range row (`split` it first), an id already moved, or Windows (no archive writes). Exit 3: evidence written out in the appendix (`### Evidence from Issue #N`), evidence pointers outside its body, a damaged close note, a lost-record line, a missing frame (W278), a body still under the details section, or a move that would free another id's reservation. Exit 1: no such issue. One refusal stops the whole command.

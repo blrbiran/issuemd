@@ -16,7 +16,7 @@ import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings, malformedHighWater } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
-import { archivedRows, movedRows } from "./archived-row.js";
+import { archivedRows, lostRows, movedRows } from "./archived-row.js";
 import { dependencyProblem, recordMember, resolveDependencies, type FrameDependencies, type FrameLookup } from "./frame-dependencies.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
@@ -446,6 +446,7 @@ function bodyRecordsCriteria(ledger: Ledger, id: string): boolean {
 
 function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
   const { rows, errors, warnings } = ledger;
+  const lost = lostRows(ledger);
   for (const kind of ["open", "closed"] as const) {
     for (const row of rows[kind]) {
       const id = idText(row.ids[0]);
@@ -468,8 +469,8 @@ function checkRows(ledger: Ledger, ids: Record<TableKind, IdSet>) {
       }
       if (kind === "closed" && row.status === ledger.statuses.defaults.merged) {
         const target = mergeTargetOf(row, ledger.statuses.defaults.merged);
-        // A target whose row moved to the archive file still answers `show`.
-        if (!target || (!ids.open.has(target) && !ids.closed.has(target) && !archivedRows(ledger).rows.has(idText(target)))) {
+        // A target whose row moved to the archive file still answers `show`, and one lost with it is on record.
+        if (!target || (!ids.open.has(target) && !ids.closed.has(target) && !archivedRows(ledger).rows.has(idText(target)) && !lost.has(idText(target)))) {
           warnings.push({ ...info, code: "W210", message: "Merge target is missing from the ledger" });
         }
       }
@@ -1035,6 +1036,21 @@ type OrphanFrame = { kind: string; key: string; sha16: string; sha256?: string; 
 
 type FrameDiagnostics = { orphanFrames: OrphanFrame[]; unclaimedFrames?: OrphanFrame[] };
 
+/** Expunged ids whose newest row frame is in the archive file while nothing in the ledger names it or its loss. */
+function unnamedRows(ledger: Ledger, frames: readonly FrameHeader[]): { id: string; sha16: string }[] {
+  const { rows, problems } = archivedRows(ledger);
+  if (problems.length > 0) return [];
+  const newest = new Map(frames.filter(({ kind }) => kind === "row").map(({ key, sha256 }) => [key, sha256.slice(0, 16)]));
+  if (newest.size === 0) return [];
+  const retired = expungedIds(ledger).ids;
+  const lost = lostRows(ledger);
+  const live = new IdSet([...ledger.rows.open, ...ledger.rows.closed, ...ledger.unreadable].flatMap(({ ids }) => ids ?? []));
+  return [...newest].filter(([key]) => {
+    const id = parseExactId(key);
+    return id && !rows.has(key) && !lost.has(key) && retired.has(retirementId(id)) && !live.has(singletonSpan(id));
+  }).map(([id, sha16]) => ({ id, sha16 }));
+}
+
 /** W279 keeps its archived-body exemptions; W288 checks text on the live ledger only. */
 function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDiagnostics): FrameDiagnostics {
   const frames = source.frames;
@@ -1119,7 +1135,7 @@ function frameDiagnostics(ledger: Ledger, source: CheckFrameSource, out: FrameDi
     if (kind === "record" || kind === "row") {
       // An id's records and moved rows are its history (each collapse or
       // expunge writes a complete new one); a missing row pointer is W278
-      // (checkRecordFrames), not an orphan.
+      // (unnamedRows), not an orphan.
       if (openId(ledger, key) || closedRow(key)) continue;
     } else if (kind === "criteria") {
       if (newestCriteria.get(key) !== sha256 || openId(ledger, key)) continue;
@@ -1379,6 +1395,12 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   const result: FrameDiagnostics = { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}) };
   const diagnostics = fullFacts && !archive.problem ? frameDiagnostics(ledger, fullFacts, result) : result;
   const orphans = diagnostics.orphanFrames;
+  if (fullFacts && !archive.problem) for (const { id, sha16 } of unnamedRows(ledger, fullFacts.frames)) {
+    warnings.push({
+      code: "W278", id, line: markerLine,
+      message: `#${id} was expunged and its row is in ${name}, but no archived-rows marker names it, so 'issuemd show' cannot read it; restore the marker (for example from git), or add ${id}=${sha16} to it: <!-- issuemd:archived-rows: ${id}=${sha16} --> right below the expunged marker`,
+    });
+  }
   if (orphans.length > 0) {
     const shown = orphans.slice(0, 8).map(({ kind, key, sha16 }) => `${kind} ${kind === "section" ? key : `#${key}`} ${sha16}`).join(", ") +
       (orphans.length > 8 ? `, … ${orphans.length - 8} more` : "");
