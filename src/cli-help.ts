@@ -147,9 +147,9 @@ const OPTION_HELP: Record<string, string> = {
     `                            ${LIST_BODY_FIELDS[3]} and/or ${LIST_BODY_FIELDS[4]} (comma-separated), or '${LIST_BODY_FIELDS[5]}' for every show --json view`,
   label: "--label <NAME>            show: print only the **NAME** block",
   archived:
-    "--archived                show --label: read the archived body of a closed issue instead\n" +
-    "                            of its table criteria (the table cell is authoritative by default);\n" +
-    "                            show FILE ID --archived: the body with moved evidence expanded in place (text only, no --json);\n" +
+    "--archived                show FILE ID --archived: the body, open or closed, with its moved rounds put back in place\n" +
+    "                            (text only, no --json); with --label: look NAME up in that body, and for the criteria\n" +
+    "                            label of a closed issue read it there instead of the authoritative table cell;\n" +
     "                            read FILE \"TITLE\" --archived: the moved content of a section, frame by frame in marker order",
   "orphan-section": "--orphan-section KEY SHA256  read: retrieve one unclaimed section frame by exact key and full SHA-256",
   retire: "--retire                  section: replace a pointer-only appendix H3 with one reversible managed line",

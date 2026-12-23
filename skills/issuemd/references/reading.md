@@ -87,9 +87,10 @@ issuemd show FILE 65                 # read with table row, line range and headi
 issuemd show FILE 65 --body-only     # extract editable body text
 issuemd show FILE 65 --label 'Acceptance criteria'  # English starter, if this is the body's actual label
 issuemd show FILE 65 --label 验收判据                # Chinese canonical label
-# For either label, a closed issue reads the table criteria; add --archived for the archived pre-close body.
+# For either label, a closed issue reads the table criteria; add --archived for the pre-close body.
 issuemd show FILE 65 --json          # id/status/priority/summary/line/end + body.text (heading-inclusive) + body.content (body-only) + labels/labelBlocks + criteria/criteriaItems/criteriaBlocks
-issuemd show FILE 65 --archived      # the body with moved-out evidence (**外移记录** pointers) expanded in place
+issuemd show FILE 65 --archived      # open or closed: the whole body, moved rounds (**外移记录** pointers) put back in place
+issuemd show FILE 65 --label '复核记录（2026-12-01）' --archived  # one round, wherever it is now
 ```
 
 `show --json` has no `row` object: the table fields (`id`, `table`, `status`, `priority`, `summary`) sit at the top level, so use `jq -e '.id'`, not `.row.id`. The full key list: `closeNotes`, `closeNotesComplete`, `id`, `table`, `status`, `priority`, `summary`, `line`, `end`, `body`, `labels`, `labelBlocks`, `sentenceLabels`, `criteriaBlocks`, `criteria`, `criteriaSource`, `criteriaItems`, `snapshot`, `diagnostics`, plus optional keys that appear only when they apply (for example `archivedEvidence`, `bodyUnavailable`, `criteriaUnavailable`).
@@ -102,7 +103,7 @@ Each `closeNotes` item includes its owner's `id`. `show FILE '7–20' --json` li
 
 A correction written with `close --supersedes` (round 40, #264) carries `supersedes: "ID.N"`, and the note it replaces carries `supersededBy: "ID.M"`; both frames are listed. Text `show` titles them `关闭复核记录 1.2（DATE，Ln，取代 1.1）` and `关闭复核记录 1.1（DATE，Ln，已被 1.2 取代）`, after `，重开前` when both apply. A relation `check` reports as W273 (other id, missing or later key, a key superseded twice) is not shown as a link: no `supersedes`/`supersededBy`, and `closeNotesComplete` is false. Read the latest unsuperseded note as the current conclusion.
 
-`show FILE ID --archived` (no `--label`, text only: for JSON drop `--archived` and read `body.content`) prints an open body exactly as `--body-only` did before its old rounds were moved to `<stem>.archive.md`; stderr names each expansion (`note: L<n> expanded from x.archive.md frame L<m>`). A pointer whose frame is missing exits `3` and points at W278. On a closed issue it prints the backed-up body like `--body-only`. `show --json` on an open issue with moved evidence adds `archivedEvidence: [{file, sha256, lines, bytes, line}]` (`line` = the marker's ledger line; the text is not inlined). `find` also searches moved evidence, section and criteria frames (`where: "archive-file"`, `kind`); a section frame's hit has `id: null` and `section: "<title>"`.
+`show FILE ID --archived` (no `--label`, text only: for JSON drop `--archived` and read `body.content`) prints the body, open or closed, exactly as `--body-only` did before its old rounds were moved to `<stem>.archive.md`; stderr names each expansion (`note: L<n> expanded from x.archive.md frame L<m>`). A pointer whose frame is missing exits `3` and names the check code; `--body-only` still prints what stayed. With `--label NAME`, `--archived` searches that same whole body. Without it, a label that only a moved round has exits `1` and prints the command to run (`movedToArchive: true` in JSON). If some round cannot be read, a label found elsewhere is still printed, with a warning and `archivedIncomplete` in JSON. `show --json` with moved evidence adds `archivedEvidence: [{file, sha256, lines, bytes, line}]` (`line` = the marker's ledger line, or `payloadLine` in the archive file for a closed body kept there; the text is not inlined). `find` also searches moved evidence, section and criteria frames (`where: "archive-file"`, `kind`); a section frame's hit has `id: null` and `section: "<title>"`.
 
 A labelled block starts with a standalone `**标签**` line or a line that separates the bold label from its text with `:` / `：`; it ends at the next recognized label or heading.
 

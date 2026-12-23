@@ -27,8 +27,14 @@ notes** before you upgrade scripts or agents.
 - Number markers inside examples keep their historical reservations without becoming write locations. If a skipped ID is recorded only in a hidden example, verify its history and repair the marker before reclaiming it. The newer CLI should own writes to ledgers using the new archive and numbering rules.
 - Standalone indented code is protected from hash repair. Closed HTML comments in supported list and quote forms cannot supply acceptance criteria. `list --open` selects the open table explicitly, `show` elides a proven duplicate criteria line on closed issues, and manifest receipts identify escaped titles and body overages per item.
 
+### Reading moved rounds
+
+- `show ID --archived` reads a body as if none of its rounds had been moved, for closed issues as well as open ones, and `--label NAME --archived` finds a moved round in it. Without `--archived`, a label that only a moved round has is reported as moved, with the command that prints it; it used to suggest another round's name.
+- `show --json` lists a closed issue's moved rounds in `archivedEvidence` too, with `payloadLine` when the body is in the archive file.
+
 ### Archives that lack a frame
 
+- `find`, and reads that use `<archive>.idx`, report evidence that a closed issue's archived body lost (W278, `scope.complete: false`), as `check` does. `check` no longer reads such bodies back when every frame is there, which makes it faster on large archives. An index file from an earlier build is ignored and rewritten by the next archive write.
 - `archive --adopt` verifies everything the ledger relies on: a record's members and the evidence frames an archived body names, not only the frames the ledger points to. `check` and `sync --archive-lost` judge a sibling archive the same way and name what it lacks. A sibling that lacks only such a frame blocks `--archive-lost`, and the message says how to keep the rest.
 - `reopen` refuses (exit 3) when a record's criteria frame or a body's evidence frame cannot be read. A lost close note is named and keeps its pointer and W278, and no longer stops other issues from being archived. `close ID --criteria TEXT --replace-archived-criteria` drops a dead criteria pointer even when TEXT is the current cell.
 - `check` no longer tests whether this process may write the archive: `compaction.probeDenied` is gone and `compaction.blocked` speaks only of the files. Writes still test it and exit 2.
