@@ -154,14 +154,10 @@ const CLOSE_MOVES: [string, (path: string) => string[], number][] = [
     writeFileSync(`${path}.json`, JSON.stringify([{ id: "1", summary: null }, { id: "5", summary: null }]));
     return ["close", path, "--criteria-manifest", `${path}.json`];
   }, 6],
-  ["--notes-to-archive", (path) => ["close", path, "1", "--notes-to-archive", "--keep-latest", "1"], 7],
 ];
 for (const [mode, argv, budget] of CLOSE_MOVES) test.skipIf(!archiveWrites)(`close ${mode} previews with one source and one final candidate check`, async () => {
   const path = join(dir, `close${mode}.md`);
   writeFileSync(path, canonical);
-  if (mode === "--notes-to-archive") {
-    for (const note of ["复核一", "复核二"]) expect((await run(["close", path, "1", "--note", note])).code).toBe(0);
-  }
   const source = readFileSync(path, "utf8");
   let checks = 0;
   __setTestHook((stage) => { if (stage === "check-parsed-ledger") checks++; });

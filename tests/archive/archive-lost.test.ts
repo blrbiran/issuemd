@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { tempDir, archiveWrites, pinnedDate, printedToken } from "../kit.js";
+import { legacyNotesMoved } from "../legacy-archive.js";
 import { legacyCloseForm } from "../kit.js";
 
 // These tests exercise the legacy appendix form that unmigrated ledgers keep (#385).
@@ -56,7 +57,7 @@ async function fixture(): Promise<{ dir: string; path: string; archive: string }
   await applied(["close", path, "3", "--criteria-to-archive"]);
   await must(["close", path, "4", "--status", "已修", "--drop-body", "--note", "n1"]);
   await must(["close", path, "4", "--note", "n2"]);
-  await applied(["close", path, "4", "--notes-to-archive", "--keep-latest", "1"]);
+  legacyNotesMoved(path, "4", 1);
   writeFileSync(path, readFileSync(path, "utf8").trimEnd() + "\n\n## 自定义\n\n很多内容\n更多内容\n");
   await applied(["section", path, "自定义", "--to-archive"]);
   await applied(["body", path, "6", "--to-archive", "--keep-latest", "1"]);

@@ -429,8 +429,8 @@ function managedFrameError(wanted: string, verb: string, appendix: string): stri
   if (note) {
     const id = note[1] ?? "ID";
     if (verb === "read") return `'### ${wanted}' is a close note frame; read it with 'issuemd show ${LEDGER} ${id}'`;
-    return `'### ${wanted}' is a close note frame; to shrink ${appendix}, move older close notes with ` +
-      `'issuemd close ${LEDGER} ${id} --notes-to-archive --keep-latest N' (this id) or 'issuemd compact ${LEDGER} --close-notes keep-latest=N' (every id); the newest N stay`;
+    return `'### ${wanted}' is a close note frame; to shrink ${appendix}, file every closed issue's notes in the archive with ` +
+      `'issuemd compact ${LEDGER} --closed-records --dry-run'; an open issue's notes go when it closes`;
   }
   return `'### ${wanted}' is a frame issuemd manages; use 'issuemd prune' for kept-body archives, and leave criteria records and moved evidence in place`;
 }
@@ -556,7 +556,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
     return { code: 2, error: `'${mark} ${wanted}' occurs ${matches.length} times (${where}); pick one with --occurrence N (1-based, in document order)` };
   }
   if (level === 2 && (isCoreSectionTitle(wanted) || isTableSection(wanted))) {
-    return { code: 2, error: `'## ${wanted}' is a ledger section${sectionRoleOf(wanted) === "appendix" ? `; trim kept-body archives with 'issuemd prune', move older close notes with 'issuemd compact ${LEDGER} --close-notes keep-latest=N', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
+    return { code: 2, error: `'## ${wanted}' is a ledger section${sectionRoleOf(wanted) === "appendix" ? `; trim kept-body archives with 'issuemd prune', file closed issues' notes with 'issuemd compact ${LEDGER} --closed-records --dry-run', ${verb} one of its other ### subsections with "### TITLE"` : ""}` };
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
   const { line: from, physicalEnd } = matches[0]!;

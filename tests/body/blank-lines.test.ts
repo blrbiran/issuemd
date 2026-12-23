@@ -150,19 +150,19 @@ test("pruning a neighboring kept body preserves the full markerless legacy paylo
   expect(after).toContain(`${code}\n`);
 });
 
-test.skipIf(!archiveWrites)("compact --close-notes collapses the deletion seam and preserves unrelated blanks", async () => {
+test.skipIf(!archiveWrites)("compact --closed-records collapses the deletion seams and preserves unrelated blanks", async () => {
   const path = fixture();
   for (const note of ["one", "two", "three"]) expect((await run(["close", path, "1", "--note", note])).code).toBe(0);
   const text = readFileSync(path, "utf8").replaceAll("<!-- issuemd:close-note:end -->\n\n", "<!-- issuemd:close-note:end -->\n\n \n\n");
   writeFileSync(path, text);
-  const args = ["compact", path, "--close-notes", "keep-latest=1"];
+  const args = ["compact", path, "--closed-records", "--ids", "1"];
   const preview = await run([...args, "--dry-run", "--json"]);
   expect(preview.code, preview.stderr).toBe(0);
   const applied = await run([...args, "--if-plan", JSON.parse(preview.stdout).plan]);
   expect(applied.code, applied.stderr).toBe(0);
   const after = readFileSync(path, "utf8");
-  expect(after).toMatch(/key=1\.2 sha256=[a-f0-9]+ -->\n\n### 关闭复核记录/);
-  expect(after).toContain("<!-- issuemd:close-note:end -->\n\n \n\n### 2026-11-20 复核记录");
+  expect(after).not.toContain("issuemd:close-note:");
+  expect(after.slice(after.indexOf("## 附录"), after.indexOf("### 2026-11-20 复核记录"))).toMatch(/^## 附录\n(?:\s*\n)?$/u);
 });
 
 test.each([code, "    first\n\n \tsecond", "    first\n\n    second"])("expunge preserves a neighboring code block byte for byte: %j", async (code) => {

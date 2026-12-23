@@ -1378,13 +1378,10 @@ export function planSectionRestore(ledger: Ledger, title: string, occurrence: nu
 
 // ---- close-note frames: plan and prove (round 40 §4, §11 S2) ----
 
-/** One id's move: the keys that leave 附录 (file order) and the keys that stay. */
-export type CloseNoteMove = { id: string; keys: string[]; kept: string[] };
-export type SkippedCloseNote = { id: string; reason: "open" | "unproved-owner" };
-type CloseNotePlan = { candidate: string[]; frames: FrameInput[]; moves: CloseNoteMove[]; skipped: SkippedCloseNote[] };
+type CloseNotePlan = { candidate: string[]; frames: FrameInput[] };
 
 /** Resolve current ownership without expanding ranges or accepting a first match on overlap. */
-function zeroCloseNoteOwner(ledger: Ledger) {
+function closeNoteOwner(ledger: Ledger) {
   const groups = new Map<string, IdSpan[]>();
   const live = { open: [] as IdSpan[], closed: [] as IdSpan[] };
   const ambiguous: IdSpan[] = [];
@@ -1425,97 +1422,57 @@ function zeroCloseNoteOwner(ledger: Ledger) {
   };
 }
 
-function byNoteOwner<T extends { id: string }>(entries: readonly T[]): Map<string, T[]> {
-  const grouped = new Map<string, T[]>();
-  for (const entry of entries) {
-    const group = grouped.get(entry.id);
-    if (group) group.push(entry);
-    else grouped.set(entry.id, [entry]);
-  }
-  return grouped;
-}
-
-const noteSequence = (key: string) => Number(key.split(".").at(-1));
-
 /**
- * Move every close-note frame of `ids` (all ids with notes when undefined)
- * except the newest `keepLatest` (by key) into archive frames. Each moved
- * frame becomes one pointer marker; one id's markers form one block under a
+ * Move every close-note frame of closed `id` into archive frames. Each moved
+ * frame becomes one pointer marker; the markers form one block under a
  * `**外移记录**：N 条关闭复核记录…` label, put where the first moved frame
  * was (file order). A block the id already has is extended instead: its
  * label is rewritten with the new count and the markers are appended. A moved
  * frame other than the anchor is removed and the adjacent separators are collapsed.
  *
- * Damaged history (W273) or a pointer without its label line in scope is
- * code 3: the frames cannot be proved, so nothing moves.
+ * Damaged history (W273) or a pointer without its label line is code 3: the
+ * frames cannot be proved, so nothing moves.
  */
-export function planCloseNoteArchive(ledger: Ledger, ids: readonly string[] | undefined, keepLatest: number, date: string, verb: string, ownerLedger = ledger): CloseNotePlan | PlanError {
-  const words = ledgerVocabulary(ownerLedger.lines);
+export function planCloseNoteArchive(ledger: Ledger, id: string, date: string, verb: string): CloseNotePlan | PlanError {
+  const words = ledgerVocabulary(ledger.lines);
   const inventory = inventoryCloseNotes(ledger);
-  const notes = byNoteOwner(inventory.notes);
-  const pointers = byNoteOwner(inventory.pointers);
-  const skipped: SkippedCloseNote[] = [];
-  let selected = ids && new Set(ids);
-  if (keepLatest === 0) {
-    const current = zeroCloseNoteOwner(ownerLedger);
-    selected = new Set<string>();
-    for (const id of ids ?? notes.keys()) {
-      const owner = current(id);
-      if (owner === "closed") selected.add(id);
-      else if (ids) return { code: owner === "open" ? 2 : 3, error: `${verb}: #${id}: ${owner === "open" ? "open row keeps 1 close note; use --keep-latest 1" : "cannot prove a unique current closed row"}` };
-      else skipped.push({ id, reason: owner });
-    }
+  const owner = closeNoteOwner(ledger)(id);
+  if (owner !== "closed") {
+    return { code: 3, error: `${verb}: #${id}: ${owner === "open" ? "an open row keeps its close notes" : "cannot prove a unique current closed row"}` };
   }
-  const inScope = (id: string | undefined) => selected === undefined || id === undefined || selected.has(id);
-  const damaged = closeNoteHistoryRefusal(ledger, inventory, inScope);
+  const damaged = closeNoteHistoryRefusal(ledger, inventory, (owned) => owned === id);
   if (damaged) return { error: `${verb}: ${damaged}`, code: 3 };
-  const unlabelled = inventory.pointers.find((pointer) => inScope(pointer.id) && !pointer.labelled);
+  const block = inventory.pointers.filter((pointer) => pointer.id === id);
+  const unlabelled = block.find((pointer) => !pointer.labelled);
   if (unlabelled) {
-    return { error: `${verb}: close-note marker ${unlabelled.key} at L${unlabelled.line} has no **${ledgerVocabulary(ledger.lines).pointer}** line above its block; put it back by hand (see 'issuemd check' W278)`, code: 3 };
+    return { error: `${verb}: close-note marker ${unlabelled.key} at L${unlabelled.line} has no **${words.pointer}** line above its block; put it back by hand (see 'issuemd check' W278)`, code: 3 };
   }
-  const lines = ledger.lines;
-  const scope = [...notes.keys()].filter(inScope);
+  const { lines } = ledger;
+  const moving = inventory.notes.filter((note) => note.id === id).sort((a, b) => a.start - b.start);
+  if (moving.length === 0) return { candidate: [...lines], frames: [] };
+  const frames: FrameInput[] = moving.map((note) => ({ kind: "close-note", key: note.key, date, payload: lines.slice(note.start - 1, note.end) }));
+  const markers = frames.map(({ key, payload }) => closeNotePointerLine(key, payloadSha(payload).slice(0, 16)));
+  const label = closeNotePointerLabel(id, block.length + moving.length, words);
   const replace = new Map<number, string[]>();
   const append = new Map<number, string[]>();
-  const remove = Array<boolean>(lines.length).fill(false);
-  const frames: FrameInput[] = [];
-  const moves: CloseNoteMove[] = [];
-  for (const id of scope) {
-    const own = notes.get(id)!.sort((a, b) => noteSequence(a.key) - noteSequence(b.key));
-    if (own.length <= keepLatest) continue;
-    const kept = own.slice(own.length - keepLatest);
-    const moving = own.slice(0, own.length - keepLatest).sort((a, b) => a.start - b.start);
-    const markers = moving.map((note) => {
-      const payload = lines.slice(note.start - 1, note.end);
-      frames.push({ kind: "close-note", key: note.key, date, payload });
-      return closeNotePointerLine(note.key, payloadSha(payload).slice(0, 16));
-    });
-    const block = pointers.get(id) ?? [];
-    let anchor: number | undefined;
-    if (block.length > 0) {
-      // Extend the id's block: new count on the label, markers after its last one.
-      const labelIndex = block[0]!.line - 2;
-      replace.set(labelIndex, [closeNotePointerLabel(id, block.length + moving.length, words)]);
-      append.set(block.at(-1)!.line - 1, markers);
-    } else {
-      anchor = moving[0]!.start - 1;
-      replace.set(anchor, [closeNotePointerLabel(id, moving.length, words), ...markers]);
-    }
-    for (const note of moving) {
-      for (let index = note.start - 1; index < note.end; index++) remove[index] = true;
-    }
-    moves.push({ id, keys: moving.map((note) => note.key), kept: kept.map((note) => note.key) });
+  if (block.length > 0) {
+    // Extend the id's block: new count on the label, markers after its last one.
+    replace.set(block[0]!.line - 2, [label]);
+    append.set(block.at(-1)!.line - 1, markers);
+  } else {
+    replace.set(moving[0]!.start - 1, [label, ...markers]);
   }
+  const remove = Array<boolean>(lines.length).fill(false);
+  for (const note of moving) remove.fill(true, note.start - 1, note.end);
   collapseDeletionBlanks(remove, appendixBlankLines(ledger), new Set(replace.keys()));
   const candidate: string[] = [];
-  for (let index = 0; index < lines.length; index++) {
+  for (const [index, line] of lines.entries()) {
     const swapped = replace.get(index);
     if (swapped) candidate.push(...swapped);
-    else if (!remove[index]) candidate.push(lines[index]!);
-    const after = append.get(index);
-    if (after) candidate.push(...after);
+    else if (!remove[index]) candidate.push(line);
+    candidate.push(...append.get(index) ?? []);
   }
-  return { candidate, frames, moves, skipped };
+  return { candidate, frames };
 }
 
 /**

@@ -93,24 +93,6 @@ test("new can still request an intentionally empty body", async () => {
   expect(output(await run(["show", path, id, "--json"])).body.content).toBe("");
 });
 
-test.skipIf(!archiveWrites)("close-note selection tolerates unrelated archive state but refuses bare CAS", async () => {
-  const path = fixture(canonical);
-  for (const note of ["first review", "second review"]) {
-    expect((await run(["close", path, "1", "--note", note])).code).toBe(0);
-  }
-  const argv = ["close", path, "1", "--notes-to-archive", "--keep-latest", "1", "--json"];
-  const before = readFileSync(path);
-  const preview = await run([...argv, "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect((await run([...argv, "--if-unchanged", await readGate(path)])).code).toBe(4);
-  expect(readFileSync(path)).toEqual(before);
-  expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
-  writeFileSync(path, before);
-  const applied = await run([...argv, "--if-unchanged", output(preview).ifUnchanged]);
-  expect(applied.code).toBe(0);
-  expect(output(applied).moved).toMatchObject([{ id: "1", keys: ["1.1"] }]);
-});
-
 test.skipIf(!archiveWrites)("section and closed-criteria selections bind their archive dependencies", async () => {
   for (const mode of ["section", "criteria"] as const) {
     const path = fixture(mode === "section"

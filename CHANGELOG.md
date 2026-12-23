@@ -45,6 +45,10 @@ notes** before you upgrade scripts or agents.
   keeps in its appendix: a valid one unchanged, one whose cell changed since
   is dropped and named (`staleCriteriaRecords` in `--json`). To change item
   boundaries, use `close ID --criteria` or reopen the issue.
+- **`close --notes-to-archive` and `compact --close-notes` are gone.** `close`
+  files every note of a closed issue in its record, and `compact
+  --closed-records` does so for issues closed earlier. Notes an older build
+  moved on their own stay readable and are merged by the same command.
 - **Exit codes.**
   - `1` now means the named target does not exist (issue ID, section, heading,
     archived frame), and every command decides this before it reads other

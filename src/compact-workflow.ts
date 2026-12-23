@@ -3,12 +3,11 @@ import { archiveNameOf, payloadSha, type ArchiveRead, type FrameInput } from "./
 import { compactConservation, planCriteriaBatch, planSectionCandidate, type CompactStep, type ReuseSnapshot } from "./archive-edit-plans.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import { evidenceMoveIntent, planAllOpenEvidence, planEvidenceCandidate, reviewedEvidenceMoveIntent } from "./evidence-workflow.js";
-import { inventoryCloseNotes } from "./close-notes.js";
 import type { CompactIntentItem, DecodedCompactIntent } from "./compact-intent.js";
-import { closeNoteMoveProblem, conservationProblem, planCloseNoteArchive, type CloseNoteMove, type PointerRestoration, type SkippedCloseNote } from "./compaction.js";
+import { conservationProblem, type PointerRestoration } from "./compaction.js";
 import { archivedCriteriaPointers, type PlannedCriteriaMove } from "./criteria-source.js";
 import type { EditSource } from "./edit-plan.js";
-import { parseArchivedMarker, sectionName, structuralView } from "./ledger.js";
+import { parseArchivedMarker, structuralView } from "./ledger.js";
 import type { ArchiveView } from "./write/snapshot.js";
 import { LEDGER } from "./cli-text.js";
 
@@ -44,11 +43,9 @@ export function planCompactCandidate(input: {
   file: string;
   intent: DecodedCompactIntent | undefined;
   date: string;
-  dry: boolean;
   sections: readonly string[];
   keepLatest: number | undefined;
   keep: string[];
-  noteKeep: number | undefined;
   items: CriteriaManifestItem[];
   archive: ArchiveView;
   evidenceSnapshot?: ReuseSnapshot;
@@ -57,18 +54,15 @@ export function planCompactCandidate(input: {
     unserialisableCriteria: (moves: PlannedCriteriaMove[]) => string | undefined;
     criteriaMoveLines: (moves: PlannedCriteriaMove[], path: string) => string[];
     criteriaMoveItems: (moves: PlannedCriteriaMove[]) => Record<string, unknown>[];
-    closeNoteMoveLines: (moves: readonly CloseNoteMove[], archiveName: string, dry: boolean, appendix: string) => string[];
   };
 }) {
-  const { opened, intent, date, dry, sections, keepLatest, keep, noteKeep, archive, services } = input;
+  const { opened, intent, date, sections, keepLatest, keep, archive, services } = input;
   const { loaded } = opened;
   let { items } = input;
-  const verb = "issuemd compact";
   const refusals: Refusal[] = [];
   const asLedger = (lines: string[]) => structuralView(lines, loaded.doc.finalNewline);
   const selected = (kind: CompactIntentItem["kind"]) => intent && new Set(intent.items.filter(item => item.kind === kind).map(item => item.selector));
-  const sectionTargets = selected("section"), criteriaTargets = selected("criteria"), notesTargets = selected("close-note");
-  const selectedNotes = notesTargets && [...new Set([...notesTargets].map(key => key.split(".")[0]!))];
+  const sectionTargets = selected("section"), criteriaTargets = selected("criteria");
   if (criteriaTargets) items = items.filter(item => criteriaTargets.has(item.id));
   const logical: CompactIntentItem[] = [];
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
@@ -172,44 +166,9 @@ export function planCompactCandidate(input: {
     }
   }
 
-  // 4. close notes. Earlier steps may edit criteria and prose, but never the ID/status columns.
-  let skippedCloseNotes: SkippedCloseNote[] = [];
-  if (noteKeep !== undefined && (!selectedNotes || selectedNotes.length > 0)) {
-    const noteLedger = asLedger(lines);
-    const notes = planCloseNoteArchive(noteLedger, selectedNotes, noteKeep, date, `${verb} --close-notes`, opened.ledger);
-    if ("error" in notes) refusals.push({ line: notes.error.replace(/^issuemd compact --close-notes: /, "close notes: "), code: notes.code });
-    else {
-      skippedCloseNotes = notes.skipped;
-      for (const { id, reason } of skippedCloseNotes) report.push(`#${id}: skipped close notes (${reason === "open" ? "open row keeps its notes" : "cannot prove a unique current closed row"})`);
-      if (notes.frames.length > 0) {
-        const problem = closeNoteMoveProblem(lines, notes.candidate, notes.frames);
-        if (problem) refusals.push({ line: `close notes: conservation check failed: ${problem}`, code: 3 });
-        else {
-          if (noteKeep !== 0) {
-            const pointers = new Map<string, CompactIntentItem["pointers"]>();
-            for (const { id, key, sha16 } of inventoryCloseNotes(noteLedger).pointers) {
-              const owned = pointers.get(id);
-              if (owned) owned.push({ key, sha16 });
-              else pointers.set(id, [{ key, sha16 }]);
-            }
-            for (const frame of notes.frames) {
-              const owner = frame.key.split(".")[0]!;
-              logical.push({ kind: "close-note", selector: frame.key, labels: [], sha256: payloadSha(frame.payload), pointers: pointers.get(owner) ?? [] });
-            }
-          }
-          steps.push({ kind: "close-note", before: lines, frames: notes.frames });
-          for (const frame of notes.frames) frames.push(frame);
-          for (const line of services.closeNoteMoveLines(notes.moves, archiveName, dry, sectionName(opened.ledger, "appendix"))) report.push(line);
-          for (const move of notes.moves) jsonItems.push({ kind: "close-note", ...move });
-          lines = notes.candidate;
-        }
-      }
-    }
-  }
-
   const prove = (final: string[]) => compactConservation(steps, loaded.lines, final, (target) => {
     const batch = planCriteriaBatch(asLedger(target), loaded.doc, items, date, criteriaArchiveReader());
     return batch.refusals.length === 0 ? batch.candidate : undefined;
   });
-  return { logical, lines, frames, report, jsonItems, unchanged, refusals, snapshot, archiveSnapshot, archiveName, prove, skippedCloseNotes };
+  return { logical, lines, frames, report, jsonItems, unchanged, refusals, snapshot, archiveSnapshot, archiveName, prove };
 }

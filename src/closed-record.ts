@@ -156,7 +156,7 @@ export function collapseRecord(
   if (notes.pointers.some((pointer) => pointer.id === id && !pointer.labelled)) return { skip: `#${id} has an unlabelled close-note pointer (W278)` };
   if (lostRecordLines(ledger).some((record) => record.key === id || record.key.startsWith(`${id}.`))) return { skip: `#${id} has lost archive records` };
   if (notes.notes.some((note) => note.id === id)) {
-    const moved = planCloseNoteArchive(ledger, [id], 0, date, verb);
+    const moved = planCloseNoteArchive(ledger, id, date, verb);
     if ("error" in moved) return { skip: firstLine(moved.error) };
     const problem = closeNoteMoveProblem(lines, moved.candidate, moved.frames);
     if (problem) return { skip: problem };

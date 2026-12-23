@@ -41,9 +41,8 @@ export const COMMANDS = {
   close: { mode: "write", tagId: true, usage: `issuemd close   FILE ID [--status S] [--criteria TEXT | --criteria-file PATH|- [--replace-archived-criteria] | --criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|-] [--supersedes KEY] ${CLOSE_PREVIEW} [--json]\n` +
     "                or: issuemd close FILE ID ID… [--status S] [--criteria-from-body | --no-criteria] [--keep-body | --drop-body] [--note TEXT | --note-file PATH|- | --notes-manifest PATH | --notes-dir DIR] (--dry-run | --if-unchanged S[-I]) [--json]\n" +
     "                or: issuemd close FILE ID --criteria-to-archive [--summary TEXT | --summary auto | --summary none] (--dry-run | --if-unchanged S-I) [--json]\n" +
-    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]\n" +
-    "                or: issuemd close FILE ID --notes-to-archive --keep-latest N (--dry-run | --if-unchanged S-I) [--json]",
-  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "notes-manifest", "notes-dir", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "notes-to-archive", "keep-latest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
+    "                or: issuemd close FILE --criteria-manifest PATH (--dry-run | --if-plan TOKEN) [--json]",
+  options: ["status", "criteria", "criteria-file", "replace-archived-criteria", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file", "notes-manifest", "notes-dir", "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan", "dry-run", "archive-patch", "if-unchanged", "json"] },
   reopen: { mode: "write", tagId: true, usage: `issuemd reopen  FILE ID [--status S] [--allow-duplicate-title] [--skeleton] ${LEDGER_PREVIEW} [--json]`, options: ["status", "allow-duplicate-title", "skeleton", "dry-run", "if-unchanged", "json"] },
   status: { mode: "write", tagId: true, usage: `issuemd status  FILE ID [ID…] NEW_STATUS ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   rename: { mode: "write", tagId: true, usage: `issuemd rename  FILE ID "NEW TITLE" [--allow-duplicate-title] ${LEDGER_PREVIEW} [--json]`, options: ["allow-duplicate-title", "dry-run", "if-unchanged", "json"] },
@@ -76,9 +75,9 @@ export const COMMANDS = {
     options: ["drop", "to-archive", "from-archive", "occurrence", "retire", "restore-retired", "dry-run", "if-plan", "if-unchanged", "json"] },
   compact: {
     mode: "write",
-    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] [--close-notes keep-latest=N] (--dry-run | --if-plan TOKEN) [--json]\n" +
+    usage: "issuemd compact FILE [--bodies keep-latest=N] [--keep LABEL …] [--section TITLE …] [--criteria-manifest PATH] (--dry-run | --if-plan TOKEN) [--json]\n" +
       "                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]",
-    options: ["bodies", "keep", "section", "criteria-manifest", "close-notes", "closed-records", "ids", "dry-run", "if-plan", "json"],
+    options: ["bodies", "keep", "section", "criteria-manifest", "closed-records", "ids", "dry-run", "if-plan", "json"],
   },
   archive: { mode: "write", usage: "issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]", options: ["adopt", "dry-run", "if-plan", "json"] },
   adopt: { mode: "write", usage: "issuemd adopt   FILE [--status-class NAME=open|closed …] [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]", options: ["status-class", "dry-run", "report", "if-unchanged", "json"] },
@@ -260,16 +259,9 @@ const OPTION_HELP: Record<string, string> = {
     "                            section: put every pointer block of the section back in place",
   "all-open": "--all-open                body --to-archive: every open issue, with --keep-latest N and no ID; ids whose rounds\n" +
     "                            cannot be ordered are skipped and named",
-  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (stamped heads with the same round and date can group); N ≥ 1\n" +
-    "                            close --notes-to-archive: keep the newest N close notes in 附录; N required, 0 for closed rows only",
-  "notes-to-archive": "--notes-to-archive        close: move the id's older close-note frames into <stem>.archive.md (verbatim; one\n" +
-    "                            **外移记录** pointer block per id; show still reads them); needs --keep-latest N and\n" +
-    "                            --dry-run or --if-unchanged",
+  "keep-latest": "--keep-latest <N>         body --to-archive: keep the newest N review rounds (stamped heads with the same round and date can group); N ≥ 1",
   "closed-records": "--closed-records           compact: move every closed issue's attachments (body backup, criteria items, close notes)\n" +
     "                            into one archive record and leave one pointer in its closed row; --ids LIST limits it",
-  "close-notes": "--close-notes keep-latest=N\n" +
-    "                            compact: move close notes in a batch (N required; 0 selects only current closed rows)\n" +
-    "                            as the last part",
   keep: "--keep <LABEL>            body --to-archive --keep-latest, compact --bodies: also keep this round head (repeatable; not counted in N)",
   bodies: "--bodies keep-latest=N    compact: run body --all-open --to-archive --keep-latest N (N ≥ 1) as the last part",
   section: "--section <TITLE>         compact: move this section's text out, as section --to-archive (repeatable; in order)",
@@ -374,8 +366,7 @@ export const HELP = [
 
 const COMMAND_OPTION_HELP: Partial<Record<Command, Partial<Record<keyof typeof OPTION_HELP, string>>>> = {
   close: {
-    note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note",
-    "notes-to-archive": OPTION_HELP["notes-to-archive"] + "\n" +
+    note: "--note <TEXT>             close: a review note; on an open issue it closes it (requires --status), on a closed issue it appends a note\n" +
       "                            To recover a note deleted outside issuemd, check version history. The newest\n" +
       "                            or only note can disappear without leaving a gap for check to report.",
   },

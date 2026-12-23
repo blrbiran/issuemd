@@ -5,7 +5,7 @@ import {
 import { ledgerVocabulary, pointerLabel, type Vocabulary } from "./vocabulary.js";
 import type { CriteriaManifestItem } from "./body-manifest.js";
 import {
-  applyPointerRuns, closeNoteMoveProblem, conservationProblem,
+  applyPointerRuns, conservationProblem,
   planSectionMove, reuseSectionRun, sectionSwaps, sectionTransferProblem, type PointerRestoration,
 } from "./compaction.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -157,8 +157,7 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
 /** One part of a compaction, kept for the inverse proof before taking the lock. */
 export type CompactStep =
   | { kind: "criteria"; before: string[] }
-  | { kind: "section" | "evidence"; before: string[]; restored: PointerRestoration[] }
-  | { kind: "close-note"; before: string[]; frames: FrameInput[] };
+  | { kind: "section" | "evidence"; before: string[]; restored: PointerRestoration[] };
 
 /**
  * The whole-run proof (round 37 §10): undo the parts in reverse order — each
@@ -181,9 +180,6 @@ export function compactConservation(
       if (!replanned || replanned.length !== current.length || replanned.some((line, index) => line !== current[index])) {
         return "conservation check failed: the criteria part no longer reproduces from the ledger";
       }
-    } else if (step.kind === "close-note") {
-      const problem = closeNoteMoveProblem(target, current, step.frames);
-      if (problem) return `conservation check failed (close notes): ${problem}`;
     } else {
       const problem = conservationProblem(target, current, step.restored, step.kind);
       if (problem) return `conservation check failed (${step.kind}): ${problem}`;

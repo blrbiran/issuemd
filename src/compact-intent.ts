@@ -3,7 +3,7 @@ import { isCalendarDate, manifestPlanToken } from "./body-manifest.js";
 import { idText, parseId } from "./issue-id.js";
 
 export const MAX_COMPACT_INTENT_TOKEN = 16 * 1024;
-type CompactIntentKind = "evidence" | "section" | "criteria" | "close-note";
+type CompactIntentKind = "evidence" | "section" | "criteria";
 type IntentPointer = { key: string; sha16: string };
 export type CompactIntentItem = { kind: CompactIntentKind; selector: string; labels: string[]; sha256: string; pointers: IntentPointer[]; layout?: string };
 type CompactIntent = { snapshot: string; items: CompactIntentItem[] };
@@ -14,10 +14,6 @@ export type CompactIntentChange = { id: string; label: string; why: "changed" | 
 const HEX16 = /^[0-9a-f]{16}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const id = (text: string) => { const parsed = parseId(text); return parsed !== undefined && idText(parsed) === text; };
-const noteKey = (text: string) => {
-  const match = /^([^\.]+)\.([1-9]\d*)$/.exec(text);
-  return !!match && id(match[1]!) && Number.isSafeInteger(Number(match[2]));
-};
 const section = /^(?:##|###) [^\r\n\0]+$/;
 const sectionKey = /^s-[0-9a-f]{12}$/;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -29,11 +25,11 @@ function validItem(value: unknown): value is CompactIntentItem {
       typeof value.selector !== "string" || typeof value.sha256 !== "string" || !HEX64.test(value.sha256) ||
       !Array.isArray(value.labels) || !Array.isArray(value.pointers)) return false;
   const { kind, selector, labels } = value;
-  const selectorValid = kind === "section" ? section.test(selector) : kind === "close-note" ? noteKey(selector)
+  const selectorValid = kind === "section" ? section.test(selector)
     : (kind === "evidence" || kind === "criteria") && id(selector);
   if (!selectorValid || (kind === "evidence" ? !labels.length : !!labels.length)) return false;
   if (!labels.every(label => typeof label === "string" && label !== "" && !/[\r\n\0]/.test(label))) return false;
-  const keyValid = kind === "section" ? (key: string) => sectionKey.test(key) : kind === "close-note" ? noteKey : id;
+  const keyValid = kind === "section" ? (key: string) => sectionKey.test(key) : id;
   return value.pointers.every(pointer => record(pointer) && exactKeys(pointer, ["key", "sha16"]) &&
     typeof pointer.key === "string" && keyValid(pointer.key) && typeof pointer.sha16 === "string" && HEX16.test(pointer.sha16));
 }
@@ -176,7 +172,7 @@ function group(items: readonly CompactIntentItem[]): Map<string, CompactIntentIt
 }
 
 const labelsOf = (items: readonly CompactIntentItem[]) => items.flatMap(({ labels, selector }) => labels.length ? labels : [selector]);
-const idOf = ({ kind, selector }: CompactIntentItem) => kind === "close-note" ? selector.split(".")[0]! : selector;
+const idOf = ({ selector }: CompactIntentItem) => selector;
 
 /** Multiset subtraction, preserving the order and count of unmatched occurrences. */
 function extraLabels(labels: string[], other: string[]): string[] {

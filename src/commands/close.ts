@@ -7,7 +7,7 @@ import { dryRunOrIfPlan, executeWrite, previewRequired, UNGUARDED } from "../wri
 import { cmdSectionRetirement } from "./section-retirement.js";
 import type { ApplyPolicy } from "../write/types.js";
 import {
-  criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planCloseNotesToArchive, planSection, type CloseBatchInput,
+  criteriaManifestTokenOf, planClose, planCloseBatch, planCloseCriteriaManifest, planCloseCriteriaToArchive, planSection, type CloseBatchInput,
 } from "../write/planners/close.js";
 import { planCompact, type CompactInput } from "../write/planners/compact.js";
 import { bindOperationAlternative, type RunContext, checkPreviewInputs, reviewedInputsRefusal } from "../cli-preview.js";
@@ -17,7 +17,7 @@ import { closeBatchNoteInput, closeNoteInput, type BatchNoteInput } from "../clo
 import { decodeCompactIntent, decodeEvidenceIntent, intentDateCurrent } from "../compact-intent.js";
 import { EVIDENCE_SELECTION_VERSION } from "../compaction.js";
 import { COMMANDS } from "../cli-help.js";
-import { badIdText, err, CliResult } from "../cli-result.js";
+import { err, CliResult } from "../cli-result.js";
 import { localDate } from "../local-date.js";
 import { operationDigest } from "../preview-operation.js";
 import { archiveWritesSupported } from "../archive-file.js";
@@ -76,7 +76,7 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
     if (sources.filter((source) => source != null).length > 1) {
       return err("issuemd close: choose one of --note, --note-file, --notes-manifest, --notes-dir\n", 2);
     }
-    if (rest.length <= 2 || v["criteria-to-archive"] || v["criteria-manifest"] != null || v["notes-to-archive"] || v.supersedes?.length) {
+    if (rest.length <= 2 || v["criteria-to-archive"] || v["criteria-manifest"] != null || v.supersedes?.length) {
       return err("issuemd close: --notes-manifest and --notes-dir apply only when closing several open IDs\n", 2);
     }
   }
@@ -84,8 +84,6 @@ function closeCommand(context: RunContext, rest: string[], v: Values): CliResult
   if (v["replace-archived-criteria"] && v.criteria == null && v["criteria-file"] == null) {
     return err("issuemd close: --replace-archived-criteria qualifies --criteria or --criteria-file on a closed id; pass one of them\n", 2);
   }
-  if (v["notes-to-archive"]) return closeNotesToArchive(context, rest, v);
-  if (v["keep-latest"] != null) return err("issuemd close: --keep-latest applies to --notes-to-archive\n", 2);
   if ((v.supersedes?.length ?? 0) > 1) return err("issuemd close: --supersedes takes one key\n", 2);
   const supersedes = v.supersedes?.[0];
   if (supersedes != null) {
@@ -217,31 +215,6 @@ function closeCriteriaArchive(context: RunContext, rest: string[], v: Values): C
   return executeWrite(context, file, dry, { ...previewRequired(needsPreview(`${verb}:`), needsFullToken(verb, "move")), readSet: () => archiveReadSet(file) }, planCloseCriteriaToArchive, { idText: rest[1]!, summary });
 }
 
-function closeNotesToArchive(context: RunContext, rest: string[], v: Values): CliResult {
-  const verb = "issuemd close --notes-to-archive";
-  const mixed = ([
-    "status", "criteria", "criteria-file", "criteria-from-body", "no-criteria", "keep-body", "drop-body", "note", "note-file",
-    "supersedes", "criteria-to-archive", "summary", "criteria-manifest", "if-plan",
-  ] as const).filter((name) => v[name] != null && v[name] !== false).map((name) => `--${name}`);
-  if (mixed.length > 0) return err(`${verb} is its own mode; do not combine it with ${mixed.join(", ")}\n`, 2);
-  if (rest.length > 2) return err(`${verb} takes one ID; for every id use: issuemd compact ${LEDGER} --close-notes keep-latest=N\n`, 2);
-  const file = rest[0];
-  const idArg = rest[1];
-  if (file == null || idArg == null) return err(`usage: ${COMMANDS.close.usage}\n`, 2);
-  const keepLatest = closeNotesKeepLatest(v["keep-latest"], `${verb}: needs --keep-latest N`);
-  if (typeof keepLatest !== "number") return keepLatest;
-  // Round 73: planned by write/planners/close.ts through the executor;
-  // a bad id ranks after the preview guard, as before.
-  const input = badIdText("close", idArg) ?? { idText: idArg, keepLatest, json: !!v.json };
-  return executeWrite(context, file, !!v["dry-run"], previewRequired(needsPreview(verb), needsFullToken(verb, "move")), planCloseNotesToArchive, input);
-}
-
-function closeNotesKeepLatest(value: string | undefined, missing: string): number | CliResult {
-  if (value == null) return err(`${missing} (N ≥ 0; 0 for closed rows only): the newest N close notes of each id stay in the appendix; there is no default\n`, 2);
-  if (!/^\d{1,6}$/.test(value)) return err(`issuemd: --keep-latest expects a whole number, got '${value}'\n`, 2);
-  return Number(value);
-}
-
 export function cmdSection(context: RunContext, rest: string[], v: Values): CliResult {
   if (v.retire || v["restore-retired"]) return cmdSectionRetirement(context, rest, v);
   if (v["if-plan"] !== undefined) return err("issuemd section: --if-plan applies to --retire or --restore-retired\n", 2);
@@ -273,8 +246,8 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   const plan = v["if-plan"];
   if (v["closed-records"]) {
     if (plan != null && !parsePlanToken(plan)) return err(`${verb} --closed-records: --if-plan expects a v2 or v1 token from the preview\n`, 2);
-    if (v.bodies != null || v.keep?.length || v.section?.length || v["criteria-manifest"] != null || v["close-notes"] != null) {
-      return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep, --section, --criteria-manifest and --close-notes\n`, 2);
+    if (v.bodies != null || v.keep?.length || v.section?.length || v["criteria-manifest"] != null) {
+      return err(`${verb}: --closed-records runs on its own; drop --bodies, --keep, --section and --criteria-manifest\n`, 2);
     }
     const listed = v.ids ? parseIdRanges(v.ids.join(",")) : undefined;
     if (v.ids && !listed) return err(`${verb} --closed-records: --ids needs a bounded comma list of ids or ranges, e.g. 1-10,15\n`, 2);
@@ -285,13 +258,9 @@ export function cmdCompact(context: RunContext, rest: string[], v: Values): CliR
   }
   if (v.ids != null) return err(`${verb}: --ids applies to --closed-records\n`, 2);
   const manifest = v["criteria-manifest"];
-  const zero = /^keep-latest=0{1,6}$/u.test(v["close-notes"] ?? "");
-  const mixedZero = zero && (v.bodies != null || !!v.section?.length || manifest != null);
   return executeWrite(context, file, !!v["dry-run"], {
     guard: dryRunOrIfPlan(verb),
     sourceGate: false,
-    ...(zero && plan != null ? { stalePlanning: `${verb}: the reviewed zero-retention plan can no longer be applied; re-run --dry-run\n` } : {}),
-    ...(mixedZero ? { readSet: () => archiveReadSet(file) } : {}),
     ...(manifest != null ? { open: { manifest, verb, kind: "compact" as const } } : {}),
     planToken: { ...(plan != null ? { given: plan } : {}), gatesApply: true },
   }, planCompact, { thunk: () => compactInput(context, v) });
@@ -315,22 +284,12 @@ function compactInput(context: RunContext, v: Values): CompactInput | CliResult 
   }
   const keep = [...new Set((v.keep ?? []).map(labelArgument))];
   if (keep.length > 0 && keepLatest === undefined) return err(`${verb}: --keep applies to --bodies keep-latest=N\n`, 2);
-  // Round 40 §4: older close-note frames of every id, keep-latest required.
-  let noteKeep: number | undefined;
-  if (v["close-notes"] != null) {
-    const match = /^keep-latest=(.*)$/.exec(v["close-notes"]);
-    if (!match) return err(`${verb}: --close-notes expects keep-latest=N, got '${v["close-notes"]}'\n`, 2);
-    const parsed = closeNotesKeepLatest(match[1], `${verb}: --close-notes needs keep-latest=N`);
-    if (typeof parsed !== "number") return parsed;
-    noteKeep = parsed;
-  }
   const sections = v.section ?? [];
   const manifest = v["criteria-manifest"];
-  // The plan binds what the run does, not how it was spelled. `closeNotes`
-  // joins only when given, so a token from before round 40 still matches.
+  // The plan binds what the run does, not how it was spelled.
   // `selection` versions the logical-round choice (#332): tokens issued before
   // it must be re-previewed, in every compact token version.
   const options = { bodies: keepLatest ?? null, keep: [...keep].sort(), sections, criteriaManifest: manifest != null,
-    ...(noteKeep !== undefined ? { closeNotes: noteKeep } : {}), ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION, evidenceProof: 1 } : {}) };
-  return { given: plan, intent, review, sections, keepLatest, keep, noteKeep, manifest, options, json: !!v.json };
+    ...(keepLatest !== undefined ? { selection: EVIDENCE_SELECTION_VERSION, evidenceProof: 1 } : {}) };
+  return { given: plan, intent, review, sections, keepLatest, keep, manifest, options, json: !!v.json };
 }

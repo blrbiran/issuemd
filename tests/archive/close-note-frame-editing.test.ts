@@ -127,9 +127,9 @@ test("#214 a duplicate H3 lists both lines; a close-note frame is refused", asyn
   const heading = readFileSync(noted, "utf8").split("\n").find((line) => line.startsWith("### 关闭复核记录"))!;
   const refused = await run(["section", noted, heading, "--drop", "--dry-run"]);
   expect(refused.code).toBe(2);
-  // Round 40 §4: the refusal names the verbs that do move close notes.
+  // The refusal names the verb that moves close notes out.
   expect(refused.stderr).toContain("is a close note frame");
-  expect(refused.stderr).toContain("--notes-to-archive --keep-latest N");
+  expect(refused.stderr).toContain("--closed-records --dry-run");
 });
 
 test("#208 find rebuilds the whole single-dash pattern", async () => {

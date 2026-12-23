@@ -5,6 +5,7 @@ import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, symli
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { canonical, tempDir, archiveWrites, skipOnWin32, WIN32 } from "../kit.js";
+import { legacyNotesMoved } from "../legacy-archive.js";
 import { fileURLToPath } from "node:url";
 import { legacyCloseForm } from "../kit.js";
 
@@ -241,8 +242,7 @@ test.skipIf(!archiveWrites)("close notes in 附录 and moved close notes go with
   for (const [id, note] of [["1", "第一条"], ["1", "第二条"], ["1", "第三条"], ["5", "五号"]] as const) {
     expect((await run(["close", f.path, id, "--note", note])).code).toBe(0);
   }
-  const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
-  expect((await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", gateOf(preview.stderr)])).code).toBe(0);
+  legacyNotesMoved(f.path, "1", 1);
   const before = read(f.path);
   const kept = frameOf(before, "1.3");
   const lines = before.split("\n");

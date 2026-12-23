@@ -253,7 +253,6 @@ test("per-ID note sources require batch close and are mutually exclusive", async
     ["2", "3", "--notes-dir", f.dir, "--note", "shared note"],
     ["2", "3", "--notes-dir", f.dir, "--notes-manifest", "notes.json"],
     ["2", "3", "--notes-dir", f.dir, "--notes-dir", f.dir],
-    ["2", "3", "--notes-to-archive", "--notes-manifest", "notes.json"],
   ]) {
     const result = await run(["close", f.path, ...flags, "--dry-run"]);
     expect(result.code).toBe(2);

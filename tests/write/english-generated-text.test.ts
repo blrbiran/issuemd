@@ -67,13 +67,3 @@ let closedRecords: string | undefined;
 beforeEach(() => { closedRecords = process.env.ISSUEMD_TEST_CLOSED_RECORDS; });
 afterEach(() => { if (closedRecords === undefined) delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; else process.env.ISSUEMD_TEST_CLOSED_RECORDS = closedRecords; });
 
-test.skipIf(!archiveWrites)("compact --close-notes writes its pointer label in English", async () => {
-  process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
-  const { path } = await englishLedger("notes.md");
-  await ok("close", path, "1");
-  for (const note of ["First look", "Second look", "Third look"]) await ok("close", path, "1", "--note", note);
-  const preview = await ok("compact", path, "--close-notes", "keep-latest=1", "--dry-run");
-  expect(hanLines(preview.stdout + preview.stderr)).toEqual([]);
-  await ok("compact", path, "--close-notes", "keep-latest=1", "--if-plan", /--if-plan (v\d:[^\s)]+)/u.exec(preview.stderr)![1]!);
-  expect(hanLines(files(path))).toEqual([]);
-});

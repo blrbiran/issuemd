@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 
 import { printedToken, canonical, tempDir, archiveWrites } from "../kit.js";
+import { legacyNotesMoved } from "../legacy-archive.js";
 import { ledgerArgument } from "../../src/cli-text.js";
 import { serializeCloseNote } from "../zh.js";
 
@@ -180,9 +181,7 @@ test("lines inside a fence or an HTML comment after a frame are not stray", asyn
 test.skipIf(!archiveWrites)("text after a close-note pointer block is W284 and names the moved note", async () => {
   const f = fresh(canonical);
   for (const note of ["第一", "第二"]) expect((await run(["close", f.path, "1", "--note", note])).code).toBe(0);
-  const preview = await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--dry-run"]);
-  expect(preview.code).toBe(0);
-  expect((await run(["close", f.path, "1", "--notes-to-archive", "--keep-latest", "1", "--if-unchanged", gateOf(preview.stderr)])).code).toBe(0);
+  legacyNotesMoved(f.path, "1", 1);
   const lines = read(f.path).split("\n");
   const marker = lines.findIndex((line) => line.startsWith("<!-- issuemd:archived kind=close-note key=1.1 "));
   expect(marker).toBeGreaterThan(0);

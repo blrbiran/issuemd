@@ -19,9 +19,6 @@ import { materializedFrameIdentities } from "../../archive-file.js";
  * on every result (`planToken.gatesApply`); under the lock the manifest is captured again (`snap.recapture()`),
  * so an edit after the preview is exit 4.
  *
- * `--notes-to-archive --keep-latest N`: move one id's older close notes to frames, keeping the newest N in 附录;
- * the conservation proof runs again under the lock.
- *
  * `section --drop | --to-archive | --from-archive`: delete a custom section, move it to a frame (leaving pointer
  * blocks), or put its pointer blocks back from the frames. The executor publishes every frame.
  */
@@ -54,9 +51,7 @@ import { type FrameInput, type PublishedFrame, archiveNameOf, assertArchiveFrame
 import { planCriteriaBatch, planSectionCandidate } from "../../archive-edit-plans.js";
 import { criteriaFramePayload, planCriteriaMove, type PlannedCriteriaMove } from "../../criteria-source.js";
 import { terminate } from "../../edit-plan.js";
-import { receiptIds } from "../../cli-format.js";
-import { closeNoteMoveProblem, planCloseNoteArchive, type CloseNoteMove, conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
-import { noChanges } from "../noop.js";
+import { conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
 import { collapseRecord, legacyCloseForTest } from "../../closed-record.js";
 import { planOnLegacyForm } from "../record-source.js";
@@ -782,53 +777,6 @@ function criteriaMovesPlan(
     archiveReceipt: { get extra() { return { items: criteriaMoveItems(moves) }; } },
   };
 }
-
-export function closeNoteMoveLines(moves: readonly CloseNoteMove[], archiveName: string, dry: boolean, appendix: string): string[] {
-  return moves.map(({ id, keys, kept }) => `#${id} close note${keys.length === 1 ? "" : "s"} ${keys.join(", ")} ${dry ? "would move" : "moved"} to ${archiveName} (kept in ${appendix}: ${kept.join(", ")})`);
-}
-
-type NotesToArchiveInput = { idText: string; keepLatest: number; json: boolean };
-
-export const planCloseNotesToArchive: Planner<NotesToArchiveInput> = (snap, { idText, keepLatest, json }) => {
-  const verb = "issuemd close --notes-to-archive";
-  const { dryRun: dry } = snap;
-  const { loaded, ledger } = snap.source;
-  const found = findRow(ledger, idText);
-  if (!found) return missingIssue("close", idText);
-  const plan = planCloseNoteArchive(ledger, [found.id], keepLatest, snap.dates().today, verb);
-  if ("error" in plan) return err(`${plan.error}; nothing written\n`, plan.code);
-  const { candidate, frames, moves } = plan;
-  const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
-  if (frames.length === 0) {
-    // `extra` after `warnings`, as before.
-    const none = noChanges({ preview: dry, diff: false, snapshotNote: true }, snap.context, loaded);
-    return { done: { ...none, meta: { ...none.meta!, extra: { moved: [] } } } };
-  }
-  const early = closeNoteMoveProblem(loaded.lines, candidate, frames);
-  if (early) return err(`${verb}: refusing to write; conservation check failed: ${early}; nothing written\n`, 3);
-  const reservations = snap.archive().reservations();
-  const archiveAfter = { frames: [...(reservations.archive?.frames ?? []), ...frames] };
-  const freed = freedIds(ledger, parseLedger(joinDocument(candidate, loaded.doc)), reservations.archive, archiveAfter);
-  if (freed) return err(`${verb}: this move would free ids the notes reserve (${freed}); nothing written\n`, 3);
-  const report = closeNoteMoveLines(moves, archiveName, dry, sectionName(ledger, "appendix")).join("\n") + "\n";
-  const ids = receiptIds(moves.map(({ id }) => `#${id}`), json);
-  return {
-    change: { candidate },
-    frames,
-    gate: {
-      report: report + reservations.warning,
-      receipt: `${ids}: ${frames.length} close note frame(s) moved to ${archiveName}`,
-      previewReceipt: `${ids}: move ${frames.length} close note frame(s) to ${archiveName}`,
-      archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
-      beforePublish: (lockedLines, finalLines) => {
-        const problem = closeNoteMoveProblem(lockedLines, finalLines, frames);
-        return problem ? `conservation check failed: ${problem}` : undefined;
-      },
-      archiveSummary: true,
-    },
-    archiveReceipt: { extra: { moved: moves } },
-  };
-};
 
 type SectionInput = {
   mode: "drop" | "to-archive" | "from-archive";

@@ -41,7 +41,7 @@ async function json(args: string[]) {
 async function preview(args: string[]) {
   const res = await json([...args, "--dry-run"]);
   expect(res.code, res.stderr).toBe(0);
-  const mixed = args.includes("--section") || args.includes("--criteria-manifest") || args.includes("--close-notes");
+  const mixed = args.includes("--section") || args.includes("--criteria-manifest");
   expect(res.data.plan).toMatch(mixed ? /^v3:/ : /^e1:/);
   expect(res.data.nextCommand).toContain(res.data.plan);
   return res.data;
@@ -274,25 +274,6 @@ test.skipIf(!archiveWrites)("selected sections cannot disappear or become ambigu
       expect(existsSync(f.archive)).toBe(false);
     }
   }
-});
-
-test.skipIf(!archiveWrites)("close-note intent names changed note keys and compares the owner's full history", async () => {
-  const f = fixture();
-  for (const note of ["first closed note", "second closed note"]) {
-    expect((await run(["close", f.file, "1", "--note", note])).code).toBe(0);
-  }
-  const args = ["compact", f.file, "--close-notes", "keep-latest=1"];
-  const pre = await preview(args);
-  writeBefore(f.file, "first closed note", "fixed closed note");
-  const drift = await apply(args, pre.plan);
-  expect(drift.code).toBe(4);
-  expect(drift.data.changed).toContainEqual({ id: "1", label: "1.1", why: "changed" });
-  writeBefore(f.file, "fixed closed note", "first closed note");
-  expect((await run(["close", f.file, "1", "--note", "third closed note"])).code).toBe(0);
-  const added = await apply(args, pre.plan);
-  expect(added.code).toBe(4);
-  expect(added.data.changed).toContainEqual({ id: "1", label: "1.2", why: "added" });
-  expect(existsSync(f.archive)).toBe(false);
 });
 
 test.skipIf(!archiveWrites)("exact restoration can recreate the reviewed intent, but not a changed pointer state", async () => {

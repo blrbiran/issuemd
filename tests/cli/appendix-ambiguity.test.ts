@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
 import { payloadSha } from "../../src/archive-file.js";
 import { archiveWrites, canonical, pinnedDate, printedToken, tempDir } from "../kit.js";
+import { legacyNotesMoved } from "../legacy-archive.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
 
 // The close notes the fixtures write are headed with this date; several
@@ -96,8 +97,6 @@ for (const [kind, { says }] of Object.entries(AMBIGUOUS)) {
     const path = await ambiguous(kind);
     // Moving notes or records out writes the companion, which Windows does not.
     const moves = archiveWrites ? [
-      ["close", path, "2", "--notes-to-archive", "--keep-latest", "0", "--dry-run"],
-      ["compact", path, "--close-notes", "keep-latest=1", "--dry-run"],
       ["compact", path, "--closed-records", "--dry-run"],
     ] : [];
     for (const args of [...moves, ["close", path, "2", "--note", "Third", "--dry-run"]]) await refused(path, args, says);
@@ -116,7 +115,7 @@ for (const [kind, { says }] of Object.entries(AMBIGUOUS)) {
 test.skipIf(!archiveWrites)("#436: after the merge the close notes move out as before", async () => {
   const path = await ambiguous("duplicate");
   expect((await run(["adopt", path])).code).toBe(0);
-  const moved = await run(["close", path, "2", "--notes-to-archive", "--keep-latest", "0", "--dry-run"]);
+  const moved = await run(["compact", path, "--closed-records", "--ids", "2", "--dry-run"]);
   expect(moved.code, moved.stderr).toBe(0);
 });
 
@@ -125,7 +124,7 @@ test("#436: real damage under one visible appendix is still W273, in check and i
   const text = readFileSync(path, "utf8");
   writeFileSync(path, `${text.trimEnd()}\n\n### Close review #2 (2026-12-20)\n\nhand-written\n`);
   expect(await codes(path)).toContain("W273");
-  const result = await run(["close", path, "2", "--notes-to-archive", "--keep-latest", "0", "--dry-run"]);
+  const result = await run(["compact", path, "--closed-records", "--ids", "2", "--dry-run"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toMatch(/W273 at L\d+ \(#2\): close note history is damaged/u);
 });
@@ -138,7 +137,7 @@ test("B: a close note frame a named raw HTML block hides is W292's, and the writ
   const found = await codes(path);
   expect(found).toContain("W292");
   expect(found).not.toContain("W273");
-  const result = await run(["close", path, "2", "--notes-to-archive", "--keep-latest", "0", "--dry-run"]);
+  const result = await run(["compact", path, "--closed-records", "--ids", "2", "--dry-run"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toMatch(/### Close review #2 \(2026-12-20\) at L\d+ is hidden from rendering: put a blank line before L\d+ to end the raw HTML block <div> at L\d+, then retry/u);
   expect(result.stderr).not.toContain("W273");
@@ -241,8 +240,6 @@ async function contentFixture(kind: string | undefined, damaged: boolean): Promi
  * block opened at that body's end, so it only counts for a duplicate.)
  */
 const APPENDIX_WRITERS: [(path: string) => string[], boolean][] = [
-  [(path) => ["close", path, "2", "--notes-to-archive", "--keep-latest", "0"], true],
-  [(path) => ["compact", path, "--close-notes", "keep-latest=1"], true],
   [(path) => ["compact", path, "--closed-records"], true],
   [(path) => ["close", path, "2", "--note", "Third"], false],
   [(path) => ["reopen", path, "2"], false],
@@ -268,8 +265,7 @@ for (const [kind, { says }] of Object.entries(AMBIGUOUS)) {
 test("D: with one visible appendix a damaged close note is still W273 in every close-note writer", async () => {
   const path = await contentFixture(undefined, true);
   const writers = [["close", path, "2", "--note", "Third"], ...(archiveWrites ? [
-    ["close", path, "2", "--notes-to-archive", "--keep-latest", "0"],
-    ["compact", path, "--close-notes", "keep-latest=1"],
+    ["compact", path, "--closed-records", "--ids", "2"],
   ] : []), ["expunge", path, "2", "--to", join(dirname(path), "out.md")]];
   for (const args of writers) {
     const result = await run([...args, "--dry-run"]);
@@ -390,7 +386,7 @@ async function damageAbove(): Promise<string> {
 
 test.skipIf(!archiveWrites)("review 2: moving a note that lies after another id's damage names the damage (W273), never a bare conservation failure", async () => {
   const path = await damageAbove();
-  for (const args of [["close", path, "3", "--notes-to-archive", "--keep-latest", "1"], ["compact", path, "--close-notes", "keep-latest=1"]]) {
+  for (const args of [["compact", path, "--closed-records", "--ids", "3"]]) {
     const result = await run([...args, "--dry-run"]);
     expect(result.code, args.join(" ")).toBe(3);
     expect(result.stderr).toMatch(/W273 at L\d+ \(#2\): close note history is damaged/u);
@@ -400,7 +396,7 @@ test.skipIf(!archiveWrites)("review 2: moving a note that lies after another id'
   expect((await run(["close", path, "3", "--note", "three", "--dry-run"])).code).toBe(0);
   // Structure before content: ambiguous, the same move gives the gate's sentence.
   writeFileSync(path, AMBIGUOUS.duplicate!.edit(readFileSync(path, "utf8")));
-  await refused(path, ["close", path, "3", "--notes-to-archive", "--keep-latest", "1", "--dry-run"], AMBIGUOUS.duplicate!.says);
+  await refused(path, ["compact", path, "--closed-records", "--ids", "3", "--dry-run"], AMBIGUOUS.duplicate!.says);
 });
 
 test("review 3: closing an open issue with a note says the one W273 sentence, or the gate's while ambiguous", async () => {
@@ -483,7 +479,7 @@ test.skipIf(!archiveWrites)("code review 2: a note whose last line is the bounda
   const marker = "<!-- issuemd:close-note:end -->\n";
   const end = text.indexOf(marker, text.indexOf(marker) + 1) + marker.length;
   writeFileSync(path, `${text.slice(0, end)}\n### Close review #1 (2026-12-20)\n\nhand-written\n${text.slice(end)}`);
-  await applyPreview(["close", path, "2", "--notes-to-archive", "--keep-latest", "0"]);
+  await applyPreview(["compact", path, "--closed-records", "--ids", "2"]);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W273").map(({ id }: { id: string }) => id)).toEqual(["1"]);
   expect(readFileSync(path, "utf8")).toContain("### Close review #1 (2026-12-20)\n\nhand-written\n");
@@ -529,7 +525,7 @@ async function pointerAfterDamage(kind: "note" | "body"): Promise<string> {
   let pointer: string;
   if (kind === "note") {
     expect((await run(["close", path, "2", "--note", "N2"])).code).toBe(0);
-    await applyPreview(["close", path, "2", "--notes-to-archive", "--keep-latest", "0"]);
+    legacyNotesMoved(path, "2");
     for (const args of [["--keep-body"], ["--note", "N3"]]) expect((await run(["close", path, "3", ...args])).code).toBe(0);
     pointer = "**Archive pointer**";
   } else {
@@ -572,7 +568,7 @@ test.skipIf(!archiveWrites)("#447: a note above the boundary moves out; the dama
   writeFileSync(path, `${text.slice(0, from)}${text.slice(to).replace(/^\n/u, "").trimEnd()}\n\n${text.slice(from, to)}`);
   const damageAt = () => readFileSync(path, "utf8").split("\n").indexOf(OTHER_DAMAGE.split("\n")[0]!) + 1;
   const was = damageAt();
-  await applyPreview(["close", path, "3", "--notes-to-archive", "--keep-latest", "0"]);
+  await applyPreview(["compact", path, "--closed-records", "--ids", "3"]);
   const checked = JSON.parse((await run(["check", path, "--json"])).stdout);
   const w273 = checked.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W273");
   expect(w273.map(({ line, id }: { line: number; id: string }) => [line, id])).toEqual([[damageAt(), "9"]]);
