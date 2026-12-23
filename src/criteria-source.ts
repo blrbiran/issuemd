@@ -307,7 +307,7 @@ export function planCriteriaMove(
   if (record && record.cell !== criteriaCellFingerprint(row.criteria)) {
     return { error: `#${id}'s criteria items record (L${record.start}) is stale: the cell changed after it was written; ${dropFirst}`, code: 3 };
   }
-  if (unprovenCriteriaItemsRecords(ledger).some((entry) => entry.id === id)) {
+  if (!keepCell && unprovenCriteriaItemsRecords(ledger).some((entry) => entry.id === id)) {
     return { error: `#${id}'s criteria items record (L${record?.start ?? "?"}) matches an unproven split of its cell; ${dropFirst}`, code: 3 };
   }
   const sourceLine = ledger.lines[row.line - 1]!;

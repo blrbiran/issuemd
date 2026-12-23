@@ -221,17 +221,16 @@ export function staleCriteriaItemsRecords(
 // summary of criteria that no longer exist anywhere: reads give no items and
 // reopen needs new criteria.
 
+/** A decoded cell is trimmed, so a cell that is only the English tail has lost the tail's leading space. */
+const endsWithTail = (cell: string, tail: string) => cell.trimEnd().endsWith(tail) || cell.trim() === tail.trim();
+
 /** The vocabulary whose moved-cell tail `cell` ends with (round 10: either spelling). */
-export const movedSuffixOf = (cell: string): Vocabulary | undefined => {
-  const trimmed = cell.trimEnd();
-  return Object.values(VOCABULARIES).find(({ movedSuffix }) => trimmed.endsWith(movedSuffix));
-};
+export const movedSuffixOf = (cell: string): Vocabulary | undefined =>
+  Object.values(VOCABULARIES).find(({ movedSuffix }) => endsWithTail(cell, movedSuffix));
 export const hasMovedSuffix = (cell: string) => movedSuffixOf(cell) !== undefined;
 /** The vocabulary whose lost-cell tail `cell` ends with. */
-export const lostSuffixOf = (cell: string): Vocabulary | undefined => {
-  const trimmed = cell.trimEnd();
-  return Object.values(VOCABULARIES).find(({ lostSuffix }) => trimmed.endsWith(lostSuffix));
-};
+export const lostSuffixOf = (cell: string): Vocabulary | undefined =>
+  Object.values(VOCABULARIES).find(({ lostSuffix }) => endsWithTail(cell, lostSuffix));
 export const hasLostSuffix = (cell: string) => lostSuffixOf(cell) !== undefined;
 
 /**

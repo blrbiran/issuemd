@@ -8,7 +8,7 @@
 import type { FrameInput } from "../archive-file.js";
 import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
-import { collapseRecord, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
+import { collapseRecord, staleCriteriaNote, expandRecords, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments, singleRecordRow, type RecordMember } from "../closed-record.js";
 import { idText } from "../issue-id.js";
 import { registerLedgerView, sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
@@ -77,6 +77,7 @@ export function planOnLegacyForm(
   const legacy = materializeEdits({ source: planning.source, ...plan.change });
   let lines = legacy;
   const frames: FrameInput[] = [];
+  const stale: string[] = [];
   // A plan with a target (expunge --to) writes no frames: it never collapses.
   if (snap.archive().writesSupported() && !plan.target) {
     const dates = snap.dates();
@@ -85,9 +86,11 @@ export function planOnLegacyForm(
       if ("skip" in collapsed || collapsed.members.length === 0) continue;
       lines = collapsed.lines;
       frames.push(...collapsed.frames);
+      if (collapsed.staleCriteria) stale.push(`#${id}`);
     }
   }
   if (!expanded && frames.length === 0) return plan;
-  const gate = { ...plan.gate, judged: { source: planning.source.loaded.lines, candidate: legacy } };
+  const report = stale.length === 0 ? {} : { report: `${plan.gate.report ?? ""}${staleCriteriaNote(stale)}\n` };
+  const gate = { ...plan.gate, ...report, judged: { source: planning.source.loaded.lines, candidate: legacy } };
   return { ...plan, change: { candidate: lines }, gate, ...(plan.frames || frames.length > 0 ? { frames: [...(plan.frames ?? []), ...frames] } : {}) } as WritePlan;
 }

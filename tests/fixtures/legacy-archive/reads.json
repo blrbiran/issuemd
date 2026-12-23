@@ -1,0 +1,196 @@
+{
+ "zh": {
+  "101": {
+   "criteria": "3 条判据（全文已外移）",
+   "items": [
+    "alpha 1",
+    "beta 1；still beta",
+    "gamma 1"
+   ],
+   "joined": false
+  },
+  "102": {
+   "criteria": "（全文已外移）",
+   "items": [
+    "alpha 2",
+    "beta 2；still beta",
+    "gamma 2"
+   ],
+   "joined": false
+  },
+  "103": {
+   "criteria": "short text（全文已外移）",
+   "items": [
+    "a | b",
+    "`c | d`; e"
+   ],
+   "joined": false
+  },
+  "104": {
+   "criteria": "explicit alpha；explicit beta",
+   "items": [
+    "explicit alpha；explicit beta"
+   ],
+   "joined": false
+  },
+  "105": {
+   "criteria": "alpha 5；beta 5；still beta；gamma 5",
+   "items": [
+    "alpha 5",
+    "beta 5；still beta",
+    "gamma 5"
+   ],
+   "joined": false
+  },
+  "106": {
+   "criteria": "rewritten six",
+   "items": [
+    "rewritten six"
+   ],
+   "joined": false
+  },
+  "107": {
+   "criteria": "1. see `x；2. y`；2. zed",
+   "items": [
+    "see `x",
+    "y`",
+    "zed"
+   ],
+   "joined": false
+  },
+  "108": {
+   "criteria": "alpha 8；beta 8；still beta；gamma 8",
+   "items": [
+    "alpha 8",
+    "beta 8；still beta",
+    "gamma 8"
+   ],
+   "joined": false
+  },
+  "109": {
+   "criteria": "replaced nine",
+   "items": [
+    "replaced nine"
+   ],
+   "joined": false
+  },
+  "110": {
+   "criteria": "3 条判据（全文已外移）",
+   "items": [
+    "alpha 10",
+    "beta 10；still beta",
+    "gamma 10"
+   ],
+   "joined": false
+  },
+  "111": {
+   "criteria": "",
+   "items": null,
+   "joined": false
+  },
+  "112": {
+   "criteria": "并入 #101",
+   "items": [
+    "并入 #101"
+   ],
+   "joined": false
+  }
+ },
+ "en": {
+  "101": {
+   "criteria": "3 criteria (full text in archive)",
+   "items": [
+    "alpha 1",
+    "beta 1；still beta",
+    "gamma 1"
+   ],
+   "joined": false
+  },
+  "102": {
+   "criteria": "(full text in archive)",
+   "items": [
+    "alpha 2",
+    "beta 2；still beta",
+    "gamma 2"
+   ],
+   "joined": false
+  },
+  "103": {
+   "criteria": "short text (full text in archive)",
+   "items": [
+    "a | b",
+    "`c | d`; e"
+   ],
+   "joined": false
+  },
+  "104": {
+   "criteria": "explicit alpha；explicit beta",
+   "items": [
+    "explicit alpha；explicit beta"
+   ],
+   "joined": false
+  },
+  "105": {
+   "criteria": "alpha 5；beta 5；still beta；gamma 5",
+   "items": [
+    "alpha 5",
+    "beta 5；still beta",
+    "gamma 5"
+   ],
+   "joined": false
+  },
+  "106": {
+   "criteria": "rewritten six",
+   "items": [
+    "rewritten six"
+   ],
+   "joined": false
+  },
+  "107": {
+   "criteria": "1. see `x；2. y`；2. zed",
+   "items": [
+    "see `x",
+    "y`",
+    "zed"
+   ],
+   "joined": false
+  },
+  "108": {
+   "criteria": "alpha 8；beta 8；still beta；gamma 8",
+   "items": [
+    "alpha 8",
+    "beta 8；still beta",
+    "gamma 8"
+   ],
+   "joined": false
+  },
+  "109": {
+   "criteria": "replaced nine",
+   "items": [
+    "replaced nine"
+   ],
+   "joined": false
+  },
+  "110": {
+   "criteria": "3 criteria (full text in archive)",
+   "items": [
+    "alpha 10",
+    "beta 10；still beta",
+    "gamma 10"
+   ],
+   "joined": false
+  },
+  "111": {
+   "criteria": "",
+   "items": null,
+   "joined": false
+  },
+  "112": {
+   "criteria": "Merged into #101",
+   "items": [
+    "Merged into #101"
+   ],
+   "joined": false
+  }
+ }
+}

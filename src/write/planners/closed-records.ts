@@ -6,7 +6,7 @@
  */
 import { compactPlanToken, parsePlanToken } from "../../body-manifest.js";
 import { err } from "../../cli-result.js";
-import { collapseRecord, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
+import { collapseRecord, staleCriteriaNote, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type RecordFrameLookup, type RecordMember, type Renumbered } from "../../closed-record.js";
 import { idText, rowHolding } from "../../issue-id.js";
 import { lostRecordLines, parseLedger, requireWritableAppendix } from "../../ledger.js";
 import { closeNoteProblemText, inventoryCloseNotes } from "../../close-notes.js";
@@ -56,6 +56,7 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const migrated: string[] = [];
   const skipped: { id: string; reason: string }[] = ids ? [] : misplaced.map((row) => ({ id: row.record!.id, reason: "a shared row cannot own a closed record (W278)" }));
   const renumbered: Renumbered[] = [];
+  const staleCriteriaRecords: string[] = [];
   const notes = inventoryCloseNotes(ledger);
   const attachments = legacyRecordAttachmentIds(ledger, notes);
   const lostOwners = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
@@ -109,16 +110,16 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     const collapsed: ReturnType<typeof mergeRecord> = members
       ? mergeRecord(lines, id, members, date, verb, () => archive)
       : (() => { const plain = collapseRecord(lines, id, date, verb, () => archive); return "skip" in plain ? plain : { ...plain, renumbered: [] }; })();
-    if (!gated && ("skip" in collapsed || collapsed.members.length > 0)) { requireWritableAppendix(ledger); gated = true; }
+    if (!gated && ("skip" in collapsed || collapsed.members.length > 0 || collapsed.staleCriteria)) { requireWritableAppendix(ledger); gated = true; }
     if ("skip" in collapsed) { skipped.push({ id, reason: collapsed.skip }); continue; }
-    if (collapsed.members.length === 0) continue;
+    if (collapsed.members.length === 0 && !collapsed.staleCriteria) continue;
+    const recorded = collapsed.members.length > 0;
     const pending = new Map(collapsed.frames.map(({ kind, key, payload }) => [`${kind}:${key}`, payloadSha(payload)]));
     // Publication reuses byte-identical frames, including ones already duplicated.
     // Count the physical identities the resulting pointer would see, not just
     // the fact that the planner proposed to publish a frame with that key.
-    const record = pending.get(`record:${id}`)!;
     let missingMember: string | undefined;
-    for (const member of [...collapsed.members, { kind: "record", key: id, sha16: record.slice(0, 16) }]) {
+    for (const member of recorded ? [...collapsed.members, { kind: "record", key: id, sha16: pending.get(`record:${id}`)!.slice(0, 16) }] : []) {
       const { kind, key, sha16 } = member;
       const existing = identities?.prefix(kind, key, sha16) ?? [];
       const fresh = pending.get(`${kind}:${key}`);
@@ -134,7 +135,8 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
     }
     lines = collapsed.lines;
     frames.push(...collapsed.frames);
-    migrated.push(id);
+    if (recorded) migrated.push(id);
+    if (collapsed.staleCriteria) staleCriteriaRecords.push(id);
     renumbered.push(...collapsed.renumbered);
   }
   if (ids && skipped.length > 0) {
@@ -143,9 +145,10 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   const report = [
     ...(skipped.length > 0 ? [`skipped: ${skipped.map(({ id, reason }) => `#${id} (${reason})`).join("; ")}`] : []),
     ...(renumbered.length > 0 ? [`renumbered close notes an older issuemd added: ${renumbered.map(({ id, from, to }) => `#${id} ${from} → ${to}`).join(", ")}`] : []),
+    ...(staleCriteriaRecords.length > 0 ? [staleCriteriaNote(staleCriteriaRecords.map((id) => `#${id}`))] : []),
   ].map((line) => `${line}\n`).join("");
-  const extra = { migrated, skipped, renumbered };
-  if (migrated.length === 0) {
+  const extra = { migrated, skipped, renumbered, staleCriteriaRecords };
+  if (migrated.length === 0 && staleCriteriaRecords.length === 0) {
     const drift = identity.length === 4 ? guard?.recheck() : undefined;
     if (drift) return drift;
     const none = noChanges({ preview: dry, diff: false, notesBeforeSnapshot: report, snapshotNote: true }, context, loaded, { kind: "if-plan", token });

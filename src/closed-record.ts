@@ -21,8 +21,9 @@ import { closeNotePointerLabel, closeNotePointerLine, parseCloseNotePointer } fr
 import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
 import { closeNoteHistoryRefusal, inventoryCloseNotes } from "./close-notes.js";
-import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { planCriteriaMove } from "./criteria-source.js";
+import { archivedCriteriaPointers, criteriaCellFingerprint, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
+import { closedCriteriaItems, closedCriteriaSource, criteriaFramePayload, planCriteriaMove, type ClosedCriteriaSource } from "./criteria-source.js";
+import { removeAppendixBlock } from "./blank-lines.js";
 import { idText } from "./issue-id.js";
 import { archivedPointerLine, insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
 import type { Section } from "./sections.js";
@@ -125,13 +126,18 @@ function removeBlock(lines: string[], start: number, end: number): string[] {
   return removeLines(lines, blankBefore && blankAfter ? start - 1 : start, end - start + 1 + (blankBefore && blankAfter ? 1 : 0));
 }
 
-export type Collapsed = { lines: string[]; frames: FrameInput[]; members: RecordMember[] };
+export type Collapsed = {
+  lines: string[]; frames: FrameInput[]; members: RecordMember[];
+  /** Set when the id's inline items record described an older cell (nothing read it) and was dropped. */
+  staleCriteria?: true;
+};
 
 /**
  * Collapse closed `id`'s legacy appendix form into a record (spec §核心):
  * inline close notes and a criteria items record move into frames through
  * the existing movers; the id's body/criteria/close-note pointers and labels
- * leave 附录 for one `record` frame; the closed row carries its pointer.
+ * leave 附录 for one `record` frame; the closed row carries its pointer. What
+ * the id's criteria read as is compared before and after.
  * `skip` when the id cannot take a record (a shared row, damaged note
  * history, nothing to collapse); the caller keeps the legacy form.
  */
@@ -158,15 +164,35 @@ export function collapseRecord(
     frames.push(...moved.frames);
     ledger = parse(lines);
   }
-  if (inventoryCriteriaItemsRecords(ledger).records.some((record) => record.id === id)) {
-    const moved = planCriteriaMove(ledger, id, null, date, archive, true);
-    if ("error" in moved) return { skip: firstLine(moved.error) };
-    if (!("unchanged" in moved)) {
+  const items = inventoryCriteriaItemsRecords(ledger);
+  const damagedItems = items.problems.find((problem) => problem.id === id);
+  if (damagedItems) return { skip: `${damagedItems.message} at L${damagedItems.line} (E131)` };
+  const record = items.records.find((candidate) => candidate.id === id);
+  let staleCriteria: true | undefined;
+  if (record) {
+    const reads = JSON.stringify(closedCriteriaItems(closedCriteriaSource(ledger, archive, id, row.criteria)));
+    let after: ClosedCriteriaSource;
+    // A moved, lost or rewritten cell is never read through this record. It
+    // goes, as `close --criteria` drops it: filed in a frame it would shadow
+    // the items the cell has now, or claim another cell's frame.
+    if (archivedCriteriaPointers(ledger).has(id) || hasMovedSuffix(row.criteria) || hasLostSuffix(row.criteria) ||
+        record.cell !== criteriaCellFingerprint(row.criteria)) {
+      lines = removeAppendixBlock(ledger, record.start, record.end);
+      staleCriteria = true;
+      ledger = parse(lines);
+      after = closedCriteriaSource(ledger, archive, id, row.criteria);
+    } else {
+      const moved = planCriteriaMove(ledger, id, null, date, archive, true);
+      if ("error" in moved) return { skip: firstLine(moved.error) };
+      if ("unchanged" in moved) return { skip: `#${id}'s criteria items record cannot move beside its criteria pointer` };
       lines = moved.candidate;
       if (!moved.claimed) frames.push(moved.frame);
       ledger = parse(lines);
+      after = criteriaFramePayload(moved.frame.payload, id);
     }
+    if (JSON.stringify(closedCriteriaItems(after)) !== reads) return { skip: `#${id}'s criteria would read differently` };
   }
+  const dropped = staleCriteria ? { staleCriteria } : {};
   const own = archivedPointers(ledger).filter((pointer) => pointer.id === id);
   // Two pointers of a kind name one frame only when they are the same
   // pointer (Q4, #411): the copy goes with the original; others need a person.
@@ -178,7 +204,7 @@ export function collapseRecord(
     ...distinct.map(({ kind, sha16 }) => ({ kind, key: id, sha16 }) as RecordMember),
     ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note" as const, key, sha16 })),
   ];
-  if (members.length === 0) return { lines, frames, members };
+  if (members.length === 0) return { lines, frames, members, ...dropped };
   const before = lines;
   const beforeLedger = ledger;
   // One pass on this parse: each body/criteria pointer line, and each labelled
@@ -202,8 +228,12 @@ export function collapseRecord(
   lines[rowLine - 1] = setRowRecord(lines[rowLine - 1]!, recordPointerText(id, payloadSha(payload).slice(0, 16)));
   const problem = collapseProblem(before, beforeLedger, lines, id, members);
   if (problem) return { skip: `the record round trip cannot be proved (${problem})` };
-  return { lines, frames, members };
+  return { lines, frames, members, ...dropped };
 }
+
+/** The one sentence that names what `staleCriteria` dropped. */
+export const staleCriteriaNote = (ids: readonly string[]) =>
+  `dropped criteria item records that no longer match their cell: ${ids.join(", ")}`;
 
 /**
  * The collapse is conservative: expanded again it names exactly the pointers
