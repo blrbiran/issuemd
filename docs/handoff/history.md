@@ -1,5 +1,26 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第三十批，第三十一轮，逐字移自 handoff.md）
+
+## 帧闭包、措辞与发布（第二十九轮）
+
+- **依赖只写一处。** `src/frame-dependencies.ts` 说明每种帧依赖什么；`archive --adopt`、`check` 与 `sync --archive-lost` 的同目录伴档判断、`check` 的正文 evidence、`reopen` 都走它。以前各写一份，所以 `check` 说“全在”而 `--adopt` 拒绝。
+- **缺一帧不等于丢整份。** 伴档里只缺成员时，`--adopt` 与 `--archive-lost` 都拒绝，并给出复制加改第 2 行的保留办法。比规格初稿更严，是有意的。
+- **`reopen`。** 判据帧或正文引用的 evidence 帧读不到 → exit 3；复核帧读不到 → 放行、点名、保留指针和 W278。开放项丢失的复核不拦其他条目归档。`close ID --criteria TEXT --replace-archived-criteria` 在文字不变时也能去掉死指针；但伴档整体缺失或改名时不走这条路，先修文件。
+- **`check` 不探测写权限（#491）。** 它是本进程的事实，不是台账的事实；写命令仍会检查并 exit 2。
+- **标签与措辞。** 带日期复核的第二份叫 `… 2`，之后用全名引用；越界或未命中时列出同日其他名字。令牌占位统一 `S-I`。
+- **发布。** 原定 npm 暂存发布；用户已配好 GitHub `npm` 环境与 npm 登记（允许 `npm publish`），所以改为环境审批加直接发布。只有 `publish` job 拿得到 OIDC 令牌，且不检出代码。
+- **审阅与门禁。** 规格审阅 13 条、实现审阅 4 条，处置在[规格](../superpowers/specs/2026-12-23-round29-archive-closure-and-release-design.md)第 9、10 节。全量 4,047 过／4 跳过／0 失败；win32 策略模拟、增长门禁通过；黄金重录 255 例（仅文字），Node 24／22 各 8,829/8,829，[审计](../superpowers/audits/2026-12-23-round29-summary.md)。
+- **教训。** `bun test` 在后台跑时会写回快照文件，更新快照前先确认没有别的测试进程；给建议文案取文件名时不能依赖当前目录，测试要在别的目录里断言。
+
+## 等人的事（第三十轮时）
+
+1. **发布 `0.2.0-rc.1`（用户，有时限）**：`main` 的 CI 绿后 `git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1`，再到该次 `release` 运行页批准 `npm` 环境。npm 登记于 2026-12-23，须在 2026-12-25 前首次成功发布，否则要重新登记。版本仍是未发布的 `0.2.0-rc.1`，tag 直接打在含第三十轮的 `main` 上，不需要 rc.2。工作流的 OIDC 发布一步只有真正发布时才能验证；npm 侧登记无法只读核对。步骤见 [releasing.md](../releasing.md)。
+2. **测试者复测**：#498，以及同一轮的 `show --archived`／`--label --archived` 新读法。#489–#497 与此前各条测试者已标已修。
+3. **真实迁移 → 正式版**：主反馈副本仍缺原伴档及导出。按原名带齐后用 rc 先 `issuemd check FILE`，再 `issuemd compact FILE --closed-records --dry-run`；核对确有迁移项且所有跳过可解释，再发正式版 `0.2.0`（CHANGELOG 标题去掉 unreleased/draft）。
+4. **机器消费者**：`check --json` 只剩 `diagnostics.errors`／`diagnostics.warnings`；`compaction.probeDenied` 已删。
+5. **不做**（用户已同意）：`scripts/retirements.json` 旧条目清理；evidence 永久丢失的登记命令（等真实案例）；#495 的 W206/W275 二次告警（没有复现）。第二十八轮去掉的两项能力已确认接受。此外不扩大完整 CommonMark、原生 Windows 批量框架、无凭据的旧编号重建、缺根帧/缺伴档时强行部分发布；`--occurrence` 不跨名计数（`X` 与 `X 2` 是两个名字）。
+
 ## 交接正文旧稿（第二十九批，第三十轮，逐字移自 handoff.md）
 
 ## 退役旧外移写入口（第二十八轮）

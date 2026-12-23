@@ -290,11 +290,11 @@ if (mode === "parity") {
 } else {
   const template = readFileSync(join(root, "TEMPLATE.md"), "utf8");
   const n = 550;
-  const rows = Array.from({ length: n }, (_, i) => `| ${i + 1} | 未决 | P2 | Issue ${i + 1} |`).join("\n");
-  const bodies = Array.from({ length: n }, (_, i) => `### Issue ${i + 1}: Issue ${i + 1}\n\n**现象**：观察。\n\n**验收判据**\n\n1. 保留结果。\n`).join("\n");
-  const tableEnd = "|---|---|---|---|\n\n## 已关闭";
+  const rows = Array.from({ length: n }, (_, i) => `| ${i + 1} | Open | P2 | Issue ${i + 1} |`).join("\n");
+  const bodies = Array.from({ length: n }, (_, i) => `### Issue ${i + 1}: Issue ${i + 1}\n\n**Symptom**: seen.\n\n**Acceptance criteria**:\n\n1. Keep the result.\n`).join("\n");
+  const tableEnd = "|---|---|---|---|\n\n## Closed";
   assert.ok(template.includes(tableEnd));
-  const source = template.replace(tableEnd, `|---|---|---|---|\n${rows}\n\n## 已关闭`).replace("## 附录", `${bodies}\n## 附录`);
+  const source = template.replace(tableEnd, `|---|---|---|---|\n${rows}\n\n## Closed`).replace("## Appendix", `${bodies}\n## Appendix`);
 
   async function prepare(name) {
     if (name === "small-show") {
