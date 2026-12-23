@@ -95,6 +95,8 @@ for (const [kind, key] of [["body", "2"], ["criteria", "2"], ["close-note", "2.1
       expect(text).not.toContain("beside it holds every frame it points to");
       expect(text).not.toContain("--adopt /");
       expect(text).not.toContain("record the loss with");
+      // Whatever directory the command runs in (this one is not the ledger's).
+      expect(text).toContain("copy it to 'copied.archive.md' and set its line 2 to `ledger=copied.md`");
     }
     // The way out it names works, and leaves exactly the one gap.
     writeFileSync(companion(copy), readFileSync(companion(path), "utf8").replace("ledger=old.md", "ledger=copied.md"));
@@ -197,4 +199,48 @@ test.skipIf(!archiveWrites)("evidence inside an archived body is the third layer
   writeFileSync(archive, `${readFileSync(archive, "utf8")}\n${serializeArchiveFrame({ kind: "evidence", key: "2", date: "2026-12-23", blocks: 1, label: "复核记录（2026-12-01）", payload: evidence }, words).join("\n")}\n`);
   expect(await w278(path)).toEqual([]);
   await apply(["reopen", path, "2"]);
+});
+
+test.skipIf(!archiveWrites)("a reopened issue's lost note is one gap, not a reason to give up the archive", async () => {
+  const path = await closed();
+  cutFrame(companion(path), "close-note", "2.1");
+  await apply(["reopen", path, "2"]);
+  await apply(["close", path, "3", "--status", "已修", "--criteria-from-body"]);
+  const copy = join(dirname(path), "copied.md");
+  copyFileSync(path, copy);
+  const lost = await run(["sync", copy, "--archive-lost", "--dry-run"]);
+  expect(lost.code).toBe(2);
+  for (const text of [lost.stderr, (await w278(copy))[0]!]) {
+    expect(text).toMatch(/holds every other frame the ledger names, but close-note 2\.1 sha256 [0-9a-f]{16} has no matching frame/u);
+    expect(text).not.toContain("record the loss with");
+  }
+});
+
+test("a renamed or missing archive file is repaired, not answered by dropping the criteria pointer", async () => {
+  // The form before records: body and criteria pointers in 附录.
+  const cell = "条目甲；条目乙";
+  const text = canonical;
+  const row = text.split("\n").find((line) => /^\| 1 \|/u.test(line))!;
+  const cells = row.split("|");
+  cells[cells.length - 2] = ` ${cell} `;
+  const body = ["", "**现象**：x", "", "**验收判据**：", "1. 条目甲", "2. 条目乙", ""];
+  const criteria = [cell];
+  const sha = (payload: string[]) => payloadSha(payload).slice(0, 16);
+  const pointers = [`<!-- issuemd:archived kind=body key=1 sha256=${sha(body)} -->`, `<!-- issuemd:archived kind=criteria key=1 sha256=${sha(criteria)} -->`];
+  const path = make(text.replace(row, cells.join("|")).replace("\n## 附录\n", `\n## 附录\n\n${pointers.join("\n")}\n`));
+  const frames = [{ kind: "body", key: "1", date: "2026-12-01", payload: body }, { kind: "criteria", key: "1", date: "2026-12-01", payload: criteria }] as const;
+  const archive = `# zzz.md 归档\n<!-- issuemd:archive-file:v1 ledger=zzz.md -->\n\n${frames.map((frame) => serializeArchiveFrame({ ...frame, payload: [...frame.payload] }, words).join("\n")).join("\n\n")}\n`;
+  const drop = ["close", path, "1", "--criteria", cell, "--replace-archived-criteria"];
+  writeFileSync(companion(path), archive);
+  const foreign = await run(drop);
+  expect({ code: foreign.code, names: foreign.stderr.includes("ledger=old.md") }).toEqual({ code: 3, names: true });
+  const reopen = await run(["reopen", path, "1", "--dry-run"]);
+  expect(reopen.code).toBe(3);
+  expect(reopen.stderr).toContain("ledger=old.md");
+  expect(reopen.stderr).not.toContain("--replace-archived-criteria");
+  rmSync(companion(path));
+  expect((await run(drop)).code).toBe(3);
+  expect((await run(["reopen", path, "1", "--dry-run"])).stderr).toContain("--skeleton");
+  writeFileSync(companion(path), archive.replaceAll("zzz.md", "old.md"));
+  expect((await run(["reopen", path, "1", "--dry-run"])).code).toBe(0);
 });

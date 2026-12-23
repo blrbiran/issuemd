@@ -29,6 +29,9 @@ export { archivedCriteriaPointers } from "./criteria-items-record.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 
+/** `file`: the whole archive file is missing, foreign or unreadable, so the frame may be intact. */
+type ItemsUnavailable = { problem: string; file?: true };
+
 export type ClosedCriteriaSource = {
   /** The original cell text, decoded (`\|` → `|`): the frame's for a moved cell, else the row's. */
   cell: string;
@@ -40,7 +43,7 @@ export type ClosedCriteriaSource = {
   /** Set when the cell moved but its frame cannot be read; `cell` is then the short summary and must not be split. */
   unavailable?: string;
   /** The cell reads in full, but the frame that proves its item boundaries cannot be read (#496). */
-  itemsUnavailable?: string;
+  itemsUnavailable?: ItemsUnavailable;
   /** Round 41 E3: the cell ends with （全文已丢失）; the frame is gone for good and `cell` is only the summary. */
   lost?: true;
 };
@@ -79,7 +82,7 @@ export function closedCriteriaSource(
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
     const recorded = criteriaItemsRecordFor({ records, problems: [] }, id, cell) ?? recordInArchive(ledger, archive, id, cell);
-    if (recorded && "problem" in recorded) return { cell, itemsUnavailable: recorded.problem };
+    if (recorded && "problem" in recorded) return { cell, itemsUnavailable: recorded };
     return { cell, ...(recorded ? { record: recorded.items, ...(recorded.explicit ? { explicit: true } : {}) } : {}) };
   }
   if (pointers.length > 1) {
@@ -113,7 +116,7 @@ const keptCellPointers = new WeakMap<readonly string[], Map<string, ArchivedPoin
  */
 function recordInArchive(
   ledger: Ledger, archive: ArchiveRead | undefined | (() => ArchiveRead | undefined), id: string, cell: string,
-): { items: string[]; explicit?: true } | { problem: string } | undefined {
+): { items: string[]; explicit?: true } | ItemsUnavailable | undefined {
   let byId = keptCellPointers.get(ledger.lines);
   if (!byId) {
     byId = new Map();
@@ -129,7 +132,7 @@ function recordInArchive(
   const read = typeof archive === "function" ? archive() : archive;
   if (!read) return undefined;
   const sha16 = pointers[0]!.sha16;
-  if (!read.parsed || read.problem) return { problem: read.problem ?? `${read.name ?? "the archive file"} is unreadable` };
+  if (!read.parsed || read.problem) return { problem: read.problem ?? `${read.name ?? "the archive file"} is unreadable`, file: true };
   const found = findFrame(read.parsed, "criteria", id, sha16);
   if (!("frame" in found)) return { problem: criteriaFrameProblem(found, id, sha16, read.name) };
   const carried = criteriaFramePayload(found.frame.payload, id);

@@ -378,8 +378,10 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
   // The one repair for a criteria frame that is gone: the pointer goes even
   // when the text stays (#496). Its item boundaries went with the frame.
   const criteriaPointer = archivedPointers(ledger).find((candidate) => candidate.kind === "criteria" && candidate.id === idText);
-  const lostItems = v["replace-archived-criteria"] === true && criteriaPointer !== undefined && !hasMovedSuffix(found.row.criteria ?? "") &&
-    closedCriteriaSource(ledger, () => snap.archive().archiveForCheck(), idText, found.row.criteria ?? "").itemsUnavailable !== undefined;
+  // An archive file that is itself missing or misnamed may still hold it: that is repaired, not dropped.
+  const unreadable = v["replace-archived-criteria"] === true && criteriaPointer !== undefined && !hasMovedSuffix(found.row.criteria ?? "")
+    ? closedCriteriaSource(ledger, () => snap.archive().archiveForCheck(), idText, found.row.criteria ?? "").itemsUnavailable : undefined;
+  const lostItems = unreadable !== undefined && !unreadable.file;
   const sameState = !lostItems && (v.status == null || v.status === found.row.status) &&
     (requested == null || requested === (found.row.criteria ?? "")) &&
     !v["keep-body"] &&

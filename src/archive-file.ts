@@ -697,10 +697,13 @@ function siblingCoverage(sibling: SiblingIdentity, pointers: readonly PointerLik
   }, (frame) => frame.dependencies ?? frameDependencies(frame.kind, frame.key, frame.payload ?? []));
   const named = resolved.filter(({ owner }) => !owner);
   if (named.every((item) => "missing" in item)) return undefined;
-  const gap = resolved.find((item) => "missing" in item || "damaged" in item);
+  // A reopened issue's lost note is a gap like any member's, not a sign of another archive.
+  const lacks = named.filter((item) => "missing" in item && !item.claim.history);
+  const gap = lacks[0] ?? resolved.find((item) => "missing" in item || "damaged" in item);
   return {
-    /** Every frame the ledger itself names is here. */
-    named: named.every((item) => !("missing" in item)),
+    /** Every frame the ledger itself names is here, or `other`: all but lost notes of open issues. */
+    named: lacks.length === 0,
+    other: named.some((item) => "missing" in item),
     ...(gap ? { gap: dependencyProblem(gap)! } : {}),
     unique: !resolved.some((item) => "ambiguous" in item),
   };
@@ -721,14 +724,14 @@ export function missingArchiveRecovery(
 ): ArchiveRecovery {
   const holders: SiblingIdentity[] = [];
   const candidates: SiblingIdentity[] = [];
-  let incomplete: { name: string; gap: string } | undefined;
+  let incomplete: { name: string; gap: string; other: boolean } | undefined;
   let partial: { name: string; gap: string } | undefined;
   if (pointers.length) for (const sibling of siblings) {
     const coverage = siblingCoverage(sibling, pointers);
     if (!coverage) continue;
-    const { named, gap, unique } = coverage;
+    const { named, other, gap, unique } = coverage;
     if (gap !== undefined) {
-      if (named) incomplete ??= { name: sibling.name, gap };
+      if (named) incomplete ??= { name: sibling.name, gap, other };
       else if (sibling.adoptionCandidate) partial ??= { name: sibling.name, gap };
       continue;
     }
@@ -741,8 +744,8 @@ export function missingArchiveRecovery(
   const target = LEDGER;
   if (incomplete && holders.length === 0) {
     // Recording the loss would give up every frame for the sake of one.
-    const own = ledgerName === undefined ? undefined : archiveNameOf(ledgerName);
-    return { available: true, hint: `'${printable(incomplete.name)}' beside it holds every frame the ledger names, but ${incomplete.gap}, so issuemd archive --adopt refuses it; ` +
+    const own = dir === undefined || ledgerName === undefined ? undefined : archiveNameOf(join(dir, ledgerName));
+    return { available: true, hint: `'${printable(incomplete.name)}' beside it holds every ${incomplete.other ? "other " : ""}frame the ledger names, but ${incomplete.gap}, so issuemd archive --adopt refuses it; ` +
       "restore the complete file (for example from git)" +
       (own ? `, or keep what is left: copy it to '${printable(own)}' and set its line 2 to \`ledger=${printable(ledgerName!)}\`; issuemd check then names each missing frame` : "") };
   }

@@ -54,6 +54,7 @@ test("a missed number lists the numbers there are; the exact name keeps working"
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain(`**${base}**`);
     expect(result.stderr).toContain(`**${base} 2**`);
+    expect(result.stderr).not.toContain("other reviews");
   }
   expect((await run(["body", path, "2", "--append", "--before", base, "--body-file", input, "--dry-run"])).code).toBe(0);
 });

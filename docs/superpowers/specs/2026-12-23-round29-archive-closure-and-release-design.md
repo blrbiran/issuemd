@@ -64,7 +64,7 @@ record 载荷的编解码（`parseRecordPayload`、`serializeRecordPayload`、`R
 ## 5. 命令行文案（#492、#493、#494）
 
 - **#492**：凡接受 `--if-unchanged` 的命令，预演给出的都是 `S-I`（`archive --adopt`、`compact`、`close --note` 等只用 `--if-plan`，不在此列）。帮助、usage、拒绝文案、`docs/spec.md` 的命令行与 skill 一律写 `S-I`；裸 `S` 仍按现状兼容，只在 `--if-unchanged` 自己的说明里提一次。新增测试：usage 与 skill 里 `--if-unchanged` 的占位只能是 `S-I`，禁止 `SNAPSHOT`。
-- **#493**：已知命令上的未知选项统一为 `issuemd <cmd>: Unknown option '--x'.`，近似时加 did-you-mean，否则加 `Try 'issuemd <cmd> --help'.` 与 usage。Node 的 `To specify a positional…` 只在命令名未知时出现。`find` 的模式提示不变。`SKILL.md` 与 `reading.md` 写明 `list --closed`／`--all`。
+- **#493**：已知命令上的未知选项统一为 `issuemd <cmd>: Unknown option '--x'.`，近似时加 did-you-mean，否则加 `Try 'issuemd <cmd> --help'.` 与 usage。Node 的 `To specify a positional…` 只在命令名未知，或选项其实是文字时出现（单个短横、含空格，如以 `-` 开头的标题）。`find` 的模式提示不变。`SKILL.md` 与 `reading.md` 写明 `list --closed`／`--all`。
 - **#494**：`show ID --archived --json` 仍 exit 2，文案改为：`--archived` 无 `--label` 时只输出文本；JSON 读法是 `show FILE ID --json` 的 `body.content`。帮助、规格、`reading.md` 同步。
 
 ## 6. 发布流水线
@@ -93,3 +93,7 @@ record 载荷的编解码（`parseRecordPayload`、`serializeRecordPayload`、`R
 ## 9. 独立审阅的处置
 
 13 条全部核实。采纳：2、3、4、5（`check` 与 `reopen` 的拒绝；不加登记出口）、6（两种指针行的编解码都下沉到 `record-pointer.ts`，全仓库无模块环）、7、8、9、10、12、13。第 1 条的事实成立，改法不同：审阅建议把读不到的复核指针改写成丢失记录行，这会在没有确认的情况下把可恢复的状态写死，也违背「指针保留、W278 继续报」的裁定，所以改前置检查的范围。第 11 条不做：`--adopt` 对完全相同的重复帧维持现有拒绝。
+
+## 10. 实现审阅的处置
+
+四条全部采纳，先补失败的测试：保留办法的文案按台账所在目录取伴档名，不再依赖当前目录；开放项丢失的复核在同目录伴档判断里也只算一个缺项，不放行 `--archive-lost`；归档文件整体缺失、改名或不可读时不走「去掉判据指针」，仍要求修文件；标签提示不再把已建议的名字称作 other。审阅另测到第三层的代价：47 MB 归档、600 个正文全带 evidence 的极端情形，`check` 约由 0.9 秒增至 1.9 秒；不带 evidence 的正文不载入，接受。

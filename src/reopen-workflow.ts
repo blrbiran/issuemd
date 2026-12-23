@@ -293,9 +293,10 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       `If the frame is lost for good, rewrite the cell first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
       "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
   }
-  if (criteriaSource.itemsUnavailable !== undefined) {
+  const lostItems = criteriaSource.itemsUnavailable;
+  if (lostItems && !lostItems.file) {
     // The pointer goes with the closed row, so nothing would name the loss any more (#496).
-    return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${criteriaSource.itemsUnavailable}. ` +
+    return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${lostItems.problem}. ` +
       "Restore the archive file (for example from git) and retry; reopening now would drop the item boundaries without a trace. " +
       `If the frame is lost for good, drop its pointer first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria --dry-run ` +
       `(TEXT may be the cell as it is; to name the items again use issuemd criteria ${LEDGER} ${idText} --criteria-file ITEMS --replace-archived-criteria --dry-run), then reopen\n`, 3);
@@ -387,6 +388,11 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   } else if (skeleton && (archived || !hasLostBody(ledger, idText))) {
     // Round 41 E3: a body recorded as lost by sync --archive-lost reopens as a skeleton either way.
     return refuse(`issuemd reopen: --skeleton applies only when #${idText}'s archive pointer names a frame that cannot be read; #${idText} has no archive pointer\n`, 2);
+  }
+  // The body's own refusals above come first: they name the repair of the file.
+  if (lostItems && skeletonReason === undefined) {
+    return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${lostItems.problem}. Repair or restore the archive file and retry; ` +
+      `if it is lost for good, record that first: issuemd sync ${LEDGER} --archive-lost --dry-run\n`, 3);
   }
   // The archive spans heading → end marker. Archives written before the
   // marker existed fall back to the H3's extent, minus trailing blank lines
