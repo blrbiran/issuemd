@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
+import { ledgerArgument } from "../../src/cli-text.js";
 import { canonical, pinnedDate, tempDir } from "../kit.js";
 
 pinnedDate("2026-12-23");
@@ -214,8 +215,8 @@ test("body --append names the reviewed one-write form when the input holds crite
   expect(refused.code).toBe(2);
   expect(readFileSync(path, "utf8")).toBe(before);
   expect(refused.stderr).not.toContain("one at a time");
-  expect(refused.stderr).toContain(`issuemd narrow ${path} 2 --note-file REVIEW --add-item 'TEXT' --dry-run`);
-  expect(refused.stderr).toContain(`issuemd criteria ${path} 2 --add-item 'TEXT' --dry-run`);
+  expect(refused.stderr).toContain(`issuemd narrow ${ledgerArgument(path)} 2 --note-file REVIEW --add-item 'TEXT' --dry-run`);
+  expect(refused.stderr).toContain(`issuemd criteria ${ledgerArgument(path)} 2 --add-item 'TEXT' --dry-run`);
   expect(refused.stderr).toContain("repeat --add-item");
   writeFileSync(note, "**复核记录（2026-12-23）**：新发现。\n");
   const preview = await json(["narrow", path, "2", "--note-file", note, "--add-item", "新一", "--add-item", "新二", "--dry-run"]);

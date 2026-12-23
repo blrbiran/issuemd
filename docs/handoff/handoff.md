@@ -42,6 +42,7 @@
 - **一个原因一条。** 缺失或不可读的伴档是一条 W278（`checkArchiveFile` 的 `unreachable` 收集全部指针、复核、退休小节）；导出按「登记路径 + 原因」一条 W291（v2，`unverifiedExports`）或 W287（v1）。诊断带 `file` 与 `ids`（此时没有 `id`），`strict.failures` 同样带；消息写出编号。`MISSING_ARCHIVE_ADVICE` 的展示层折叠已删，文本与 JSON 同源。逐帧问题（读得到伴档但缺某帧、指针挂错）仍逐条。
 - **建议必须走得通。** `inspectRecordedExport` 按路由登记的属主验证，与 `--relocate` 同口径：内容完好且台账已改名才给 `--relocate`，否则报真实原因。有退休小节时 `missingArchiveRecovery` 不给必然被拒的 `--archive-lost`，仍给 `--adopt`。
 - **#475 措辞。** `body --append` 遇判据标签时点名能一次写完的 `narrow --note-file … --add-item …`，纯判据用可重复的 `criteria --add-item`。
+- **原生 Windows 教训。** 首次推送后只有 `windows` job 失败：新测试用裸路径比对打印出的命令，而含反斜杠的路径会加引号。断言命令里的路径一律用 `ledgerArgument`／`pathArgument`；本地可把 `TMPDIR` 指到带空格的目录复现，win32 策略模拟测不出。
 - **没做。** 导出并入伴档、导出永久丢失的登记命令（等真实案例）、删除 `check --json` 顶层 `errors`/`warnings` 别名。
 - **审阅、门禁与对照。** 规格与实现各经独立审阅，处置在规格末两节。全量 4,105 过／6 跳过／0 失败；win32 策略模拟 3,313 过／788 跳过／0 失败；Node 24／22 黄金各 9,346/9,346（重录 43 例，仅文字）；增长与打包门禁通过。三份真实副本的诊断从 241／213／200 条降到 2／5／5 条，[审计](../superpowers/audits/2026-12-23-round27-summary.md)。
 
