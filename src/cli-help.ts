@@ -157,7 +157,8 @@ const OPTION_HELP: Record<string, string> = {
   supersedes: "--supersedes <KEY>        close: the note corrects this earlier note of the same id (ID.N); the old\n" +
     "                            frame stays, show marks it superseded. One id, one key, needs --note/--note-file",
   "replace-archived-criteria": "--replace-archived-criteria\n" +
-    "                            close --criteria/--criteria-file on a closed id whose criteria moved to <stem>.archive.md:\n" +
+    "                            close/criteria on a closed id whose criteria a build before 0.2.0 moved to <stem>.archive.md\n" +
+    "                            on their own, or whose archived criteria are lost (closed records do not need it):\n" +
     "                            write the new cell and drop the criteria pointer (the frame stays; check reports it as\n" +
     "                            W279 until reopen restores the text). Without it such a rewrite exits 2;\n" +
     "                            show FILE ID --archived reads the archived text, reopen puts it back into the body",

@@ -34,7 +34,7 @@ import { inCommentSpan } from "../../round-stamps.js";
 import { bodyFences, commentCloseAt, commentOpenAtLineStart, structuralFences } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { idMarkerProblem } from "../../archived-row.js";
-import { criteriaProjectionChanges, describeLostPointer, planArchiveLost } from "../../archive-lost.js";
+import { criteriaProjectionChanges, describeLostPointer, lossSummary, planArchiveLost } from "../../archive-lost.js";
 import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedIssueOwners } from "../../issue-allocation.js";
 import { archiveCloseNoteSpans } from "../../archive-claims.js";
@@ -658,7 +658,8 @@ export const planSyncArchiveLost: Planner<NoInput> = (snap) => {
   const receipt = `sync --archive-lost: ${plan.lost.length} pointer(s) into ${name} recorded as lost`;
   const report = (snap.dryRun ? `preview: ${receipt}\n` : "") +
     plan.lost.map((entry) => `${describeLostPointer(entry)} → recorded as lost\n`).join("") + leftLines +
-    `note: irreversible — if ${name} is found later, put it back with git instead of reusing it; its frames would be orphans (W279)\n`;
+    lossSummary(ledger, plan.lost) +
+    `note: irreversible — this ledger will not point into ${name} again; if that file is found later, restore the ledger from git together with it\n`;
   return {
     change: { candidate: plan.lines },
     gate: { receipt, previewReceipt: `sync --archive-lost: record ${plan.lost.length} pointer(s) into ${name} as lost`, report, extra,

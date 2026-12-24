@@ -23,7 +23,7 @@ Every entry in `COMMANDS` has one row. The example is the shortest real invocati
 | `status` | [writing.md#status](writing.md#status) | open→open or closed→closed only |
 | `rename` | [writing.md#rename](writing.md#rename) | table, body title and archive heading together |
 | `body` | [writing.md#body](writing.md#body) | replace, append, move evidence, manifests |
-| `criteria` | [writing.md#criteria](writing.md#criteria) | edit one open issue's criteria |
+| `criteria` | [writing.md#criteria](writing.md#criteria) | edit one issue's criteria, open or closed |
 | `narrow` | [writing.md#narrow](writing.md#narrow) | criteria + status + review note in one write |
 | `priority` | [writing.md#priority](writing.md#priority) | `P0`–`P3` or `""` |
 | `split` | [writing.md#split](writing.md#split) | one row per id; bodies are not invented |

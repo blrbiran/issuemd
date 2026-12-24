@@ -77,6 +77,7 @@ test.skipIf(!archiveWrites)("a closed issue is corrected and annotated on the wh
   const file = await ledger();
   await ok("close", file, "1");
   const whole = (await json("show", file, "1")).criteria;
+  expect((await ok("show", file, "1")).stderr).not.toContain("the text they replaced");
   await ok("close", file, "1", "--note", "复核通过");
   expect(cellOf(file, "1")).toBe("3 条判据（全文已外移）");
   expect(await json("show", file, "1")).toMatchObject({ criteria: whole, closeNotes: [{ key: "1.1" }] });
@@ -91,6 +92,8 @@ test.skipIf(!archiveWrites)("a closed issue is corrected and annotated on the wh
   expect(cellOf(file, "1")).toBe("4 条判据（全文已外移）");
   expect((await json("show", file, "1")).criteriaItems).toEqual(four);
   expect(await codes(file)).not.toContain("W279");
+  // The body below still has the text it was closed with, and show says so.
+  expect((await ok("show", file, "1")).stderr).toContain("note: #1's criteria are the ones on the '判据:' line; the body below it still has the text they replaced");
   await apply("criteria", file, "1", "--criteria", "人工验收");
   expect(cellOf(file, "1")).toBe("人工验收");
   // The earlier texts are this issue's history, not strays.
@@ -118,6 +121,7 @@ test.skipIf(!archiveWrites)("compact shortens rows older builds wrote, once, and
   const items = (await json("show", file, "1")).criteriaItems;
   const preview = await json("compact", file, "--closed-records", "--dry-run");
   expect(preview.migrated).toEqual(["1", "7"]);
+  expect((await ok("compact", file, "--closed-records", "--dry-run")).stderr).toMatch(/closed records: 2 issue\(s\) to file; the ledger goes from \d+\.\d to \d+\.\d KiB\n/u);
   await ok("compact", file, "--closed-records", "--if-plan", preview.plan);
   expect([cellOf(file, "1"), cellOf(file, "7")]).toEqual(["3 条判据（全文已外移）", "1 条判据（全文已外移）"]);
   const strip = (text: string) => text.split("\n").filter((line) => !/^\| [17] \|/u.test(line)).join("\n");
@@ -206,7 +210,8 @@ test.skipIf(!archiveWrites)("an archive file lost for good is recorded, and the 
   expect(shown.stderr).toContain("closed record cannot be read");
   // One cause, one warning.
   expect(shown.stderr).not.toContain("has no criteria pointer");
-  await apply("sync", file, "--archive-lost");
+  const lost = await apply("sync", file, "--archive-lost");
+  expect(lost.stderr).toContain("write these criteria again before a reopen: #1 (issuemd close ");
   expect(cellOf(file, "1")).toBe("3 条判据（全文已丢失）");
   expect(await codes(file)).not.toContain("W278");
   expect((await run(["reopen", file, "1"])).code).toBe(2);

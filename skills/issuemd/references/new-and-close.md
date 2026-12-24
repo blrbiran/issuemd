@@ -16,7 +16,7 @@ Blank input is refused; omit `--body-file` for a skeleton, or allow one with `--
 `new` prints the id. A duplicate open title exits `2` with a `show` command. Override a skipped id in the preview.
 
 <a id="close"></a>
-**Close.** Plain `close` promotes the body's `**验收判据**` into the closed-table cell (`--criteria-from-body` is the default):
+**Close.** Plain `close` promotes the body's `**验收判据**` to the closed row (`--criteria-from-body` is the default):
 
 ```bash
 issuemd close FILE "$ID" --dry-run        # ledger diff, archive frame summary, next: …

@@ -670,7 +670,7 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
       if (committed.code !== 0) return committed;
       const promotedNote = criteriaPromoted
         ? `note: #${idText} criteria in the table differ from the body; the table's ${criteriaPromoted.to.length} item${criteriaPromoted.to.length === 1 ? "" : "s"} ` +
-          `${dryRun ? "would become" : "are now"} ${bodyVocabulary(snap.source.ledger.statuses).criteria}, the old block is kept as **${bodyVocabulary(snap.source.ledger.statuses).reopenHistory}**\n`
+          `${dryRun ? "would become" : criteriaPromoted.to.length === 1 ? "is now" : "are now"} ${bodyVocabulary(snap.source.ledger.statuses).criteria}, the old block is kept as **${bodyVocabulary(snap.source.ledger.statuses).reopenHistory}**\n`
         : "";
       const noted = promotedNote + lostNotesNote;
       const result = noted ? { ...committed, stderr: committed.stderr + noted } : committed;
@@ -682,7 +682,7 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
           `the archive pointer was removed and the archive file left as it is\n`
         : !restored
         ? `note: #${idText} had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; ` +
-          `its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. ` +
+          `what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. ` +
           `Recover it from git (git log -p -- ${file}). A default close backs a prose body up to ${archiveHint()} so reopen can restore it; ` +
           `'close --note' records evidence without reopening.\n`
         : "";

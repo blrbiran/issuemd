@@ -116,7 +116,7 @@ test.skipIf(!archiveWrites)("dry-run lists every pointer as lost, the kept-body 
   expect(lostLines).toContainEqual(expect.stringMatching(/^#4 close-note 4\.1 sha256=[0-9a-f]{16} → recorded as lost$/));
   expect(lostLines).toContainEqual(expect.stringMatching(/^section s-[0-9a-f]{12} sha256=[0-9a-f]{16} → recorded as lost$/));
   expect(preview.stderr).toContain(`left: ${keptReason(path)}: L`);
-  expect(preview.stderr).toContain("note: irreversible — if ledger.archive.md is found later, put it back with git instead of reusing it; its frames would be orphans (W279)");
+  expect(preview.stderr).toContain("note: irreversible — this ledger will not point into ledger.archive.md again; if that file is found later, restore the ledger from git together with it");
   expect(preview.stderr).toContain("preview: ");
   const next = /^next: (.*)$/m.exec(preview.stderr)![1]!;
   expect(next).toContain("--archive-lost --if-unchanged ");

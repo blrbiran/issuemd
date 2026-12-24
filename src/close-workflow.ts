@@ -676,7 +676,7 @@ export function planOpenClose(input: {
     ? v["dry-run"]
       ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`
       : `#${idText} body backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen restores it\n`
-    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria promoted into the table"})` +
+    : `removed ${removedLines} body line(s), ${removedBytes} bytes from #${idText} (${v["no-criteria"] ? "closed with an empty criteria cell" : "criteria kept with the closed row"})` +
       (v["drop-body"] ? "\n" : `; use --keep-body to keep the body in ${appendixName}\n`);
   // Prose references (#N) in the body kept those ids reserved for `new`;
   // with the body moved out they are free again. Closing deletes the body

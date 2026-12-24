@@ -108,7 +108,7 @@ export const planClose: Planner<CloseInput> = (snap, input) => {
         (hasBodyCriteria
           ? `Use --criteria-from-body (the body's **${ledgerVocabulary(ledger.lines).criteria}** has the items), or join them with '；' into one --criteria line. `
           : "Join them with '；' into one --criteria line, or close with --keep-body to keep the body. ") +
-        "A multi-line criteria file works with 'issuemd criteria' and 'issuemd narrow', which edit the body.\n",
+        `A criteria file with several lines works with 'issuemd criteria ${LEDGER} ${idText} --criteria-file PATH', on a closed issue too.\n`,
       2,
     ) };
   }

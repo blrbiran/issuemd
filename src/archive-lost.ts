@@ -257,6 +257,15 @@ export function describeLostPointer({ id, kind, key, sha256 }: { id?: string; ki
   return `${id === undefined ? "" : `#${id} `}${kind} ${key} sha256=${sha256}`;
 }
 
+/** What the loss leaves a person to do or to know, beyond the list of pointers. */
+export function lossSummary(ledger: Ledger, lost: readonly LostPointer[]): string {
+  const gone = lost.filter(({ kind }) => kind === "row").map(({ id }) => `#${id}`);
+  const ids = new Set(lost.map(({ id }) => id));
+  const rewrite = ledger.rows.closed.filter((row) => singleRecordRow(row) && hasMovedSuffix(row.criteria) && ids.has(idText(row.ids[0]!))).map((row) => `#${idText(row.ids[0]!)}`);
+  return (gone.length > 0 ? `these closed rows are gone with it, and no longer counted: ${gone.join(", ")}\n` : "") +
+    (rewrite.length > 0 ? `write these criteria again before a reopen: ${rewrite.join(", ")} (issuemd close ${LEDGER} ID --criteria "TEXT")\n` : "");
+}
+
 /** The check codes that say how an open body's criteria read (final review C1). */
 const CRITERIA_CODES = new Set(["W206", "W261", "W264", "W268", "W281", "W285"]);
 

@@ -12,7 +12,7 @@ import { bodyFences, fencedLines, scanDocument } from "./scan.js";
 import { type Vocabulary } from "./vocabulary.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
-import type { StatusDeclaration } from "./statuses.js";
+import { closedCellIsCriteria, type StatusDeclaration } from "./statuses.js";
 import { inventoryCloseNotes, noteSourceOf, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
 import { IndexFallback } from "./archive-index-source.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
@@ -20,7 +20,7 @@ import { blankRunLines } from "./blank-lines.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
 import type { RecordReadLines } from "./closed-record.js";
 import { archivedCriteriaPointers, inventoryCriteriaItemsRecords, type CriteriaItemsRecord } from "./criteria-items-record.js";
-import { closedCriteriaItems, closedCriteriaSource, type ClosedCriteriaSource } from "./criteria-source.js";
+import { closedCriteriaItems, closedCriteriaSource, sameCriteriaItems, type ClosedCriteriaSource } from "./criteria-source.js";
 import type { ParseIndex } from "./parse-index.js";
 
 export type ListedIssue = {
@@ -1127,6 +1127,9 @@ export function bodyForIssue(ledger: ReturnType<typeof parseLedger>, found: Foun
 
 const repeatedClosedCriteria = new WeakSet<IssueView>();
 export const displaysClosedCriteriaInBody = (view: IssueView): boolean => repeatedClosedCriteria.has(view);
+const replacedClosedCriteria = new WeakSet<IssueView>();
+/** The closed issue's kept body states criteria that a close or a later correction replaced. */
+export const bodyCriteriaReplaced = (view: IssueView): boolean => replacedClosedCriteria.has(view);
 
 /** The full view `show` renders: table row plus the body block when one exists. */
 export function viewIssue(ledger: ReturnType<typeof parseLedger>, id: string, archiveFile?: ArchiveBodyResolver): IssueView | undefined;
@@ -1214,6 +1217,12 @@ export function viewIssue(
       if (view.body.id === view.id && !view.body.inherited && view.criteria &&
           !source?.archived && !source?.unavailable && !source?.lost && criteriaTextFromOccurrences(occurrences) === view.criteria) {
         repeatedClosedCriteria.add(view);
+      }
+      const bodyItems = criteriaItemsFromOccurrences(occurrences) ?? [];
+      if (view.body.id === view.id && !view.body.inherited && view.criteria && !source?.unavailable && !source?.lost && bodyItems.length > 0 &&
+          closedCellIsCriteria(ledger.statuses, view.status) && criteriaTextFromOccurrences(occurrences) !== source?.cell &&
+          !sameCriteriaItems(bodyItems, closedCriteriaItems(source!).criteriaItems ?? [])) {
+        replacedClosedCriteria.add(view);
       }
     }
   }

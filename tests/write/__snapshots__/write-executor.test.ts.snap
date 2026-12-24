@@ -1108,7 +1108,7 @@ stdout:
   | 
 stderr:
   |snapshot: 68b6bba0381a1674 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |issuemd reopen: #6 has no acceptance criteria; add **验收判据** before closing (W261)
   |next: issuemd reopen $DIR/x.md 6 --allow-duplicate-title --if-unchanged <token 1>
   |warning: W261 L75: Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')
@@ -1124,7 +1124,7 @@ stdout (one JSON line):
   snapshot: "68b6bba0381a1674"
   ifUnchanged: "<token 1>"
   receipt: "preview: #6 reopen as 未决"
-  report = run 1 stderr [133, 615)
+  report = run 1 stderr [133, 611)
   nextCommand: "issuemd reopen $DIR/x.md 6 --allow-duplicate-title --if-unchanged <token 1>"
   diff = run 1 stdout
   warnings: [{"code":"W212","line":42,"id":"6","message":"Same summary as #3: possibly a duplicate issue"},{"code":"W261","line":75,"id":"6","message":"Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')"}]
@@ -1133,7 +1133,7 @@ $ reopen $DIR/x.md 6 --allow-duplicate-title --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
   |wrote $DIR/x.md #6 reopened as 未决 (snapshot 1fb3874b8ea9d423)
-  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |issuemd reopen: #6 has no acceptance criteria; add **验收判据** before closing (W261)
   |warning: W261 L75: Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')
 file x.md:
@@ -1165,7 +1165,7 @@ stdout (one JSON line):
   snapshot: "1fb3874b8ea9d423"
   snapshotBefore: "68b6bba0381a1674"
   receipt: "#6 reopened as 未决"
-  report = run 1 stderr [133, 615)
+  report = run 1 stderr [133, 611)
   warnings: [{"code":"W212","line":42,"id":"6","message":"Same summary as #3: possibly a duplicate issue"},{"code":"W261","line":75,"id":"6","message":"Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')"}]
 file x.md = run 3 x.md
 
@@ -7045,7 +7045,7 @@ stdout:
   | 
 stderr:
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |next: issuemd reopen $DIR/x.md 1 --if-unchanged <token 1>
 
 $ reopen $DIR/x.md 1 --dry-run --json
@@ -7059,7 +7059,7 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #1 reopen as 未决"
-  report = run 1 stderr [133, 533)
+  report = run 1 stderr [133, 529)
   nextCommand: "issuemd reopen $DIR/x.md 1 --if-unchanged <token 1>"
   diff = run 1 stdout
   warnings: []
@@ -7068,7 +7068,7 @@ $ reopen $DIR/x.md 1 --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
   |wrote $DIR/x.md #1 reopened as 未决 (snapshot 0f837439102b1379)
-  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
 file x.md:
   @@ 39, 39 @@
   +| 1 | 未决 | P3 | 登录页闪烁 |
@@ -7098,7 +7098,7 @@ stdout (one JSON line):
   snapshot: "0f837439102b1379"
   snapshotBefore: "9982ff0f21b60ba4"
   receipt: "#1 reopened as 未决"
-  report = run 1 stderr [133, 533)
+  report = run 1 stderr [133, 529)
   warnings: []
 file x.md = run 3 x.md
 
@@ -7150,7 +7150,7 @@ stdout:
   | 
 stderr:
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |next: issuemd reopen $DIR/x.md 1 --status '观察' --if-unchanged <token 1>
 
 $ reopen $DIR/x.md 1 --status 观察 --dry-run --json
@@ -7164,7 +7164,7 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #1 reopen as 观察"
-  report = run 1 stderr [133, 533)
+  report = run 1 stderr [133, 529)
   nextCommand: "issuemd reopen $DIR/x.md 1 --status '观察' --if-unchanged <token 1>"
   diff = run 1 stdout
   warnings: []
@@ -7173,7 +7173,7 @@ $ reopen $DIR/x.md 1 --status 观察 --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
   |wrote $DIR/x.md #1 reopened as 观察 (snapshot a8226ac9b470629c)
-  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #1 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
 file x.md:
   @@ 39, 39 @@
   +| 1 | 观察 | P3 | 登录页闪烁 |
@@ -7203,7 +7203,7 @@ stdout (one JSON line):
   snapshot: "a8226ac9b470629c"
   snapshotBefore: "9982ff0f21b60ba4"
   receipt: "#1 reopened as 观察"
-  report = run 1 stderr [133, 533)
+  report = run 1 stderr [133, 529)
   warnings: []
 file x.md = run 3 x.md
 
@@ -7256,7 +7256,7 @@ stdout:
   | 
 stderr:
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |note: #5 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #5 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |issuemd reopen: #5 has no acceptance criteria; add **验收判据** before closing (W261)
   |next: issuemd reopen $DIR/x.md 5 --if-unchanged <token 1>
   |warning: W261 L75: Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 5 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')
@@ -7272,7 +7272,7 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #5 reopen as 未决"
-  report = run 1 stderr [133, 615)
+  report = run 1 stderr [133, 611)
   nextCommand: "issuemd reopen $DIR/x.md 5 --if-unchanged <token 1>"
   diff = run 1 stdout
   warnings: [{"code":"W261","line":75,"id":"5","message":"Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 5 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')"}]
@@ -7281,7 +7281,7 @@ $ reopen $DIR/x.md 5 --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
   |wrote $DIR/x.md #5 reopened as 未决 (snapshot 3d1c7aceea77e340)
-  |note: #5 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #5 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |issuemd reopen: #5 has no acceptance criteria; add **验收判据** before closing (W261)
   |warning: W261 L75: Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 5 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')
 file x.md:
@@ -7313,7 +7313,7 @@ stdout (one JSON line):
   snapshot: "3d1c7aceea77e340"
   snapshotBefore: "9982ff0f21b60ba4"
   receipt: "#5 reopened as 未决"
-  report = run 1 stderr [133, 615)
+  report = run 1 stderr [133, 611)
   warnings: [{"code":"W261","line":75,"id":"5","message":"Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 5 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')"}]
 file x.md = run 3 x.md
 
@@ -7367,7 +7367,7 @@ stdout:
   | 
 stderr:
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |issuemd reopen: #6 has no acceptance criteria; add **验收判据** before closing (W261)
   |next: issuemd reopen $DIR/x.md 6 --if-unchanged <token 1>
   |warning: W261 L75: Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')
@@ -7383,7 +7383,7 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #6 reopen as 未决"
-  report = run 1 stderr [133, 615)
+  report = run 1 stderr [133, 611)
   nextCommand: "issuemd reopen $DIR/x.md 6 --if-unchanged <token 1>"
   diff = run 1 stdout
   warnings: [{"code":"W261","line":75,"id":"6","message":"Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')"}]
@@ -7392,7 +7392,7 @@ $ reopen $DIR/x.md 6 --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
   |wrote $DIR/x.md #6 reopened as 未决 (snapshot e50b9661d905e41d)
-  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; its acceptance criteria (and closure reason, if any) were restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
+  |note: #6 had no kept-body archive, so this reopened body is a skeleton rebuilt from the table row; what the row held (criteria, or a closing reason) was restored, but the previous free-form body is not available here. Recover it from git (git log -p -- $DIR/x.md). A default close backs a prose body up to x.archive.md so reopen can restore it; 'close --note' records evidence without reopening.
   |issuemd reopen: #6 has no acceptance criteria; add **验收判据** before closing (W261)
   |warning: W261 L75: Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')
 file x.md:
@@ -7424,7 +7424,7 @@ stdout (one JSON line):
   snapshot: "e50b9661d905e41d"
   snapshotBefore: "9982ff0f21b60ba4"
   receipt: "#6 reopened as 未决"
-  report = run 1 stderr [133, 615)
+  report = run 1 stderr [133, 611)
   warnings: [{"code":"W261","line":75,"id":"6","message":"Open issue has no non-empty **验收判据**; \`close --criteria-from-body\` will refuse it. Preview adding them with issuemd criteria $DIR/x.md 6 --criteria 'TEXT' --dry-run (several items: --criteria-file PATH with a Markdown list such as '- item')"}]
 file x.md = run 3 x.md
 
@@ -8102,7 +8102,7 @@ stdout:
   | ### 2026-11-20 复核记录
   | 
 stderr:
-  |removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)
+  |removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
   |next: issuemd close $DIR/x.md 2 --drop-body --if-unchanged <token 1>
 
@@ -8117,15 +8117,15 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #2 close as 已修"
-  report: "removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)\\n"
-  nextCommand = run 1 stderr [237, 364)
+  report: "removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)\\n"
+  nextCommand = run 1 stderr [238, 365)
   diff = run 1 stdout
   warnings: []
 
 $ close $DIR/x.md 2 --drop-body --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
-  |removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)
+  |removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)
   |wrote $DIR/x.md #2 closed as 已修 (snapshot ef57a34f8e251b62)
 file x.md:
   @@ 39, 39 @@
@@ -8461,7 +8461,7 @@ stdout:
   | 
 stderr:
   |#2 closing criteria override: "重启后保持上次宽度。" → "宽度 | 记忆"
-  |removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)
+  |removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
   |W205: pipes in --criteria are escaped in the Markdown cell; input \\| denotes a literal pipe
   |next: issuemd close $DIR/x.md 2 --status '已修' --criteria '宽度 | 记忆' --drop-body --if-unchanged <token 1>
@@ -8477,8 +8477,8 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #2 close as 已修"
-  report: "#2 closing criteria override: \\"重启后保持上次宽度。\\" → \\"宽度 | 记忆\\"\\nremoved 6 body line(s), 179 bytes from #2 (criteria promoted into the table)\\nW205: pipes in --criteria are escaped in the Markdown cell; input \\\\| denotes a literal pipe\\n"
-  nextCommand = run 1 stderr [363, 504)
+  report: "#2 closing criteria override: \\"重启后保持上次宽度。\\" → \\"宽度 | 记忆\\"\\nremoved 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)\\nW205: pipes in --criteria are escaped in the Markdown cell; input \\\\| denotes a literal pipe\\n"
+  nextCommand = run 1 stderr [364, 505)
   diff = run 1 stdout
   warnings: []
 
@@ -8486,7 +8486,7 @@ $ close $DIR/x.md 2 --status 已修 --criteria "宽度 | 记忆" --drop-body --i
 exit 0  (run 3)
 stderr:
   |#2 closing criteria override: "重启后保持上次宽度。" → "宽度 | 记忆"
-  |removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)
+  |removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)
   |wrote $DIR/x.md #2 closed as 已修 (snapshot a7a8914dc8b017a4)
   |W205: pipes in --criteria are escaped in the Markdown cell; input \\| denotes a literal pipe
 file x.md:
@@ -9028,7 +9028,7 @@ stdout:
   | ### 2026-11-20 复核记录
   | 
 stderr:
-  |removed 6 body line(s), 210 bytes from #3 (criteria promoted into the table)
+  |removed 6 body line(s), 210 bytes from #3 (criteria kept with the closed row)
   |note: 3.1
   |note-sha256: 61f8655a9b219b9ce122c6c7cd59ad09feac38240699cfec8d0c9b1e81a748ab
   |plan: <token 1>
@@ -9047,7 +9047,7 @@ stdout (one JSON line):
   inputs: "a50744f74fd1025f"
   ifUnchanged: "<token 2>"
   receipt: "preview: #3 close as 已修"
-  report = run 1 stderr [0, 192)
+  report = run 1 stderr [0, 193)
   plan: "<token 1>"
   nextCommand: "issuemd close $DIR/x.md 3 --status '已修' --drop-body --note-file $DIR/n.md --if-plan <token 1>"
   diff = run 1 stdout
@@ -9065,7 +9065,7 @@ stdout (one JSON line):
   snapshot: "23940bad7983fb66"
   snapshotBefore: "9982ff0f21b60ba4"
   receipt: "#3 closed as 已修"
-  report = run 1 stderr [0, 165)
+  report = run 1 stderr [0, 166)
   warnings: []
 file x.md:
   @@ 40, 40 @@
@@ -9112,7 +9112,7 @@ exports[`close a multi-line --criteria-file (refusal after the open) 1`] = `
 "$ close $DIR/x.md 2 --status 已修 --criteria-file $DIR/c.md --dry-run
 exit 2  (run 1)
 stderr:
-  |issuemd close: --criteria-file has 2 lines and a table cell holds one. Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. A multi-line criteria file works with 'issuemd criteria' and 'issuemd narrow', which edit the body.
+  |issuemd close: --criteria-file has 2 lines and a table cell holds one. Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. A criteria file with several lines works with 'issuemd criteria $DIR/x.md 2 --criteria-file PATH', on a closed issue too.
 
 $ close $DIR/x.md 2 --status 已修 --criteria-file $DIR/c.md --dry-run --json
 exit 2  (run 2)
@@ -9120,7 +9120,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "close"
-  error = run 1 stderr [0, 280)
+  error = run 1 stderr [0, 302)
   id: "2"
 stderr = run 1 stderr
 ## without a token, on a fresh copy
@@ -10091,10 +10091,10 @@ stdout:
   | ### 2026-11-20 复核记录
   | 
 stderr:
-  |removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)
+  |removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)
   |note: 2.1
   |note-sha256: 7a0e6f535b86a432e44b8d4d536791863d54f2edca4ae8698e37986ef9c1f5c0
-  |removed 6 body line(s), 183 bytes from #4 (criteria promoted into the table)
+  |removed 6 body line(s), 183 bytes from #4 (criteria kept with the closed row)
   |note: 4.1
   |note-sha256: 7a0e6f535b86a432e44b8d4d536791863d54f2edca4ae8698e37986ef9c1f5c0
   |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
@@ -10111,8 +10111,8 @@ stdout (one JSON line):
   snapshot: "9982ff0f21b60ba4"
   ifUnchanged: "<token 1>"
   receipt: "preview: #2, #4 close as 已修"
-  report = run 1 stderr [0, 330)
-  nextCommand = run 1 stderr [490, 647)
+  report = run 1 stderr [0, 332)
+  nextCommand = run 1 stderr [492, 649)
   diff = run 1 stdout
   closed: ["2","4"]
   notes: [{"id":"2","key":"2.1"},{"id":"4","key":"4.1"}]
@@ -10121,10 +10121,10 @@ stdout (one JSON line):
 $ close $DIR/x.md 2 4 --drop-body --note 批量复核 --status 已修 --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
-  |removed 6 body line(s), 179 bytes from #2 (criteria promoted into the table)
+  |removed 6 body line(s), 179 bytes from #2 (criteria kept with the closed row)
   |note: 2.1
   |note-sha256: 7a0e6f535b86a432e44b8d4d536791863d54f2edca4ae8698e37986ef9c1f5c0
-  |removed 6 body line(s), 183 bytes from #4 (criteria promoted into the table)
+  |removed 6 body line(s), 183 bytes from #4 (criteria kept with the closed row)
   |note: 4.1
   |note-sha256: 7a0e6f535b86a432e44b8d4d536791863d54f2edca4ae8698e37986ef9c1f5c0
   |wrote $DIR/x.md #2, #4 closed as 已修 (snapshot 29b185ec2faf6740)
@@ -10486,7 +10486,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "close"
-  error: "issuemd close: --criteria-file has 2 lines and a table cell holds one. Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. A multi-line criteria file works with 'issuemd criteria' and 'issuemd narrow', which edit the body."
+  error: "issuemd close: --criteria-file has 2 lines and a table cell holds one. Use --criteria-from-body (the body's **验收判据** has the items), or join them with '；' into one --criteria line. A criteria file with several lines works with 'issuemd criteria $DIR/x.md 2 --criteria-file PATH', on a closed issue too."
   id: "2"
 stderr:
   |‹run 3 stdout error›
@@ -12866,7 +12866,7 @@ stdout:
 stderr:
   |preview: sync --archive-lost: 1 pointer(s) into x.archive.md recorded as lost
   |#2 body 2 sha256=0deaef39177b649a → recorded as lost
-  |note: irreversible — if x.archive.md is found later, put it back with git instead of reusing it; its frames would be orphans (W279)
+  |note: irreversible — this ledger will not point into x.archive.md again; if that file is found later, restore the ledger from git together with it
   |snapshot: cd77d6c5274d68f8 (apply this reviewed operation: add --if-unchanged <token 1>)
   |next: issuemd sync $DIR/x.md --archive-lost --if-unchanged <token 1>
 
@@ -12880,7 +12880,7 @@ stdout (one JSON line):
   snapshot: "cd77d6c5274d68f8"
   ifUnchanged: "<token 1>"
   receipt: "preview: sync --archive-lost: record 1 pointer(s) into x.archive.md as lost"
-  report = run 1 stderr [0, 263)
+  report = run 1 stderr [0, 278)
   nextCommand: "issuemd sync $DIR/x.md --archive-lost --if-unchanged <token 1>"
   diff = run 1 stdout
   lost: [{"id":"2","kind":"body","key":"2","line":70,"sha256":"0deaef39177b649a"}]
@@ -12891,7 +12891,7 @@ $ sync $DIR/x.md --archive-lost --if-unchanged <token 1>
 exit 0  (run 3)
 stderr:
   |#2 body 2 sha256=0deaef39177b649a → recorded as lost
-  |note: irreversible — if x.archive.md is found later, put it back with git instead of reusing it; its frames would be orphans (W279)
+  |note: irreversible — this ledger will not point into x.archive.md again; if that file is found later, restore the ledger from git together with it
   |wrote $DIR/x.md sync --archive-lost: 1 pointer(s) into x.archive.md recorded as lost (snapshot 5f55b56848035f28)
 file x.md:
   @@ 70, 70 @@
@@ -13505,7 +13505,7 @@ stdout:
   | ### 2026-11-20 复核记录
   | 
 stderr:
-  |removed 6 body line(s), 210 bytes from #3 (criteria promoted into the table)
+  |removed 6 body line(s), 210 bytes from #3 (criteria kept with the closed row)
   |note: 3.1
   |note-sha256: 61f8655a9b219b9ce122c6c7cd59ad09feac38240699cfec8d0c9b1e81a748ab
   |plan: <token 1>
@@ -13524,7 +13524,7 @@ stdout (one JSON line):
   inputs: "a50744f74fd1025f"
   ifUnchanged: "<token 2>"
   receipt: "preview: #3 close as 已修"
-  report = run 1 stderr [0, 192)
+  report = run 1 stderr [0, 193)
   plan: "<token 1>"
   nextCommand: "issuemd close $DIR/x.md 3 --status '已修' --drop-body --note-file $DIR/n.md --if-plan <token 1>"
   diff = run 1 stdout
@@ -13533,7 +13533,7 @@ stdout (one JSON line):
 $ close $DIR/x.md 3 --status 已修 --drop-body --note-file $DIR/n.md --if-plan <token 1>
 exit 0  (run 3)
 stderr:
-  |removed 6 body line(s), 210 bytes from #3 (criteria promoted into the table)
+  |removed 6 body line(s), 210 bytes from #3 (criteria kept with the closed row)
   |note: 3.1
   |note-sha256: 61f8655a9b219b9ce122c6c7cd59ad09feac38240699cfec8d0c9b1e81a748ab
   |wrote $DIR/x.md #3 closed as 已修 (snapshot 23940bad7983fb66)
@@ -13590,7 +13590,7 @@ stdout (one JSON line):
   inputs: "a50744f74fd1025f"
   ifUnchanged = run 2 stdout ifUnchanged
   receipt: "preview: #3 close as 已修"
-  report = run 1 stderr [0, 192)
+  report = run 1 stderr [0, 193)
   plan: "<token 1>"
   nextCommand = run 2 stdout nextCommand
   diff = run 1 stdout
@@ -13607,7 +13607,7 @@ stdout (one JSON line):
   snapshot: "23940bad7983fb66"
   snapshotBefore: "9982ff0f21b60ba4"
   receipt: "#3 closed as 已修"
-  report = run 1 stderr [0, 165)
+  report = run 1 stderr [0, 166)
   warnings: []
 file x.md = run 3 x.md
 

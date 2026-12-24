@@ -63,7 +63,9 @@ export const planClosedRecords: Planner<ClosedRecordsInput> = (snap, { given, id
   if (ids && skipped.length > 0) {
     return err(`${verb}: ${skipped.map(({ id, reason }) => `#${id}: ${reason}`).join("; ")}; nothing written\n`, 3);
   }
+  const size = (all: readonly string[]) => Buffer.byteLength(all.join("\n"), "utf8") / 1024;
   const report = [
+    ...(dry && (migrated.length > 0 || compacted) ? [`closed records: ${migrated.length} issue(s) to file; the ledger goes from ${size(loaded.lines).toFixed(1)} to ${size(lines).toFixed(1)} KiB`] : []),
     ...(skipped.length > 0 ? [`skipped: ${skipped.map(({ id, reason }) => `#${id} (${reason})`).join("; ")}`] : []),
     ...(leftBodies.length > 0 ? [`kept bodies left in ${sectionName(ledger, "appendix")}: ${leftBodies.map(({ id, reason }) => `#${id} (${reason})`).join("; ")}`] : []),
     ...(renumbered.length > 0 ? [`renumbered close notes an older issuemd added: ${renumbered.map(({ id, from, to }) => `#${id} ${from} → ${to}`).join(", ")}`] : []),

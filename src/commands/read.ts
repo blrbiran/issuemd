@@ -57,7 +57,7 @@ import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
   listedBodyScans, openStatusCounts, rowIds, SIZE_HINT_MIN_BYTES, SIZE_HINT_MIN_SHARE, spanText, splitFilter,
-  payloadPosition, projectIssueLines, summaryLine, toListedIssue, viewIssue, withBody, withJsonBody, displaysClosedCriteriaInBody,
+  payloadPosition, projectIssueLines, summaryLine, toListedIssue, viewIssue, withBody, withJsonBody, displaysClosedCriteriaInBody, bodyCriteriaReplaced,
   type ListedIssue,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
@@ -1055,7 +1055,9 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // A record that cannot be read is never shown as "no body kept" (round 15).
     lines.push(view.table !== "closed" ? words.display.noBody : unavailable ? words.display.recordUnreadable : words.display.closedNoBody);
   }
-  return withNote(ok(lines.join("\n")));
+  const shownResult = ok(lines.join("\n"));
+  return withNote(!bodyCriteriaReplaced(view) ? shownResult : { ...shownResult,
+    stderr: `note: #${view.id}'s criteria are the ones on the '${words.display.criteria}:' line; the body below it still has the text they replaced\n${shownResult.stderr}` });
 }
 
 /**
