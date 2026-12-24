@@ -49,7 +49,7 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "pretest": "node scripts/check-test-runner.mjs",
-    "test": "node scripts/build.mjs --out .dist-test && bun test tests",
+    "test": "node scripts/build.mjs --out .dist-test && node --test \"scripts/*.test.mjs\" && bun test tests",
     "golden": "node scripts/golden.mjs verify",
     "prepack": "npm run build"
   },
