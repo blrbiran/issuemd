@@ -57,6 +57,9 @@ notes** before you upgrade scripts or agents.
   --create` (and a manifest) with `**Acceptance criteria**` under a Chinese
   title starts an English ledger, so it no longer opens with W293. A `--status`
   word still decides first; without labels the title and criteria do.
+- **The first `compact --closed-records` no longer slows with the square of the
+  ledger.** 800 kept bodies: 57 s before, under 3 s now; same bytes. `expunge`
+  shares the code.
 - **One companion file.** `expunge FILE ID…` moves closed rows into
   `<stem>.archive.md` beside their closed records. `show` reads such a row,
   `reopen` puts it back, and other writes print that `reopen` command. It

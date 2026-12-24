@@ -26,9 +26,10 @@ export function withoutKeptBody(ledger: Ledger, id: string, { start, end }: Arch
  * payload, or for legacy the lines after the heading, original H3 and
  * provenance included. Unlike close, moving a kept body is optional: refuse
  * rather than let `new` reuse ids that only its prose kept reserved.
+ * Without `reserved` the caller proves that for the whole ledger itself.
  */
 export function moveKeptBody(
-  ledger: Ledger, id: string, date: string, reserved: () => ArchiveReservationFacts,
+  ledger: Ledger, id: string, date: string, reserved?: () => ArchiveReservationFacts,
 ): { lines: string[]; frame: FrameInput; target: ArchivePruneTarget } | { problem: string } {
   const found = prunableArchive(ledger, id);
   if (found.refusal) {
@@ -49,7 +50,7 @@ export function moveKeptBody(
     if (error instanceof AppendixRefusal) return { problem: error.message };
     return { problem: `#${id}'s kept body cannot become an archive frame: ${(error as Error).message}` };
   }
-  const freed = freedIdsWithArchiveFacts(ledger, parse(lines), reserved());
+  const freed = reserved && freedIdsWithArchiveFacts(ledger, parse(lines), reserved());
   if (freed) return { problem: `moving #${id}'s kept body out would free ids it reserves by reference (${freed})` };
   return { lines, frame, target };
 }

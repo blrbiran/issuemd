@@ -234,17 +234,20 @@ export function __setTestHook(hook: TestHook | undefined): TestHook | undefined 
  * under `ISSUEMD_TEST_HOOKS=1`, so a normal command does not touch it.
  */
 let parseLedgerCount = 0;
-export function noteParseLedger(): void {
+let parsedCharacters = 0;
+export function noteParseLedger(characters: number): void {
   if (process.env.ISSUEMD_TEST_HOOKS === "1") {
     parseLedgerCount++;
+    parsedCharacters += characters;
     testHook?.("parse-ledger");
   }
 }
-export function __testParseCounts(): { parseLedger: number } {
-  return { parseLedger: parseLedgerCount };
+export function __testParseCounts(): { parseLedger: number; characters: number } {
+  return { parseLedger: parseLedgerCount, characters: parsedCharacters };
 }
 export function __resetTestParseCounts(): void {
   parseLedgerCount = 0;
+  parsedCharacters = 0;
 }
 
 export function testStage(stage: string): void {

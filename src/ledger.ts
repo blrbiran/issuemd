@@ -709,7 +709,7 @@ function legacyFenceReservations(
 
 /** Parse the canonical layout into source-referenced sections and table rows. */
 export function parseLedger(src: string, citedStatuses?: ReadonlyMap<string, StatusClass>, language?: Lang) {
-  noteParseLedger();
+  noteParseLedger(src.length);
   const finalNewline = src.endsWith("\n");
   const lines = ledgerLines(src);
   if (language) declareLanguage(lines, language);

@@ -80,7 +80,7 @@ export function setRowRecord(line: string, pointer: string | undefined): string 
 }
 
 /** Remove the 1-based inclusive line range; a blank on both sides collapses to one. */
-function removeBlock(lines: string[], start: number, end: number): string[] {
+export function removeBlock(lines: string[], start: number, end: number): string[] {
   const blankBefore = start > 1 && lines[start - 2]!.trim() === "";
   const blankAfter = end >= lines.length || lines[end]!.trim() === "";
   return removeLines(lines, blankBefore && blankAfter ? start - 1 : start, end - start + 1 + (blankBefore && blankAfter ? 1 : 0));
