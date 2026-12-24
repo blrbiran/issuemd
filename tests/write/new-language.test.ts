@@ -65,6 +65,7 @@ test("the labels of the body decide before prose, after a status word (round 32)
   expect(inputLanguage([{ title: "中文标题", body: en }])).toBe("en");
   expect(inputLanguage([{ title: "English title", body: zh }])).toBe("zh");
   expect(inputLanguage([{ title: "English title", status: "Open", body: zh }])).toBe("en");
+  expect(inputLanguage([{ title: "English title", body: Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body("**验收判据**\n\n1. a\n")]) }])).toBe("zh");
   // Two languages, no label, or only one in a fence or mid-line: the prose decides.
   expect(inputLanguage([{ title: "中文标题", body: en }, { title: "x", body: zh }])).toBe("zh");
   expect(inputLanguage([{ title: "中文标题", body: body("```\n**Symptom**: x\n```\n\nsee **Symptom**: x\n") }])).toBe("zh");

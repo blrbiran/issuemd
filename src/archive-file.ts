@@ -34,7 +34,8 @@ import { commentCloseAt } from "./scan.js";
 // ---- names -------------------------------------------------------------
 
 /** A directory entry with the inode `lstat` reported for it. */
-export type DirEntry = { name: string; ino: number | bigint };
+/** `file`: a regular file, not a directory or a link. */
+export type DirEntry = { name: string; ino: number | bigint; file: boolean };
 
 /**
  * The exact inode of `path` (not followed), for telling one directory entry
@@ -51,7 +52,8 @@ export function directoryEntries(dir: string): DirEntry[] {
   const out: DirEntry[] = [];
   for (const name of readdirSync(dir)) {
     try {
-      out.push({ name, ino: fileId(join(dir, name)) });
+      const stat = lstatSync(join(dir, name), { bigint: true });
+      out.push({ name, ino: stat.ino, file: stat.isFile() });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -586,11 +588,11 @@ function scanBufferedArchive<T>(raw: Buffer, project: (frame: PhysicalFrameMeta,
  * would guard one archive.
  */
 export function archiveOwnerProblem(archive: Pick<ParsedArchive, "ledger">, ledgerName: string, archiveName: string,
-  entries: readonly Pick<DirEntry, "name">[], claimed: () => boolean): string | undefined {
+  entries: readonly Pick<DirEntry, "name" | "file">[], claimed: () => boolean): string | undefined {
   const recorded = archive.ledger;
   if (recorded === undefined) return `${archiveName}: archive file header is missing or damaged; issuemd will not take it over`;
   if (recorded === ledgerName) return undefined;
-  if (companionName(recorded) === archiveName && entries.some(({ name }) => name === recorded)) {
+  if (companionName(recorded) === archiveName && entries.some(({ name, file }) => file && name === recorded)) {
     return `'${archiveName}' records ledger '${recorded}', which is beside it and uses the same archive name; rename one of the two ledgers`;
   }
   return claimed() ? undefined : `'${archiveName}' records ledger '${recorded}', and ${ledgerName} does not name a frame that proves it is its own; ` +
@@ -1206,8 +1208,8 @@ function scanCleanArchive<T>(raw: Buffer, project: (frame: PhysicalFrameMeta) =>
 
 const archiveClaimPrefix = Buffer.from("<!-- issuemd:archived ");
 
-/** A selection owns exact bytes and decodes only the payloads its planners use. */
-export function prepareArchiveForSelection(ledgerPath: string): { prepared: PreparedArchive; claimLines?: string[]; loadTransient(frame: Frame): readonly string[] } | ArchiveRefusal {
+/** A selection owns exact bytes and decodes only the payloads its planners use. `claims` prove whose it is; whether each is there is the final prepare's question. */
+export function prepareArchiveForSelection(ledgerPath: string, claims: readonly PointerLike[]): { prepared: PreparedArchive; claimLines?: string[]; loadTransient(frame: Frame): readonly string[] } | ArchiveRefusal {
   let claimLines: string[] | undefined;
   const loaders = new WeakMap<Frame, () => readonly string[]>();
   const prepared = prepareArchiveWith(ledgerPath, (raw): ParsedArchive => {
@@ -1239,7 +1241,7 @@ export function prepareArchiveForSelection(ledgerPath: string): { prepared: Prep
     materializedIdentities.set(scanned, physical);
     claimLines = markers;
     return scanned;
-  });
+  }, { claims });
   return "refusal" in prepared ? prepared : { prepared, claimLines, loadTransient: (frame) => loaders.get(frame)?.() ?? frame.payload };
 }
 
@@ -1278,7 +1280,7 @@ export function prepareArchiveForPublish(ledgerPath: string, vocabulary: Vocabul
 function prepareArchiveWith<T extends PublicationArchive>(
   ledgerPath: string,
   scan: (raw: Buffer) => T,
-  { pointers = [], siblings, selected }: { pointers?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedProjection<T> } = {},
+  { pointers = [], claims = pointers, siblings, selected }: { pointers?: readonly PointerLike[]; claims?: readonly PointerLike[]; siblings?: SiblingScan; selected?: PreparedProjection<T> } = {},
   reuseSelected = false,
 ): PreparedProjection<T> | ArchiveRefusal {
   const location = archiveWriteLocation(ledgerPath);
@@ -1310,7 +1312,7 @@ function prepareArchiveWith<T extends PublicationArchive>(
   // Reuse the selection's parse after the fresh fd proved identical bytes.
   // The compatibility path still returns a fresh buffered parse.
   const parsed = previous?.current?.parsed ?? scan(raw);
-  const refused = archiveWriteContentRefusal(location, parsed, pointers);
+  const refused = archiveWriteContentRefusal(location, parsed, pointers, claims);
   if (refused) return refused;
   if (parsed.problems.length > 0) {
     const at = parsed.problems.slice(0, 3).map(({ line }) => `L${line}`).join(", ") + (parsed.problems.length > 3 ? `, … ${parsed.problems.length - 3} more` : "");
@@ -1387,6 +1389,7 @@ function archiveWriteContentRefusal(
   { name, ledgerName, entries }: ArchiveWriteLocation,
   parsed: Pick<ParsedArchive, "encoding" | "ledger" | "tornTail"> & { frames: readonly FrameIdentity[] },
   pointers: readonly PointerLike[],
+  claims = pointers,
 ): ArchiveRefusal | undefined {
   if (parsed.encoding !== "ok") {
     const what = { bom: "a BOM", crlf: "CRLF line endings", "invalid-utf8": "invalid UTF-8" }[parsed.encoding];
@@ -1395,7 +1398,7 @@ function archiveWriteContentRefusal(
   const find = indexFrameLookup(parsed);
   // Writing takes a live claim, not a digest quoted in prose.
   const owner = archiveOwnerProblem(parsed, ledgerName, name, entries, () =>
-    pointers.some(({ kind, id, sha16 }) => "frame" in find(kind, id, sha16)));
+    claims.some(({ kind, id, sha16 }) => "frame" in find(kind, id, sha16)));
   if (owner) return { refusal: owner, code: 3 };
   if (parsed.tornTail !== undefined) {
     return {

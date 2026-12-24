@@ -1,7 +1,7 @@
 // Round 32: a closed issue is a closed issue. Whether its row is in the table
 // or in the companion changes the size of the file, not what a reader gets.
 import { expect, test } from "bun:test";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { run } from "../../src/cli.js";
@@ -135,4 +135,24 @@ test.skipIf(!archiveWrites)("a damaged archived-rows marker is E133, not a silen
   const { counts, diagnostics } = await json("counts", file);
   expect(counts.closed).toBe(5);
   expect(diagnostics.errors.map(({ code }: any) => code)).toContain("E133");
+});
+
+test.skipIf(!archiveWrites)("JSON reads name the renamed companion to copy, as check does", async () => {
+  const file = await ledger();
+  await apply("expunge", file, "1", "3");
+  renameSync(archiveOf(file), join(dirname(file), "other.archive.md"));
+  for (const args of [["counts"], ["list", "--closed"], ["list", "--closed", "--with-body"]]) {
+    const { diagnostics } = await json(args[0]!, file, ...args.slice(1));
+    const lost = diagnostics.warnings.find(({ code }: any) => code === "W278");
+    expect(lost.message, args.join(" ")).toContain("copy 'other.archive.md' to 'ledger.archive.md'");
+  }
+});
+
+test.skipIf(!archiveWrites)("a filter only open rows can match leaves the companion alone", async () => {
+  const file = await ledger();
+  await apply("expunge", file, "1");
+  rmSync(archiveOf(file));
+  const report = await json("list", file, "--status", "未决");
+  expect(report.issues.map(({ id }: any) => id)).toEqual(["7"]);
+  expect(report.diagnostics.warnings.map(({ code }: any) => code)).not.toContain("W278");
 });

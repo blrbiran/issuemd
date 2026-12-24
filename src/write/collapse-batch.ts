@@ -53,7 +53,11 @@ export function appendixBlocks(ledger: Ledger): Map<string, Block[]> {
     if (above?.id === id && above.line === line - 1) blocks.get(id)!.at(-1)!.end = line;
     else add(id, line - 1, line);
   }
-  for (const { id, start, end } of inventoryCriteriaItemsRecords(ledger).records) add(id, start, end);
+  const items = inventoryCriteriaItemsRecords(ledger);
+  // Damage that names no id could be anybody's.
+  if (items.problems.some(({ id }) => id === undefined)) return new Map();
+  for (const { id } of items.problems) unclear.add(id!);
+  for (const { id, start, end } of items.records) add(id, start, end);
   for (const { id, line } of archivedPointers(ledger)) add(id, line, line);
   for (const id of unclear) blocks.delete(id);
   for (const own of blocks.values()) own.sort((a, b) => a.start - b.start);

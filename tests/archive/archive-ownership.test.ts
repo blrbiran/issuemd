@@ -208,3 +208,30 @@ test.skipIf(!archiveWrites)("a replaced staging entry is neither published nor r
   expect(existsSync(archiveOf(file))).toBe(false);
   expect(read(replacement!)).toBe("unreviewed bytes");
 });
+
+// ---- findings of the round 32 implementation review ---------------------------
+
+test.skipIf(!archiveWrites)("moving open rounds after a rename needs no edit either", async () => {
+  const old = fresh();
+  await ok("close", old, "2");
+  const [file, control] = [join(dirname(old), "new.md"), fresh("new.md")];
+  await ok("close", control, "2");
+  renameSync(old, file);
+  renameSync(archiveOf(old), archiveOf(file));
+  for (const args of [["compact", "--bodies", "keep-latest=1"], ["body", "--all-open", "--to-archive", "--keep-latest", "1"]]) {
+    const at = (path: string) => run([args[0]!, path, ...args.slice(1), "--dry-run"]);
+    const [renamed, plain] = [await at(file), await at(control)];
+    expect(renamed.stderr).not.toContain("edit its line 2");
+    expect(renamed.code).toBe(plain.code);
+  }
+});
+
+test.skipIf(!archiveWrites)("a directory with the old name is not a second ledger", async () => {
+  const old = fresh("notes");
+  await ok("close", old, "2");
+  const file = `${old}.md`;
+  renameSync(old, file);
+  mkdirSync(old);
+  expect(await codes(file)).not.toContain("W277");
+  await ok("close", file, "3", "--criteria", "x", "--status", "已修");
+});

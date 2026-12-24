@@ -90,6 +90,8 @@ function sample(seed: number) {
   const lang: Lang = chance(0.5) ? "zh" : "en";
   const make = parts(lang);
   const words = VOCABULARIES[lang];
+  /** A wrong count, no heading, or no marker: E131, with and without an id. */
+  const damaged = (lines: string[]) => pick([[...lines.slice(0, 3), "extra", ...lines.slice(3)], lines.slice(1), [lines[0]!, ...lines.slice(2)], [...lines, "", ...lines]]);
   const ids = Array.from({ length: 2 + Math.floor(next() * 9) }, (_, at) => String(at + 1));
   const blocks: Block[] = [], pointers: string[] = [], rows: string[] = [];
   const body = (id: string) => [
@@ -109,7 +111,7 @@ function sample(seed: number) {
     else if (chance(0.4)) pointers.push(archivedPointerLine(id, sha(+id), "body"));
     if (chance(0.25)) blocks.push({ id, lines: make.note(id, 1, [`note ${id}`]) });
     else if (chance(0.15)) blocks.push({ id, lines: make.notePointers(id, 1 + Math.floor(next() * 2)) });
-    if (cell !== `c${id}` && chance(0.7)) blocks.push({ id, lines: make.items(id, chance(0.2) ? "old" : cell, items) });
+    if (cell !== `c${id}` && chance(0.7)) blocks.push({ id, lines: chance(odd) ? damaged(make.items(id, cell, items)) : make.items(id, chance(0.2) ? "old" : cell, items) });
     if (chance(odd / 4)) blocks.push({ id, lines: make.note(id, 3, ["gap"]).slice(0, chance(0.5) ? undefined : 4) });
   }
   if (chance(0.4)) blocks.sort(() => next() - 0.5);

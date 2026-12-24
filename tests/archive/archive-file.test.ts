@@ -257,7 +257,7 @@ test("a missing or foreign header is an ownership problem", () => {
 
 // ---- names (synthetic directory listings) ---------------------------------
 
-const entries = (...items: [string, number][]): DirEntry[] => items.map(([name, ino]) => ({ name, ino }));
+const entries = (...items: [string, number][]): DirEntry[] => items.map(([name, ino]) => ({ name, ino, file: true }));
 
 test("the name comes from the real directory entry found by inode, not the spelling passed in", () => {
   expect(archiveNameFor("issue-x.md", entries(["Issue-X.md", 10], ["other.md", 11]), 10)).toEqual({ name: "Issue-X.archive.md" });

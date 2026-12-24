@@ -390,8 +390,9 @@ function cmdList(rest: string[], v: Values): CliResult {
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  // A filter value, and a dependency's state, are judged on every row.
-  const coversClosed = v.all || v.closed || v.status != null || v.priority != null || v.relations;
+  // A filter value, and a dependency's state, are judged on every row; an open status needs no closed one.
+  const onlyOpen = v.status != null && splitFilter(v.status).every((status) => opened.parsed().statuses.classOf.get(status) === "open");
+  const coversClosed = v.all || v.closed || (v.status != null && !onlyOpen) || v.priority != null || v.relations;
   const records = readWithMoved(opened, file, coversClosed ? movedRows(opened.parsed()) : new Map(), v["with-body"] === true);
   const movedGaps = movedRowGaps(opened.parsed(), records?.moved);
   const loaded = records?.document ?? opened;
@@ -578,7 +579,7 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   const ledger = loaded.parsed();
   // Text counts prints the counts and the errors only (round 72).
   const moved = movedRows(ledger).size > 0 && file !== "-";
-  const report = issueReadDiagnostics(loaded, file, moved ? () => archiveForCheck(file, false) : undefined, undefined, undefined,
+  const report = issueReadDiagnostics(loaded, file, moved ? () => archiveForCheck(file) : undefined, undefined, undefined,
     moved ? indexedReadSource(file, ledger.lines) : undefined, v.json ? "full" : "errors");
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
@@ -600,7 +601,7 @@ type RecordRead = {
 };
 
 /** The synthetic appendix is only a read view. Diagnostics and snapshots use the original. */
-function readRecords(document: LedgerDocument, file: string, readArchive = () => file === "-" ? undefined : archiveForCheck(file, false)): RecordRead | undefined {
+function readRecords(document: LedgerDocument, file: string, readArchive = () => file === "-" ? undefined : archiveForCheck(file)): RecordRead | undefined {
   const ledger = document.parsed();
   if (!hasRecords(ledger)) return undefined;
   const archive = readArchive();
@@ -633,7 +634,7 @@ function readRecords(document: LedgerDocument, file: string, readArchive = () =>
 function readWithMoved(document: LedgerDocument, file: string, moved: ReadonlyMap<string, string>, bodies: boolean): RecordRead | undefined {
   if (moved.size === 0) return bodies ? readRecords(document, file) : undefined;
   const ledger = document.parsed();
-  const archive = file === "-" ? undefined : archiveForCheck(file, false);
+  const archive = file === "-" ? undefined : archiveForCheck(file);
   const back = putRowsBack(ledger, moved, file, archive);
   const whole = back.rows.size === 0 ? document : ledgerDocument(document.raw, back.lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
   const records: RecordRead = (bodies ? readRecords(whole, file, () => archive) : undefined) ?? { document: whole, archive, unreadable: new Map() };

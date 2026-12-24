@@ -36,7 +36,7 @@ export function inputLanguage(items: readonly StarterInput[]): Lang {
     const lang = status === undefined ? undefined : (["zh", "en"] as const).find((candidate) => starterStatuses(candidate).names.includes(status));
     if (lang) return lang;
   }
-  const labels = new Set(items.flatMap(({ body }) => (body && bodyLanguage(body.toString("utf8").split(/\r?\n/u))) ?? []));
+  const labels = new Set(items.flatMap(({ body }) => (body && bodyLanguage(body.toString("utf8").replace(/^\uFEFF/u, "").split(/\r?\n/u))) ?? []));
   if (labels.size === 1) return [...labels][0]!;
   const texts = items.flatMap(({ title, status, criteria }) => [title, status, ...(typeof criteria === "string" ? [criteria] : criteria ?? [])]);
   return texts.some((text) => text !== undefined && hasCjk(text)) ? "zh" : "en";

@@ -1,5 +1,6 @@
 import { lstatSync } from "node:fs";
 import type { CommitOptions } from "../cli-commit.js";
+import { reliedPointers } from "../archive-claims.js";
 import { prepareArchiveForSelection, readArchiveFor, type ArchiveRead } from "../archive-file.js";
 import { foldClaims } from "../archive-check-facts.js";
 import type { ReuseSnapshot } from "../archive-edit-plans.js";
@@ -42,7 +43,7 @@ export function absentArchiveGuard(context: RunContext, path: string): NonNullab
 /** The early reusable-frame census; final prepare still validates relied-on pointers. */
 export function reviewedArchiveSelection(path: string, ledger: ReturnType<typeof parseLedger>, includeAll = true): ReuseSnapshot | CliResult {
   try {
-    const selection = prepareArchiveForSelection(path);
+    const selection = prepareArchiveForSelection(path, reliedPointers(ledger));
     if ("refusal" in selection) return err(`issuemd: ${selection.refusal}; nothing written\n`, selection.code);
     const { prepared, claimLines, loadTransient } = selection;
     const frames = prepared.current?.parsed.frames ?? [];
