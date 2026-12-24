@@ -14,7 +14,7 @@ import { hasMovedSuffix } from "../../criteria-items-record.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { freedIdListWithArchiveFacts } from "../../drop.js";
 import { dependencyProblem, frameDependencies, resolveDependencies, type ArchiveClaim, type FrameLookup } from "../../frame-dependencies.js";
-import { compareIds, exactKey, IdSet, idText, parseExactId, singletonSpan, SPLIT_ID_LIMIT, type ExactId } from "../../issue-id.js";
+import { compareIds, exactKey, IdSet, idText, parseExactId, singletonSpan, SPLIT_ID_LIMIT, type ExactId, type IdSpan } from "../../issue-id.js";
 import {
   archiveInventory, contentHidden, evidenceHeadingId, expungedIds, ID_MARKER_LIMIT, lostRecordLines, lostRecordOwner, parseLedger, retirementId,
   sectionName, strayEvidenceMarkers, type LedgerRow,
@@ -34,7 +34,9 @@ export const planExpungeRows: Planner<{ ids: readonly string[]; json: boolean }>
   const { loaded, ledger } = snap.source;
   const refuse = (error: string, code = 3): CliResult => err(`${verb}: ${error}; nothing written\n`, code);
   if (!snap.archive().writesSupported()) return refuse("archive file writes are not supported on this platform", 2);
-  const selected = selectRows(ledger, ids);
+  const { given, left } = expandRanges(ledger, ids);
+  if (given.length === 0) return err(`${verb}: no closed row to move in ${ids.join(" ")}${leftText(left)}\n`, 1);
+  const selected = selectRows(ledger, given);
   if ("error" in selected) return selected.code === 1 ? err(`${verb}: ${selected.error}\n`, 1) : refuse(selected.error, selected.code);
   const archive = snap.archive().readCaptured();
   if ("code" in archive) return archive;
@@ -75,7 +77,7 @@ export const planExpungeRows: Planner<{ ids: readonly string[]; json: boolean }>
     change: { candidate: lines },
     frames,
     gate: {
-      report: `${snap.dryRun ? "would move" : "moved"} ${rowFrames.length} of ${closedRows} closed row(s) to the archive file; ${remaining} remain in the table\n`,
+      report: `${snap.dryRun ? "would move" : "moved"} ${rowFrames.length} of ${closedRows} closed row(s) to the archive file; ${remaining} remain in the table${leftText(left)}\n`,
       receipt: `expunged ${label}`,
       previewReceipt: `expunge ${label}`,
       archiveRefusal: (reason) => ({ stderr: `${verb}: ${reason}; nothing written\n` }),
@@ -86,10 +88,39 @@ export const planExpungeRows: Planner<{ ids: readonly string[]; json: boolean }>
       // The collapse proved itself in closed-record.ts, the move in `restores`.
       judged: { source: loaded.lines, candidate: loaded.lines },
     },
-    archiveReceipt: { extra: { expunged: selected.ids, closedRows, remaining } },
+    archiveReceipt: { extra: { expunged: selected.ids, closedRows, remaining, ...(left.length > 0 ? { leftInRange: left } : {}) } },
     finish: (result) => result.code !== 0 || !result.meta ? result : { ...result, meta: { ...result.meta, ids: selected.ids } },
   };
 };
+
+type LeftRow = { id: string; reason: string };
+const leftText = (left: readonly LeftRow[]) => left.length === 0 ? "" : `; left in the table: ${left.map(({ id, reason }) => `#${id} (${reason})`).join(", ")}`;
+
+/**
+ * The ids `given` names, each `A-B` (bare numbers) replaced by the closed rows
+ * it covers. A range says "whatever is closed in here", so it passes over ids
+ * with no row and leaves rows this verb does not take; a plain id is a claim
+ * `selectRows` checks. Anything else goes through as it is.
+ */
+function expandRanges(ledger: Ledger, given: readonly string[]): { given: string[]; left: LeftRow[] } {
+  const ids: string[] = [];
+  const left = new Map<string, string>();
+  for (const token of given.flatMap((text) => text.split(",").filter((part, _, all) => part !== "" || all.length === 1))) {
+    const range = /^([1-9]\d*)-([1-9]\d*)$/u.exec(token);
+    const [start, end] = range ? [Number(range[1]), Number(range[2])] : [0, -1];
+    if (!Number.isSafeInteger(end) || end < start) { ids.push(token); continue; }
+    const covers = (span: IdSpan) => span.suffix === "" && span.start <= end && span.end >= start;
+    for (const { ids: held } of ledger.unreadable) for (const span of held ?? []) if (covers(span)) left.set(spanText(span), "its row cannot be read");
+    for (const row of ledger.rows.open) for (const span of row.ids) if (covers(span)) left.set(spanText(span), "open");
+    for (const row of ledger.rows.closed) {
+      const id = soleId(row);
+      if (id === undefined) { for (const span of row.ids) if (covers(span)) left.set(spanText(span), "shares a row"); }
+      else if (covers(row.ids[0]!)) ids.push(id);
+    }
+  }
+  const order = (a: string, b: string) => Number.parseInt(a, 10) - Number.parseInt(b, 10);
+  return { given: [...new Set(ids)], left: [...left].map(([id, reason]) => ({ id, reason })).sort((a, b) => order(a.id, b.id)) };
+}
 
 /** Every id must be one closed row of its own that this verb may touch. Rows come back in table order. */
 function selectRows(ledger: Ledger, given: readonly string[]): { ids: string[]; exact: ExactId[]; rows: LedgerRow[] } | Refusal {

@@ -61,7 +61,7 @@ export const COMMANDS = {
   priority: { mode: "write", tagId: true, usage: `issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   split: { mode: "write", tagId: true, usage: `issuemd split   FILE ID ${LEDGER_PREVIEW} [--json]`, options: ["dry-run", "if-unchanged", "json"] },
   prune: { mode: "write", tagId: true, usage: "issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]", options: ["to-archive", "confirm", "dry-run", "if-unchanged", "json"] },
-  expunge: { mode: "write", usage: "issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I) [--json]", options: ["dry-run", "if-unchanged", "json"] },
+  expunge: { mode: "write", usage: "issuemd expunge FILE ID|A-B [ID|A-B…] (--dry-run | --if-unchanged S-I) [--json]", options: ["dry-run", "if-unchanged", "json"] },
   sync: { mode: "write", usage: "issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S-I) | --archive-lost (--dry-run | --if-unchanged S-I) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]" +
     "\n                or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]" +
     "\n                or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]" +

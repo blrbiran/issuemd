@@ -26,13 +26,13 @@ test("every full read view keeps code-specific diagnostic fields and cheap views
   const file = fixture(ledger());
   for (const view of [await json("check", file), await json("list", file), await json("counts", file), await json("show", file, "1"), await json("find", file, "First")]) {
     expect(warning(view, "W271")).toMatchObject({ column: 6, advisory: true });
-    expect(warning(view, "W282")).toMatchObject({ missingIds: [3, 4, 5] });
+    // Which ids are missing takes the archive file to answer: only check says it.
+    expect(warning(view, "W282") !== undefined).toBe("ok" in view && "strict" in view);
   }
   const full = await json("check", file);
   expect(full.diagnostics.warnings).toEqual(full.diagnostics.warnings);
   expect(full.diagnostics.errors).toEqual(full.diagnostics.errors);
   expect(warning(full, "W282")).toMatchObject({ gapScope: "archive-absent", message: expect.stringContaining("3-5") });
-  expect(warning(await json("counts", file), "W282")).toMatchObject({ gapScope: "ledger-only" });
 });
 
 test("an archive-only close-note reserves its ID without widening the cheap read's inspection", async () => {
@@ -44,7 +44,7 @@ test("an archive-only close-note reserves its ID without widening the cheap read
   const count = await json("counts", file);
   expect(count.snapshot).toBe(full.snapshot);
   expect(warning(full, "W282")).toMatchObject({ missingIds: [3, 4], gapScope: "archive-checked" });
-  expect(warning(count, "W282")).toMatchObject({ missingIds: [3, 4, 5], gapScope: "ledger-only" });
+  expect(warning(count, "W282")).toBeUndefined();
   const retirement = await json("sync", file, "--expunged", "--dry-run");
   expect(retirement.retirement.missing).toEqual([3, 4]);
   expect(retirement.retirement.ids).not.toContain(5);

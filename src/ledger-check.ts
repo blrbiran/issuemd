@@ -1939,14 +1939,9 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const notes: string[] = [];
   for (const { line, message } of legacyExports(ledger).problems) warnings.push({ code: "W287", line, message });
   const { exportDir } = options;
-  const expunged = exportDir === undefined || file === "-" ? [] : exportsByPath(ledger).map(({ ids, path, line }) => {
-    const exists = existsSync(resolve(exportDir, path));
-    if (!exists) warnings.push({
-      code: "W287", line, file: path, ids: ids.map(String),
-      message: `expunged rows ${idListText(ids)} were moved to '${path}', which is missing; restore it (for example from git)`,
-    });
-    return { ids, path, exists };
-  });
+  // Whether such a file is still there is a fact, not a finding: nothing here reads it.
+  const expunged = exportDir === undefined || file === "-" ? [] : exportsByPath(ledger).map(({ ids, path }) =>
+    ({ ids, path, exists: existsSync(resolve(exportDir, path)) }));
   if (full) {
     // errors-scope: skip
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);

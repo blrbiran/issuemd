@@ -142,3 +142,27 @@ test.skipIf(!archiveWrites)("ids only a kept body reserves are not freed", async
   await ok(["close", file, "1", "--status", "已修", "--keep-body"]);
   await refuse(file, ["1"], 3, "#2");
 });
+
+test.skipIf(!archiveWrites)("a range takes the closed rows in it, says what it left, and ignores ids with no row", async () => {
+  const file = await ledger();
+  await expunge(file, "2");
+  const preview = await ok(["expunge", file, "1-9", "--dry-run", "--json"]);
+  expect(JSON.parse(preview.stdout)).toMatchObject({ expunged: ["1", "4"], leftInRange: [{ id: "3", reason: "open" }] });
+  expect((await ok(["expunge", file, "1-9", "--dry-run"])).stderr).toContain("; left in the table: #3 (open)\n");
+  const applied = await expunge(file, "1-9");
+  expect(JSON.parse(applied.stdout)).toMatchObject({ ids: ["1", "4"], expunged: ["1", "4"] });
+  expect(rowOf(file, "3")).toBeDefined();
+  expect(rowOf(file, "4")).toBeUndefined();
+  await refuse(file, ["1-9"], 1, "no closed row to move in 1-9");
+  // An id given on its own is still checked, whatever a range beside it covers.
+  await refuse(file, ["1-9", "3"], 2, "#3 is open");
+});
+
+test.skipIf(!archiveWrites)("a comma list works, a shared row in a range stays, and a bad range is a usage error", async () => {
+  const file = await ledger();
+  await refuse(file, ["4-1"], 2, "'4-1'");
+  await refuse(file, ["1-"], 2, "'1-'");
+  writeFileSync(file, read(file).replace(/^(\| )2( \|)/mu, "$12, 7$2"));
+  const preview = JSON.parse((await ok(["expunge", file, "1,2-4", "--dry-run", "--json"])).stdout);
+  expect(preview).toMatchObject({ expunged: ["1", "4"], leftInRange: [{ id: "2", reason: "shares a row" }, { id: "3", reason: "open" }] });
+});

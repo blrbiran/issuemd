@@ -267,6 +267,10 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
   }
 }
 
+/** What a read view reports: everything but W282, since which ids are missing takes the whole archive file to answer, and `check` does. */
+const viewDiagnostics = (errors: Diagnostic[], warnings: Diagnostic[]) =>
+  diagnosticsField(errors, warnings.filter(({ code }) => code !== "W282"));
+
 function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
   const [file, pattern] = rest;
   if (!file || !isFindPattern(pattern) || rest.length !== 2) {
@@ -336,7 +340,7 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
     const existing = new Set(warnings.map(diagnosticKey));
     for (const warning of coverage.warnings) if (!existing.has(diagnosticKey(warning))) warnings.push(warning);
   }
-  const output = { file, snapshot: loaded.byteSnapshot(), ...(v.json ? diagnosticsField(errors, warnings) : { diagnostics: { errors, warnings } }), scope, matches };
+  const output = { file, snapshot: loaded.byteSnapshot(), ...(v.json ? viewDiagnostics(errors, warnings) : { diagnostics: { errors, warnings } }), scope, matches };
   let stderr = structureNote(errors);
   if (!v.json) {
     if (coverage.incomplete) {
@@ -550,7 +554,7 @@ function cmdList(rest: string[], v: Values): CliResult {
         } : {}),
         ...(unreadableRows.length ? { unreadableRows } : {}),
         ...citedRowsField(physical),
-        ...diagnosticsField(report.errors, report.warnings),
+        ...viewDiagnostics(report.errors, report.warnings),
       },
       "pretty",
     );
@@ -585,7 +589,7 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   if (unusable) return unusable;
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
     unreadableNote(ledger);
-  if (v.json) return { code: 0, stdout: jsonPayload({ file, snapshot: loaded.byteSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...diagnosticsField(report.errors, report.warnings) }, "pretty"), stderr };
+  if (v.json) return { code: 0, stdout: jsonPayload({ file, snapshot: loaded.byteSnapshot(), counts: report.counts, ...citedRowsField(ledger), ...viewDiagnostics(report.errors, report.warnings) }, "pretty"), stderr };
   const summary = summaryLine(report.counts, openStatusCounts(ledger.rows.open), ledger.statuses, v.markdown ? " · " : undefined);
   return { code: 0, stdout: `${v.markdown ? "- " : ""}${summary}\n`, stderr };
 }
@@ -798,7 +802,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
   const showJson = (extra: Record<string, unknown> = {}) => withNote(ok(jsonPayload({
-    ...withJsonBody(shown), ...extra, snapshot: snapshot(), ...diagnosticsField(report.errors, report.warnings),
+    ...withJsonBody(shown), ...extra, snapshot: snapshot(), ...viewDiagnostics(report.errors, report.warnings),
   }, unavailable || mixed ? "pretty" : "pretty-fragment")));
   const selectorFailure = (reason: string, code: number, extra: Record<string, unknown> = {}) => withNote({
     code, stderr: reason,

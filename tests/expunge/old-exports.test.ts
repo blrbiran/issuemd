@@ -19,7 +19,7 @@ const V2 = [EXPUNGED, "<!-- issuemd:expunged-proof-required:v2 41-42,44a -->",
   '<!-- issuemd:expunged-to: 40 path="cold 1.md" -->'];
 const ledger = (records: readonly string[], text = canonical) => fixture(`<!-- issuemd:high-water: 44 -->\n${records.join("\n")}\n${text}`);
 
-test.each([["v1", V1], ["v2", V2]] as const)("%s records: every refusal names the file, and a missing file is one advisory W287", async (_form, records) => {
+test.each([["v1", V1], ["v2", V2]] as const)("%s records: every refusal names the file, and a missing file is a fact, not a warning", async (_form, records) => {
   const file = ledger(records);
   const shown = await run(["show", file, "44a", "--json"]);
   expect(shown.code).toBe(1);
@@ -28,10 +28,10 @@ test.each([["v1", V1], ["v2", V2]] as const)("%s records: every refusal names th
   expect((await run(["new", file, "--title", "x", "--id", "40"])).stderr).toContain("was expunged (moved to cold 1.md); expunged ids are never reused");
   const report = await json("check", file, "--strict");
   expect(report).toMatchObject({ ok: true, expunged: [{ path: "cold 1.md", exists: false }, { path: "b.md", exists: false }] });
-  expect(w287(report).map(({ file, ids }: any) => [file, ids])).toEqual([["cold 1.md", ["40", "41", "44a"]], ["b.md", ["42"]]]);
+  expect(w287(report)).toEqual([]);
   expect(report.diagnostics.errors).toEqual([]);
   for (const name of ["cold 1.md", "b.md"]) writeFileSync(join(dirname(file), name), "anything\n");
-  expect(w287(await json("check", file))).toEqual([]);
+  expect((await json("check", file)).expunged.map(({ exists }: any) => exists)).toEqual([true, true]);
   // A missing or odd file never holds up a write.
   expect((await run(["priority", file, "2", "P0"])).code).toBe(0);
 });
