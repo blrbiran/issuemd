@@ -15,7 +15,7 @@ import { registerLedgerView, sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
 import type { WriteSnapshot } from "./snapshot.js";
 import type { WritePlan } from "./types.js";
-import { archivedRows, idMarkerProblem, movedRowOf, putRowBack, setRetiredRows, withoutRetired } from "../archived-row.js";
+import { archivedRows, idMarkerProblem, movedRowOf, putRowsBack, setRetiredRows, withoutRetired } from "../archived-row.js";
 
 export type ExpandedPlanning = { snap: WriteSnapshot; members: Map<string, RecordMember[]> };
 
@@ -74,9 +74,10 @@ export function planOnMovedRow(
   if (!moved) return inner(snap);
   const badMarker = idMarkerProblem(ledger);
   if (badMarker) return err(`${verb}: E133 at L${badMarker.line}: ${badMarker.message}; repair it before bringing a row back; nothing written\n`, 3);
-  const back = putRowBack(ledger, moved, loaded.path, snap.archive().archiveForCheck(false));
-  if ("problem" in back) {
-    return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${back.problem}; nothing written. ${RECOVERY}\n`, 3);
+  const back = putRowsBack(ledger, new Map([[moved.id, moved.sha16]]), loaded.path, snap.archive().archiveForCheck(false));
+  const problem = back.unreadable.get(moved.id);
+  if (problem !== undefined) {
+    return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${problem}; nothing written. ${RECOVERY}\n`, 3);
   }
   const only = new Set([moved.id]);
   const rows = new Map([...archivedRows(ledger).rows].filter(([id]) => id !== moved.id));

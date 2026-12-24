@@ -4,6 +4,7 @@ import type { ArchiveRead, SiblingScan } from "./archive-file.js";
 import type { CheckFrameSource } from "./archive-check-facts.js";
 import { IndexFallback } from "./archive-index-source.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
+import { movedRows } from "./archived-row.js";
 import type { LedgerDocument } from "./ledger-document.js";
 import { closeNoteScope } from "./ledger-read.js";
 import type { ReadBodyScan } from "./parse-index.js";
@@ -99,7 +100,9 @@ export function issueReadDiagnostics(
 ): CheckReport {
   // Round 72: a read view asks only for what it prints. The narrow scopes
   // apply where no archive is read; the archive paths below stay full.
-  if (!needsArchivedNoteDiagnostics(document, selection)) {
+  // Without a selection the counts are printed, and moved rows are in them (round 32).
+  const countsMoved = selection == null && readArchive !== undefined && movedRows(document.parsed()).size > 0;
+  if (!countsMoved && !needsArchivedNoteDiagnostics(document, selection)) {
     return checkLedgerWithIndex(document.parsed(), file, {}, scanBody, scope);
   }
   // Round 61: try the verified index source first; any doubt reruns the whole

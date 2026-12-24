@@ -2,10 +2,12 @@ import { compareIds, idText, parseId, type IdSpan } from "./issue-id.js";
 import { contentHidden, expungedIds, physicalSectionLayout, preambleEnd, retirementId, type Diagnostic, type LedgerRow, type parseLedger } from "./ledger.js";
 import { inlineCodeRangesInDocument } from "./scan.js";
 import { err } from "./cli-result.js";
+import { movedRows } from "./archived-row.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 export type RelationEdge = { from: string; to: string; line: number };
 type RelationState = "live" | "retired" | "missing" | "ambiguous";
+/** `row` is absent for a closed row that is only in the archive file. */
 export type RelationNode = { id: string; state: RelationState; row?: LedgerRow };
 type Problem = Diagnostic & { cause: "format" | "endpoint" | "cycle" };
 type Inventory = { edges: readonly RelationEdge[]; problems: readonly Problem[]; range?: { start: number; end: number }; protected: readonly string[] };
@@ -118,13 +120,14 @@ function endpoints(ledger: Ledger, ids: readonly string[]): Map<string, Relation
     }
   });
   const retired = expungedIds(ledger).ids;
+  const moved = movedRows(ledger);
   for (const { group, counts, owners } of changes.values()) {
     let count = 0, owner = 0;
     for (const [index, { id, span }] of group.entries()) {
       count += counts[index]!; owner += owners[index]!;
       const isRetired = retired.has(retirementId({ base: span.start, suffix: span.suffix }));
       const row = count === 1 && !isRetired ? source[owner - 1] : undefined;
-      const state = row ? "live" : count !== 0 ? "ambiguous" : isRetired ? "retired" : "missing";
+      const state = row || moved.has(id) ? "live" : count !== 0 ? "ambiguous" : isRetired ? "retired" : "missing";
       nodes.set(id, { id, state, ...(row ? { row } : {}) });
     }
   }

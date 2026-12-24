@@ -78,7 +78,7 @@ test.skipIf(!archiveWrites)("1: show reads the same content; every line names a 
   await apply("expunge", file, "1");
   const after = await show(file, "1");
   expect(content(after)).toEqual(content(before));
-  expect(after).toMatchObject({ table: "expunged", archiveFile: "ledger.archive.md" });
+  expect(after).toMatchObject({ table: "closed", archiveFile: "ledger.archive.md" });
   const archived = read(archiveOf(file)).split("\n");
   expect(archived[after.line - 1]).toBe(row);
   expect(after.end).toBe(after.line);
@@ -117,12 +117,12 @@ test.skipIf(!archiveWrites)("3, 4: out, back, edited, out again, and back to the
   await apply("expunge", file, "1", "2");
   const first = await show(file, "1");
   await ok(["reopen", file, "2"]); // one of several rows: the other stays moved
-  expect((await show(file, "1")).table).toBe("expunged");
+  expect((await show(file, "1")).archiveFile).toBe("ledger.archive.md");
   await ok(["reopen", file, "1"]);
   await ok(["rename", file, "1", "第一条改"]);
   await ok(["close", file, "1", "--status", "已修"]);
   await apply("expunge", file, "1");
-  expect(await show(file, "1")).toMatchObject({ table: "expunged", summary: "第一条改" });
+  expect(await show(file, "1")).toMatchObject({ table: "closed", archiveFile: "ledger.archive.md", summary: "第一条改" });
   await ok(["reopen", file, "1"]);
   await ok(["rename", file, "1", "第一条"]);
   await ok(["close", file, "1", "--status", "已修"]);
@@ -208,10 +208,7 @@ test.skipIf(!archiveWrites)("sync --archive-lost drops the marker, names the ids
 test.skipIf(!archiveWrites)("a missing archive sends show and reopen to check, which knows about a renamed ledger", async () => {
   const file = await ledger();
   await apply("expunge", file, "1", "2");
-  expect((await run(["check", file])).stdout).toContain("2 closed rows are in ledger.archive.md");
-  const listed = await run(["list", file, "--closed"]);
-  expect(listed.stdout).toBe("(no issues)\n");
-  expect(listed.stderr).toContain("2 more closed rows are in ledger.archive.md");
+  expect((await run(["check", file])).stdout).toContain("2 of the closed rows are in ledger.archive.md");
   renameSync(archiveOf(file), join(dirname(file), "old.archive.md"));
   for (const args of [["show", file, "1"], ["reopen", file, "1"]]) {
     const refused = await run(args);
@@ -221,7 +218,7 @@ test.skipIf(!archiveWrites)("a missing archive sends show and reopen to check, w
   }
   const checked = await run(["check", file]);
   expect(checked.stdout).toContain("copy 'old.archive.md' to 'ledger.archive.md'");
-  expect(checked.stderr + checked.stdout).not.toContain("closed rows are in");
+  expect(checked.stderr + checked.stdout).not.toContain("of the closed rows");
 });
 
 // ---- findings of the implementation review -------------------------------------
@@ -269,7 +266,7 @@ test.skipIf(!archiveWrites)("check names an expunged row whose marker is gone, w
   expect(await w278(file)).toContain(marker);
   writeFileSync(file, read(file).replace(/<!-- issuemd:expunged: .*-->/u, `$&\n${marker}`));
   expect(await w278(file)).toBe("");
-  expect((await show(file, "2")).table).toBe("expunged");
+  expect((await show(file, "2")).archiveFile).toBe("ledger.archive.md");
   // A row brought back and retired without a move is history, once a table has it.
   await ok(["reopen", file, "2"]);
   expect(await w278(file)).toBe("");

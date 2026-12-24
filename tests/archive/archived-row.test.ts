@@ -51,7 +51,7 @@ function moveRow(file: string, id: string, payload = (row: string) => [row]) {
 
 test("a row frame is exactly one closed row of its own id", () => {
   const row = "| 5 | 已修 | P1 | a \\| b | done |";
-  expect(parseRowPayload("5", [row])).toEqual({ row });
+  expect(parseRowPayload("5", [row])).toEqual({ row, status: "已修", priority: "P1" });
   for (const [id, payload] of [["6", [row]], ["5", [row, row]], ["5", ["text"]], ["5", ["| 5 | 已修 |"]], ["5", ["| 5-6 | 已修 |  | a | b |"]],
     ["5", ["| 5 | 已修 |  | a | b <!-- issuemd:archived kind=record key=6 sha256=0123456789abcdef --> |"]]] as const) {
     expect(parseRowPayload(id, payload)).toHaveProperty("problem");
@@ -63,7 +63,7 @@ test.skipIf(!archiveWrites)("a moved row checks clean and is counted in one note
   moveRow(file, "1");
   const report = await check(file);
   for (const code of ["W210", "W265", "W277", "W278", "W279", "W282", "E133"]) expect(found(report, code), code).toEqual([]);
-  expect(report.notes).toEqual(["1 closed row is in ledger.archive.md, not in the table; 'issuemd show' reads it"]);
+  expect(report.notes).toEqual(["1 of the closed rows is in ledger.archive.md, not in the table"]);
 });
 
 test.skipIf(!archiveWrites)("W278 when the archive, the row frame or anything behind it is gone", async () => {
@@ -125,7 +125,7 @@ test.skipIf(!archiveWrites)("find reads the moved row's text, never its record p
   moveRow(file, "1");
   const search = async (pattern: string) => JSON.parse((await ok(["find", file, pattern, "--json"])).stdout);
   const hits = await search("第一条");
-  expect(hits.matches.map(({ id, table, kind }: any) => ({ id, table, kind }))).toEqual([{ id: "1", table: "expunged", kind: "row" }]);
+  expect(hits.matches.map(({ id, table, kind }: any) => ({ id, table, kind }))).toEqual([{ id: "1", table: "closed", kind: "row" }]);
   expect(hits.scope.complete).toBe(true);
   expect((await search("kind=record")).matches).toEqual([]);
 });

@@ -77,5 +77,5 @@ test.skipIf(!archiveWrites)("an id with an old record that came back and moves a
   const preview = await json("expunge", file, "40", "--dry-run");
   expect((await run(["expunge", file, "40", "--if-unchanged", preview.ifUnchanged])).code).toBe(0);
   const shown = await json("show", file, "40");
-  expect(shown).toMatchObject({ table: "expunged", archiveFile: "ledger.archive.md" });
+  expect(shown).toMatchObject({ table: "closed", archiveFile: "ledger.archive.md" });
 });

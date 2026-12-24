@@ -73,7 +73,7 @@ test.skipIf(!archiveWrites)("a kept body and legacy attachments go into frames f
   const report = await check(file);
   expect(report.diagnostics.errors).toEqual([]);
   expect(codes(report)).not.toContain("W278");
-  expect(report.counts?.closed ?? 0).toBe(0);
+  expect(report.counts.closed).toBe(3);
   await refuse(file, ["1"], 2, "already", "issuemd show", "issuemd reopen");
 });
 

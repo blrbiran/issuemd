@@ -5,7 +5,7 @@
 // property must be met at least once. There is no second schema to keep in
 // step.
 import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { query, run, type QueryCommand } from "../../src/index.js";
@@ -133,7 +133,13 @@ async function builtLedgers(): Promise<string[]> {
   expect((await run(["close", archived, "3", "--note", "复核通过", "--status", "已修"])).code).toBe(0);
   // The same ledger without its archive file: one strict W278 with `file` and `ids`.
   const alone = makeFixture(dir, "alone.md", readFileSync(archived, "utf8"));
-  return [rich, archived, alone];
+  // A closed row in the archive file, and the same ledger without that file.
+  const moved = makeFixture(dir, "moved.md", readFileSync(archived, "utf8"));
+  copyFileSync(archived.replace(/\.md$/u, ".archive.md"), moved.replace(/\.md$/u, ".archive.md"));
+  const token = JSON.parse((await run(["expunge", moved, "3", "--dry-run", "--json"])).stdout).ifUnchanged;
+  expect((await run(["expunge", moved, "3", "--if-unchanged", token])).code).toBe(0);
+  const lost = makeFixture(dir, "lost.md", readFileSync(moved, "utf8"));
+  return [rich, archived, alone, moved, lost];
 }
 
 /**
@@ -148,6 +154,8 @@ const UNPRODUCIBLE = new Set([
   // An archive-file hit needs a body closed into the archive file, which this
   // platform cannot write (round 70).
     "FindMatchJson.file", "CloseNoteJson.recordPointerLine",
+    // Nor can it move a closed row there (round 32).
+    "CountsData.closedUnreadable", "ListedIssueJson.archiveFile", "ShowJson.archiveFile",
     // So does the one strict warning that names a file (W278).
     "WarningJson.file", "WarningJson.ids", "CheckJson.strict.failures[].file", "CheckJson.strict.failures[].ids",
   ]),

@@ -48,6 +48,11 @@ notes** before you upgrade scripts or agents.
   `archive --adopt` is gone. When only the ledger was moved, `check` names the
   file to copy. A row without a record is no longer reported as "not one table
   row" there.
+- **A moved row is still a closed issue.** `list --closed`, `list --all`,
+  `counts` and `check` include the rows `expunge` moved, with `archiveFile` in
+  JSON; `show` and `find` call them `closed`. When the companion cannot be read
+  the total still holds and `counts.closedUnreadable` and `unreadableRows` name
+  the gap.
 - **One companion file.** `expunge FILE ID…` moves closed rows into
   `<stem>.archive.md` beside their closed records. `show` reads such a row,
   `reopen` puts it back, and other writes print that `reopen` command. It

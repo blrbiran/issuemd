@@ -844,7 +844,7 @@ export function openStatusCounts(rows: LedgerRow[]): ReadonlyMap<string, number 
  * the open total.
  */
 export function summaryLine(
-  counts: { open: number | null; closed: number | null; byStatus: Record<string, number | null> },
+  counts: { open: number | null; closed: number | null; closedUnreadable?: number; byStatus: Record<string, number | null> },
   openByStatus: ReadonlyMap<string, number | null>,
   statuses: StatusDeclaration,
   separator = "   ",
@@ -855,7 +855,7 @@ export function summaryLine(
   ];
   const open = ordered.map((status) => `${status} ${openByStatus.get(status) ?? "?"}`);
   const breakdown = open.length ? ` (${open.join(", ")})` : "";
-  return `open ${counts.open ?? "?"}${breakdown}${separator}closed ${counts.closed ?? "?"}`;
+  return `open ${counts.open ?? "?"}${breakdown}${separator}closed ${counts.closed ?? "?"}${counts.closedUnreadable ? ` (${counts.closedUnreadable} unreadable)` : ""}`;
 }
 
 export type FoundRow = {

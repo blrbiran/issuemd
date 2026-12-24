@@ -16,7 +16,7 @@ import { keptBodyAdvice, KEPT_BODY_FACT } from "./kept-body-advice.js";
 import { archiveMasks, guideMarkerPair, archivePruneFacts, sectionName, duplicateSectionsNext, namedHiddenHeadings, malformedHighWater } from "./ledger.js";
 import { foreignSpellings } from "./foreign-spellings.js";
 import { keptReservationLosses } from "./drop.js";
-import { archivedRows, lostRows, movedRows } from "./archived-row.js";
+import { archivedRows, lostRows, movedRows, readMovedRow } from "./archived-row.js";
 import { dependencyProblem, recordMember, resolveDependencies, type FrameDependencies, type FrameLookup } from "./frame-dependencies.js";
 import { archiveCloseNoteSpans, reliedPointers, unmatchedArchiveClaim } from "./archive-claims.js";
 import { compactSortedIdRanges, lostRecordLines, type GapScope } from "./ledger.js";
@@ -1807,6 +1807,20 @@ export function checkParsedLedger(parsed: Ledger, file: string, options: ParsedC
 
 const idListText = (ids: readonly RetirementId[]) => `#${formatRetirementIds(ids).replaceAll("-", "–")}`;
 
+/** The closed rows only the archive file has: how many, and the status and priority of those `source` can read. */
+function countedMovedRows(ledger: Ledger, source: CheckFrameSource | undefined) {
+  const moved = movedRows(ledger);
+  const read: { span: IdSpan; row: { status: string; priority: string } }[] = [];
+  if (moved.size > 0 && source && !source.problem) {
+    const find = indexFrameLookup(source);
+    for (const [id, sha16] of moved) {
+      const row = readMovedRow(id, sha16, "", find, (frame) => source.load(frame));
+      if (!("problem" in row)) read.push({ span: parseId(id)!, row });
+    }
+  }
+  return { total: moved.size, read };
+}
+
 export function checkLedgerWithIndex(parsed: Ledger, file: string, options: ParsedCheckOptions, scanBody?: ReadBodyScan, scope: CheckScope = "full") {
   testStage("check-parsed-ledger");
   // Round 69: the "errors" scope (W201 advice, which reads only the
@@ -1838,8 +1852,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     open: new IdSet(open.map(({ span }) => span)),
     closed: new IdSet(closed.map(({ span }) => span)),
   };
+  // Counts, and nothing else here, cover closed rows that are in the archive file too.
+  const moved = countedMovedRows(parsed, checkSource);
+  const allClosed = [...closed, ...moved.read];
   const byStatus = new Map<string, IdSpan[]>();
-  for (const { span, row } of [...open, ...closed]) {
+  for (const { span, row } of [...open, ...allClosed]) {
     const group = byStatus.get(row.status) ?? [];
     group.push(span);
     byStatus.set(row.status, group);
@@ -1850,7 +1867,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // Round 35 (D4): open and closed are separate buckets, so "open P0/P1 left"
   // is one lookup instead of a mix of both tables.
   const priorityOrder = ["P0", "P1", "P2", "P3", "", ...PRIORITIES.filter((value) => value !== "" && !["P0", "P1", "P2", "P3"].includes(value))];
-  const priorityBuckets = (entries: typeof open) => {
+  const priorityBuckets = (entries: readonly { span: IdSpan; row: { priority: string } }[]) => {
     const groups = new Map<string, IdSpan[]>();
     for (const { span, row } of entries) {
       const group = groups.get(row.priority) ?? [];
@@ -1860,7 +1877,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     return groups;
   };
   const byPriorityOpen = priorityBuckets(open);
-  const byPriorityClosed = priorityBuckets(closed);
+  const byPriorityClosed = priorityBuckets(allClosed);
   const ordered = (groups: Map<string, IdSpan[]>) => [...priorityOrder.filter((value) => groups.has(value)),
     ...[...groups.keys()].filter((value) => !priorityOrder.includes(value)).sort()];
   const safeCount = (count: bigint, label: string): number | null => {
@@ -1870,7 +1887,9 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   };
   const counts = {
     open: safeCount(ids.open.count, "Open"),
-    closed: safeCount(ids.closed.count, "Closed"),
+    closed: safeCount(ids.closed.count + BigInt(moved.total), "Closed"),
+    // In the total, but in no bucket below: their status is in rows nobody could read.
+    ...(moved.total > moved.read.length ? { closedUnreadable: moved.total - moved.read.length } : {}),
     byStatus: Object.fromEntries([...byStatus].map(([status, spans]) => [status, safeCount(new IdSet(spans).count, status)])),
     byPriority: {
       open: Object.fromEntries(ordered(byPriorityOpen).map((priority) => [priority, safeCount(new IdSet(byPriorityOpen.get(priority)!).count, priority || "unset")])),

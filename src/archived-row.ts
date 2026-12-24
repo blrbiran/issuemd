@@ -7,12 +7,13 @@
  *
  * names each such id with its frame's digest: a subset of the `expunged` ids.
  *
- * Nothing else reads a moved row. A reader or writer that wants one puts it
- * back at the end of the closed table (`insertRows`, in memory) and runs the
- * logic every closed row has. A row standing in a table always wins over the
+ * A moved row is still a closed row: every read view that covers closed issues
+ * includes it (round 32). A reader or writer that wants moved rows puts them
+ * back at the end of the closed table (`putRowsBack`, in memory) and runs the
+ * logic every closed row has; `check` only counts them. A row standing in a table always wins over the
  * marker, so the markers need not change for that.
  */
-import { archiveNameOf, findFrame, type ArchiveRead } from "./archive-file.js";
+import { archiveNameOf, indexFrameLookup, type ArchiveRead } from "./archive-file.js";
 import { parseRowPayload } from "./frame-dependencies.js";
 import { compareIds, exactKey, IdSet, idText, parseExactId, parseId, singletonSpan } from "./issue-id.js";
 import { boundedRetirementList, expungedIds, ID_MARKER_LIMIT, lostRecordLines, numberedPreambleLines, parseLedger, retirementId, setIdMarker, skippedIds, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
@@ -129,23 +130,51 @@ export function movedRowOf(ledger: Ledger, given: string): { id: string; sha16: 
   return sha16 ? { id: id!, sha16 } : undefined;
 }
 
-/**
- * The ledger with #id's moved row back, read from the archive file. `at` is
- * its line there and `archiveLine` its line in `archiveFile`, so a reader can
- * name the place that exists.
- */
-export function putRowBack(ledger: Ledger, { id, sha16 }: { id: string; sha16: string }, file: string, archive: ArchiveRead | undefined):
-  { lines: string[]; at: number; archiveFile: string; archiveLine: number } | { problem: string } {
+type RowsBack = {
+  /** The ledger with the readable rows at the end of its closed table, in id order; its own lines when none is. */
+  lines: string[];
+  archiveFile: string;
+  /** Each row put back: its line in the archive file. */
+  rows: ReadonlyMap<string, number>;
+  unreadable: ReadonlyMap<string, string>;
+  /** Where a line of `lines` really is: a row put back is its archive line. */
+  physicalLine: (line: number) => number;
+};
+
+/** The ledger with these moved rows (`movedRows`) back, read from the archive file. */
+export function putRowsBack(ledger: Ledger, moved: ReadonlyMap<string, string>, file: string, archive: ArchiveRead | undefined): RowsBack {
   const archiveFile = archive?.name ?? archiveNameOf(file) ?? "the archive file";
-  if (archive?.problem && !archive.missing) return { problem: archive.problem };
-  if (!archive?.parsed) return { problem: `'${archiveFile}' is missing` };
-  const found = findFrame(archive.parsed, "row", id, sha16);
+  const ids = [...moved.keys()].sort((a, b) => compareIds(parseId(a)!, parseId(b)!));
+  const none = (problem: string): RowsBack =>
+    ({ lines: ledger.lines, archiveFile, rows: new Map(), unreadable: new Map(ids.map((id) => [id, problem])), physicalLine: (line) => line });
+  if (file === "-") return none("the ledger was read from stdin; pass its path to locate the archive file");
+  if (archive?.problem && !archive.missing) return none(archive.problem);
+  if (!archive?.parsed) return none(`'${archiveFile}' is missing`);
+  const find = indexFrameLookup(archive.parsed);
+  const texts: string[] = [], rows = new Map<string, number>(), unreadable = new Map<string, string>();
+  for (const id of ids) {
+    const read = readMovedRow(id, moved.get(id)!, archiveFile, find, ({ payload }) => payload);
+    if ("problem" in read) { unreadable.set(id, read.problem); continue; }
+    texts.push(read.row);
+    // Heading, marker, fence, then the row.
+    rows.set(id, read.frame.line + 3);
+  }
+  if (texts.length === 0) return { ...none(""), unreadable };
+  const back = insertRows(ledger, texts);
+  if ("problem" in back) return none(back.problem);
+  const { lines, at } = back;
+  const places = [...rows.values()];
+  return { lines, archiveFile, rows, unreadable, physicalLine: (line) => line < at ? line : places[line - at] ?? line - places.length };
+}
+
+/** One moved row's frame and cells, or why they cannot be read. */
+export function readMovedRow<F extends { kind: string }>(id: string, sha16: string, archiveFile: string,
+  find: (kind: string, key: string, sha16: string) => { frame: F } | { missing: true } | { ambiguous: unknown }, load: (frame: F) => readonly string[] | undefined) {
+  const found = find("row", id, sha16);
   if (!("frame" in found)) return { problem: `row frame ${id} sha256 ${sha16} ${"missing" in found ? "is missing or damaged" : "is not unique"} in ${archiveFile}` };
-  const payload = parseRowPayload(id, found.frame.payload);
-  if ("problem" in payload) return payload;
-  const back = insertRows(ledger, [payload.row]);
-  // Heading, marker, fence, then the row.
-  return "problem" in back ? back : { ...back, archiveFile, archiveLine: found.frame.line + 3 };
+  const payload = load(found.frame);
+  const parsed = payload ? parseRowPayload(id, payload) : { problem: "its payload cannot be read" };
+  return "problem" in parsed ? parsed : { ...parsed, frame: found.frame };
 }
 
 /** `ids` without those of `drop` (reopen takes an id out of retirement). */

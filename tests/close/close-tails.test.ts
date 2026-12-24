@@ -40,7 +40,7 @@ async function applyWith(args: string[]) {
   return applied;
 }
 
-test.skipIf(!archiveWrites)("find: a hit in an expunged number's archived frame is table expunged; an unexpunged closed id stays closed", async () => {
+test.skipIf(!archiveWrites)("find: a moved row's id is closed like any other; expunged means its row is nowhere", async () => {
   // Round 42 A2: row 6 merges into #3, so #3 cannot leave the ledger alone.
   const f = fresh(canonical.replace("| 6 | 并入 | | 重复的导出问题 | 并入 #3 |\n", ""));
   // Close #3 and #4 with their bodies backed up to the archive file, then expunge #3.
@@ -52,12 +52,15 @@ test.skipIf(!archiveWrites)("find: a hit in an expunged number's archived frame 
   const archived = hits.filter((hit) => hit.where === "archive-file");
   const three = archived.filter((hit) => hit.id === "3");
   expect(three.length).toBeGreaterThan(0);
-  expect(three.every((hit) => hit.table === "expunged")).toBe(true);
+  expect(three.every((hit) => hit.table === "closed")).toBe(true);
   const four = JSON.parse((await run(["find", f.path, "--json", "--", "滚动"])).stdout);
   const fourHits: { id: string | null; table?: string; where: string }[] = four.hits ?? four.matches ?? four;
   const closedArchived = fourHits.filter((hit) => hit.where === "archive-file" && hit.id === "4");
   expect(closedArchived.length).toBeGreaterThan(0);
   expect(closedArchived.every((hit) => hit.table === "closed")).toBe(true);
+  expect((await run(["find", f.path, "--", "导出"])).stdout).not.toContain("expunged");
+  // Retired by an older build, which kept no row: only the number is left.
+  writeFileSync(f.path, readFileSync(f.path, "utf8").replace(/^<!-- issuemd:archived-rows: .*\n/mu, ""));
   const text = (await run(["find", f.path, "--", "导出"])).stdout;
   expect(text).toContain("expunged");
 });

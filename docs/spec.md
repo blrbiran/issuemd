@@ -874,7 +874,7 @@ issuemd counts FILE [--json | --markdown]
 第三十六轮（dogfood #219）起 `find` 也搜索关闭复核记录帧（`where:"close-note"`）与外移证据帧（`where:"evidence"`），命中记在帧的所属编号下；`scope` 增加 `frames`（已搜索的帧数）与 `framesSkipped`（未能搜索的帧数），`framesSkipped > 0` 时 `complete` 为 false。手写的附录散文仍不在范围内。
 
 第三十六轮起 `find` 默认也搜索归档文件（§7.2a）的帧：命中带 `where:"archive-file"`、`id`（帧的 key）、`kind`、`file`（归档文件名）与 `line`（**归档文件里**的行号）；`table` 照常给出该 id 当前所在的表。`scope` 增加 `archiveFrames`（已搜索的帧数）与 `archiveFileSkipped`（明确依赖的归档无法定位，或整个伴档读不了时为 true）。部分可读时保留可验证的命中；缺帧（含归档正文所指的 evidence 帧，第三十轮 #498）、坏帧、截断尾或不可解析的活记录成员使 `archiveFilePartial:true`。两者皆使 `complete:false`，但命令仍 exit 0。即使有命中，文本也向 stderr 说明归档漏搜，JSON 在 `diagnostics` 提供 W277/W278；无归档依赖且不存在伴档不算漏搜。文本零命中括号仍列出 `N archive-file frames`。
-归档文件命中的属主在 `expunged` marker 且已无同号行时，`find` 的 `table` 为 `expunged`。若对应的完整 ID 仍有表行，按活动表归类。`list` 的 `table` 仍只有 open/closed。
+归档文件命中的属主在 `expunged` marker、已无同号行、`archived-rows` 也没有它时，`find` 的 `table` 为 `expunged`（issuemd 不持有它的行）；行在伴档里的是 `closed`。若对应的完整 ID 仍有表行，按活动表归类。`list` 的 `table` 仍只有 open/closed。
 
 `find` 不搜索旧的导出文件（§7.8a）：台账记录了几个，`scope.expungedTargetsNotSearched` 就是几，`complete` 为 false，文本模式的 note 列出路径。
 
@@ -956,7 +956,7 @@ issuemd expunge FILE ID [ID…] --if-unchanged S-I
 
 - **先收成最终形态。** 该号在附录里还有的东西（kept body、关闭复核、指针、判据条目记录）先走 `compact --closed-records` 的同一段代码并进一条关闭记录；收不进去就拒绝并说明原因，行不动。然后整行（含行尾的记录指针）成为一个单行 `row` 帧。
 - **标记。** 号并入 `expunged`（§4.4），紧接着的 `<!-- issuemd:archived-rows: 5=0123456789abcdef,22a=… -->` 记下每号的行帧 sha 前 16 位。它必须是 `expunged` 的子集；格式错、重复、不是子集是 E133，此时 `new`、`expunge`、`sync --expunged`、`sync --archive-lost` 与搬回都拒绝。号在 `expunged` 里、行帧在伴档里、而标记没有写它时报 W278，并给出要补的那一项。表里仍有该号的行时以表为准，并报 W265。
-- **读回。** `show N` 照常给出内容，`table` 为 `expunged`，另有 `archiveFile`，行号指向伴档。行帧读不到时 `show`、`reopen` exit 3；行帧在而记录帧或成员帧读不到时，与没有搬走的行一样：`show` 给出能读的部分并警告，`reopen` 拒绝。`check` 都报 W278，恢复办法只由 `check` 给出（只有它会找改名的伴档）。从 stdin 读台账时没有伴档，`show N` exit 3。
+- **读回（第三十二轮改写）。** 搬走的行仍是已关闭的 issue：`list --closed`、`list --all`、`counts`、`check` 的计数、`show`、`find` 都包含它，`table` 为 `closed`；JSON 另有 `archiveFile`，行号指向伴档。`list` 把它们排在表内已关闭行之后，按编号升序；默认 `list` 只列开放项，不读伴档，带 `--status`、`--priority`、`--relations` 时才读。依赖视图里它是 `live`。行读不到时（伴档缺失、stdin、帧损坏）：`closed` 总数仍含它，`counts.closedUnreadable` 给出条数（文本 `closed 63 (3 unreadable)`），`byStatus`、`byPriority` 不含；`list` 列出其余，把读不到的写进 `unreadableRows` 并在 stderr 点名。结构检查、W265、W282、`new`、`drop`、`sync` 只看台账本身。行帧读不到时 `show`、`reopen` exit 3；行帧在而记录帧或成员帧读不到时，与没有搬走的行一样：`show` 给出能读的部分并警告，`reopen` 拒绝。`check` 都报 W278，恢复办法只由 `check` 给出（只有它会找改名的伴档）。从 stdin 读台账时没有伴档，`show N` exit 3。
 - **搬回。** `reopen N` 把行放回去再重开，结果与没有搬走时重开相同；两个标记里的号随之取消。号仍由高水位保留。其他写命令遇到这样的号 exit 2；按号改行的动词给出 `issuemd reopen FILE N`。
 - **拒绝。** exit 1：没有这个号。exit 2：开放行（给出 close 命令）、共享行或区间行（给出 split 命令）、已经搬走的号（给出 show 与 reopen 命令）、裸命令、不支持归档写入的平台（Windows）。exit 3：正文里还有它的块；附录里有写出的 `### Evidence from Issue #N`，或正文之外有它的 evidence 指针；关闭复核历史损坏（W273）；有丢失记录行；依赖的帧缺失（W278）；标记损坏（E133）；搬走会让别的号失去保留。任一号被拒则整条命令不写。
 - **自证与守恒。** 写之前把行放回候选台账，必须与搬走前一致。帧先发布并落盘，再替换台账；中途崩溃时重跑会复用已有的同一帧。`S-I` 绑定台账、伴档与操作，任何一项变了都是 exit 4；裸 `S` 不能应用。

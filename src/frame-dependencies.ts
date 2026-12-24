@@ -72,7 +72,7 @@ export const recordMember = ({ kind, id, sha16 }: ArchiveClaim): RecordMember =>
 const COLUMNS = 5;
 
 /** The one reading of a `row` frame: a single closed-table row that belongs to `id` alone. */
-export function parseRowPayload(id: string, payload: readonly string[]): { row: string; record?: RecordPointer } | { problem: string } {
+export function parseRowPayload(id: string, payload: readonly string[]): { row: string; status: string; priority: string; record?: RecordPointer } | { problem: string } {
   const row = payload[0];
   if (payload.length !== 1 || row === undefined || !row.startsWith("|")) return { problem: "it is not one table row" };
   const cells = splitCells(row);
@@ -80,7 +80,7 @@ export function parseRowPayload(id: string, payload: readonly string[]): { row: 
   if (cells[0] !== id) return { problem: `its row is for '${cells[0]}', not #${id}` };
   const { record } = splitRecordCell(cells[COLUMNS - 1]!);
   if (record && (record.id !== id || record.count !== 1)) return { problem: `its row does not own a unique record pointer` };
-  return { row, ...(record ? { record } : {}) };
+  return { row, status: cells[1]!, priority: cells[2]!, ...(record ? { record } : {}) };
 }
 
 // ---- dependencies -----------------------------------------------------------

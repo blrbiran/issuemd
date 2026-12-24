@@ -3,6 +3,7 @@ import type { StatusClass } from "./statuses.js";
 import { exportsByPath } from "./legacy-exports.js";
 import { PARSE_FRAME } from "./vocabulary.js";
 import { sectionFrameTitle } from "./archive-file.js";
+import { movedRows } from "./archived-row.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
@@ -790,7 +791,8 @@ export function ownerResolver(ledger: Ledger): (frame: { kind: string; key: stri
     if (open.has(span)) return { id, table: "open" };
     if (expungedIds(ledger).ids.has(retirementId(owner))) {
       closed ??= new IdSet(ledger.rows.closed.flatMap((row) => row.ids));
-      if (!closed.has(span)) return { id, table: "expunged" };
+      // A moved row is a closed row; `expunged` means issuemd holds no row for the id.
+      if (!closed.has(span) && !movedRows(ledger).has(id)) return { id, table: "expunged" };
     }
     return { id, table: "closed" };
   };

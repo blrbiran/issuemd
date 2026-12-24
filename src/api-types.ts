@@ -37,7 +37,10 @@ export interface DiagnosticsJson {
 /** Rows and issues per table, status and priority. */
 export interface CountsData {
   open: number;
+  /** Closed issues, including rows `expunge` moved into the archive file. */
   closed: number;
+  /** How many of `closed` have a row that could not be read (missing or damaged archive file); they are in no bucket below. */
+  closedUnreadable?: number;
   byStatus: Record<string, number>;
   byPriority: { open: Record<string, number>; closed: Record<string, number> };
   [key: string]: unknown;
@@ -63,6 +66,8 @@ export interface ListedIssueJson {
   /** Closed rows: the criteria cell. */
   criteria?: string;
   table?: "open" | "closed";
+  /** Set when the row itself is in this archive file. */
+  archiveFile?: string;
   [key: string]: unknown;
 }
 
@@ -102,6 +107,8 @@ export interface ShowJson {
   status: string;
   priority: string;
   summary: string;
+  /** Set when the row itself is in this archive file; `line` and `end` are then lines there. */
+  archiveFile?: string;
   /** The table row's line, and its last line. */
   line: number;
   end: number;
@@ -153,6 +160,7 @@ export interface CheckJson {
 export interface FindMatchJson {
   /** null only for a moved section in the archive file, which belongs to no issue. */
   id: string | null;
+  /** `expunged`: a retired id whose row issuemd does not hold. */
   table?: "open" | "closed" | "expunged";
   line: number;
   where: string;
