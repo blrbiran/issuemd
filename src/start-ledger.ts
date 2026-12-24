@@ -102,7 +102,7 @@ export function freshLedger(context: RunContext, file: string, path: string, doc
   const blocked = startBlocker(file, path, doc.stat === ABSENT_STAT);
   if (blocked) return err(`issuemd: cannot start a ledger at '${file}': ${blocked.reason}\n`, blocked.code);
   context.freshLedger = true;
-  const lines = starterLines(context.startsLedger?.lang ?? "en");
+  const lines = starterLines(context.startsLedger?.lang?.() ?? "en");
   return { doc: { ...doc, text: `${lines.join("\n")}\n`, finalNewline: true }, lines };
 }
 
@@ -141,8 +141,8 @@ export function absentLedger(context: RunContext, file: string, expected: string
  */
 /** What `new` says after laying a starter out, and how to get the other language. */
 const starterNote = (lang: Lang) => lang === "en"
-  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES[lang].templateProject}' title (a Chinese title, status or criteria starts a Chinese ledger)\n`
-  : `note: laid out a new ledger (the Chinese starter, from the Chinese title, status or criteria); rename its '${VOCABULARIES[lang].templateProject}' title\n`;
+  ? `note: laid out a new ledger (TEMPLATE.md); rename its '${VOCABULARIES[lang].templateProject}' title (a Chinese status word, body label, title or criterion starts a Chinese ledger)\n`
+  : `note: laid out a new ledger (the Chinese starter, from the Chinese status word, body label, title or criterion); rename its '${VOCABULARIES[lang].templateProject}' title\n`;
 
 export function startedLedger(context: RunContext, result: CliResult): CliResult {
   if (result.code !== 0 || !context.freshLedger) return result;
@@ -150,7 +150,7 @@ export function startedLedger(context: RunContext, result: CliResult): CliResult
   const missing = absent && !context.startsLedger!.create ? `note: '${context.file}' does not exist; applying creates it (the next command carries --create)\n` : "";
   return {
     ...result,
-    stderr: `${missing}${result.stderr}${starterNote(context.startsLedger?.lang ?? "en")}`,
+    stderr: `${missing}${result.stderr}${starterNote(context.startsLedger?.lang?.() ?? "en")}`,
     ...absent ? { meta: { ...result.meta, extra: { ...result.meta?.extra, creates: true } } } : {},
   };
 }
