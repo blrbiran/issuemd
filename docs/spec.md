@@ -1043,7 +1043,7 @@ lilmd 的 7 个缺陷实测见附录 A.1。它们的**根因是 `writeFileSync` 
   issuemd priority FILE ID [ID…] P0|P1|P2|P3|"" [--dry-run | --if-unchanged S-I] [--json]
   issuemd split   FILE ID [--dry-run | --if-unchanged S-I] [--json]
   issuemd prune   FILE ID [--to-archive] (--dry-run | --confirm --if-unchanged S-I) [--json]
-  issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I) [--json]
+  issuemd expunge FILE ID|A-B [ID|A-B…] (--dry-run | --if-unchanged S-I) [--json]
   issuemd sync    FILE [--guide | --fix-tables | --titles [--prefer body|table] [--move-progress | --drop-progress] | --criteria-labels [--force] [--ids ID…] | --merge-nearby [--ids LIST (--dry-run | --if-unchanged S-I)] | --fix-hashes [--require-complete] | --blank-lines (--dry-run | --if-unchanged S-I) | --archive-lost (--dry-run | --if-unchanged S-I) | --expunged [--ids ID[-ID][,ID…]] (--dry-run | --if-unchanged S-I)] [--json]
                 or: issuemd sync FILE --statuses --add NAME --class open|closed (--dry-run | --if-unchanged S-I) [--json]
                 or: issuemd sync FILE --skipped --ids LIST (--dry-run | --if-unchanged S-I) [--json]

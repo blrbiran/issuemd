@@ -11,7 +11,7 @@
  * ledger, not n, and every reason comes from the one-id code.
  */
 import type { EditSource } from "../edit-plan.js";
-import { collapseRecord, legacyRecordAttachmentIds, mergeRecord, resolveRecordFrames, singleRecordRow, type Renumbered } from "../closed-record.js";
+import { collapseRecord, holdsLongCriteria, legacyRecordAttachmentIds, mergeRecord, recordFrames, resolveRecordFrames, shortenRow, singleRecordRow, type Renumbered } from "../closed-record.js";
 import type { FrameLookup, RecordMember } from "../frame-dependencies.js";
 import { idText, rowHolding } from "../issue-id.js";
 import { archiveInventory, lostRecordLines, parseLedger, requireWritableAppendix, type LedgerRow } from "../ledger.js";
@@ -116,6 +116,7 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
   };
   const settleOne = (row: LedgerRow): void => {
     const id = idText(row.ids[0]!);
+    if (shortened.has(id)) return;
     let members: RecordMember[] | undefined;
     if (row.record) {
       const resolved = resolveRecordFrames(id, row.record.sha16, find, (frame) => frame.payload);
@@ -176,6 +177,28 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
     if (settled.staleCriteria) staleCriteriaRecords.push(id);
     renumbered.push(...settled.renumbered);
   };
+
+  /**
+   * Rows with nothing in 附录 to collapse, but criteria that belong in the
+   * archive file (round 33). Each changes only its own line, so they go
+   * first, on the file's own line numbers. One that cannot is left as it is:
+   * reading whole is no reason to skip a row.
+   */
+  const shortened = new Set<string>();
+  for (const row of rows) {
+    const id = idText(row.ids[0]!);
+    if (!holdsLongCriteria(ledger.statuses, row) || attachments.has(id) || kept.has(id) || lostOwners.has(id) || duplicate.has(id)) continue;
+    const resolved = row.record ? resolveRecordFrames(id, row.record.sha16, find, (frame) => frame.payload) : { members: [], unresolved: [] };
+    if ((row.record && (row.record.id !== id || row.record.count !== 1)) || !("members" in resolved) || resolved.unresolved.length > 0) continue;
+    const short = shortenRow(ledger, row, resolved.members, (sha16) => { const found = find("criteria", id, sha16); return "frame" in found ? found.frame.payload : undefined; });
+    if (!short) continue;
+    const fresh = short.criteria ? recordFrames(id, date, short) : [];
+    if (fresh.length > 0 && memberCountProblem(id, short.members, fresh)) continue;
+    lines[row.line - 1] = short.line;
+    frames.push(...fresh);
+    migrated.push(id);
+    shortened.add(id);
+  }
 
   // Rows with nothing to collapse change no line: they stay in a run and only report.
   const idle = (row: LedgerRow) => { const id = idText(row.ids[0]!); return !attachments.has(id) && !kept.has(id) && (row.record !== undefined || !lostOwners.has(id)); };

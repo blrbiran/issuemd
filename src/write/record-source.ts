@@ -118,13 +118,16 @@ export function planOnLegacyForm(
   if (!("gate" in plan) || "none" in plan.gate) return expanded ? err(`${verb}: internal error: a closed record cannot be planned for this write\n`, 3) : plan;
   if ("unchanged" in plan.change) return plan;
   const legacy = materializeEdits({ source: planning.source, ...plan.change });
+  // Nothing to say about the issue is nothing to write, whatever form an older build left its row in.
+  if (expanded && !plan.frames?.length && legacy.join("\n") === planning.source.loaded.lines.join("\n")) return { ...plan, change: { candidate: snap.source.loaded.lines } } as WritePlan;
   let lines = legacy;
   const frames: FrameInput[] = [];
   const stale: string[] = [];
   if (snap.archive().writesSupported()) {
     const dates = snap.dates();
     for (const id of new Set(collapse)) {
-      const collapsed = collapseRecord(lines, id, dates.given ?? dates.today, verb, () => snap.archive().archiveForCheck());
+      const collapsed = collapseRecord(lines, id, dates.given ?? dates.today, verb, () => snap.archive().archiveForCheck(),
+        expanded?.members.get(id)?.find(({ whole }) => whole)?.whole);
       if ("skip" in collapsed || collapsed.members.length === 0) continue;
       lines = collapsed.lines;
       frames.push(...collapsed.frames);

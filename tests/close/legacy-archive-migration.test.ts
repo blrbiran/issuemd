@@ -51,7 +51,15 @@ describe.each(["zh", "en"])("legacy archive forms (%s)", (lang) => {
     expect(plan.skipped).toEqual([]);
     expect(plan.staleCriteriaRecords).toEqual(["106", "108", "109", "110", "111", "112"]);
     expect(applied.staleCriteriaRecords).toEqual(plan.staleCriteriaRecords);
-    expect(await reads(path)).toEqual(before);
+    // A cell an older build moved reads in full once its record names the frame; the items never change.
+    const moved = /（全文已外移）$|\(full text in archive\)$/u;
+    const after = await reads(path);
+    expect(Object.keys(before).filter((id) => moved.test(before[id]!.criteria)).length).toBeGreaterThan(2);
+    for (const [id, was] of Object.entries(before)) {
+      if (!moved.test(was.criteria)) { expect(after[id], id).toEqual(was); continue; }
+      expect(after[id]!.criteria, id).not.toMatch(moved);
+      expect(after[id], id).toEqual({ ...was, criteria: after[id]!.criteria });
+    }
 
     const ledger = parseLedger(readFileSync(path, "utf8"));
     expect(inventoryCriteriaItemsRecords(ledger).records).toEqual([]);

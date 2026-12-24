@@ -64,7 +64,7 @@ import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js
 import { archivedRows, movedRowOf, movedRows, putRowsBack } from "../archived-row.js";
 import { archivedCitations, archiveLineColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
-import { expandRecordsForRead, hasRecords, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
+import { closedRowSavings, expandRecordsForRead, hasRecords, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
 
@@ -244,6 +244,9 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
         // Stdin has no file to move rounds into: no command to suggest.
         : file === "-" ? held : `${held} — issuemd body ${LEDGER} --all-open --to-archive --keep-latest 1 --dry-run`);
     }
+    if (compaction.closedRowBytes !== undefined && file !== "-" && !compaction.blocked) {
+      lines.push(`closed rows: an older format holds ${(compaction.closedRowBytes / 1024).toFixed(1)} KiB that belongs in ${archiveNameHint(file)} — issuemd compact ${LEDGER} --closed-records --dry-run`);
+    }
     // Round 41 B2: a big ledger mostly made of open bodies says where the bytes are.
     if (size.bytes >= SIZE_HINT_MIN_BYTES && size.openBodies.share >= SIZE_HINT_MIN_SHARE) {
       const blocked = file === "-" ? undefined : probe();
@@ -266,6 +269,9 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
     return err(`issuemd check: ${(error as Error).message}\n`, 2);
   }
 }
+
+/** Below this, `check` does not suggest migrating closed rows an older build wrote. */
+const CLOSED_ROW_HINT_BYTES = 4096;
 
 /** What a read view reports: everything but W282, since which ids are missing takes the whole archive file to answer, and `check` does. */
 const viewDiagnostics = (errors: Diagnostic[], warnings: Diagnostic[]) =>
@@ -520,7 +526,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     // Round 37 §6.3: a moved criteria cell whose frame cannot be read.
     const unavailable = new Set<string>();
     for (const issue of issues) {
-      if (!issue.criteriaUnavailable || unavailable.has(issue.id)) continue;
+      if (!issue.criteriaUnavailable || unavailable.has(issue.id) || records?.unreadable.has(issue.id)) continue;
       unavailable.add(issue.id);
       cutNote += `warning: #${issue.id}'s criteria were moved to the archive file but cannot be read: ${issue.criteriaUnavailable}; ` +
         `criteriaItems is empty (see W278 in: issuemd check ${LEDGER})\n`;
@@ -784,7 +790,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
       : "");
   // Round 37 §6.3: a moved criteria cell whose frame cannot be read leaves
   // criteriaItems empty; say why instead of letting [] look like "no criteria".
-  const criteriaNote = view.criteriaUnavailable
+  const criteriaNote = view.criteriaUnavailable && !(view.table === "closed" && records?.unreadable.has(view.id))
     ? `warning: #${view.id}'s criteria were moved to the archive file but cannot be read: ${view.criteriaUnavailable}; ` +
       `criteriaItems is empty (see W278 in: issuemd check ${LEDGER})\n`
     : "";
@@ -1134,9 +1140,11 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
 function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, probe: () => ReturnType<typeof archiveWriteBlocked>) {
   const report: {
     keepLatest: number; candidates: { id: string; blocks: number; bytes: number; order?: string }[];
-    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; blocked?: string;
+    unordered: { id: string; reason: string }[]; skipped: { id: string; reason: string; ids: string[] }[]; bytes: number; closedRowBytes?: number; blocked?: string;
   } = { keepLatest: 1, candidates: [], unordered: [], skipped: [], bytes: 0 };
   if (unusableLedger(ledger)) return report;
+  const closedRowBytes = closedRowSavings(ledger);
+  if (closedRowBytes >= CLOSED_ROW_HINT_BYTES) report.closedRowBytes = closedRowBytes;
   const all = planAllOpenEvidence(ledger, 1, [], [], () => archiveForReservations(file).archive?.frames ?? []);
   if ("error" in all) return report;
   for (const plan of all.plans) {
@@ -1163,7 +1171,7 @@ function compactionReport(ledger: ReturnType<typeof parseLedger>, file: string, 
     report.candidates.push({ id: plan.id, blocks, bytes, ...(plan.order ? { order: plan.order } : {}) });
     report.bytes += bytes;
   }
-  if (report.candidates.length > 0 && file !== "-") {
+  if ((report.candidates.length > 0 || report.closedRowBytes !== undefined) && file !== "-") {
     const blocked = probe();
     if (blocked) report.blocked = blocked.reason;
   }

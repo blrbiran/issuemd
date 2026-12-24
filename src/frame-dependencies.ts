@@ -24,7 +24,11 @@ export type ArchiveClaim = {
 
 // ---- a closed record's payload --------------------------------------------
 
-export type RecordMember = { kind: "body" | "criteria" | "close-note"; key: string; sha16: string };
+export type RecordMember = {
+  kind: "body" | "criteria" | "close-note"; key: string; sha16: string;
+  /** A criteria member that was read, on a row that shows a short text: the cell its frame holds, and that text. Not part of the payload. */
+  whole?: { cell: string; shown: string };
+};
 
 const RANK: Record<RecordMember["kind"], number> = { body: 0, criteria: 1, "close-note": 2 };
 export const noteSequence = (key: string) => Number(key.slice(key.lastIndexOf(".") + 1));

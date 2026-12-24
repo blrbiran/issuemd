@@ -67,6 +67,14 @@ function keptBodyLeftReason(id: string): string {
   return `inside kept body #${id} (reopen it first: issuemd reopen ${LEDGER} ${id}, rerun --archive-lost, then close ${id} --keep-body again if you still want it kept)`;
 }
 
+/** A closed row's line whose cell said its text moved, now saying it is lost. Without that the summary would read as the criteria (W278). */
+function sayLost(line: string, criteria: string): string {
+  const spelled = movedSuffixOf(criteria);
+  const at = spelled ? line.lastIndexOf(spelled.movedSuffix) : -1;
+  if (!spelled || at < 0 || !/^[ \t]*\|?[ \t]*$/.test(line.slice(at + spelled.movedSuffix.length))) return line;
+  return line.slice(0, at) + spelled.lostSuffix + line.slice(at + spelled.movedSuffix.length);
+}
+
 export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiveName: string, today: string): ArchiveLostPlan {
   const replace = new Map<number, string>();
   const remove = new Set<number>();
@@ -111,11 +119,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
     const row = ledger.rows.closed.find((candidate) => candidate.ids.length === 1 &&
       candidate.ids[0]!.start === candidate.ids[0]!.end && idText(candidate.ids[0]!) === id);
     if (!row || !hasMovedSuffix(row.criteria)) continue;
-    const text = lines[row.line - 1]!;
-    const spelled = movedSuffixOf(row.criteria)!;
-    const at = text.lastIndexOf(spelled.movedSuffix);
-    if (at < 0 || !/^[ \t]*\|?[ \t]*$/.test(text.slice(at + spelled.movedSuffix.length))) continue;
-    replace.set(row.line, text.slice(0, at) + spelled.lostSuffix + text.slice(at + spelled.movedSuffix.length));
+    replace.set(row.line, sayLost(lines[row.line - 1]!, row.criteria));
   }
 
   // In-place markers: evidence in its own open body, section under its heading.
@@ -194,7 +198,7 @@ export function planArchiveLost(ledger: Ledger, lines: readonly string[], archiv
       leave({ ...entry, reason: `#${row.record.id}'s record pointer is not alone on its own single-id row` });
       continue;
     }
-    replace.set(row.line, setRowRecord(lines[row.line - 1]!, undefined));
+    replace.set(row.line, sayLost(setRowRecord(lines[row.line - 1]!, undefined), row.criteria));
     lost.push({ id: entry.id, kind: "record", key: entry.key, sha256: entry.sha16, line: row.line });
     recordLines.push("", lostRecordLine("record", entry.key, entry.sha16, archiveName, today, ledgerVocabulary(lines)));
   }

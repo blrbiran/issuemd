@@ -1,12 +1,13 @@
 // Round 32 (C): many closed rows collapse with a few parses of the ledger. The
 // one-id code is the reference: with and without batching, every output is the same.
 import { expect, test } from "bun:test";
-import type { ArchiveRead } from "../../src/archive-file.js";
+import { ARCHIVE_HEADER, parseArchive, payloadSha, serializeArchiveFrame, type ArchiveRead, type FrameInput } from "../../src/archive-file.js";
+import { serializeRecordPayload } from "../../src/frame-dependencies.js";
 import { criteriaCellFingerprint } from "../../src/criteria-items-record.js";
 import { idText } from "../../src/issue-id.js";
 import { serializeKeptBodyV3 } from "../../src/ledger-edit.js";
 import { parseLedger } from "../../src/ledger.js";
-import { closeNotePointerLine, archivedPointerLine } from "../../src/record-pointer.js";
+import { closeNotePointerLine, archivedPointerLine, recordPointerText } from "../../src/record-pointer.js";
 import { closeNotePointerLabel } from "../../src/close-notes.js";
 import { collapseClosedRows } from "../../src/write/collapse-closed.js";
 import { __resetTestParseCounts, __setTestHook, __testParseCounts } from "../../src/io.js";
@@ -42,11 +43,12 @@ function build(lang: Lang, rows: string[], appendix: string[], open: string[] = 
   return [...lines.slice(0, at + 1), ...appendix];
 }
 
-function collapse(lines: string[], batch: boolean, only?: ReadonlySet<string>) {
+const NO_ARCHIVE = { parsed: undefined } as unknown as ArchiveRead;
+
+function collapse(lines: string[], batch: boolean, only?: ReadonlySet<string>, archive = NO_ARCHIVE) {
   const text = lines.join("\n") + "\n";
   const ledger = parseLedger(text);
   const rows = ledger.rows.closed.filter((row) => row.ids.length === 1 && row.ids[0]!.start === row.ids[0]!.end && (!only || only.has(idText(row.ids[0]!))));
-  const archive = { parsed: undefined } as unknown as ArchiveRead;
   try {
     return collapseClosedRows({ loaded: { lines: ledger.lines, doc: { finalNewline: true } }, ledger } as never, rows, archive, "2026-02-02", "v", batch);
   } catch (error) { return { threw: (error as Error).message }; }
@@ -101,8 +103,10 @@ function sample(seed: number) {
     ...(chance(0.3) ? ["", "```", "### not a heading", "```"] : []), ...(chance(0.2) ? ["", "    indented"] : []),
   ];
   for (const id of ids) {
-    const items = ["one", "two"];
-    const cell = chance(0.4) ? "1. one；2. two" : `c${id}`;
+    // Round 33: long criteria leave the table, listed or not.
+    const items = chance(0.4) ? ["one ".repeat(20).trim(), "two ".repeat(20).trim()] : ["one", "two"];
+    const listed = chance(0.4);
+    const cell = listed ? `1. ${items[0]}；2. ${items[1]}` : chance(0.4) ? `c${id} ${"long ".repeat(30).trim()}` : `c${id}`;
     let row = `| ${id} | ${words.lang === "zh" ? "已修" : "Fixed"} | P1 | t${id} | ${cell} |`;
     if (chance(odd / 3)) row = row.replace(" |", ` |`).replace(`| ${id} |`, `| ${id}, ${+id + 60} |`);
     rows.push(row);
@@ -111,7 +115,7 @@ function sample(seed: number) {
     else if (chance(0.4)) pointers.push(archivedPointerLine(id, sha(+id), "body"));
     if (chance(0.25)) blocks.push({ id, lines: make.note(id, 1, [`note ${id}`]) });
     else if (chance(0.15)) blocks.push({ id, lines: make.notePointers(id, 1 + Math.floor(next() * 2)) });
-    if (cell !== `c${id}` && chance(0.7)) blocks.push({ id, lines: chance(odd) ? damaged(make.items(id, cell, items)) : make.items(id, chance(0.2) ? "old" : cell, items) });
+    if (listed && chance(0.7)) blocks.push({ id, lines: chance(odd) ? damaged(make.items(id, cell, items)) : make.items(id, chance(0.2) ? "old" : cell, items) });
     if (chance(odd / 4)) blocks.push({ id, lines: make.note(id, 3, ["gap"]).slice(0, chance(0.5) ? undefined : 4) });
   }
   if (chance(0.4)) blocks.sort(() => next() - 0.5);
@@ -128,7 +132,7 @@ function sample(seed: number) {
 
 test("batched and one at a time give the same bytes, frames and reasons", () => {
   const batched = { ordinary: 0, odd: 0 };
-  const shapes = { moved: 0, skipped: 0, left: 0, stale: 0, threw: 0 };
+  const shapes = { moved: 0, skipped: 0, left: 0, stale: 0, threw: 0, shortened: 0 };
   const [from, to] = (process.env.ISSUEMD_COLLAPSE_SEEDS ?? "1-200").split("-").map(Number) as [number, number];
   for (let seed = from; seed <= to; seed++) {
     const { lines, only, odd } = sample(seed);
@@ -141,6 +145,7 @@ test("batched and one at a time give the same bytes, frames and reasons", () => 
     }
     if ("threw" in one) { shapes.threw++; continue; }
     shapes.moved += one.migrated.length; shapes.skipped += one.skipped.length; shapes.left += one.leftBodies.length; shapes.stale += one.staleCriteriaRecords.length;
+    shapes.shortened += one.lines.filter((line) => /（全文已外移）|\(full text in archive\)/u.test(line)).length;
   }
   // The generator reaches what it is for, and ordinary ledgers do take the batch.
   expect(batched.ordinary).toBeGreaterThan(20);
@@ -172,4 +177,42 @@ test("the work grows with the ledger, not with its square", () => {
   // One id that must stay costs a bisection, not a return to one at a time.
   const one = parsed(() => { collapse(grown(60, 31), false); });
   expect(cost(60, 31)).toBeLessThan(one / 3);
+}, 60_000);
+
+/** `n` closed rows whose records an older build wrote beside a cell in full. */
+function recorded(n: number) {
+  const words = VOCABULARIES.en;
+  const frames: FrameInput[] = [];
+  const rows = Array.from({ length: n }, (_, at) => {
+    const id = String(at + 1), date = "2026-01-01";
+    const items = [`first ${id} ${"x".repeat(80)}`, `second ${"y".repeat(80)}`];
+    const cell = items.map((item, index) => `${index + 1}. ${item}`).join("；");
+    const criteria = [cell, "", ...parts("en").items(id, cell, items)];
+    const body = ["**Symptom**: x"];
+    // Every third record holds no criteria frame, every fifth cell was edited since.
+    const members = serializeRecordPayload([{ kind: "body", key: id, sha16: payloadSha(body).slice(0, 16) },
+      ...(at % 3 ? [{ kind: "criteria" as const, key: id, sha16: payloadSha(criteria).slice(0, 16) }] : [])]);
+    frames.push({ kind: "body", key: id, date, payload: body }, ...(at % 3 ? [{ kind: "criteria" as const, key: id, date, payload: criteria }] : []), { kind: "record", key: id, date, payload: members });
+    return `| ${id} | Fixed | P1 | t${id} | ${at % 5 || !(at % 3) ? cell : `${cell} edited`} ${recordPointerText(id, payloadSha(members).slice(0, 16))} |`;
+  });
+  const text = [...ARCHIVE_HEADER("x.md", words), ...frames.flatMap((frame) => ["", ...serializeArchiveFrame(frame, words)])].join("\n") + "\n";
+  return { lines: build("en", rows, []), archive: { name: "x.archive.md", parsed: parseArchive(Buffer.from(text)) } as unknown as ArchiveRead, cells: rows };
+}
+
+test("records older builds wrote are shortened row by row: same result, no other line touched, linear work", () => {
+  const { lines, archive } = recorded(30);
+  const [one, many] = [collapse(lines, false, undefined, archive), collapse(lines, true, undefined, archive)];
+  expect(many).toEqual(one);
+  if ("threw" in one) throw new Error(one.threw);
+  expect(one.migrated).toEqual(Array.from({ length: 30 }, (_, at) => String(at + 1)));
+  // Ids with no criteria frame, or one that holds an older cell, get a frame and with it a new record; the rest only change their row.
+  const framed = Array.from({ length: 30 }, (_, at) => at).filter((at) => !(at % 3) || !(at % 5)).map((at) => String(at + 1));
+  expect(one.frames.map(({ kind, key }) => `${kind} ${key}`)).toEqual(framed.flatMap((id) => [`criteria ${id}`, `record ${id}`]));
+  expect(one.skipped).toEqual([]);
+  const changed = lines.flatMap((line, at) => one.lines[at] === line ? [] : [one.lines[at]!]);
+  expect(one.lines.length).toBe(lines.length);
+  expect(changed.length).toBe(one.migrated.length);
+  for (const line of changed) expect(line).toMatch(/\| 2 criteria \(full text in archive\) <!-- issuemd:archived kind=record [^>]+ --> \|$/u);
+  const cost = (n: number) => { const input = recorded(n); return parsed(() => { collapse(input.lines, true, undefined, input.archive); }); };
+  expect(cost(240) / cost(60)).toBeLessThan(5);
 }, 60_000);

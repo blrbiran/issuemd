@@ -17068,7 +17068,7 @@ exports[`expunge's pre-open refusals and --json apply 1`] = `
 "$ expunge $DIR/x.md
 exit 2  (run 1)
 stderr:
-  |usage: issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I) [--json]
+  |usage: issuemd expunge FILE ID|A-B [ID|A-B…] (--dry-run | --if-unchanged S-I) [--json]
 
 $ expunge $DIR/x.md 1
 exit 2  (run 2)

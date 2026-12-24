@@ -166,3 +166,17 @@ test.skipIf(!archiveWrites)("a comma list works, a shared row in a range stays, 
   const preview = JSON.parse((await ok(["expunge", file, "1,2-4", "--dry-run", "--json"])).stdout);
   expect(preview).toMatchObject({ expunged: ["1", "4"], leftInRange: [{ id: "2", reason: "shares a row" }, { id: "3", reason: "open" }] });
 });
+
+test.skipIf(!archiveWrites)("a range passes over rows this verb cannot take, and says why; named alone they refuse", async () => {
+  const file = await ledger();
+  // #2 is there twice, and #4 has evidence written out in the appendix.
+  const text = read(file);
+  const two = text.split("\n").find((line) => line.startsWith("| 2 |"))!;
+  writeFileSync(file, text.replace(two, () => `${two}\n${two}`).trimEnd() + "\n\n### Evidence from Issue #4\n\ntext\n");
+  const preview = JSON.parse((await run(["expunge", file, "1-999999999", "--dry-run", "--json"])).stdout);
+  expect(preview.expunged).toEqual(["1"]);
+  expect(preview.leftInRange).toMatchObject([{ id: "2", reason: "appears in more than one row" }, { id: "3", reason: "open" }, { id: "4" }]);
+  expect(preview.leftInRange[2].reason).toContain("its evidence is written out at L");
+  await refuse(file, ["1-9", "4"], 3, "#4 cannot be expunged: its evidence is written out");
+  await refuse(file, ["4-4"], 1, "no closed row to move in 4-4; left in the table: #4 (");
+});

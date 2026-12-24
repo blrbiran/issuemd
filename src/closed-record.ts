@@ -7,10 +7,13 @@
  * - `collapseRecord` turns an id's legacy appendix form (inline close notes,
  *   a criteria items record, body/criteria/close-note pointers and their
  *   labels) into frames, a record frame and the row pointer, reusing the
- *   existing movers (`planCloseNoteArchive`, `planCriteriaMove`).
+ *   existing movers (`planCloseNoteArchive`, `planCriteriaMove`). Long
+ *   criteria then stay in their frame only, and the cell says how many there
+ *   are (round 33).
  * - `expandRecords` puts the member pointers (with the standard labels) back
- *   into 附录 and drops the row pointer, so readers, reopen, expunge and
- *   close-note numbering run their legacy logic unchanged. It only edits the
+ *   into 附录, the whole criteria back into the cell, and drops the row
+ *   pointer, so readers, reopen, corrections and close-note numbering run
+ *   their legacy logic unchanged. It only edits the
  *   ledger text; it never writes the archive.
  *
  * Legacy code never sees a record pointer: callers expand before handing a
@@ -18,7 +21,7 @@
  */
 import { ledgerVocabulary, type Vocabulary, sectionHeading } from "./vocabulary.js";
 import { closeNotePointerLabel } from "./close-notes.js";
-import { findFrame, payloadSha, type ArchiveRead, type FrameInput } from "./archive-file.js";
+import { findFrame, indexFrameLookup, payloadSha, type ArchiveRead, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNoteMoveProblem, planCloseNoteArchive } from "./compaction.js";
 import { closeNoteHistoryRefusal, inventoryCloseNotes } from "./close-notes.js";
 import { archivedCriteriaPointers, criteriaCellFingerprint, hasLostSuffix, hasMovedSuffix, inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
@@ -26,6 +29,7 @@ import { closedCriteriaItems, closedCriteriaSource, criteriaFramePayload, planCr
 import { removeAppendixBlock } from "./blank-lines.js";
 import { idText } from "./issue-id.js";
 import { insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
+import { legacyExports } from "./legacy-exports.js";
 import type { Section } from "./sections.js";
 import { AMBIGUOUS_APPENDIX_SEE, APPENDIX_AUTO, AppendixRefusal, archiveInventory, archiveMasks, archivedPointers, lostRecordLines, parseLedger, sectionName, writableAppendix, type LedgerRow } from "./ledger.js";
 import { memberOrder, noteSequence, parseRecordPayload, serializeRecordPayload, type FrameLookup, type RecordMember } from "./frame-dependencies.js";
@@ -67,6 +71,25 @@ export const singleRecordRow = (row: Pick<LedgerRow, "ids">) => row.ids.length =
 /** The closed table's criteria column (canonical layout; the same index the criteria movers use). */
 const CRITERIA_CELL = 4;
 
+/** Criteria up to this many bytes (some 40 汉字) read at a glance, and moving them would save next to nothing. */
+const WHOLE_CELL_BYTES = 120;
+
+/** Whether a closed row's cell is acceptance criteria that belong in the archive file only. A closing reason never is: it is what the row is there to say. */
+export const holdsLongCriteria = (statuses: Ledger["statuses"], row: Pick<LedgerRow, "status" | "criteria">) =>
+  statuses.state !== "malformed" && row.status === statuses.defaults.fixed && Buffer.byteLength(row.criteria, "utf8") > WHOLE_CELL_BYTES &&
+  !hasMovedSuffix(row.criteria) && !hasLostSuffix(row.criteria);
+
+/** The bytes `compact --closed-records` can take out of the ledger's text: long criteria of closed rows, and old export records. */
+export function closedRowSavings(ledger: Ledger): number {
+  const size = (text: string) => Buffer.byteLength(text, "utf8");
+  return ledger.rows.closed.reduce((sum, row) => sum + (singleRecordRow(row) && holdsLongCriteria(ledger.statuses, row) ? size(row.criteria) : 0), 0) +
+    legacyExports(ledger).v2.reduce((sum, line) => sum + size(ledger.lines[line - 1]!), 0);
+}
+
+/** `line` with the text of its criteria cell replaced; the padding stays. */
+const withCriteriaText = (line: string, text: string) =>
+  replaceRawCell(line, CRITERIA_CELL, rawCellAt(line, CRITERIA_CELL, true).replace(/^(\s*)[^]*?(\s*)$/u, (_, before: string, after: string) => before + text + after));
+
 const parse = (lines: readonly string[]) => parseLedger(lines.join("\n"));
 
 function closedRowOf(ledger: Ledger, id: string): LedgerRow | undefined {
@@ -102,7 +125,7 @@ export type Collapsed = {
  * history, nothing to collapse); the caller keeps the legacy form.
  */
 export function collapseRecord(
-  source: readonly string[], id: string, date: string, verb: string, archive?: () => ArchiveRead | undefined,
+  source: readonly string[], id: string, date: string, verb: string, archive?: () => ArchiveRead | undefined, shown?: ShortCell,
 ): Collapsed | { skip: string } {
   let lines = [...source];
   let ledger = parse(lines);
@@ -163,11 +186,21 @@ export function collapseRecord(
   if (conflict) return { skip: conflict };
   const notePointers = inventoryCloseNotes(ledger).pointers.filter((pointer) => pointer.id === id);
   const distinct = [...new Map(own.map((pointer) => [pointer.kind, pointer])).values()];
-  const members: RecordMember[] = [
+  let members: RecordMember[] = [
     ...distinct.map(({ kind, sha16 }) => ({ kind, key: id, sha16 }) as RecordMember),
     ...notePointers.map(({ key, sha16 }) => ({ kind: "close-note" as const, key, sha16 })),
   ];
-  if (members.length === 0) return { lines, frames, members, ...dropped };
+  const criteriaFrame = (sha16: string) =>
+    (frames.find(({ kind, payload }) => kind === "criteria" && payloadSha(payload).startsWith(sha16)) ?? frameOf(archive?.(), "criteria", id, sha16))?.payload;
+  const shorten = (rowLine: number) => shortenRow(ledger, { ...row, line: rowLine }, members, criteriaFrame, shown);
+  if (members.length === 0) {
+    const at = closedRowOf(ledger, id)!.line;
+    const short = shorten(at);
+    if (!short) return { lines, frames, members, ...dropped };
+    const next = [...lines];
+    next[at - 1] = short.line;
+    return { lines: next, frames: [...frames, ...recordFrames(id, date, short)], members: short.members, ...dropped };
+  }
   const before = lines;
   const beforeLedger = ledger;
   // One pass on this parse: each body/criteria pointer line, and each labelled
@@ -186,12 +219,60 @@ export function collapseRecord(
     lines = removeBlock(lines, start, end);
     if (start < rowLine) rowLine -= length - lines.length;
   }
-  const payload = serializeRecordPayload(members);
-  frames.push({ kind: "record", key: id, date, payload });
-  lines[rowLine - 1] = setRowRecord(lines[rowLine - 1]!, recordPointerText(id, payloadSha(payload).slice(0, 16)));
+  lines[rowLine - 1] = setRowRecord(lines[rowLine - 1]!, recordPointer(id, members));
   const problem = collapseProblem(before, beforeLedger, lines, id, members);
   if (problem) return { skip: `the record round trip cannot be proved (${problem})` };
-  return { lines, frames, members, ...dropped };
+  // Last, on the row alone: the proof above compares every line in full.
+  const short = shorten(closedRowOf(ledger, id)!.line);
+  if (short) { lines[rowLine - 1] = short.line; members = short.members; }
+  return { lines, frames: [...frames, ...recordFrames(id, date, { members, ...(short?.criteria ? { criteria: short.criteria } : {}) })], members, ...dropped };
+}
+
+const recordPointer = (id: string, members: readonly RecordMember[]) => recordPointerText(id, payloadSha(serializeRecordPayload(members)).slice(0, 16));
+
+/** The frames a row's new record needs: its own criteria frame, when it got one, and the record. */
+export const recordFrames = (id: string, date: string, { members, criteria }: Pick<ShortRow, "members" | "criteria">): FrameInput[] => [
+  ...(criteria ? [{ kind: "criteria" as const, key: id, date, payload: criteria }] : []),
+  { kind: "record", key: id, date, payload: serializeRecordPayload(members) },
+];
+
+/** What a cell showed before its record was expanded, and the source text it stood for. */
+export type ShortCell = { cell: string; shown: string };
+export type ShortRow = {
+  line: string; members: RecordMember[];
+  /** The payload of a new criteria frame. Without one the members, and so the record, are the ones given. */
+  criteria?: string[];
+};
+
+/**
+ * Round 33: closed `row` with its long criteria left to their archive frame,
+ * the cell saying how many there are, and its pointer naming `members`.
+ * Nothing but the row's own line is read or changed. The frame is the one
+ * `members` name when it holds this very cell, else a new one with the cell
+ * alone (one criterion needs no items record; a cell edited by hand is not
+ * what the older frame holds). `shown`: the cell was short before this write,
+ * and while it stands for the same text it gets the same bytes back, whatever
+ * the status is now. Undefined when the cell stays as it is.
+ */
+export function shortenRow(ledger: Ledger, row: LedgerRow, members: readonly RecordMember[], criteriaFrame: (sha16: string) => readonly string[] | undefined, shown?: ShortCell): ShortRow | undefined {
+  const id = idText(row.ids[0]!);
+  const bare = setRowRecord(ledger.lines[row.line - 1]!, undefined);
+  const cell = rawCellAt(bare, CRITERIA_CELL);
+  const same = shown?.cell === cell;
+  if ((!same && !holdsLongCriteria(ledger.statuses, row)) || /[\r\n]/u.test(cell)) return undefined;
+  const named = members.find(({ kind }) => kind === "criteria");
+  const payload = named && criteriaFrame(named.sha16);
+  const held = payload && payload[0] === cell ? payload : undefined;
+  const criteria = held ? undefined : [cell];
+  const { criteriaItems, criteriaJoined } = closedCriteriaItems(criteriaFramePayload(held ?? [cell], id));
+  const text = same ? shown!.shown : ledgerVocabulary(ledger.lines).criteriaMoved(criteriaJoined ? undefined : criteriaItems!.length);
+  const next = criteria ? [...members.filter((member) => member !== named), { kind: "criteria" as const, key: id, sha16: payloadSha(criteria).slice(0, 16) }].sort(memberOrder) : [...members];
+  return { line: setRowRecord(withCriteriaText(bare, text), recordPointer(id, next)), members: next, ...(criteria ? { criteria } : {}) };
+}
+
+function frameOf(read: ArchiveRead | undefined, kind: string, key: string, sha16: string) {
+  const found = read?.parsed && !read.problem ? findFrame(read.parsed, kind, key, sha16) : undefined;
+  return found && "frame" in found ? found.frame : undefined;
 }
 
 /** The one sentence that names what `staleCriteria` dropped. */
@@ -251,10 +332,15 @@ function recordExpansion(ledger: Ledger, source: readonly string[], members: Rea
   const lines = [...source];
   const vocabulary = ledgerVocabulary(source);
   const added: string[] = [];
+  // A criteria pointer beside the record leaves two claims on one cell (W278): it stays as it reads.
+  let pointed: Set<string> | undefined;
+  const restorable = (id: string) => !(pointed ??= new Set(archivedPointers(ledger).filter(({ kind }) => kind === "criteria").map((pointer) => pointer.id))).has(id);
   for (const row of ledger.rows.closed) {
     const own = row.record && singleRecordRow(row) ? members.get(row.record.id) : undefined;
     if (!own || idText(row.ids[0]!) !== row.record!.id) continue;
-    lines[row.line - 1] = setRowRecord(lines[row.line - 1]!, undefined);
+    const bare = setRowRecord(lines[row.line - 1]!, undefined);
+    const whole = own.find(({ whole }) => whole !== undefined)?.whole;
+    lines[row.line - 1] = whole === undefined || !restorable(row.record!.id) ? bare : withCriteriaText(bare, whole.cell);
     const { pointers, noteBlock } = memberLines(row.record!.id, own, vocabulary);
     const start = added.length;
     added.push("", ...pointers.map(({ kind, key, sha16 }) => archivedPointerLine(key, sha16, kind as "body" | "criteria")));
@@ -454,13 +540,20 @@ export function mergeRecord(
 export function recordMembers(ledger: Ledger, read: Pick<ArchiveRead, "parsed" | "problem"> | undefined, ids?: ReadonlySet<string>): Map<string, RecordMember[]> {
   const out = new Map<string, RecordMember[]>();
   if (!read?.parsed || read.problem) return out;
+  const find = indexFrameLookup<Frame>(read.parsed);
   for (const row of ledger.rows.closed) {
     const record = row.record;
     if (!record || !singleRecordRow(row) || idText(row.ids[0]!) !== record.id || (ids && !ids.has(record.id))) continue;
-    const found = findFrame(read.parsed, "record", record.id, record.sha16);
+    const found = find("record", record.id, record.sha16);
     if (!("frame" in found)) continue;
     const members = parseRecordPayload(found.frame.payload, record.id);
-    if (!("problem" in members)) out.set(record.id, members);
+    if ("problem" in members) continue;
+    out.set(record.id, members.map((member) => {
+      const frame = member.kind === "criteria" && hasMovedSuffix(row.criteria) ? find("criteria", member.key, member.sha16) : undefined;
+      if (!frame || !("frame" in frame)) return member;
+      const shown = rawCellAt(setRowRecord(ledger.lines[row.line - 1]!, undefined), CRITERIA_CELL);
+      return { ...member, whole: { cell: frame.frame.payload[0]!, shown } };
+    }));
   }
   return out;
 }
