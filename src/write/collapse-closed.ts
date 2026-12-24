@@ -48,8 +48,10 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
   const attachments = legacyRecordAttachmentIds(ledger, notes);
   const inventory = archiveInventory(ledger);
   const kept = new Set([...inventory.archives, ...inventory.hiddenArchives].map(({ id }) => id));
+  /** The frames the shortened rows brought: in every later step they reserve what they cite. */
+  let early = 0;
   let facts: ArchiveReservationFacts | undefined;
-  const reserved = () => facts ??= archiveReservationFactsOf(parsed?.frames ?? [], ({ payload }) => payload, ledger.statuses.classOf);
+  const reserved = () => facts ??= archiveReservationFactsOf([...parsed?.frames ?? [], ...frames.slice(0, early)], ({ payload }) => payload, ledger.statuses.classOf);
   const lostOwners = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
   const unownedDamage = notes.problems.findIndex(({ id }) => id === undefined);
   const firstDamage = new Map<string, number>();
@@ -199,6 +201,7 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
     migrated.push(id);
     shortened.add(id);
   }
+  early = frames.length;
 
   // Rows with nothing to collapse change no line: they stay in a run and only report.
   const idle = (row: LedgerRow) => { const id = idText(row.ids[0]!); return !attachments.has(id) && !kept.has(id) && (row.record !== undefined || !lostOwners.has(id)); };

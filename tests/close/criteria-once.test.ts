@@ -219,3 +219,37 @@ test.skipIf(!archiveWrites)("an archive file lost for good is recorded, and the 
   await ok("reopen", file, "1");
   expect((await json("show", file, "1")).criteriaItems).toEqual(["重新写的判据"]);
 });
+
+// Findings of the round 33 implementation review.
+test.skipIf(!archiveWrites)("criteria that end with a backslash read the same from the archive file", async () => {
+  const last = `${"路径写成反斜杠结尾，".repeat(6)}C:\\dir\\`;
+  for (const items of [[last], [LONG[0]!, last]]) {
+    const file = await ledger(`**现象**：x\n\n**验收判据**：\n\n${items.map((item, at) => `${at + 1}. ${item}`).join("\n")}\n`);
+    const before = await json("show", file, "1");
+    await ok("close", file, "1");
+    expect(cellOf(file, "1")).toBe(`${items.length} 条判据（全文已外移）`);
+    expect((await json("show", file, "1")).criteriaItems).toEqual(before.criteriaItems);
+    await apply("close", file, "1", "--criteria", "改短");
+    expect(cellOf(file, "1")).toBe("改短");
+  }
+});
+
+test.skipIf(!archiveWrites)("one compact run is enough: a frame it writes reserves what it cites", async () => {
+  const file = await ledger("**现象**：见 #7\n\n**验收判据**：\n\n1. 甲\n2. 乙\n");
+  await ok("new", file, "--title", "丙", "--id", "12", "--criteria", "c");
+  await ok("close", file, "1", "--keep-body");
+  await ok("close", file, "2", "--criteria", "短", "--drop-body");
+  writeFileSync(file, read(file).replace(/^(\| 2 \|.*\| )短( \|)$/mu, (_, before, after) => `${before}${LONG[0]!.repeat(2)}，见 #7${after}`));
+  await apply("compact", file, "--closed-records");
+  expect((await ok("compact", file, "--closed-records", "--dry-run")).stdout).toBe("(no changes)\n");
+  expect(read(file)).not.toContain("见 #7");
+});
+
+test.skipIf(!archiveWrites)("check does not suggest a migration that would skip every row", async () => {
+  const file = await ledger();
+  const note = "> 外移内容已丢失：kind=record key=2 sha256=0123456789abcdef（ledger.archive.md 缺失，2026-01-01 由 issuemd sync --archive-lost 记录）";
+  await ok("close", file, "2", "--criteria", "短", "--drop-body");
+  writeFileSync(file, `${read(file).replace(/^(\| 2 \|.*\| )短( \|)$/mu, (_, before, after) => `${before}${LONG[0]!.repeat(50)}${after}`).trimEnd()}\n\n${note}\n`);
+  expect((await ok("compact", file, "--closed-records", "--dry-run")).stderr).toContain("#2 has lost archive records");
+  expect((await ok("check", file)).stdout).not.toContain("closed rows:");
+});

@@ -82,13 +82,15 @@ export const holdsLongCriteria = (statuses: Ledger["statuses"], row: Pick<Ledger
 /** The bytes `compact --closed-records` can take out of the ledger's text: long criteria of closed rows, and old export records. */
 export function closedRowSavings(ledger: Ledger): number {
   const size = (text: string) => Buffer.byteLength(text, "utf8");
-  return ledger.rows.closed.reduce((sum, row) => sum + (singleRecordRow(row) && holdsLongCriteria(ledger.statuses, row) ? size(row.criteria) : 0), 0) +
+  // A row whose issue has lost records is one the migration skips.
+  const lost = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
+  return ledger.rows.closed.reduce((sum, row) => sum + (singleRecordRow(row) && !lost.has(idText(row.ids[0]!)) && holdsLongCriteria(ledger.statuses, row) ? size(row.criteria) : 0), 0) +
     legacyExports(ledger).v2.reduce((sum, line) => sum + size(ledger.lines[line - 1]!), 0);
 }
 
 /** `line` with the text of its criteria cell replaced; the padding stays. */
 const withCriteriaText = (line: string, text: string) =>
-  replaceRawCell(line, CRITERIA_CELL, rawCellAt(line, CRITERIA_CELL, true).replace(/^(\s*)[^]*?(\s*)$/u, (_, before: string, after: string) => before + text + after));
+  replaceRawCell(line, CRITERIA_CELL, ((raw) => raw.slice(0, raw.length - raw.trimStart().length) + text + raw.slice(raw.trimEnd().length))(rawCellAt(line, CRITERIA_CELL, true)));
 
 const parse = (lines: readonly string[]) => parseLedger(lines.join("\n"));
 

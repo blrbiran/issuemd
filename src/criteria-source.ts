@@ -56,8 +56,8 @@ type CriteriaSourceIndex = {
   pointerLocation?: (line: number) => string;
 };
 
-/** A decoded cell from its source bytes, the way the table reader decodes it. */
-const decodeCell = (raw: string) => splitCells(`|${raw}|`)[0] ?? "";
+/** A decoded cell from its source bytes, the way the table reader decodes it. Padded: a cell that ends with a backslash must not escape the border. */
+const decodeCell = (raw: string) => splitCells(`| ${raw} |`)[0] ?? "";
 
 /**
  * The criteria of closed `id`. `cell` is the row's current cell; callers that
