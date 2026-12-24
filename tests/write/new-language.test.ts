@@ -57,3 +57,28 @@ test.skipIf(skipOnWin32(WIN32.manifest))("manifest items decide the starter's la
   expect(applied.code, applied.stderr).toBe(0);
   expect(starterOf(path)).toBe("zh");
 });
+
+test("the labels of the body decide before prose, after a status word (round 32)", () => {
+  const body = (text: string) => Buffer.from(text);
+  const en = body("**Symptom**: 列表漂移\n\n**Acceptance criteria**:\n\n1. 稳定\n");
+  const zh = body("**现象**：drift\r\n\r\n**验收判据**：\r\n\r\n1. stable\r\n");
+  expect(inputLanguage([{ title: "中文标题", body: en }])).toBe("en");
+  expect(inputLanguage([{ title: "English title", body: zh }])).toBe("zh");
+  expect(inputLanguage([{ title: "English title", status: "Open", body: zh }])).toBe("en");
+  // Two languages, no label, or only one in a fence or mid-line: the prose decides.
+  expect(inputLanguage([{ title: "中文标题", body: en }, { title: "x", body: zh }])).toBe("zh");
+  expect(inputLanguage([{ title: "中文标题", body: body("```\n**Symptom**: x\n```\n\nsee **Symptom**: x\n") }])).toBe("zh");
+  expect(inputLanguage([{ title: "English title", body: body("说明\n") }])).toBe("en");
+});
+
+test("a body with English labels under a Chinese title starts a ledger without W293", async () => {
+  const dir = tempDir("issuemd-new-language-");
+  const path = join(dir, "l.md");
+  const body = join(dir, "b.md");
+  writeFileSync(body, "**Symptom**: 列表漂移\n\n**Acceptance criteria**:\n\n1. 稳定\n");
+  const created = await run(["new", path, "--title", "列表漂移", "--body-file", body, "--create"]);
+  expect(created.code, created.stderr).toBe(0);
+  expect(starterOf(path)).toBe("en");
+  expect((await run(["check", path])).stdout).toContain("0 errors, 0 warnings");
+  expect((await run(["new", join(dir, "m.md"), "--title", "x", "--body-file", join(dir, "none.md"), "--create"])).stderr).toContain("cannot read --body-file");
+});

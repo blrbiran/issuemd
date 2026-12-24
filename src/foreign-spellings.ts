@@ -12,7 +12,7 @@
  */
 import { bodyBlocks, guideMarkerPair, ledgerTableSection, lineInSection, type parseLedger } from "./ledger.js";
 import { bodyLabels, formatRow, relabelLine } from "./ledger-edit.js";
-import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, sectionRoleOf, tableColumns, VOCABULARIES, type Vocabulary } from "./vocabulary.js";
+import { isCanonicalCriteriaLabel, labelLine, ledgerVocabulary, sectionRoleOf, tableColumns, VOCABULARIES, type Lang, type Vocabulary } from "./vocabulary.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 /** 1-based line → its text in the ledger's own spelling. */
@@ -94,6 +94,23 @@ function respellBodies(ledger: Ledger, words: Vocabulary, other: Vocabulary, edi
       if (replacement !== undefined) edits.set(block.line + line - 1, replacement);
     }
   }
+}
+
+/**
+ * The language of a body's format labels (the ones adopt respells): undefined
+ * when it has none, or has both. A label spelled alike in both says nothing.
+ */
+export function bodyLanguage(lines: readonly string[]): Lang | undefined {
+  const { zh, en } = VOCABULARIES;
+  const langs = new Set<Lang>();
+  for (const { label } of bodyLabels([...lines], 1, lines.length)) {
+    for (const key of BODY_LABELS) {
+      if (zh[key] === en[key]) continue;
+      if (label === zh[key]) langs.add("zh");
+      if (label === en[key]) langs.add("en");
+    }
+  }
+  return langs.size === 1 ? [...langs][0] : undefined;
 }
 
 /** The ledger's lines with every foreign spelling rewritten; undefined when there is none. */

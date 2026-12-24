@@ -11,7 +11,7 @@ If it is missing:
 
 If neither works, fall back to `lilmd` + a manual consistency pass, and say so once. Don't burn turns reinstalling.
 
-Starting a brand-new ledger? `issuemd new FILE --title "…" --criteria "…" --create` lays out the starter ledger and files the first issue — the English starter (`TEMPLATE.md`: `## Index`, `## Closed`, `## Details`, `## Appendix`, English statuses, labels and generated text), or the Chinese starter when the title, `--criteria` or `--status` is Chinese.
+Starting a brand-new ledger? `issuemd new FILE --title "…" --criteria "…" --create` lays out the starter ledger and files the first issue — the English starter (`TEMPLATE.md`: `## Index`, `## Closed`, `## Details`, `## Appendix`, English statuses, labels and generated text), or the Chinese starter. A `--status` word decides, then the labels in the `--body-file` (`**验收判据**` or `**Acceptance criteria**`), then Chinese text in the title or `--criteria`.
 
 An existing empty file needs no `--create`. `new FILE --from-manifest M --create` starts one with a batch. On a missing FILE a preview shows the ledger it would start and says first that the path is new (`creates: true` in `--json`) — check the path before you run its `next:` command, which carries `--create`; an apply without the flag is refused (a mistyped path never starts a second ledger silently). An input error is reported as itself; a path where no ledger can start names what blocks it (missing directory, an archive or lock name, an existing archive). An empty ledger whose `<stem>.archive.md` exists is refused as probably truncated: restore it instead.
 

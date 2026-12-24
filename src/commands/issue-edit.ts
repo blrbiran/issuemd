@@ -5,7 +5,7 @@
 import { criteriaInput, newCriteriaConflict } from "./criteria-text-input.js";
 import { executeWrite, UNGUARDED } from "../write/executor.js";
 import { planCell, planLimits, planNew, planRename, planReopen, planSplit } from "../write/planners/issue.js";
-import { type RunContext, capturePreviewInputs } from "../cli-preview.js";
+import { readInputBytes, type RunContext, capturePreviewInputs } from "../cli-preview.js";
 import { inputLanguage, startedLedger } from "../start-ledger.js";
 import { bodyBlocksFor } from "../document-index.js";
 import { archiveNameHint, hasArchiveDependency, loadFile, unusableLedger, Values } from "../cli-shared.js";
@@ -102,7 +102,9 @@ function cmdNewOne(context: RunContext, file: string, v: Values): CliResult {
   if (inputRefusal) return inputRefusal;
   const criteria = v.criteria != null || v["criteria-file"] != null ? criteriaInput(context, v, "new") : undefined;
   if (criteria && "code" in criteria && !bindArchive) return criteria;
-  context.startsLedger!.lang = inputLanguage([{ title, status: v.status, criteria: criteria && "lines" in criteria ? criteria.lines : undefined }]);
+  // Read once here and kept for the planner, which reports a file it cannot use.
+  const body = v["body-file"] != null ? readInputBytes(context, "body-file", v["body-file"], "new") : undefined;
+  context.startsLedger!.lang = inputLanguage([{ title, status: v.status, criteria: criteria && "lines" in criteria ? criteria.lines : undefined, body: Buffer.isBuffer(body) ? body : undefined }]);
   return executeWrite(context, file, !!v["dry-run"], { ...UNGUARDED, plannedArchiveRead: true }, planNew, {
     title, status: v.status, priority, id: v.id, bodyFile: v["body-file"], allowDuplicateTitle: !!v["allow-duplicate-title"], allowEmptyBody, criteria });
 }

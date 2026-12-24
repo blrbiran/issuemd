@@ -84,7 +84,7 @@ test("no write family module grows past its ceiling", () => {
     // Round 73 Task 13: the planners moved to src/write/**; the ceilings follow the command modules down (measured + ~5%).
     // Task 13b: write-shared.ts gained the plan-token verbs' shared refusals (+10); the rest went down.
     // First run (2026-12-19): new sets the start-ledger context (+4); adopt parses --status-class (+15).
-    "commands/body.ts": 213, "commands/close.ts": 336, "commands/maintenance.ts": 183, "commands/issue-edit.ts": 168,
+    "commands/body.ts": 213, "commands/close.ts": 336, "commands/maintenance.ts": 183, "commands/issue-edit.ts": 170,
     "commands/write-shared.ts": 53, "commands/criteria.ts": 163, "commands/adopt.ts": 65, "body-advice.ts": 152,
     // Ledger-argument placeholder: executor.ts gained the guard that no LEDGER reaches a file (+11), cli-commit.ts its import (+1).
     // Q2′ (2026-12-18): the executor proves new archive markers (+3), the gate refuses introduced integrity warnings (+14).

@@ -25,7 +25,7 @@ export function cmdNewManifest(context: RunContext, file: string, values: Values
     try {
       const manifest = captureNewManifest(input);
       // Round 11 §7 (D4): the items decide the starter's language, before the ledger is opened.
-      if (context.startsLedger) context.startsLedger.lang = inputLanguage(manifest.items);
+      if (context.startsLedger) context.startsLedger.lang = inputLanguage(manifest.items.map((item) => ({ ...item, body: item.body?.captured.bytes })));
       return { manifest };
     }
     catch (error) {

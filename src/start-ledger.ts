@@ -12,6 +12,7 @@ import { inputsRefusal, replayCommand, type RunContext } from "./cli-preview.js"
 import { err, type CliResult } from "./cli-result.js";
 import { isLocalReview, retryPreview } from "./cli-token.js";
 import type { Loaded } from "./edit-plan.js";
+import { bodyLanguage } from "./foreign-spellings.js";
 import { ABSENT_STAT, currentFile, joinDocument, type Document } from "./io.js";
 import { snapshotOf } from "./ledger-document.js";
 import { formatRow } from "./ledger-edit.js";
@@ -19,22 +20,24 @@ import { STATUS_END, starterStatuses, statusBlockLines } from "./statuses.js";
 import { hasCjk, tableColumns, VOCABULARIES, type Lang, sectionHeading } from "./vocabulary.js";
 
 
-/** What a new issue puts into the tables: the starter's language is read from these. */
-export type StarterInput = { readonly title?: string; readonly status?: string; readonly criteria?: string | readonly string[] };
+/** What a new issue brings: the starter's language is read from these. `body` is its text as given. */
+export type StarterInput = { readonly title?: string; readonly status?: string; readonly criteria?: string | readonly string[]; readonly body?: Buffer };
 
 /**
  * The starter's language for `new` on an empty or missing file (round 11 §7,
- * #428, D4), from every issue's table text once it is read: a status that is
- * a starter word decides (review I7: `--status 未决` with an English title is
- * a Chinese ledger); otherwise a title, status or criteria with a Han
- * character starts a Chinese ledger, anything else English. Bodies are prose
- * and do not count.
+ * #428, D4; round 32), once every input is read. A ledger's language is the
+ * language of its format words, so those decide first: a status that is a
+ * starter word (review I7), then the bodies' labels when they are all of one
+ * language. Only without them does the prose count: a title, status or
+ * criteria with a Han character starts a Chinese ledger, anything else English.
  */
 export function inputLanguage(items: readonly StarterInput[]): Lang {
   for (const { status } of items) {
     const lang = status === undefined ? undefined : (["zh", "en"] as const).find((candidate) => starterStatuses(candidate).names.includes(status));
     if (lang) return lang;
   }
+  const labels = new Set(items.flatMap(({ body }) => (body && bodyLanguage(body.toString("utf8").split(/\r?\n/u))) ?? []));
+  if (labels.size === 1) return [...labels][0]!;
   const texts = items.flatMap(({ title, status, criteria }) => [title, status, ...(typeof criteria === "string" ? [criteria] : criteria ?? [])]);
   return texts.some((text) => text !== undefined && hasCjk(text)) ? "zh" : "en";
 }

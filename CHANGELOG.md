@@ -53,6 +53,10 @@ notes** before you upgrade scripts or agents.
   JSON; `show` and `find` call them `closed`. When the companion cannot be read
   the total still holds and `counts.closedUnreadable` and `unreadableRows` name
   the gap.
+- **A new ledger takes the language of the body's labels.** `new --body-file …
+  --create` (and a manifest) with `**Acceptance criteria**` under a Chinese
+  title starts an English ledger, so it no longer opens with W293. A `--status`
+  word still decides first; without labels the title and criteria do.
 - **One companion file.** `expunge FILE ID…` moves closed rows into
   `<stem>.archive.md` beside their closed records. `show` reads such a row,
   `reopen` puts it back, and other writes print that `reopen` command. It
