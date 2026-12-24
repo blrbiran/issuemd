@@ -49,8 +49,7 @@ test("close --criteria-file multi-line: body criteria vs none", async () => {
   expect(a.code).toBe(2);
   expect(a.stderr).toContain("--criteria-file has 3 lines");
   expect(a.stderr).toContain("--criteria-from-body");
-  expect(a.stderr).toContain("issuemd criteria");
-  expect(a.stderr).toContain("issuemd narrow");
+  expect(a.stderr).toMatch(/issuemd criteria .* 2 --criteria-file PATH', on a closed issue too/u);
   expect(sha(f.path)).toBe(before);
   const g = await fresh("**现象**：x\n**验收判据**：一条");
   writeFileSync(join(g.dir, "n.md"), "**现象**：x\n");
