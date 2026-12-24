@@ -41,14 +41,17 @@ test.skipIf(!archiveWrites)("1: an archive race (exit 4) says nothing was delete
   expect(read(path)).toContain("### Issue 2:");
 });
 
-test.skipIf(!archiveWrites)("2: after renaming the ledger and its archive, writes name the fix; reopen does not offer --skeleton", async () => {
+test.skipIf(!archiveWrites)("2: a companion that is not this ledger's is named; reopen does not offer --skeleton", async () => {
   const { dir, path, archive } = fresh();
   expect((await run(["close", path, "2"])).code).toBe(0);
   const ledger = join(dir, "y.md");
   const moved = join(dir, "y.archive.md");
   renameSync(path, ledger);
   renameSync(archive, moved);
-  const hint = "'y.archive.md' records ledger 'x.md'; after renaming the ledger, rename the archive and edit its line 2 to `ledger=y.md`";
+  // `y` and `y.md` share one companion name; it is y's.
+  writeFileSync(join(dir, "y"), canonical);
+  writeFileSync(moved, read(moved).replace("ledger=x.md", "ledger=y"));
+  const hint = "'y.archive.md' records ledger 'y', which is beside it and uses the same archive name; rename one of the two ledgers";
 
   const close = await run(["close", ledger, "3"]);
   expect(close.code).toBe(3);
@@ -61,8 +64,8 @@ test.skipIf(!archiveWrites)("2: after renaming the ledger and its archive, write
   expect((await run(["reopen", ledger, "2", "--skeleton"])).code).not.toBe(0);
   expect(read(ledger)).toBe(before);
 
-  // Editing line 2 alone is the whole fix: frames do not cover the header.
-  writeFileSync(moved, read(moved).replace("ledger=x.md", "ledger=y.md"));
+  // Without the other ledger, the content is enough.
+  renameSync(join(dir, "y"), join(dir, "other.md"));
   expect((await run(["close", ledger, "3"])).code).toBe(0);
   expect((await run(["reopen", ledger, "2"])).code).toBe(0);
   expect(read(ledger)).toContain("**现象**：侧栏固定 240px");

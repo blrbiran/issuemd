@@ -122,7 +122,6 @@ export const OPTIONS = {
   "dry-run": { type: "boolean" },
   "if-unchanged": { type: "string" },
   "if-plan": { type: "string" },
-  adopt: { type: "string", multiple: true },
   // new
   title: { type: "string" },
   id: { type: "string" },

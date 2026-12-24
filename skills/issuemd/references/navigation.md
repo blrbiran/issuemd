@@ -33,7 +33,6 @@ Every entry in `COMMANDS` has one row. The example is the shortest real invocati
 | `sync` | [check-codes.md#sync](check-codes.md#sync) | mechanical drift repairs, `--confirm` |
 | `section` | [compaction.md#section](compaction.md#section) | drop or move one H2/H3 section |
 | `compact` | [compaction.md#compact](compaction.md#compact) | one reviewed plan for every move |
-| `archive` | [compaction.md#archive](compaction.md#archive) | adopt the source archive for a copied or renamed ledger |
 | `adopt` | [format-and-adopt.md#adopt](format-and-adopt.md#adopt) | convert an old ledger with a report |
 | `unlock` | [concurrency.md#unlock](concurrency.md#unlock) | remove a provably stale lock |
 

@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
-import { FRAME_KINDS, indexFrameLookup, missingArchiveRecovery, payloadSha, sectionFrameTitle, type ArchiveCheckRead, type ArchiveRead } from "./archive-file.js";
+import { FRAME_KINDS, indexFrameLookup, missingArchiveRecovery, payloadSha, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
 import { criteriaRepairOwners, criteriaSupplements, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
@@ -77,7 +77,7 @@ type Options = {
 };
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & {
-  archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource;
+  archive?: ArchiveRead; archiveSource?: CheckFrameSource;
   proseRepairFile?: string;
 };
 type RowId = { span: IdSpan; row: LedgerRow };
@@ -892,11 +892,11 @@ type EvidenceFrameSource<F extends FrameHeader> = Pick<CheckFrameSource, "proble
   load(frame: F, retention?: "transient"): readonly string[] | undefined;
 };
 
-export function unlinkedEvidence<F extends FrameHeader>(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: EvidenceFrameSource<F>) {
+export function unlinkedEvidence<F extends FrameHeader>(ledger: Ledger, file: string, archive?: ArchiveRead, source?: EvidenceFrameSource<F>) {
   return evidenceAnchorsWithoutMentions(ledger, () => evidenceReachableBodies(ledger, archive, source), file === "-" ? undefined : basename(file));
 }
 
-function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveCheckRead, source?: CheckFrameSource) {
+function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveRead, source?: CheckFrameSource) {
   const missing = unlinkedEvidence(ledger, file, archive, source);
   if (missing.length === 0) return;
   const blocks = bodyBlocks(ledger);
@@ -926,7 +926,7 @@ function checkEvidenceEntries(ledger: Ledger, file: string, archive?: ArchiveChe
 }
 
 /** Only body frames reachable through a live, unambiguous pointer supply evidence text. */
-function evidenceReachableBodies<F extends FrameHeader>(ledger: Ledger, archive: ArchiveCheckRead | undefined, source?: EvidenceFrameSource<F>) {
+function evidenceReachableBodies<F extends FrameHeader>(ledger: Ledger, archive: ArchiveRead | undefined, source?: EvidenceFrameSource<F>) {
   if (source && source.problem === undefined) return reachableBodies(ledger, source.frames, (frame) => source.load(frame, "transient"));
   if (archive?.parsed && !archive.problem) return reachableBodies(ledger, archive.parsed.frames, (frame) => frame.payload);
   return [];
@@ -1179,7 +1179,7 @@ const lostEvidenceMessage = (id: string, sha16: string, name: string) =>
   `#${id}'s archived body names an evidence frame sha256 ${sha16} that ${name} does not hold once; reopen refuses until it is restored`;
 
 function checkRecordFrames(
-  ledger: Ledger, archive: ArchiveCheckRead, losses: (frame: FoundFrame) => FrameDependencies,
+  ledger: Ledger, archive: ArchiveRead, losses: (frame: FoundFrame) => FrameDependencies,
   find: FrameLookup<FoundFrame> | undefined,
   unreachable: (line: number, id: string) => void, search?: ArchiveSearchCoverage,
 ): void {
@@ -1227,7 +1227,7 @@ function checkRecordFrames(
  * advisory summary of frames nothing leads to. All are reported against the
  * ledger line they concern; archive-file lines are named in the message.
  */
-function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveCheckRead, notes: CloseNoteInventory | undefined,
+function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveRead, notes: CloseNoteInventory | undefined,
   includeUnclaimed: boolean, source?: CheckFrameSource,
   search?: ArchiveSearchCoverage, searchSource?: ArchiveDependencySource): FrameDiagnostics {
   const { warnings } = ledger;
@@ -1383,7 +1383,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const reason = !archive.missing ? `which cannot be read: ${(archive.problem ?? "it is unreadable").replace(`${archive.name}: `, "")}`
       : search?.stdin || archive.name === undefined ? "which cannot be located from stdin"
       : search ? "which is missing"
-      : `which is missing; ${missingArchiveRecovery({ dir: archive.siblingsDir, ledgerName: archive.ledgerName }, archive.siblings ?? [],
+      : `which is missing; ${missingArchiveRecovery(archive.name, archive.siblings ?? [],
         reliedPointers(ledger)).hint}`;
     dependents.sort((a, b) => a.line - b.line);
     const affected = [...new Set(dependents.flatMap(({ id: affectedId }) => affectedId ?? []))];
@@ -1421,7 +1421,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
 }
 
 /** Coverage facts, without check's sibling discovery, orphan or repair work. */
-export function findArchiveCoverage(parsed: Ledger, archive: ArchiveCheckRead, source?: ArchiveDependencySource, stdin = false) {
+export function findArchiveCoverage(parsed: Ledger, archive: ArchiveRead, source?: ArchiveDependencySource, stdin = false) {
   const coverage: ArchiveSearchCoverage = { skipped: !archive.missing && archive.problem !== undefined, incomplete: false, stdin };
   const warnings: Diagnostic[] = [];
   const ledger = { ...parsed, warnings };
@@ -1651,7 +1651,7 @@ type ArchiveInspection = {
   absentReservation?: (key: string) => boolean;
 };
 
-function archiveInspection(ledger: Ledger, archive?: ArchiveCheckRead, source?: CheckFrameSource): ArchiveInspection {
+function archiveInspection(ledger: Ledger, archive?: ArchiveRead, source?: CheckFrameSource): ArchiveInspection {
   if (!archive && !source) return { scope: "ledger-only" };
   const claims = reliedPointers(ledger);
   const missing = !source && archive?.missing;

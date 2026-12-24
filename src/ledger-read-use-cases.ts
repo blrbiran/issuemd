@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { realpathSync } from "node:fs";
-import type { ArchiveCheckRead, ArchiveRead, SiblingScan } from "./archive-file.js";
+import type { ArchiveRead, SiblingScan } from "./archive-file.js";
 import type { CheckFrameSource } from "./archive-check-facts.js";
 import { IndexFallback } from "./archive-index-source.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
@@ -12,12 +12,12 @@ import { parseId, spanCovers } from "./issue-id.js";
 type Ledger = ReturnType<LedgerDocument["parsed"]>;
 type CheckOptions = NonNullable<Parameters<typeof checkParsedLedger>[2]>;
 type CheckReport = ReturnType<typeof checkParsedLedger>;
-type LedgerInspection = { ledger: Ledger; archive?: ArchiveCheckRead; archiveSource?: CheckFrameSource; siblings?: SiblingScan; report: CheckReport; notes: string[] };
+type LedgerInspection = { ledger: Ledger; archive?: ArchiveRead; archiveSource?: CheckFrameSource; siblings?: SiblingScan; report: CheckReport; notes: string[] };
 
 type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
-  readArchive: () => ArchiveCheckRead | undefined;
+  readArchive: () => ArchiveRead | undefined;
   /** Streamed facts for the CLI check path; when present it replaces readArchive. */
-  withSource?: <T>(consume: (source: CheckFrameSource) => T) => { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string };
+  withSource?: <T>(consume: (source: CheckFrameSource) => T) => { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string };
   bodySizeAdvice?: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdvice"];
   /** The deferred variant; see `Options.bodySizeAdviceWithBaseline`. */
   bodySizeAdviceWithBaseline?: (ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => CheckOptions["bodySizeAdviceWithBaseline"];
@@ -37,20 +37,19 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
     }));
     if ("value" in read) {
       const report = read.value;
-      const archive: ArchiveCheckRead | undefined = read.problem !== undefined || read.name !== undefined ? {
+      const archive: ArchiveRead | undefined = read.problem !== undefined || read.name !== undefined ? {
         ...(read.name !== undefined ? { name: read.name } : {}),
         ...(read.problem !== undefined ? { problem: read.problem } : {}),
         ...(read.foreign ? { foreign: true as const } : {}),
       } : undefined;
       return { ledger, ...(archive ? { archive } : {}), report, notes: [...missingIdsNotes(ledger), ...(report.notes ?? [])] };
     }
-    const archive: ArchiveCheckRead = {
+    const archive: ArchiveRead = {
       ...(read.name !== undefined ? { name: read.name } : {}),
       ...(read.problem !== undefined ? { problem: read.problem } : {}),
       ...(read.missing ? { missing: true as const } : {}),
       ...(read.foreign ? { foreign: true as const } : {}),
-      ...(read.ledgerName !== undefined ? { ledgerName: read.ledgerName } : {}),
-      ...(read.siblings !== undefined ? { siblings: [...read.siblings] as ArchiveCheckRead["siblings"] } : {}),
+      ...(read.siblings !== undefined ? { siblings: [...read.siblings] as ArchiveRead["siblings"] } : {}),
       ...(read.siblingsDir !== undefined ? { siblingsDir: read.siblingsDir } : {}),
     };
     const siblings = archive.siblings && archive.siblingsDir ? { dir: archive.siblingsDir, archives: archive.siblings } : undefined;

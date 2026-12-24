@@ -74,7 +74,6 @@ export const COMMANDS = {
       "                or: issuemd compact FILE --closed-records [--ids LIST] (--dry-run | --if-plan TOKEN) [--json]",
     options: ["bodies", "keep", "section", "closed-records", "ids", "dry-run", "if-plan", "json"],
   },
-  archive: { mode: "write", usage: "issuemd archive FILE --adopt SOURCE (--dry-run | --if-plan TOKEN) [--json]", options: ["adopt", "dry-run", "if-plan", "json"] },
   adopt: { mode: "write", usage: "issuemd adopt   FILE [--status-class NAME=open|closed …] [--dry-run [--report PATH] | --if-unchanged S-I | --report PATH] [--json]", options: ["status-class", "dry-run", "report", "if-unchanged", "json"] },
   relate: { mode: "write", tagId: true, usage: `issuemd relate  FILE ID --depends-on ID [--remove] ${LEDGER_PREVIEW} [--json]`,
     options: ["depends-on", "remove", "dry-run", "if-unchanged", "json"] },
@@ -263,9 +262,6 @@ const OPTION_HELP: Record<string, string> = {
   ids: "--ids <LIST>              sync --expunged/--skipped: select ids (a comma list and ranges, repeatable),\n" +
     "                            e.g. --ids '1-10,15'; the rest stay reported by W282.\n" +
     "                            sync --criteria-labels/--merge-nearby: preview only these open issues, e.g. --ids '2,4a'.",
-  adopt: "--adopt SOURCE            archive: verify the source archive's owner and the ledger's pointers, then\n" +
-    "                            create the missing <stem>.archive.md with the same frame bytes. Preview first,\n" +
-    "                            then run its next command. Archive writes are unavailable on Windows.",
   "archive-lost":
     "--archive-lost            sync: when <stem>.archive.md is missing for good, turn every pointer into it into a\n" +
     "                            visible '> 外移内容已丢失：…' line (lost criteria cells end in （全文已丢失）); irreversible.\n" +

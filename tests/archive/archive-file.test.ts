@@ -245,13 +245,14 @@ test("the header names the ledger; unsafe ledger names are refused", () => {
 });
 
 test("a missing or foreign header is an ownership problem", () => {
-  expect(archiveOwnerProblem(parseArchive(file(frame("1", ["a"]))), "issue-x.md")).toBeUndefined();
+  expect(archiveOwnerProblem(parseArchive(file(frame("1", ["a"]))), "issue-x.md", "issue-x.archive.md", [], () => false)).toBeUndefined();
   const headless = parseArchive(Buffer.from(frame("1", ["a"]).join("\n") + "\n"));
   expect(headless.ledger).toBeUndefined();
-  expect(archiveOwnerProblem(headless, "issue-x.md")).toMatch(/header/);
+  expect(archiveOwnerProblem(headless, "issue-x.md", "issue-x.archive.md", [], () => true)).toMatch(/header/);
   const foreign = parseArchive(Buffer.from([...ARCHIVE_HEADER("other.md"), "", ...frame("1", ["a"])].join("\n") + "\n"));
   expect(foreign.ledger).toBe("other.md");
-  expect(archiveOwnerProblem(foreign, "issue-x.md")).toMatch(/other\.md/);
+  expect(archiveOwnerProblem(foreign, "issue-x.md", "issue-x.archive.md", [], () => false)).toMatch(/other\.md/);
+  expect(archiveOwnerProblem(foreign, "issue-x.md", "issue-x.archive.md", [], () => true)).toBeUndefined();
 });
 
 // ---- names (synthetic directory listings) ---------------------------------

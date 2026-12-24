@@ -130,7 +130,7 @@ test.skipIf(!archiveWrites)("find reads the moved row's text, never its record p
   expect((await search("kind=record")).matches).toEqual([]);
 });
 
-test.skipIf(!archiveWrites)("adopt refuses an archive without the row frame or what it needs", async () => {
+test.skipIf(!archiveWrites)("a companion without the row frame or what it needs is not called whole", async () => {
   for (const kind of ["row", "record"]) {
     const file = await ledger();
     moveRow(file, "1");
@@ -138,8 +138,8 @@ test.skipIf(!archiveWrites)("adopt refuses an archive without the row frame or w
     writeFileSync(from, read(archiveOf(file)).replace("# ledger.md", "# old.md").replace("ledger=ledger.md", "ledger=old.md")
       .replace(new RegExp(`### #1 [^\\n]*\\n<!-- issuemd:archive:v1 kind=${kind} [\\s\\S]*?<!-- issuemd:archive:end -->\\n`, "u"), ""));
     rmSync(archiveOf(file));
-    const result = await run(["archive", file, "--adopt", from, "--dry-run"]);
-    expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain(`${kind} 1 sha256`);
+    const { message } = found(await check(file), "W278")[0];
+    expect(message).toMatch(new RegExp(`${kind} 1 sha256 [0-9a-f]{16} has no matching frame`, "u"));
+    expect(message).not.toContain("one table row");
   }
 });

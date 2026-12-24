@@ -60,46 +60,37 @@ test("one walk: pointer, record, members, a body's evidence; each frame once", (
   expect(frameDependencies("record", "2", ["not a pointer"])).toEqual({ problem: "line 1 is not a member pointer" });
 });
 
-test.skipIf(!archiveWrites)("a complete companion is named by check, by --archive-lost and adopted (#489)", async () => {
+test.skipIf(!archiveWrites)("a complete companion is named by check and by --archive-lost, and copying it is enough (#489)", async () => {
   const path = await closed();
   const copy = join(dirname(path), "copied.md");
   copyFileSync(path, copy);
   const [message] = await w278(copy);
-  expect(message).toContain("'old.archive.md' beside it holds every frame it points to");
-  expect(message).toContain("issuemd archive ");
+  expect(message).toContain("'old.archive.md' beside it holds every frame the ledger names");
+  expect(message).toContain("copy 'old.archive.md' to 'copied.archive.md'");
   const lost = await run(["sync", copy, "--archive-lost", "--dry-run"]);
   expect(lost.code).toBe(2);
-  expect(lost.stderr).toContain("'old.archive.md' beside it holds every frame it points to");
-  const adopt = ["archive", copy, "--adopt", companion(path)];
-  const preview = await run([...adopt, "--dry-run"]);
-  expect(preview.stdout).toContain("1 ledger pointer(s) verified against 4 frame(s)");
-  expect((await run([...adopt, "--if-plan", /--if-plan ([\w:.-]+)/u.exec(preview.stderr)![1]!])).code).toBe(0);
+  expect(lost.stderr).toContain("'old.archive.md' beside it holds every frame the ledger names");
+  copyFileSync(companion(path), companion(copy));
   expect((await run(["check", copy, "--strict"])).code).toBe(0);
 });
 
 for (const [kind, key] of [["body", "2"], ["criteria", "2"], ["close-note", "2.1"]] as const) {
-  test.skipIf(!archiveWrites)(`a companion without its ${kind} member is not adopted, not called whole, and not given up (#490)`, async () => {
+  test.skipIf(!archiveWrites)(`a companion without its ${kind} member is not called whole, and not given up (#490)`, async () => {
     const path = await closed();
     const copy = join(dirname(path), "copied.md");
     copyFileSync(path, copy);
     cutFrame(companion(path), kind, key);
     const gap = new RegExp(`${kind} ${key.replace(".", "\\.")} sha256 [0-9a-f]{16} has no matching frame \\(named by record 2\\)`, "u");
-    const adopt = await run(["archive", copy, "--adopt", companion(path), "--dry-run", "--json"]);
-    expect(adopt.code).toBe(3);
-    expect(JSON.parse(adopt.stdout).error).toMatch(gap);
-    expect(JSON.parse(adopt.stdout).nextCommand).toBeUndefined();
     const lost = await run(["sync", copy, "--archive-lost", "--dry-run"]);
     expect(lost.code).toBe(2);
     for (const text of [(await w278(copy))[0]!, lost.stderr]) {
       expect(text).toMatch(gap);
-      expect(text).not.toContain("beside it holds every frame it points to");
-      expect(text).not.toContain("--adopt /");
       expect(text).not.toContain("record the loss with");
       // Whatever directory the command runs in (this one is not the ledger's).
-      expect(text).toContain("copy it to 'copied.archive.md' and set its line 2 to `ledger=copied.md`");
+      expect(text).toContain("copy 'old.archive.md' to 'copied.archive.md' (nothing in it needs editing); issuemd check then names each missing frame");
     }
     // The way out it names works, and leaves exactly the one gap.
-    writeFileSync(companion(copy), readFileSync(companion(path), "utf8").replace("ledger=old.md", "ledger=copied.md"));
+    copyFileSync(companion(path), companion(copy));
     expect(await w278(copy)).toHaveLength(1);
     expect(existsSync(companion(copy))).toBe(true);
   });
@@ -174,7 +165,7 @@ test.skipIf(!archiveWrites)("reopen keeps the pointer of a lost note, says so, a
   expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--dry-run"])).code).toBe(3);
 });
 
-test.skipIf(!archiveWrites)("evidence inside an archived body is the third layer for check, adopt and reopen", async () => {
+test.skipIf(!archiveWrites)("evidence inside an archived body is the third layer for check and reopen", async () => {
   const path = await closed();
   // Refile #2's body with a moved round in it, as `body --to-archive` before a close leaves it.
   const archive = companion(path);
@@ -193,9 +184,7 @@ test.skipIf(!archiveWrites)("evidence inside an archived body is the third layer
   expect(refused.stderr).toContain("points to moved evidence that cannot be read: evidence 2 sha256");
   const copy = join(dirname(path), "copied.md");
   copyFileSync(path, copy);
-  const adopt = await run(["archive", copy, "--adopt", archive, "--dry-run"]);
-  expect(adopt.code).toBe(3);
-  expect(adopt.stderr).toContain("has no matching frame (named by body 2)");
+  expect((await w278(copy))[0]).toContain("has no matching frame (named by body 2)");
   writeFileSync(archive, `${readFileSync(archive, "utf8")}\n${serializeArchiveFrame({ kind: "evidence", key: "2", date: "2026-12-23", blocks: 1, label: "复核记录（2026-12-01）", payload: evidence }, words).join("\n")}\n`);
   expect(await w278(path)).toEqual([]);
   await apply(["reopen", path, "2"]);
@@ -229,18 +218,19 @@ test("a renamed or missing archive file is repaired, not answered by dropping th
   const pointers = [`<!-- issuemd:archived kind=body key=1 sha256=${sha(body)} -->`, `<!-- issuemd:archived kind=criteria key=1 sha256=${sha(criteria)} -->`];
   const path = make(text.replace(row, cells.join("|")).replace("\n## 附录\n", `\n## 附录\n\n${pointers.join("\n")}\n`));
   const frames = [{ kind: "body", key: "1", date: "2026-12-01", payload: body }, { kind: "criteria", key: "1", date: "2026-12-01", payload: criteria }] as const;
-  const archive = `# zzz.md 归档\n<!-- issuemd:archive-file:v1 ledger=zzz.md -->\n\n${frames.map((frame) => serializeArchiveFrame({ ...frame, payload: [...frame.payload] }, words).join("\n")).join("\n\n")}\n`;
+  const archive = `# old 归档\n<!-- issuemd:archive-file:v1 ledger=old -->\n\n${frames.map((frame) => serializeArchiveFrame({ ...frame, payload: [...frame.payload] }, words).join("\n")).join("\n\n")}\n`;
   const drop = ["close", path, "1", "--criteria", cell, "--replace-archived-criteria"];
   writeFileSync(companion(path), archive);
+  writeFileSync(path.replace(/\.md$/u, ""), "");
   const foreign = await run(drop);
-  expect({ code: foreign.code, names: foreign.stderr.includes("ledger=old.md") }).toEqual({ code: 3, names: true });
+  expect({ code: foreign.code, names: foreign.stderr.includes("records ledger 'old'") }).toEqual({ code: 3, names: true });
   const reopen = await run(["reopen", path, "1", "--dry-run"]);
   expect(reopen.code).toBe(3);
-  expect(reopen.stderr).toContain("ledger=old.md");
+  expect(reopen.stderr).toContain("records ledger 'old'");
   expect(reopen.stderr).not.toContain("--replace-archived-criteria");
   rmSync(companion(path));
   expect((await run(drop)).code).toBe(3);
   expect((await run(["reopen", path, "1", "--dry-run"])).stderr).toContain("--skeleton");
-  writeFileSync(companion(path), archive.replaceAll("zzz.md", "old.md"));
+  writeFileSync(companion(path), archive.replace("# old 归档", "# old.md 归档").replace("ledger=old ", "ledger=old.md "));
   expect((await run(["reopen", path, "1", "--dry-run"])).code).toBe(0);
 });

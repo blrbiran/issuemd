@@ -1,4 +1,4 @@
-import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveCheckRead, type ArchiveProblem, type ArchivePhysicalFacts, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
+import { compatibilityFrameIdentities, frameIdentityKey, indexFrameLookup, materializedFrameIdentities, withArchiveCheckPhysicalFacts, type FrameIdentities, type FrameIdentity, type ArchiveRead, type ArchiveProblem, type ArchivePhysicalFacts, type ParsedArchive, type PayloadObserver } from "./archive-file.js";
 import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { parseCloseNotePointer } from "./record-pointer.js";
@@ -37,7 +37,6 @@ export type CheckFrameSource = {
   missing?: true;
   problem?: string;
   foreign?: true;
-  ledgerName?: string;
   siblings?: readonly { name: string; parsed: unknown }[];
   encoding?: ParsedArchive["encoding"];
   finalNewline?: boolean;
@@ -70,7 +69,6 @@ type MaterializedArchiveRead = {
   missing?: true;
   problem?: string;
   foreign?: true;
-  ledgerName?: string;
   siblings?: readonly { name: string; parsed: unknown }[];
 };
 
@@ -147,7 +145,6 @@ export function materializedSource(read: MaterializedArchiveRead): CheckFrameSou
     ...(read.missing ? { missing: true as const } : {}),
     ...(read.problem !== undefined ? { problem: read.problem } : {}),
     ...(read.foreign ? { foreign: true as const } : {}),
-    ...(read.ledgerName !== undefined ? { ledgerName: read.ledgerName } : {}),
     ...(read.siblings !== undefined ? { siblings: read.siblings } : {}),
     ...(parsed ? { encoding: parsed.encoding, finalNewline: parsed.finalNewline } : {}),
     problems: parsed?.problems ?? [],
@@ -250,7 +247,7 @@ export function scannedSource({ manifest, exact, prefix, loadPayload }: Pick<Arc
 export function withArchiveFacts<T>(
   ledgerPath: string,
   consume: (source: CheckFrameSource) => T,
-): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; ledgerName?: string; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
+): { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string } {
   const payloadClaims = new Set<string>();
   const bytesByIdentity = new Map<string, number>();
   let hasCloseNote = false;
@@ -294,16 +291,15 @@ export function noteFrameSource(source: CheckFrameSource): { find(kind: string, 
   };
 }
 
-/** Present a streamed source through the ArchiveCheckRead shape checkArchiveFile expects. */
-export function sourceAsCheckRead(source: CheckFrameSource): ArchiveCheckRead {
+/** Present a streamed source through the ArchiveRead shape checkArchiveFile expects. */
+export function sourceAsCheckRead(source: CheckFrameSource): ArchiveRead {
   return {
     ...(source.name !== undefined ? { name: source.name } : {}),
     ...(source.bytes !== undefined ? { bytes: source.bytes } : {}),
     ...(source.missing ? { missing: true as const } : {}),
     ...(source.problem !== undefined ? { problem: source.problem } : {}),
     ...(source.foreign ? { foreign: true as const } : {}),
-    ...(source.ledgerName !== undefined ? { ledgerName: source.ledgerName } : {}),
-    ...(source.siblings !== undefined ? { siblings: [...source.siblings] as ArchiveCheckRead["siblings"] } : {}),
+    ...(source.siblings !== undefined ? { siblings: [...source.siblings] as ArchiveRead["siblings"] } : {}),
     // The parsed field is only read for its presence by legacy consumers; the
     // source path never dereferences frames through it.
     parsed: { frames: [], problems: [...source.problems], duplicates: source.duplicates, finalNewline: source.finalNewline ?? true, encoding: source.encoding ?? "ok", ...(source.tornTail !== undefined ? { tornTail: source.tornTail } : {}) },

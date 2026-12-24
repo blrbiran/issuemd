@@ -220,7 +220,7 @@ test.skipIf(!archiveWrites)("a missing archive sends show and reopen to check, w
     expect(refused.stderr).not.toContain("--archive-lost");
   }
   const checked = await run(["check", file]);
-  expect(checked.stdout).toContain("--adopt");
+  expect(checked.stdout).toContain("copy 'old.archive.md' to 'ledger.archive.md'");
   expect(checked.stderr + checked.stdout).not.toContain("closed rows are in");
 });
 

@@ -22,20 +22,18 @@ const fresh = () => {
   return path;
 };
 
-test.skipIf(!archiveWrites)("G8: W278 points to reviewed adoption; W277 existing target names its owner", async () => {
+test.skipIf(!archiveWrites)("G8: W278 says which companion to copy, and the copy is accepted as it is", async () => {
   const path = fresh();
   expect((await run(["close", path, "2", "--criteria-from-body"])).code).toBe(0);
   const copy = join(path, "..", "y.md");
   copyFileSync(path, copy);
   const checked = await run(["check", copy]);
-  expect(checked.stdout).toContain("preview recovery: issuemd archive");
-  expect(checked.stdout).toMatch(/--adopt \S+\/x\.archive\.md --dry-run/u);
-  // W277 rename scenario keeps its line-2 wording.
+  expect(checked.stdout).toContain("copy 'x.archive.md' to 'y.archive.md'");
   const renamed = join(path, "..", "z.md");
   copyFileSync(path, renamed);
   copyFileSync(join(path, "..", "x.archive.md"), join(path, "..", "z.archive.md"));
   const rename = await run(["check", renamed]);
-  expect(rename.stdout).toContain("edit its line 2 to `ledger=z.md`");
+  expect(rename.stdout).not.toMatch(/W27[78]/u);
 });
 
 test("G9: writing.md says stop-family first labels do not stamp; 决定 is not a stop word", () => {

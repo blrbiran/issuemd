@@ -162,12 +162,11 @@ test("missing own archives carry verified sibling identities without retaining p
   const read = archive.readArchiveForCheck(ledger);
   expect(read.missing).toBe(true);
   expect(read.siblings).toEqual([{ name: "previous.archive.md", parsed: { frames: [{
-    kind: "body", key: "2", sha256: archive.payloadSha(["recover"]),
-  }] }, adoptionCandidate: false }]);
-  const matching = archive.missingArchiveRecovery({}, read.siblings!, [{ kind: "body", id: "2", sha16: archive.payloadSha(["recover"]).slice(0, 16) }]);
+    kind: "body", key: "2", sha256: archive.payloadSha(["recover"]), dependencies: [],
+  }] } }]);
+  const matching = archive.missingArchiveRecovery("ledger.archive.md", read.siblings!, [{ kind: "body", id: "2", sha16: archive.payloadSha(["recover"]).slice(0, 16) }]);
   expect(matching.available).toBe(true);
-  expect(matching.hint).toContain("'previous.archive.md'");
-  expect(matching.hint).not.toContain("preview recovery:");
+  expect(matching.hint).toContain("copy 'previous.archive.md' to 'ledger.archive.md'");
 });
 
 const sectionKey = "s-0123456789ab";
@@ -183,9 +182,8 @@ test("section restore and sibling hints distinguish ambiguity from absence", () 
     // distinct hashes, without looking for a collision or forging a marker.
     const pointer = { key: sectionKey, label: 10, marker: 11, sha16: "", k: 1 };
     const swap = sectionPointerSwaps([pointer], manifest.frames, "issuemd read --archived", "Archive pointer");
-    const named = { name: "previous.archive.md", parsed: manifest };
-    const recovery = archive.missingArchiveRecovery({}, [named], [{ kind: "section", id: sectionKey, sha16: "" }]);
-    expect(recovery.hint).not.toContain("preview recovery:");
+    const named = { name: "previous.archive.md", parsed: { frames: manifest.frames.map((frame) => ({ ...frame, dependencies: [] })) } };
+    const recovery = archive.missingArchiveRecovery("x.archive.md", [named], [{ kind: "section", id: sectionKey, sha16: "" }]);
     return { swap, available: recovery.available };
   });
   expect(result).toEqual({ name: "x.archive.md", value: {
@@ -236,8 +234,9 @@ test("read --archived retains missing, foreign, and non-regular sidecar refusals
   expect(result.stderr).toContain("the archive file 'x.archive.md' is missing");
 
   const foreign = sectionLedger(blocks);
-  writeFileSync(join(foreign, "..", "x.archive.md"), makeArchive(...sectionFrame("selected")).replace("ledger=x.md", "ledger=other.md"));
-  expect((await archivedRead(foreign)).stderr).toContain("records ledger 'other.md'");
+  writeFileSync(join(foreign, "..", "x.archive.md"), makeArchive(...sectionFrame("selected")).replace("ledger=x.md", "ledger=x"));
+  writeFileSync(join(foreign, "..", "x"), "");
+  expect((await archivedRead(foreign)).stderr).toContain("records ledger 'x'");
 
   const linked = sectionLedger(blocks);
   symlinkSync("absent.md", join(linked, "..", "x.archive.md"));

@@ -507,11 +507,11 @@ export type CommitWithArchiveOptions = CommitOptions & {
 export function archivePointersAfterPublishing(ledger: ReturnType<typeof parseLedger>, frames: FrameInput[]) {
   // A body or criteria pointer can be replaced in the same write. For
   // evidence, sections and close notes, only the exact publishing hash can
-  // be excused: an older archive copy may lack earlier frames of that key.
+  // be excused (`replaced`): an older archive copy may lack earlier frames of that key.
   const publishes = (pointer: { kind: string; id: string; sha16: string }) => frames.some((frame) =>
     frame.kind === pointer.kind && frame.key === pointer.id &&
     (pointer.kind !== "evidence" && pointer.kind !== "section" && pointer.kind !== "close-note" || payloadSha(frame.payload).startsWith(pointer.sha16)));
-  return reliedPointers(ledger).filter((pointer) => !publishes(pointer));
+  return reliedPointers(ledger).map((pointer) => publishes(pointer) ? { ...pointer, replaced: true as const } : pointer);
 }
 
 /**

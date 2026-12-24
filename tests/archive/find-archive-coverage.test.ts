@@ -74,7 +74,8 @@ for (const mode of ["missing member", "corrupt member", "missing record", "torn 
 test.skipIf(!archiveWrites)("an unusable companion keeps its manifest W277 diagnostics beside pointer gaps", async () => {
   const { file, archive } = await setup("foreign");
   const text = readFileSync(archive, "utf8");
-  writeFileSync(archive, text.replace("ledger=ledger.md", "ledger=other.md") + "\n### unfinished frame\n");
+  writeFileSync(archive, text.replace("ledger=ledger.md", "ledger=ledger") + "\n### unfinished frame\n");
+  writeFileSync(file.replace(/\.md$/u, ""), "");
   const check = JSON.parse((await run(["check", file, "--json"])).stdout);
   const selected = (warnings: { code: string; line?: number; message: string }[]) =>
     warnings.filter(({ code }) => code === "W277" || code === "W278").map(({ code, line, message }) => ({ code, line, message }));

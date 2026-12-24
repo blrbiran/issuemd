@@ -35,13 +35,19 @@ notes** before you upgrade scripts or agents.
 ### Archives that lack a frame
 
 - `find`, and reads that use `<archive>.idx`, report evidence that a closed issue's archived body lost (W278, `scope.complete: false`), as `check` does. `check` no longer reads such bodies back when every frame is there, which makes it faster on large archives. An index file from an earlier build is ignored and rewritten by the next archive write.
-- `archive --adopt` verifies everything the ledger relies on: a record's members and the evidence frames an archived body names, not only the frames the ledger points to. `check` and `sync --archive-lost` judge a sibling archive the same way and name what it lacks. A sibling that lacks only such a frame blocks `--archive-lost`, and the message says how to keep the rest.
+- When the companion is missing, `check` and `sync --archive-lost` judge the archives beside it by everything the ledger relies on: a record's members and the evidence frames an archived body names, not only the frames the ledger points to. They name what a sibling lacks. A sibling that lacks only such a frame blocks `--archive-lost`, and the message says how to keep the rest.
 - `reopen` refuses (exit 3) when a record's criteria frame or a body's evidence frame cannot be read. A lost close note is named and keeps its pointer and W278, and no longer stops other issues from being archived. `close ID --criteria TEXT --replace-archived-criteria` drops a dead criteria pointer even when TEXT is the current cell.
 - `check` no longer tests whether this process may write the archive: `compaction.probeDenied` is gone and `compaction.blocked` speaks only of the files. Writes still test it and exit 2.
 - An `--occurrence` out of range, or a missed name, lists the same day's numbered reviews (`… 2`). An unknown option is answered for its command with the usage line.
 
 ### Changes since 0.2.0-rc.1
 
+- **Rename or copy the two files and you are done.** The companion belongs to
+  the ledger that names its frames; line 2 (`ledger=…`) is a record that the
+  next archive write updates. Nobody edits a header by hand any more, and
+  `archive --adopt` is gone. When only the ledger was moved, `check` names the
+  file to copy. A row without a record is no longer reported as "not one table
+  row" there.
 - **One companion file.** `expunge FILE ID…` moves closed rows into
   `<stem>.archive.md` beside their closed records. `show` reads such a row,
   `reopen` puts it back, and other writes print that `reopen` command. It
@@ -158,7 +164,7 @@ compact FILE --closed-records --dry-run` moves a ledger off them.
   / `--from-archive`, `section --to-archive | --from-archive | --drop`,
   `compact` (one previewed plan for bodies and sections, or for
   closed records), `prune`, `expunge` (move closed rows into the companion;
-  `show` still reads them, `reopen` brings them back), `archive --adopt` (attach a companion after a copy or rename).
+  `show` still reads them, `reopen` brings them back).
 - Maintenance: `sync --criteria-labels`, `--merge-nearby`, `--fix-hashes`,
   `--blank-lines`, `--archive-lost`, `--expunged`, `--skipped`,
   `--statuses --add`, `--appendix-strays`; `unlock` for a
@@ -231,7 +237,7 @@ compact FILE --closed-records --dry-run` moves a ledger off them.
   label or column name in either spelling.
 - Text issuemd writes into an English ledger or its companion is English on
   every path: `rename` of a closed issue whose body stays in the Appendix,
-  `archive --adopt`'s companion header, and the frame headings a `close` or
+  a companion's header, and the frame headings a `close` or
   `compact` preview shows.
 - A message names a section as the ledger spells it, so a ledger with an
   English declaration and Chinese headings reads `## 附录` in `sync`, `close`

@@ -46,14 +46,15 @@ test.skipIf(!archiveWrites)("list --with-body: one problem note per pointer, als
   }
 });
 
-test.skipIf(!archiveWrites)("a renamed (foreign) archive is named, not shown, and not called missing", async () => {
+test.skipIf(!archiveWrites)("another ledger's archive is named, not shown, and not called missing", async () => {
   const { path, archive } = await closed();
-  writeFileSync(archive, readFileSync(archive, "utf8").replace("ledger=x.md", "ledger=old.md"));
+  writeFileSync(archive, readFileSync(archive, "utf8").replace("ledger=x.md", "ledger=x"));
+  writeFileSync(path.replace(/\.md$/u, ""), "");
   const shown = await run(["show", path, "2", "--json"]);
   const view = JSON.parse(shown.stdout);
   expect(view.body).toBeUndefined();
-  expect(view.bodyUnavailable.problem).toContain("records ledger 'old.md'");
-  expect(shown.stderr).toContain("records ledger 'old.md'");
+  expect(view.bodyUnavailable.problem).toContain("records ledger 'x'");
+  expect(shown.stderr).toContain("records ledger 'x'");
   expect((await run(["show", path, "2", "--body-only"])).code).toBe(1);
 });
 

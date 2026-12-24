@@ -63,10 +63,11 @@ test.skipIf(!archiveWrites)("W277: torn tail, malformed middle frame, BOM, CRLF,
   }
 
   const foreign = await closed();
-  writeFileSync(foreign.archive, read(foreign.archive).replace("# x.md 归档", "# y.md 归档").replace("ledger=x.md", "ledger=y.md"));
+  writeFileSync(foreign.archive, read(foreign.archive).replace("# x.md 归档", "# x 归档").replace("ledger=x.md", "ledger=x"));
+  writeFileSync(foreign.path.replace(/\.md$/u, ""), "");
   const foreignCheck = await check(foreign.path);
   expect(foreignCheck.codes).toContain("W277");
-  expect(foreignCheck.messages).toContain("y.md");
+  expect(foreignCheck.messages).toContain("records ledger 'x'");
 });
 
 test.skipIf(!archiveWrites)("W278: the frame is gone, or the archive file is missing", async () => {

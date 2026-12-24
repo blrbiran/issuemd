@@ -12921,7 +12921,7 @@ exports[`sync --archive-lost with a sibling holding the frames (refusal) 1`] = `
 "$ sync $DIR/x.md --archive-lost --dry-run
 exit 2  (run 1)
 stderr:
-  |issuemd sync --archive-lost: a matching companion may still be available; 'x.old.archive.md' beside it holds every frame it points to; restore it (for example from git); if this ledger was copied or renamed and you have the original companion, preview it with issuemd archive $DIR/x.md --adopt SOURCE --dry-run (see 'issuemd check' W278). Nothing written
+  |issuemd sync --archive-lost: a matching companion may still be available; 'x.old.archive.md' beside it holds every frame the ledger names; if this ledger was copied or renamed, copy 'x.old.archive.md' to 'x.archive.md' (nothing in it needs editing) (see 'issuemd check' W278). Nothing written
 
 $ sync $DIR/x.md --archive-lost --dry-run --json
 exit 2  (run 2)
@@ -12929,7 +12929,7 @@ stdout (one JSON line):
   ok: false
   code: 2
   command: "sync"
-  error = run 1 stderr [0, 354)
+  error = run 1 stderr [0, 292)
 stderr = run 1 stderr
 ## without a token, on a fresh copy
 

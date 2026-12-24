@@ -28,7 +28,7 @@ import { unifiedDiff } from "../write.js";
 import { joinDocument, testStage } from "../io.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import {
-  archiveFrameHeading, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, publishFrames,
+  archiveFrameHeading, archiveHeaderChange, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, publishFrames,
   type FrameInput, type PreparedPublication, type ArchiveRefusal, type PublishedArchive, type PublishedFrame,
 } from "../archive-file.js";
 import { parsePlanToken } from "../body-manifest.js";
@@ -517,7 +517,7 @@ function commitWithFrames(
 function archiveFrameSummary(prepared: PreparedPublication, frames: FrameInput[], planned: PublishedFrame[]): string {
   const shownFrames = planned.flatMap((shown, at) => shown.appended ? [{ frame: frames[at]!, shown }] : []);
   if (shownFrames.length === 0) return "";
-  const lines = [`archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
+  const lines = [`${archiveHeaderChange(prepared)}archive ${prepared.name}${prepared.current ? "" : " (new file)"}: append ${shownFrames.length} frame(s); review the source text and frame hashes`];
   for (const { frame, shown } of shownFrames) {
     lines.push(`  ${archiveFrameHeading(frame.kind, frame.key, frame, prepared.vocabulary)} — ${shown.lines} lines, ${shown.bytes.toLocaleString("en-US")} bytes, sha256 ${shown.sha256.slice(0, 16)}`);
   }

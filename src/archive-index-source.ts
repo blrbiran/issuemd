@@ -61,7 +61,6 @@ export function indexedCheckSource(archivePath: string, expectedLedgerName?: str
   return {
     name: index.archive.name,
     bytes: index.archive.size,
-    ...(index.header.ledger !== undefined ? { ledgerName: index.header.ledger } : {}),
     encoding: index.header.encoding as CheckFrameSource["encoding"],
     finalNewline: index.header.finalNewline,
     problems: index.problems,

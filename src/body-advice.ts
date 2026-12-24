@@ -91,19 +91,18 @@ export function archiveBodyAdvice(
     const { loaded, errors } = source;
     // Probe a potentially blocked archive before building the candidate.
 
-    // The probe's pointers are the relied-on pointers its frames do not
-    // publish, and every frame of this move is keyed plan.id. So pointers of
+    // The probe requires the relied-on pointers its frames do not publish, and every frame of this move is keyed plan.id. So pointers of
     // other ids stay whatever the frames are; the probe refuses for a subset
     // only if it refuses for the whole set (more pointers only add missing or
     // dangling ones), so probing those first is exact. With no pointer of
     // this id, they are the whole set and the probe is not repeated.
     const relied = reliedPointers(ledger);
-    const others = relied.filter((pointer) => pointer.id !== plan.id);
+    const others = relied.map((pointer) => pointer.id === plan.id ? { ...pointer, replaced: true as const } : pointer);
     if (probeArchive(loaded.path, { pointers: others, siblings })) return;
     const evidence = planEvidenceCandidate(ledger, loaded.lines, [plan], [], localDate());
     if ("error" in evidence) return;
     const { candidate, frames, restored } = evidence;
-    if (others.length < relied.length && probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
+    if (relied.some((pointer) => pointer.id === plan.id) && probeArchive(loaded.path, { pointers: archivePointersAfterPublishing(ledger, frames), siblings })) return;
     // Standalone runs can prove reserved IDs survive without a full parse.
     // The write path always runs validateEvidenceMove for its warning.
     let parsedCandidate: { content: string; parsed: ReturnType<typeof parseLedger> } | undefined;

@@ -50,7 +50,7 @@ test.skipIf(!archiveWrites)("close --dry-run names the archive frames as they wi
   for (const heading of written) expect(shown).toContain(heading);
 });
 
-test.skipIf(!archiveWrites)("archive --adopt rewrites an English companion's header in English", async () => {
+test.skipIf(!archiveWrites)("the header of a renamed English ledger's companion is rewritten in English", async () => {
   const { dir, path } = await englishLedger("old.md");
   const body = join(dir, "body.md");
   writeFileSync(body, "**Symptom**: x\n\n**Acceptance criteria**: Reload shows the form\n");
@@ -58,8 +58,9 @@ test.skipIf(!archiveWrites)("archive --adopt rewrites an English companion's hea
   await ok("close", path, "1");
   const copy = join(dir, "copy.md");
   renameSync(path, copy);
-  const preview = await ok("archive", copy, "--adopt", join(dir, "old.archive.md"), "--dry-run", "--json");
-  await ok("archive", copy, "--adopt", join(dir, "old.archive.md"), "--if-plan", JSON.parse(preview.stdout).plan);
+  renameSync(join(dir, "old.archive.md"), join(dir, "copy.archive.md"));
+  await ok("close", copy, "1", "--note", "checked again");
+  expect(readFileSync(join(dir, "copy.archive.md"), "utf8")).toStartWith("# copy.md archive\n");
   expect(hanLines(files(copy))).toEqual([]);
 });
 
