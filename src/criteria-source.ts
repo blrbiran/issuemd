@@ -1,9 +1,10 @@
 /**
  * Closed criteria moved to the archive file (round 37 C, spec §4.3, §6.2,
  * §6.3). A `kind=criteria` frame holds a closed cell and its criteria-items
- * record. A closed record files one beside a cell that still reads in full;
- * builds before 0.2.0 also moved the cell itself, leaving a short summary
- * that ends in `（全文已外移）` and a marker in the 附录 pointer block.
+ * record. A closed record files one; a long cell is then only there, and the
+ * row shows a short text that ends in `（全文已外移）` (round 33). Expanding
+ * the record puts the cell back, so what is read here is whole. Builds before
+ * 0.2.0 moved a cell on its own, with a marker in the 附录 pointer block.
  *
  * `closedCriteriaSource` is the one place every read path asks "what are this
  * closed id's criteria": `show --json`, `list --with-body`, `show --archived`,

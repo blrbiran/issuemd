@@ -122,6 +122,7 @@ The JSON views:
 
 - `labels` and `paragraph` are flattened one-line summaries; `labelBlocks` and `paragraphLines` preserve the original Markdown lines, including fences and blank lines. `paragraph`/`paragraphLines` remain `--label`-only.
 - `criteriaBlocks` is an occurrence-based array with 1-based absolute `line`, `label`, `kind`, and raw `lines`; it preserves repeated/empty canonical blocks and non-empty later supplements.
+- In plain `list`, a closed issue whose cell ends in `(full text in archive)` / `（全文已外移）` gives that short text; add `--with-body`, or use `show`, for the criteria themselves.
 - `criteria` remains a flat compatibility string with `criteriaSource` (`table` for closed issues, `body` for open ones). `criteria` never changes.
 - `criteriaItems` is the same content split into the original list items (semicolons stay inside an item).
 - A flattened closed cell is split only when it starts with a list marker and every `；`-separated part continues the same list: all bullets, or numbers counting up by 1 with the same delimiter (`1. a；2. b`). A `；` inside a backtick code span never splits.

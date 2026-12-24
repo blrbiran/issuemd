@@ -42,6 +42,18 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **Long criteria of a fixed issue are kept once.** Closing files them in the
+  companion and the closed row says `3 criteria (full text in archive)`.
+  `show`, `list --with-body`, `reopen` and corrections read the whole text;
+  plain `list` gives the short one. Criteria up to 120 bytes and closing
+  reasons stay in the table. `compact --closed-records` shortens the rows of an
+  older ledger, and `check` prints that command while it would save 4 KiB or
+  more (`compaction.closedRowBytes`). Without the companion the criteria cannot
+  be read, as was already true of bodies: commit both files.
+- **`expunge` takes ranges.** `expunge FILE 450-498` moves the closed rows in
+  the range and names what it left (`leftInRange`).
+- **Quieter reads.** Missing issue numbers (W282) are reported by `check` only,
+  and a deleted rc.1 export file no longer raises W287.
 - **Rename or copy the two files and you are done.** The companion belongs to
   the ledger that names its frames; line 2 (`ledger=…`) is a record that the
   next archive write updates. Nobody edits a header by hand any more, and
@@ -68,8 +80,7 @@ notes** before you upgrade scripts or agents.
   know the new `row` frames (its `check` reports W277): upgrade every writer
   before you run `expunge`.
 - **Files rc.1 exported stay yours.** They are plain Markdown; keep them. The
-  ledger still names the file for each id, and `check` reports W287 when it is
-  missing. issuemd no longer opens, verifies or searches them, so W291 and
+  ledger still names the file for each id. issuemd no longer opens, verifies or searches them, so W291 and
   E134 are gone. `compact --closed-records` shortens the long
   `expunged-to:v2` lines.
 - **One command migrates an old ledger.** `compact --closed-records` also

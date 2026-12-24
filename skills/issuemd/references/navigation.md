@@ -106,7 +106,7 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `W284` | stray text in 附录 | [check-codes.md#w284](check-codes.md#w284) |
 | `W285` | `关闭时判据` differs from criteria | [check-codes.md#w285](check-codes.md#w285) |
 | `W286` | blank run in 附录 | [check-codes.md#w286](check-codes.md#w286) |
-| `W287` | old export file missing | [check-codes.md#w287](check-codes.md#w287) |
+| `W287` | unreadable old export line | [check-codes.md#w287](check-codes.md#w287) |
 | `W288` | unclaimed frame, text still present | [check-codes.md#w288](check-codes.md#w288) |
 | `W289` | evidence anchor never referenced | [check-codes.md#w289](check-codes.md#w289) |
 | `W290` | list omitted from criteria | [check-codes.md#w290](check-codes.md#w290) |

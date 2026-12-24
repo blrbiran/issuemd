@@ -44,8 +44,8 @@ issuemd split  FILE 24                                     # `20, 24, 29` → th
 issuemd prune  FILE 57 --dry-run                          # preview deleting one kept-body archive
 issuemd prune  FILE 57 --confirm --if-unchanged S-I       # full token from the preview
 issuemd prune  FILE 57 --to-archive --dry-run             # or move that kept body into <stem>.archive.md (reopen still works)
-issuemd expunge FILE 3 5b --dry-run                       # move closed rows into <stem>.archive.md
-issuemd expunge FILE 3 5b --if-unchanged S-I              # show still reads them, reopen brings them back
+issuemd expunge FILE 1-40 5b --dry-run                    # move closed rows into <stem>.archive.md
+issuemd expunge FILE 1-40 5b --if-unchanged S-I           # show still reads them, reopen brings them back
 issuemd read    FILE "复核记录" > review.md                # export a custom section verbatim…
 issuemd section FILE "复核记录" --drop --dry-run           # …preview deleting it (lines, bytes, guide refs)
 issuemd section FILE "复核记录" --drop --if-unchanged S-I  # full token from the preview
@@ -133,7 +133,8 @@ Use the ledger’s status names; the new English template defaults to `Open` and
 
 - **`close` never drops criteria silently.** With no flag it promotes the body's `**验收判据**`; if there is none it refuses (exit `2`) — choose a closed status (for example `--status Fixed`) and pass `--criteria TEXT`, or use `--keep-body` / `--no-criteria` to choose deliberately.
   - On an already closed id, `close FILE ID --criteria TEXT` updates only the table cell; status, summary, and body stay untouched, and stderr reports the old and new values.
-  - If that cell was moved to `<stem>.archive.md` (`…（全文已外移）` with a `kind=criteria` pointer), the rewrite exits `2` and writes nothing: it would drop the pointer and orphan the frame. Read the text with `show FILE ID --archived`, `reopen` to get it back into the body, or add `--replace-archived-criteria` to rewrite anyway (`check` then reports the frame as W279). See `compaction.md`.
+  - A closed record whose cell reads `N 条判据（全文已外移）` / `N criteria (full text in archive)` is corrected like any other: issuemd reads the whole text first, and the older text stays in the archive file.
+  - If a build before 0.2.0 moved the cell on its own (`…（全文已外移）` with a `kind=criteria` pointer in 附录), the rewrite exits `2` and writes nothing: it would drop the pointer and orphan the frame. Read the text with `show FILE ID --archived`, `reopen` to get it back into the body, or add `--replace-archived-criteria` to rewrite anyway (`check` then reports the frame as W279). See `compaction.md`.
   - Repeating a close that already matches the row (same status and criteria) is `(no changes)`, so timeout retries are safe. With `--criteria-from-body` (or `--no-criteria`) that holds only when the id has an archive pointer — resuming an interrupted backup close; otherwise it exits `2` `#N is already closed` (someone else closed it).
   - `--criteria-from-body` refuses when the block is missing or empty.
   - A fence *under* the label is part of the criteria (its content is promoted); a `**验收判据**` line *inside* a fence is just text and never starts a block of its own.
@@ -247,9 +248,10 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 <a id="expunge"></a>
 ## expunge: closed rows out of the ledger
 
-`issuemd expunge FILE ID [ID…] (--dry-run | --if-unchanged S-I)` moves closed single-id rows, byte for byte, into `<stem>.archive.md`, the file that already holds their closed records. The table shrinks; nothing is lost. `27`, `27a` and `27b` are independent ids.
+`issuemd expunge FILE ID|A-B [ID|A-B…] (--dry-run | --if-unchanged S-I)` moves closed single-id rows, byte for byte, into `<stem>.archive.md`, the file that already holds their closed records. The table shrinks; nothing is lost. `27`, `27a` and `27b` are independent ids.
 
 - Every read (`list --closed`, `counts`, `show`, `find`) covers the row as before. `reopen N` puts it back and reopens it. Every other write on the id exits 2. The number is never handed out again.
+- `450-498` takes the closed rows among those numbers. It passes over numbers with no row, and leaves open issues, shared rows and any row this verb would refuse; the report (`left in the table: #460 (open)`) and JSON `leftInRange` name them. An id you write out is a claim: if it cannot move, nothing does.
 - The preamble markers `<!-- issuemd:expunged: … -->` and `<!-- issuemd:archived-rows: … -->` say which rows moved. Never hand-edit them or the frames.
 - Whatever the issue still has in the appendix (an inline kept body, close notes, pointers) goes into its closed record first, as `compact --closed-records` does. If that cannot be done the row stays, with the reason.
 - Exit 2: an open issue, a shared or range row (`split` it first), an id already moved, or Windows (no archive writes). Exit 3: evidence written out in the appendix (`### Evidence from Issue #N`), evidence pointers outside its body, a damaged close note, a lost-record line, a missing frame (W278), a body still under the details section, or a move that would free another id's reservation. Exit 1: no such issue. One refusal stops the whole command.
@@ -257,7 +259,7 @@ If `new --id N` is refused because a table in an archived evidence frame of an o
 - A `并入 #N` row whose target moved is fine: the target can still be read, so W210 is not reported.
 - The token binds the ledger and the archive file. If either changed, preview again (exit 4). After a crash, the same command reuses the frame it already wrote.
 
-**Files older builds exported.** During 0.2.0 development `expunge` wrote rows to a Markdown file you named. The ledger still says which file (`show N`, JSON `expungedTo`), and `check` reports W287 when it is missing. Keep those files; issuemd does not open, check or import them.
+**Files older builds exported.** During 0.2.0 development `expunge` wrote rows to a Markdown file you named. The ledger still says which file (`show N`, JSON `expungedTo`). Keep those files; issuemd does not open, check or import them.
 
 ## Write cost grows with the file
 
