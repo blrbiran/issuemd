@@ -102,8 +102,8 @@ test("batch reuses step diagnostics without skipping the final gate", async () =
     const { result } = await measure(["close", path, "2", "3", "--no-criteria", "--drop-body", "--dry-run", "--json"]);
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout).closed).toEqual(["2", "3"]);
-    // Original, each of the two ordered candidates, and the final gate.
-    expect(checks).toBe(4);
+    // Original, the one candidate of the two together (round 34), and the final gate.
+    expect(checks).toBe(3);
   } finally { __setTestHook(undefined); }
 });
 

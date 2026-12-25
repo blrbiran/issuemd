@@ -48,6 +48,14 @@ notes** before you upgrade scripts or agents.
   (W282) then offers neither command.
 - **`sync --fix-hashes` wraps hashes in titles**, in the table and in the
   heading at once.
+- **Closing many issues at once no longer slows with the size of the ledger.**
+  300 issues in one `close FILE ID ID…`: 22 s and 1.3 GB before, about 1 s and
+  190 MB now; same bytes. Issues that need the whole ledger around them (notes
+  already in the appendix, a comment left open) still go one by one.
+- **The "no longer reserved" note of such a close is one line**, and its line
+  numbers are those of the ledger as it is, not of a file nobody has seen.
+- **An issue with only a heading can be closed.** `--criteria` or
+  `--no-criteria` used to end in an exception.
 - **A close with a note and several criteria is always filed.** With the
   appendix above the closed table the two records used to stay in the ledger;
   `compact --closed-records` files those already there.

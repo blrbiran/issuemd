@@ -29,7 +29,7 @@ import {
   planOpenClose, resolveCloseStatus, criteriaPipeNote, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
-import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
+import { freedIds, freedIdsNote, locateSection, planSectionDrop } from "../../drop.js";
 import { criteriaOccurrences, criteriaTextFromOccurrences, endsInFence, escapeCell, reclaimEmptyAutoAppendix, removeArchivedPointer, replaceCell, unescapeCell } from "../../ledger-edit.js";
 import { findRow, spanText, type FoundRow } from "../../ledger-read.js";
 import { planBound } from "../text.js";
@@ -48,6 +48,8 @@ import { conservationProblem, planSectionRestore, sectionPointers } from "../../
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
 import { collapseRecord, legacyCloseForTest } from "../../closed-record.js";
 import { planCloseBatchSteps } from "../close-batch.js";
+import { finalizeCandidate, terminate } from "../../edit-plan.js";
+import { archiveReservationFactsOf } from "../../ledger-search.js";
 import { planOnLegacyForm } from "../record-source.js";
 
 /** The `--note`/`--note-file` text as the command read it: its lines and their digest. */
@@ -250,9 +252,9 @@ export function planClosedCriteria(snap: WriteSnapshot, idText: string, items: s
  * when this platform writes archive files; otherwise (or when the id cannot
  * take a record) the legacy form stays, as before.
  */
-export function recordClosed(snap: WriteSnapshot, lines: string[], id: string, date: string): { lines: string[]; frames: FrameInput[] } {
+export function recordClosed(snap: WriteSnapshot, lines: string[], id: string, date: string, archive = () => snap.archive().archiveForCheck()): { lines: string[]; frames: FrameInput[] } {
   if (!snap.archive().writesSupported() || legacyCloseForTest()) return { lines, frames: [] };
-  const collapsed = collapseRecord(lines, id, date, "issuemd close", () => snap.archive().archiveForCheck());
+  const collapsed = collapseRecord(lines, id, date, "issuemd close", archive);
   if ("skip" in collapsed || collapsed.members.length === 0) return { lines, frames: [] };
   return { lines: collapsed.lines, frames: collapsed.frames };
 }
@@ -539,12 +541,16 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   }
   const closeDate = given ?? today;
 
+  // One read of the companion serves every id.
+  let companion: { read: ReturnType<ReturnType<WriteSnapshot["archive"]>["archiveForCheck"]> } | undefined;
+  const record = (lines: string[], id: string) => recordClosed(snap, lines, id, closeDate, () => (companion ??= { read: snap.archive().archiveForCheck() }).read);
   const { steps, refused, current, finalParse } = planCloseBatchSteps({
     opened: snap.source, ids, file, v, noteFor, closeDate, batchStatus: status, services: closeServices(snap),
     find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
       ...options, baselineWarnings: { parsed: source.ledger, warnings: source.warnings },
     }),
+    record,
   });
   const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
   if (refused.length > 0) {
@@ -559,25 +565,32 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   }
 
   const frames = steps.flatMap(({ plan }) => plan.frame ? [plan.frame] : []);
-  // #385: every closed id collapses into its record, in batch order.
+  const bodiesOut = frames.length > 0;
+  // #385: every closed id collapses into its record, in batch order; those closed together already have.
   const legacy = current.loaded.lines;
   let recordedLines = legacy;
-  for (const id of ids) {
-    const recorded = recordClosed(snap, recordedLines, id, closeDate);
+  for (const { idText, finished } of steps) {
+    const recorded = finished ? { lines: recordedLines, frames: finished } : record(recordedLines, idText);
     recordedLines = recorded.lines;
     frames.push(...recorded.frames);
   }
+  // As a single close leaves it: no blank line where the last record emptied 附录.
+  if (!steps.some(({ plan }) => plan.keepBody)) recordedLines = terminate(recordedLines, loaded.doc, loaded.lines);
+  const candidateParse = recordedLines === legacy ? finalParse! : finalizeCandidate(loaded, recordedLines, true);
+  const freed = bodiesOut ? freedIdsNote(ledger, candidateParse.parsed, () => snap.archive().moveReservations().facts,
+    archiveReservationFactsOf(frames, ({ payload }) => payload, ledger.statuses.classOf)) : "";
   const planned = new Set(ids);
   const kept = steps.filter(({ plan }) => plan.keepBody);
   const notes = steps.flatMap(({ plan }) => toArray(plan.options.appendedNote));
-  const items = steps.flatMap(({ plan }) => toArray(plan.options.appendedItems));
+  // The history proof judges the legacy form, which ids closed together never had.
+  const inAppendix = steps.filter(({ finished }) => !finished);
   let overLimit: Diagnostic[] = [];
   const keys = notes.map(({ key }) => ({ id: key.slice(0, key.lastIndexOf(".")), key }));
   const options: CommitOptions = {
-    report: steps.map(({ plan }) => plan.options.report ?? "").join(""),
-    appendedNote: notes,
-    appendedItems: items,
-    ...(frames.length || notes.length || items.length ? { datedClose: { date: closeDate } } : {}),
+    report: steps.map(({ plan }) => plan.options.report ?? "").join("") + (freed ? `note: no longer reserved after the bodies moved out: ${freed}\n` : ""),
+    appendedNote: inAppendix.flatMap(({ plan }) => toArray(plan.options.appendedNote)),
+    appendedItems: inAppendix.flatMap(({ plan }) => toArray(plan.options.appendedItems)),
+    ...(frames.length || steps.some(({ plan }) => plan.options.appendedNote || plan.options.appendedItems) ? { datedClose: { date: closeDate } } : {}),
     observeCheck(report) { overLimit = report.warnings.filter(({ code, id }) => code === "W201" && id != null && kept.some((step) => step.idText === id)); },
     // §12 R4: the E102 of every id in the batch may go, and so may each id's
     // own misplaced row (E112 with an id, first-run spec 2 §4); kept archives
@@ -591,9 +604,9 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
       return undefined;
     },
     // Every step already applied its own trailing-blank rule (R4), so the
-    // final candidate is taken as is. The last step parsed exactly these
-    // bytes; the gate still runs, only its parse is reused.
-    candidateParse: finalParse,
+    // final candidate is taken as is. These bytes are already parsed; the
+    // gate still runs, only that parse is reused.
+    candidateParse,
     ...(recordedLines !== legacy ? { judged: { source: loaded.lines, candidate: legacy } } : {}),
     preserveTrailingBlanks: true,
     receipt: `${ids.map((id) => `#${id}`).join(", ")} closed as ${status}`,

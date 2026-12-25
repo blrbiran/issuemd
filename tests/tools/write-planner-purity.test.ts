@@ -38,7 +38,7 @@ const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-so
  * with it) and reads no ledger, archive or input bytes, like the stage
  * checkParsedLedger names, which I7 allows transitively.
  */
-const ALLOWED: Record<string, string[]> = { "evidence-workflow.ts": ["imports testStage from ./io.js"] };
+const ALLOWED: Record<string, string[]> = { "evidence-workflow.ts": ["imports testStage from ./io.js"], "write/close-batch.ts": ["imports testStage from ../io.js"] };
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];

@@ -222,7 +222,8 @@ export function resolveCloseStatus(statuses: StatusDeclaration, requested?: stri
  * result; a batch plans each id on the previous id's candidate. `loaded` is
  * the document the candidate starts from (`loaded.lines`), `ledger` its parse.
  * `withPlan` computes the --if-plan token for a note (single id only) and
- * compares it with a given token at once, as before round 73. Every read goes through
+ * compares it with a given token at once, as before round 73; the freed-ids
+ * note is the single close's too (a batch says it once). Every read goes through
  * `snap` (round 73), so this plans without IO of its own.
  */
 export function planOpenClose(input: {
@@ -422,7 +423,9 @@ export function planOpenClose(input: {
     // information, whatever the cell says; reopen rebuilds it with the cell.
     const generatedSkeleton = prose.lines === 0 && !legacyCloseForTest() && Object.values(VOCABULARIES).some((spelling) =>
       sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, spelling, label, "", []), spelling));
-    if (!generatedSkeleton && (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words))) {
+    // A heading with nothing under it: a frame cannot be empty, and nothing is lost without one.
+    const nothing = payload.every((line) => line.trim() === "");
+    if (!nothing && !generatedSkeleton && (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words))) {
       if (!snap.archive().writesSupported()) {
         const problem = keptBodyRefusal();
         if (problem) return problem;
@@ -682,7 +685,7 @@ export function planOpenClose(input: {
   // with the body moved out they are free again. Closing deletes the body
   // anyway, so this is a note, not a refusal (spec §6). Only a body backup
   // frees ids: a kept body stays in this ledger and keeps them reserved.
-  const freed = backup && final ? freedIdsNote(ledger, final.parsed, () => snap.archive().moveReservations().facts) : "";
+  const freed = withPlan && backup && final ? freedIdsNote(ledger, final.parsed, () => snap.archive().moveReservations().facts) : "";
   const reservationNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const options: OpenCloseOptions = {
@@ -709,8 +712,7 @@ export function planOpenClose(input: {
     // explicit delete, so it passes with the orphaned frames named.
     ...(v["drop-body"] ? { archivedMarkers: { allowDrop: true, warn: "--drop-body" } } : {}),
   };
-  // The single-id write appends the freed-ids note after the report; the
-  // batch keeps it per id, in the same place.
+  // The single-id write appends the freed-ids note after the report; a batch says it once, for all of them.
   if (backup && frame) options.report = (options.report ?? "") + reservationNote;
   // #308: a bare snapshot binds only ledger bytes, not explicit changes
   // or a reviewed choice of backup storage. Direct ungated close is unchanged.

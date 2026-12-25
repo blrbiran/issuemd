@@ -283,3 +283,19 @@ test.skipIf(!archiveWrites)("a note and a criteria record collapse together when
   expect((await view(file, "2")).items).toEqual(["a2", "b2"]);
   await strictClean(file);
 });
+
+// Round 34 (random ledgers): the body backup was an empty frame, and the serializer threw.
+test("an issue whose body is only its heading closes; there is nothing to back up", async () => {
+  for (const blanks of [0, 1, 3]) for (const flags of [["--no-criteria"], ["--criteria", "done"]]) {
+    const file = await ledgerWith(2);
+    const text = readFileSync(file, "utf8");
+    const from = text.indexOf("### Issue 1:"), to = text.indexOf("### Issue 2:");
+    writeFileSync(file, text.slice(0, from) + "### Issue 1: t1\n" + "\n".repeat(blanks) + text.slice(to));
+    const preview = await run(["close", file, "1", ...flags, "--dry-run"]);
+    expect(preview.code).toBe(0);
+    expect(preview.stderr).not.toContain("backed up");
+    expect((await run(["close", file, "1", ...flags, "--if-unchanged", printedToken(preview.stderr)])).code).toBe(0);
+    expect((await run(["reopen", file, "1"])).code).toBe(0);
+    expect((await run(["check", file])).code).toBe(0);
+  }
+});

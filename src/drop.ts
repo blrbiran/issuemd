@@ -280,8 +280,8 @@ export function freedIds(before: Ledger, after: Ledger, archive?: ArchivedFrames
   return renderFreed(freedEntries(before, after, archive, archiveAfter), false);
 }
 
-/** Close compares both snapshots to the same history, and only prints lost IDs. */
-export function freedIdsNote(before: Ledger, after: Ledger, readArchive: () => ArchiveReservationFacts): string {
+/** Close compares both snapshots to the same history (`appended`: what the frames it adds hold), and only prints lost IDs. */
+export function freedIdsNote(before: Ledger, after: Ledger, readArchive: () => ArchiveReservationFacts, appended?: ArchiveReservationFacts): string {
   const original = allocation(before, []);
   const candidate = allocation(after, []);
   if (original.max === candidate.max && [...original.reserved.keys()].every((key) => candidate.reserved.has(key))) {
@@ -293,7 +293,7 @@ export function freedIdsNote(before: Ledger, after: Ledger, readArchive: () => A
     if (left.size === right.size && [...left].every((span) => right.has(span))) return "";
   }
   const history = [readArchive()];
-  return renderFreed(freedEntriesOf(before, after, history, history), true);
+  return renderFreed(freedEntriesOf(before, after, history, appended ? [...history, appended] : history), true);
 }
 
 function renderFreed(entries: { id: string; source?: Reservation }[], gone: boolean): string {

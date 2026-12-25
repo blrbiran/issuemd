@@ -576,6 +576,9 @@ export const hasRecords = (ledger: Ledger) => ledger.rows.closed.some((row) => r
  */
 export const legacyCloseForTest = () => process.env.ISSUEMD_TEST_CLOSED_RECORDS === "off";
 
+/** Tests compare `close ID ID…` in one edit with the one-by-one path (write/close-batch.ts), which `off` keeps to. */
+export const oneByOneCloseForTest = () => process.env.ISSUEMD_TEST_CLOSE_BATCH === "off";
+
 /** A mover's refusal, as one short skip reason: its first line, without the verb prefix. */
 const firstLine = (message: string) => {
   const line = message.split("\n", 1)[0]!.replace(/^issuemd [^:]*: /u, "").replace(/; nothing (?:written|to move).*$/u, "");
