@@ -26,7 +26,7 @@ import { parseLedger, sectionName, APPENDIX_AUTO, archivedPointers, archiveInven
 import { LEDGER, shortenNote } from "../../cli-text.js";
 import { keptBodyNotice, keptBodyReceipt } from "../../kept-body-advice.js";
 import {
-  planOpenClose, resolveCloseStatus, criteriaPipeNote, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal, planCloseBatchSteps,
+  planOpenClose, resolveCloseStatus, criteriaPipeNote, insertCloseFrames, insertNoteFrames, noteSequence, supersedesRefusal,
 } from "../../close-workflow.js";
 import { bodyBlocksFor } from "../../document-index.js";
 import { freedIds, locateSection, planSectionDrop } from "../../drop.js";
@@ -47,6 +47,7 @@ import { closedCriteriaSource, criteriaFramePayload } from "../../criteria-sourc
 import { conservationProblem, planSectionRestore, sectionPointers } from "../../compaction.js";
 import { checkLedger, checkParsedLedger } from "../../ledger-check.js";
 import { collapseRecord, legacyCloseForTest } from "../../closed-record.js";
+import { planCloseBatchSteps } from "../close-batch.js";
 import { planOnLegacyForm } from "../record-source.js";
 
 /** The `--note`/`--note-file` text as the command read it: its lines and their digest. */

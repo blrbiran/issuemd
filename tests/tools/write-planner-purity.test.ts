@@ -19,7 +19,7 @@ const plannerDir = join(src, "write", "planners");
 /** A path under src/, spelled with "/" on every platform (the keys below). */
 const fromSrc = (path: string) => relative(src, path).split(sep).join("/");
 // Task 10a: reopen-workflow.ts reads the archive only through thunks the reopen planner passes.
-// Task 10b: close-workflow.ts (planOpenClose, planCloseBatchSteps) reads only through its services.
+// Task 10b: close-workflow.ts (planOpenClose) reads only through its services.
 // Task 10c: criteria-source.ts (planCriteriaMove) reads the archive only through the thunk the planner passes;
 // compaction.ts (planCloseNoteArchive, closeNoteMoveProblem) and drop.ts (freedIds) do no IO.
 // Task 10d: compact-workflow.ts (planCompactCandidate) reads the archive only through the compact planner's snapshot.
@@ -28,7 +28,9 @@ const fromSrc = (path: string) => relative(src, path).split(sep).join("/");
 const EXTRA: string[] = ["reopen-workflow.ts", "close-workflow.ts", "criteria-source.ts", "compaction.ts", "drop.ts", "compact-workflow.ts",
   "archive-edit-plans.ts", "write/text.ts", "write/refusals.ts", "write/noop.ts",
   // Final review: evidence-workflow.ts (planAllOpenEvidence) reads the archive only through the reader its caller passes.
-  "evidence-workflow.ts"];
+  "evidence-workflow.ts",
+  // Round 34: the batch close driver; everything it reads comes through the planner's snapshot.
+  "write/close-batch.ts"];
 /**
  * Exact problems one EXTRA module may keep. evidence-workflow.ts's
  * `testStage("plan-evidence-candidate")` is a test observation seam (it acts

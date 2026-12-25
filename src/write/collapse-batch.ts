@@ -64,6 +64,27 @@ export function appendixBlocks(ledger: Ledger): Map<string, Block[]> {
   return blocks;
 }
 
+/** A ledger of one id's own lines, with every section the parser requires (without one it reads no rows, or trusts none: E112). */
+export function ownLedger({ statuses, lines }: Ledger, own: { open?: string; closed?: string; body?: readonly string[] }): string[] {
+  const words = ledgerVocabulary(lines);
+  const table = (kind: "open" | "closed", row: string | undefined) => {
+    const columns = tableColumns(words, kind);
+    return [sectionHeading(words, kind === "open" ? "index" : "closed"), "", `| ${columns.join(" | ")} |`, `|${columns.map(() => "---").join("|")}|`, ...(row === undefined ? [] : [row]), ""];
+  };
+  return [
+    "# x", "", sectionHeading(words, "guide"), "", "<!-- issuemd:guide:begin -->", ...words.guideRows, "<!-- issuemd:guide:end -->", "", sectionHeading(words, "statuses"), "",
+    ...(statuses.state === "declared" ? lines.slice(statuses.range.begin - 1, statuses.range.end) : []), "",
+    ...table("open", own.open), ...table("closed", own.closed),
+    sectionHeading(words, "body"), "", ...(own.body ?? []), sectionHeading(words, "appendix"), "",
+  ];
+}
+
+/** Whether two ledgers differ in blank lines only. */
+export function sameText(a: readonly string[], b: readonly string[]): boolean {
+  const text = (all: readonly string[]) => all.filter((line) => !blank(line)).join("\n");
+  return text(a) === text(b);
+}
+
 /**
  * What `collapse` (the one-id code) makes of this closed row and its blocks in
  * a ledger of their own, or undefined when it refuses or leaves any line
@@ -73,24 +94,12 @@ export function collapseAlone(ledger: Ledger, rowLine: number, blocks: readonly 
   collapse: (lines: string[]) => { lines: string[]; frames: FrameInput[]; recorded: boolean; staleCriteria?: true } | undefined): Alone | undefined {
   const { statuses, lines } = ledger;
   if (statuses.state === "malformed") return undefined;
-  const words = ledgerVocabulary(lines);
-  // Every section the parser requires: without one it reads no rows, or trusts none (E112).
-  const table = (kind: "open" | "closed") => {
-    const columns = tableColumns(words, kind);
-    return [sectionHeading(words, kind === "open" ? "index" : "closed"), "", `| ${columns.join(" | ")} |`, `|${columns.map(() => "---").join("|")}|`];
-  };
-  const shell = [
-    "# x", "", sectionHeading(words, "guide"), "", "<!-- issuemd:guide:begin -->", ...words.guideRows, "<!-- issuemd:guide:end -->", "", sectionHeading(words, "statuses"), "",
-    ...(statuses.state === "declared" ? lines.slice(statuses.range.begin - 1, statuses.range.end) : []), "",
-    ...table("open"), "", ...table("closed"), lines[rowLine - 1]!, "",
-    sectionHeading(words, "body"), "", sectionHeading(words, "appendix"), "",
-  ];
-  const at = shell.indexOf(lines[rowLine - 1]!);
+  const closed = lines[rowLine - 1]!;
+  const shell = ownLedger(ledger, { closed });
   const result = collapse([...shell, ...blocks.flatMap(({ start, end }) => [...lines.slice(start - 1, end), ""])]);
   if (!result) return undefined;
-  const row = result.lines[at]!;
-  const text = (all: readonly string[]) => all.filter((line) => !blank(line)).join("\n");
-  if (text(result.lines) !== text(shell.map((line, index) => index === at ? row : line))) return undefined;
+  const row = result.lines[shell.indexOf(closed)]!;
+  if (!sameText(result.lines, ownLedger(ledger, { closed: row }))) return undefined;
   const { frames, recorded, staleCriteria } = result;
   return { frames, row, recorded, ...(staleCriteria ? { staleCriteria } : {}) };
 }
@@ -147,7 +156,7 @@ export function collapseTogether(before: Ledger, wanted: ReadonlyMap<string, Alo
 }
 
 /** Notes, pointers and criteria records of every id but `ids`: their text, wherever it is. */
-function othersIn(ledger: Ledger, ids: ReadonlySet<string>): string {
+export function othersIn(ledger: Ledger, ids: ReadonlySet<string>): string {
   const { notes, pointers, problems } = inventoryCloseNotes(ledger);
   const items = inventoryCriteriaItemsRecords(ledger);
   const text = ({ start, end }: Block) => ledger.lines.slice(start - 1, end);
@@ -160,7 +169,7 @@ function othersIn(ledger: Ledger, ids: ReadonlySet<string>): string {
 }
 
 /** Whether putting a body pointer in and taking it out again changes nothing: no stray pointers, the usual blank lines. */
-function settledPointerBlock(ledger: Ledger): boolean {
+export function settledPointerBlock(ledger: Ledger): boolean {
   const probe = String(PROBE_ID), sha = "0".repeat(16);
   const line = archivedPointerLine(probe, sha, "body");
   const put = setArchivedPointer([...ledger.lines], ledger, probe, sha);
