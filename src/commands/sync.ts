@@ -7,9 +7,10 @@ import { expungedIds, formatIdRanges, parseIdRanges } from "../ledger.js";
 import { idText, parseId } from "../issue-id.js";
 import { operationDigest } from "../preview-operation.js";
 import {
-  planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaLabels, planSyncExpunged, planSyncFixHashes, planSyncFixTables, planSyncGuide,
+  planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaLabels, planSyncExpunged, planSyncFixTables, planSyncGuide,
   planSyncMergeNearby, planSyncTitles,
 } from "../write/planners/sync.js";
+import { planSyncFixHashes } from "../write/planners/fix-hashes.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
 import { planSyncStatusAdd } from "../write/planners/status-add.js";
 import { planSyncSkipped } from "../write/planners/skipped.js";
