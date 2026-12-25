@@ -364,6 +364,7 @@ describe("ids are not retired on an incomplete history", () => {
   test("check offers the marker commands only when they could succeed", async () => {
     const incomplete = (await report(fresh(pointed))).w282[0]!;
     expect(incomplete.message).toContain("companion was not verified");
+    expect(incomplete.message).toMatch(/run issuemd check \S+ with its companion in place/);
     expect(incomplete.message).not.toContain("--skipped");
     expect(incomplete.message).not.toContain("--expunged");
     const whole = (await report(fresh(gapped))).w282[0]!;

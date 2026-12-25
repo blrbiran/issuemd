@@ -1735,7 +1735,7 @@ if (missing.length > 0) {
     message: `ids missing from the tables: ${ranges ?? `${missing.length} gaps; full list: ${fullList}`} (not expunged); ` +
       "leave uncertain gaps advisory or restore deleted rows. " +
       // Neither marker can be written without the companion's word (archive-gap-proof.ts), so neither is offered.
-      (incomplete ? "The companion was not verified and may account for some: run issuemd check on the named ledger with its companion in place before deciding any" :
+      (incomplete ? `The companion was not verified and may account for some: before deciding any, run issuemd check ${path} with its companion in place` :
       `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`),
   });
 }
