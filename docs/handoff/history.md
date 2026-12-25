@@ -1,5 +1,21 @@
 # issuemd 交接历史（逐字移自 handoff.md，2026-12-09）（2026-12-18 再次逐字迁入一批，见下节）
 
+## 交接正文旧稿（第三十三批，第三十四轮，逐字移自 handoff.md）
+
+## 一条 issue 一个视图（第三十二轮）
+
+规格与审阅处置：[一个视图](../superpowers/specs/2026-12-24-round32-one-issue-one-view-design.md)、[收拢耗时](../superpowers/specs/2026-12-24-round32-collapse-cost-design.md)。
+
+- **搬走的行仍是已关闭的 issue。** `list --closed/--all`、`counts`、`check` 的计数、`show`、`find` 都包含它，`table` 是 `closed`，JSON 另有 `archiveFile`。读不到时总数不变，`counts.closedUnreadable` 与 `unreadableRows` 说明缺口。推翻第三十一轮“`list`、`counts` 不含它”。默认 `list` 不读伴档。
+- **伴档归属看内容，不看文件名和第 2 行。** 台账点名的帧在里面就是它的伴档，所以改名、复制后直接能读能写；`archive --adopt` 已删，恢复办法就是复制文件。同目录的 `x` 与 `x.md` 会用同一个伴档名，此时拒绝写并要求改名其一。
+- **开账语言看格式词。** `--status` 的状态词 → 正文行首标签 → 标题与判据里的汉字。
+- **首次收拢接近线性。** 800 段正文 57 秒 → 约 2.6 秒，字节不变。规则仍只在 `settleOne`；`collapse-batch.ts` 证明不了就对半分。
+- **脚本测试进了 `npm test`**，`refactor-probe` 已删。
+- **已知的接受限度。** 改名后先 `reopen` 完所有归档项、再第一次写归档，此时没有任何指针能证明归属，会报 W277，需要移开旧伴档或改第 2 行；搬走的行全读不到时 `list --closed` 退出码仍是 1（没有列出任何项）。
+- **教训。** “新旧两条路径结果相同”的测试必须同时断言新路径真的走到了：批量收拢的第一版因小台账缺必需小节而从未成批，400 个随机台账照样全过。
+- **审阅与门禁。** 两份规格与实现各经独立审阅（实现审阅 7 条，修 6 条），处置在规格第 9 节与收拢规格第 6 节。黄金重录 46 例，[审计](../superpowers/audits/2026-12-24-round32-summary.md)。真实台账副本搬走 60 行，前后 `list --closed --json`、`counts` 相同。
+- **测试用构建。** `tests/cli/bin.test.ts` 等用 `.dist-test/`；单独跑它们前先 `node scripts/build.mjs --out .dist-test`，否则测的是旧代码（本轮因此漏看一处回归一段时间）。
+
 ## 交接正文旧稿（第三十二批，第三十三轮，逐字移自 handoff.md）
 
 ## 只有一个伴档（第三十一轮）
