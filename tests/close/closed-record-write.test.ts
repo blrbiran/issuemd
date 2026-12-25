@@ -266,3 +266,20 @@ test.skipIf(!archiveWrites)("sync --archive-lost records a lost record; reopen t
   expect((await run(["reopen", file, "1"])).code).toBe(0);
   expect((await run(["check", file])).code).toBe(0);
 });
+
+// Round 34 (spec review): the close note leaves 附录 first; the criteria record was then filed from the row's old line.
+test.skipIf(!archiveWrites)("a note and a criteria record collapse together when 附录 sits above the closed table", async () => {
+  const file = await ledgerWith(2);
+  const text = readFileSync(file, "utf8");
+  const at = text.indexOf("## 附录"), closed = text.indexOf("## 已关闭");
+  const appendixText = at < 0 ? "## 附录\n\n" : `${text.slice(at).trimEnd()}\n\n`;
+  const rest = at < 0 ? text : `${text.slice(0, at).trimEnd()}\n`;
+  writeFileSync(file, rest.slice(0, closed) + appendixText + rest.slice(closed));
+  const preview = await json("close", file, "2", "--status", "已修", "--note", "复核过", "--dry-run");
+  expect(preview.code).toBe(0);
+  expect((await run(["close", file, "2", "--status", "已修", "--note", "复核过", "--if-plan", preview.plan])).code).toBe(0);
+  expect(rowOf(file, "2")).toContain("issuemd:archived kind=record key=2");
+  expect(readFileSync(file, "utf8")).not.toContain("issuemd:close-note:v1");
+  expect((await view(file, "2")).items).toEqual(["a2", "b2"]);
+  await strictClean(file);
+});

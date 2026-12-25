@@ -131,7 +131,7 @@ export function collapseRecord(
 ): Collapsed | { skip: string } {
   let lines = [...source];
   let ledger = parse(lines);
-  const row = closedRowOf(ledger, id);
+  let row = closedRowOf(ledger, id);
   if (!row) return { skip: `#${id} has no closed row of its own` };
   if (row.record) return { skip: `#${id} already has a record` };
   const frames: FrameInput[] = [];
@@ -148,6 +148,8 @@ export function collapseRecord(
     lines = moved.candidate;
     frames.push(...moved.frames);
     ledger = parse(lines);
+    // The row moved up when the notes sat above it.
+    row = closedRowOf(ledger, id)!;
   }
   const items = inventoryCriteriaItemsRecords(ledger);
   const damagedItems = items.problems.find((problem) => problem.id === id);

@@ -48,6 +48,9 @@ notes** before you upgrade scripts or agents.
   (W282) then offers neither command.
 - **`sync --fix-hashes` wraps hashes in titles**, in the table and in the
   heading at once.
+- **A close with a note and several criteria is always filed.** With the
+  appendix above the closed table the two records used to stay in the ledger;
+  `compact --closed-records` files those already there.
 - **`check` notes a companion that git does not know** while the ledger is
   tracked, with the `git add` command. A note only: `--strict` is unchanged.
 - **Long criteria of a fixed issue are kept once.** Closing files them in the
