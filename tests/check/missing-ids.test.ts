@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
+import { checkLedger } from "../../src/ledger-check.js";
 import { payloadSha } from "../../src/archive-file.js";
 import { printedToken, canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
 import { serializeArchiveFrame } from "../zh.js";
@@ -341,6 +342,7 @@ test("numeric gap repair refuses malformed or duplicate retirement metadata", as
 
 // Round 34: --expunged used to accept a gap that only the missing companion could explain.
 describe("ids are not retired on an incomplete history", () => {
+  const missingIdsMessage = (text: string) => checkLedger(text, "x.md").warnings.find(({ code }) => code === "W282")!.message;
   const pointed = gapped.replace("## 附录", "## 附录\n\n<!-- issuemd:archived kind=body key=1 sha256=1234567890abcdef -->");
 
   test("sync --expunged refuses while the companion the ledger points into is missing", async () => {
@@ -363,12 +365,39 @@ describe("ids are not retired on an incomplete history", () => {
 
   test("check offers the marker commands only when they could succeed", async () => {
     const incomplete = (await report(fresh(pointed))).w282[0]!;
-    expect(incomplete.message).toContain("companion was not verified");
-    expect(incomplete.message).toMatch(/run issuemd check \S+ with its companion in place/);
+    expect(incomplete.message).toContain("see W277/W278");
     expect(incomplete.message).not.toContain("--skipped");
     expect(incomplete.message).not.toContain("--expunged");
     const whole = (await report(fresh(gapped))).w282[0]!;
     expect(whole.message).toContain("--skipped --ids CONFIRMED_IDS --dry-run");
     expect(whole.message).toContain("--expunged");
+    // stdin: nothing was looked at.
+    expect(missingIdsMessage(gapped)).toMatch(/run issuemd check \S+ with its companion in place/);
+  });
+
+  test("any W278 withholds the commands it makes refuse, W271's too", async () => {
+    // Both the missing companion and a pointer line that is only misplaced.
+    const cited = (text: string) => text.replace("## 附录", "见本台账 #5。\n\n## 附录");
+    const twice = "<!-- issuemd:archived kind=record key=1 sha256=1234567890abcdef -->";
+    for (const text of [cited(pointed), cited(gapped.replace(/(\| 1 \| [^\n]*) \|\n/u, `$1 ${twice} ${twice} |\n`))]) {
+      const path = fresh(text);
+      const { w282, json } = await report(path);
+      const codes = json.diagnostics.warnings.map(({ code }: { code: string }) => code);
+      expect(codes).toContain("W278");
+      const prose = json.diagnostics.warnings.find(({ code, id }: { code: string; id: string }) => code === "W271" && id === "5");
+      expect((await run(["sync", path, "--expunged", "--ids", "5", "--dry-run"])).code).toBe(3);
+      for (const { message } of [prose, ...w282]) expect(message).not.toMatch(/--expunged|--skipped/u);
+      expect(prose.message).toContain("W277/W278");
+    }
+  });
+
+  test("a recorded loss leaves only retirement on offer", async () => {
+    const path = fresh(pointed);
+    const lost = JSON.parse((await run(["sync", path, "--archive-lost", "--dry-run", "--json"])).stdout);
+    expect((await run(["sync", path, "--archive-lost", "--if-unchanged", lost.ifUnchanged])).code).toBe(0);
+    const { message } = (await report(path)).w282[0]!;
+    expect((await run(["sync", path, "--skipped", "--ids", "5", "--dry-run"])).code).toBe(3);
+    expect(message).not.toContain("--skipped");
+    expect(message).toContain("--expunged --ids CONFIRMED_IDS --dry-run");
   });
 });

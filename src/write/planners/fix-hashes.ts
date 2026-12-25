@@ -44,7 +44,12 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const repairRanges = hashRepairRanges(lines, fenced);
   // The lines that carry a title, with the id they carry it for.
   const titleLines = new Map<number, string>();
-  for (const { line, ids: [id, ...more] } of [...ledger.rows.open, ...ledger.rows.closed]) if (id && !more.length) titleLines.set(line, idText(id));
+  const rowsOf = new Map<string, number>();
+  for (const { line, ids: [id, ...more] } of [...ledger.rows.open, ...ledger.rows.closed]) {
+    if (!id || more.length) continue;
+    titleLines.set(line, idText(id));
+    rowsOf.set(idText(id), (rowsOf.get(idText(id)) ?? 0) + 1);
+  }
   const tableLines = new Set<number>();
   for (const block of ledger.blocks) {
     for (let offset = 0; offset < block.rows.length; offset++) tableLines.add(block.line + offset);
@@ -92,10 +97,12 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const titles = new Map<string, string | undefined>();
   const wrapTitle = (id: string): string | undefined => {
     const found = findRow(ledger, id);
-    if (!found || perIdRefusal("sync", id, found)) return "the title is not one table row's";
+    if (!found || perIdRefusal("sync", id, found) || rowsOf.get(id) !== 1) return "the title is not one table row's";
     const { summary } = found.row;
     const wrapped = wrapHashes(summary);
     if ("reason" in wrapped) return wrapped.reason;
+    // The scan reads code spans across lines; the title alone has none to add.
+    if (wrapped.text === summary) return "already in code; an unpaired backtick above it hides that from the scan";
     const { edits: copies, changes } = renameEdits(snap.source, found, id, wrapped.text);
     if (changes.some(({ old }) => old.trim() !== summary.trim())) return `the copies of #${id}'s title differ; make them agree first`;
     const frozen = copies.find(({ line }) => appendixLines.has(line) && (appendixRefused || (damagedFrom !== undefined && line >= damagedFrom)));

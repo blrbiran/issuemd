@@ -65,3 +65,27 @@ test.skipIf(!archiveWrites)("a closed row's summary is wrapped too, and reopen s
   expect((await run(["reopen", file, "1"])).code).toBe(0);
   expect((await run(["check", file, "--strict"])).stdout).toContain("0 errors, 0 warnings");
 });
+
+test("says so when a title is not changed, and never calls it wrapped", async () => {
+  // An unpaired backtick in the row above pairs with the one this fix adds.
+  const file = await filed("the ` key", "see 47f9892 now");
+  await fix(file);
+  const before = read(file);
+  const again = await fix(file);
+  expect(again.stdout).toBe("(no changes)\n");
+  expect(again.stderr).toContain("W202: wrapped 0, skipped 1, remaining 1");
+  expect(again.stderr).toContain("already in code; an unpaired backtick above it");
+  expect(read(file)).toBe(before);
+});
+
+test("a title two rows carry is left alone", async () => {
+  const file = await filed("t 47f9892");
+  const text = read(file);
+  const row = text.split("\n").find((line) => line.startsWith("| 1 |"))!;
+  const closed = text.indexOf("## Closed"), at = text.indexOf("|---|---|---|---|---|\n", closed) + "|---|---|---|---|---|\n".length;
+  writeFileSync(file, `${text.slice(0, at)}${row.replace("Open", "Fixed")} works |\n${text.slice(at)}`);
+  const before = read(file);
+  const result = await fix(file);
+  expect(result.stderr).toContain("wrapped 0, skipped 3");
+  expect(read(file)).toBe(before);
+});

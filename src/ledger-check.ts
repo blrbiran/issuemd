@@ -1683,7 +1683,9 @@ const { ownedIds, hiddenLines } = skippedIds(parsed);
 const proseReferences = missingProseReferences(parsed, framed);
 const archiveHolders = archivedIssueOwners(archive && !archive.foreign && !archive.problem ? archive.frames : []);
 const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences, framed, archiveHolders));
-let reclaimIncomplete: boolean | undefined;
+// None of the commands that dispose of an id runs on such a history (archive-gap-proof.ts), so none is offered.
+const broken = gapScope === "archive-incomplete" || warnings.some(({ code }) => code === "W277" || code === "W278");
+const recordedLoss = lostRecordLines(parsed).length > 0;
 let noteHolders: Set<string> | undefined;
 for (const { id, line, start } of proseReferences) {
   const number = Number(id);
@@ -1693,7 +1695,7 @@ for (const { id, line, start } of proseReferences) {
     noteHolders ??= new Set(inventoryCloseNotes(parsed).reservedIds);
     const message = noteHolders.has(id) ? `#${id} has no row and is reserved by close note history; it cannot be reclaimed`
       : hidden !== undefined ? `#${id} is held by ${hiddenSkipRecovery(hidden)}`
-      : (reclaimIncomplete ??= gapScope === "archive-incomplete" || warnings.some(({ code }) => code === "W277" || code === "W278") || lostRecordLines(parsed).length > 0)
+      : broken || recordedLoss
         ? `#${id} is marked skipped, but archive history is incomplete; restore it before attempting to reclaim the id`
         : archiveHolders.has(id)
           ? `#${id} is marked skipped but is reserved by archived history; it cannot be reclaimed`
@@ -1703,7 +1705,9 @@ for (const { id, line, start } of proseReferences) {
     warnings.push({ code: "W271", id, line, column, message: `#${id} has no row but is reserved by archived history; restore its row rather than filing a new issue` });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
-      message: `#${id} is within the allocated range but has no row; if you confirm it was used and deliberately removed, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; ` +
+      message: `#${id} is within the allocated range but has no row; ` +
+        (broken ? "the archived history is not whole and may account for it: repair it first (see W277/W278); "
+          : `if you confirm it was used and deliberately removed, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; `) +
         `if it belongs to another ledger, add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples})`,
     });
   } else {
@@ -1728,15 +1732,16 @@ if (missing.length > 0) {
   const path = LEDGER;
   const ranges = compactSortedIdRanges(missing, GAP_TEXT_BUDGET);
   const fullList = `issuemd check ${path} --json → diagnostics.warnings[].missingIds (W282)`;
-  const incomplete = gapScope === "ledger-only" || gapScope === "archive-incomplete";
   warnings.push({
     code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing, gapScope,
     ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
     message: `ids missing from the tables: ${ranges ?? `${missing.length} gaps; full list: ${fullList}`} (not expunged); ` +
       "leave uncertain gaps advisory or restore deleted rows. " +
-      // Neither marker can be written without the companion's word (archive-gap-proof.ts), so neither is offered.
-      (incomplete ? `The companion was not verified and may account for some: before deciding any, run issuemd check ${path} with its companion in place` :
-      `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`),
+      (broken ? "The archived history is not whole and may account for some: repair it before deciding any (see W277/W278)"
+        : gapScope === "ledger-only" ? `The companion was not verified and may account for some: before deciding any, run issuemd check ${path} with its companion in place`
+        // Reuse asks for more than retirement does: no recorded loss, no duplicate frame.
+        : recordedLoss || archive?.duplicates ? `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --expunged --ids CONFIRMED_IDS --dry-run retires them for good`
+        : `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`),
   });
 }
 }
