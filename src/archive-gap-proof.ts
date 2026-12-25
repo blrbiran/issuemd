@@ -8,16 +8,31 @@ import { issueArchiveHistoryProblem, reliedPointers } from "./archive-claims.js"
 
 type Ledger = ReturnType<typeof parseLedger>;
 
+/**
+ * What `check` sees of the ledger with its companion, or why the archived
+ * history is incomplete: then an id that looks unused may only be one the
+ * unreadable part accounts for. Both ways to dispose of a gap ask this first.
+ */
+export function completeHistory(ledger: Ledger, file: string, archive: ArchiveRead): { problem: string } | { report: ReturnType<typeof checkParsedLedger>; problem?: undefined } {
+  const parsed = archive.parsed;
+  if ((archive.problem && !archive.missing) || (parsed && (parsed.problems.length || parsed.tornTail != null))) {
+    return { problem: "cannot prove unused ids with unreadable or damaged archive history; restore it first" };
+  }
+  const report = checkParsedLedger(ledger, file, { archive });
+  return report.warnings.some(({ code }) => code === "W277" || code === "W278")
+    ? { problem: "cannot prove unused ids without a complete archive; inspect W277/W278" } : { report };
+}
+
 /** Structural and content evidence, not a claim about erased external history. */
 export function checkGapArchive(ledger: Ledger, file: string, archive: ArchiveRead) {
   const parsed = archive.parsed;
-  if ((archive.problem && !archive.missing) || (parsed && (parsed.problems.length || parsed.duplicates || parsed.tornTail != null)) || lostRecordLines(ledger).length) {
-    return { problem: "cannot prove unused ids with unreadable, damaged or recorded missing archive history; restore it first" };
+  // Reuse asks for more than retirement: a recorded loss may have held the id.
+  if (parsed?.duplicates || lostRecordLines(ledger).length) {
+    return { problem: "cannot prove unused ids with duplicated or recorded missing archive history; restore it first" };
   }
-  const report = checkParsedLedger(ledger, file, { archive });
-  if (report.warnings.some(({ code }) => code === "W277" || code === "W278")) {
-    return { problem: "cannot prove unused ids without a complete archive; inspect W277/W278" };
-  }
+  const history = completeHistory(ledger, file, archive);
+  if (history.problem !== undefined) return { problem: history.problem };
+  const { report } = history;
   const frames = parsed?.frames ?? [];
   const lookup = indexFrameLookup({ frames });
   const problem = issueArchiveHistoryProblem(reliedPointers(ledger), (kind, key, sha16) => {

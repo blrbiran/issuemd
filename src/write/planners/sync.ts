@@ -25,17 +25,20 @@ import { spanText } from "../../ledger-read.js";
 import { matchProgressCue } from "../../progress-matcher.js";
 import type { NoInput, Planner, WriteSnapshot } from "../types.js";
 import { LEDGER } from "../../cli-text.js";
-import { idText as idTextOf, IdSet } from "../../issue-id.js";
+import { idText, IdSet } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { closeNoteProtectedLines, hasCloseNoteSignatures } from "../../close-note-protection.js";
 import { closeNoteProblemName, closeNoteProblemText, damagedHistoryStart, inventoryCloseNotes } from "../../close-notes.js";
-import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts } from "../../hash-scan.js";
+import { diagnosticHashSpans, hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, wrapHashes } from "../../hash-scan.js";
+import { completeHistory } from "../../archive-gap-proof.js";
+import { type LineEdit, renameEdits } from "../../edit-plan.js";
+import { perIdRefusal } from "../refusals.js";
 import { inCommentSpan } from "../../round-stamps.js";
 import { bodyFences, commentCloseAt, commentOpenAtLineStart, structuralFences } from "../../scan.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { idMarkerProblem } from "../../archived-row.js";
 import { criteriaProjectionChanges, describeLostPointer, lossSummary, planArchiveLost } from "../../archive-lost.js";
-import { checkParsedLedger, missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
+import { missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedIssueOwners } from "../../issue-allocation.js";
 import { archiveCloseNoteSpans } from "../../archive-claims.js";
 import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
@@ -304,7 +307,7 @@ export const planSyncMergeNearby: Planner<{ selected?: Set<string> }> = (snap, {
   while (cursor < loaded.lines.length) lines.push(loaded.lines[cursor++]!);
   const receipts: string[] = [];
   for (const { block, edit } of edits.reverse()) {
-    const id = idTextOf(block.id);
+    const id = idText(block.id);
     for (const { line, label, reason } of edit.removals) {
       const verb = reason === "merged" ? "merged" : reason === "pointer" ? "dropped pointer" : "dropped duplicate";
       // Report the absolute ledger line, like every other verb.
@@ -412,6 +415,9 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const continuesComment = (index: number) => commentCloseAt(lines[index]!) >= 0 &&
     (openAtStart ??= commentOpenAtLineStart(lines, bodyMask))[index] === true;
   const repairRanges = hashRepairRanges(lines, fenced);
+  // The lines that carry a title, with the id they carry it for.
+  const titleLines = new Map<number, string>();
+  for (const { line, ids: [id, ...more] } of [...ledger.rows.open, ...ledger.rows.closed]) if (id && !more.length) titleLines.set(line, idText(id));
   const tableLines = new Set<number>();
   for (const block of ledger.blocks) {
     for (let offset = 0; offset < block.rows.length; offset++) tableLines.add(block.line + offset);
@@ -422,6 +428,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const editableBodyLines = new Set<number>();
   const headings = new Set<number>(ledger.sections.map(({ line_start }) => line_start));
   for (const block of bodyBlocks(ledger)) {
+    titleLines.set(block.line, idText(block.id));
     for (let line = block.line; line <= block.end; line++) allBodyLines.add(line);
     if (!openIds.has(block.id) || closedIds.has(block.id)) continue;
     for (let line = block.line + 1; line <= block.end; line++) editableBodyLines.add(line);
@@ -437,8 +444,9 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   // An ambiguous 附录 is not written (round 14 §2.2): its lines are skipped
   // with the gate's sentence, and the bodies are still repaired.
   const appendixRefused = "problem" in writableAppendix(ledger);
-  for (const { section: archive } of archiveIndex.archives) {
+  for (const { id, section: archive } of archiveIndex.archives) {
     headings.add(archive.line_start);
+    titleLines.set(archive.line_start, id);
     const range = archivePayloadRange(ledger, archive, fenced);
     if (!range) {
       for (let line = archive.line_start; line <= archive.line_end; line++) malformedArchiveLines.add(line);
@@ -450,6 +458,24 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
   const repairFacts = new Map<number, ReturnType<typeof lineRepairFacts>>();
   const edits: { line: number; column: number; hash: string; id?: string; start: number; end: number }[] = [];
   const skipped: { line: number; column?: number; reason: string }[] = [];
+  // A title is one text in several places: `renameEdits` says which, and
+  // either every copy is wrapped or none is.
+  const titled: typeof edits = [];
+  const titleCopies: LineEdit[] = [];
+  const titles = new Map<string, string | undefined>();
+  const wrapTitle = (id: string): string | undefined => {
+    const found = findRow(ledger, id);
+    if (!found || perIdRefusal("sync", id, found)) return "the title is not one table row's";
+    const { summary } = found.row;
+    const wrapped = wrapHashes(summary);
+    if ("reason" in wrapped) return wrapped.reason;
+    const { edits: copies, changes } = renameEdits(snap.source, found, id, wrapped.text);
+    if (changes.some(({ old }) => old.trim() !== summary.trim())) return `the copies of #${id}'s title differ; make them agree first`;
+    const frozen = copies.find(({ line }) => appendixLines.has(line) && (appendixRefused || (damagedFrom !== undefined && line >= damagedFrom)));
+    if (frozen) return appendixRefused ? AMBIGUOUS_APPENDIX_SEE : damagedReason!;
+    titleCopies.push(...copies);
+    return undefined;
+  };
   for (const warning of hashWarnings) {
     const line = lines[warning.line - 1] ?? "";
     const span = diagnosticHashSpans.get(warning);
@@ -458,7 +484,15 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
       continue;
     }
     let reason: string | undefined;
-    if (tableLines.has(warning.line)) reason = "parsed table cell; preserve table ids and syntax";
+    const title = titleLines.get(warning.line);
+    if (title !== undefined) {
+      if (!titles.has(title)) titles.set(title, wrapTitle(title));
+      reason = titles.get(title);
+      if (reason === undefined) {
+        titled.push({ line: warning.line, column: warning.column!, ...span, id: title });
+        continue;
+      }
+    } else if (tableLines.has(warning.line)) reason = "parsed table cell; preserve table ids and syntax";
     else if (headings.has(warning.line)) reason = "managed or structural heading";
     else if (noteLines.has(warning.line) || hasCloseNoteSignatures([line])) reason = "frozen close note history";
     else if (malformedArchiveLines.has(warning.line)) reason = "malformed archive subtree is read-only";
@@ -488,6 +522,7 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     else edits.push({ line: warning.line, column: warning.column!, ...span, ...(warning.id ? { id: warning.id } : {}) });
   }
 
+  for (const { line, text } of titleCopies) lines[line - 1] = text;
   const editsByLine = new Map<number, typeof edits>();
   for (const edit of edits) {
     const group = editsByLine.get(edit.line) ?? [];
@@ -501,12 +536,13 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     }
     lines[lineNo - 1] = text;
   }
+  const wrappedAll = [...edits, ...titled].sort((a, b) => a.line - b.line || a.column - b.column);
   // Set by the gate's check of the candidate; every result reports it.
   let remaining = 0;
   return {
     change: { candidate: lines },
     gate: {
-      ...(edits.length ? { receipt: "sync --fix-hashes" } : {}),
+      ...(wrappedAll.length ? { receipt: "sync --fix-hashes" } : {}),
       observeCheck(report) {
         remaining = report.warnings.filter(({ code }) => code === "W202").length;
       },
@@ -520,10 +556,10 @@ export const planSyncFixHashes: Planner<SyncFixHashesInput> = (snap, { requireCo
     finish(result) {
       const wrapVerb = result.code === 0 ? "wrapped" : "would wrap";
       const notes = [
-        ...edits.map(({ line, column, id, hash }) => `${wrapVerb} W202${id ? ` #${id}` : ""} at L${line}:${column}: ${hash}`),
+        ...wrappedAll.map(({ line, column, id, hash }) => `${wrapVerb} W202${id ? ` #${id}` : ""} at L${line}:${column}: ${hash}`),
         ...skipped.map(({ line, column, reason }) => `skipped W202 at L${line}${column == null ? "" : `:${column}`}: ${reason}`),
       ];
-      const summary = `W202: wrapped ${edits.length}, skipped ${skipped.length}, remaining ${remaining}\n`;
+      const summary = `W202: wrapped ${wrappedAll.length}, skipped ${skipped.length}, remaining ${remaining}\n`;
       return { ...result, stderr: `${result.stderr}${summary}${notes.length ? `${notes.join("\n")}\n` : ""}` };
     },
   };
@@ -544,10 +580,9 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   const badMarker = idMarkerProblem(ledger);
   if (badMarker) return err(`issuemd sync --expunged: E133 at L${badMarker.line}: ${badMarker.message}; repair it before retiring more ids; nothing written\n`, 3);
   const archive = snap.archive().archiveForCheck(false);
-  if (archive && !archive.missing && (archive.problem || !archive.parsed || archive.parsed.problems.length > 0 || archive.parsed.tornTail != null)) {
-    return err(`issuemd sync --expunged: cannot prove the retirement set with an unreadable or damaged archive${archive.name ? ` '${archive.name}'` : ""}; restore it first; nothing written\n`, 3);
-  }
-  const report = checkParsedLedger(ledger, file, archive ? { archive } : {});
+  const history = completeHistory(ledger, file, archive ?? {});
+  if (history.problem !== undefined) return err(`issuemd sync --expunged: ${history.problem}; nothing written\n`, 3);
+  const { report } = history;
   // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
   // the same helper words them in check, so the two cannot disagree.
   const framed = archivedCitations(archive?.parsed, ledger.statuses.classOf).flatMap(({ ids }) => ids);

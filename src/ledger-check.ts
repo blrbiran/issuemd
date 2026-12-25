@@ -1733,9 +1733,10 @@ if (missing.length > 0) {
     code: "W282", line: highWaterRecords(parsed)[0]?.line ?? 1, missingIds: missing, gapScope,
     ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
     message: `ids missing from the tables: ${ranges ?? `${missing.length} gaps; full list: ${fullList}`} (not expunged); ` +
-      (incomplete ? `companion not verified; use ${ranges ? `${fullList}; ` : "a named ledger and its companion; "}` : "") +
       "leave uncertain gaps advisory or restore deleted rows. " +
-      `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`,
+      // Neither marker can be written without the companion's word (archive-gap-proof.ts), so neither is offered.
+      (incomplete ? "The companion was not verified and may account for some: run issuemd check on the named ledger with its companion in place before deciding any" :
+      `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`),
   });
 }
 }

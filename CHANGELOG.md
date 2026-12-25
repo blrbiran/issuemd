@@ -42,6 +42,14 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **An id is never retired on half a history.** `sync --expunged` refuses, as
+  `--skipped` does, while the companion the ledger points into is missing or
+  damaged; it used to accept ids only the companion accounts for. `check`
+  (W282) then offers neither command.
+- **`sync --fix-hashes` wraps hashes in titles**, in the table and in the
+  heading at once.
+- **`check` notes a companion that git does not know** while the ledger is
+  tracked, with the `git add` command. A note only: `--strict` is unchanged.
 - **Long criteria of a fixed issue are kept once.** Closing files them in the
   companion and the closed row says `3 criteria (full text in archive)`.
   `show`, `list --with-body`, `reopen` and corrections read the whole text;

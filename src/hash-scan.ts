@@ -241,6 +241,20 @@ export function hashRepairSkipReasonFromFacts(facts: LineRepairFacts, span: Hash
   return undefined;
 }
 
+/** One line of text of its own with every bare hash wrapped in inline code, or why one of them cannot be. */
+export function wrapHashes(text: string): { text: string } | { reason: string } {
+  const code = inlineCodeFacts(text).ranges;
+  const facts = lineRepairFacts(text);
+  let wrapped = text;
+  for (const span of hashSpans(text).reverse()) {
+    if (code.some(([start, end]) => span.start > start && span.start < end) || hashInsideIdentifier(text, span)) continue;
+    const reason = hashRepairSkipReasonFromFacts(facts, span);
+    if (reason) return { reason };
+    wrapped = `${wrapped.slice(0, span.start)}\`${span.hash}\`${wrapped.slice(span.end)}`;
+  }
+  return { text: wrapped };
+}
+
 function inlineLinkClose(source: string, from: number): number {
   let depth = 0;
   let quote = "";

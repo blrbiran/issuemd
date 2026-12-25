@@ -23,7 +23,7 @@ import { relationView } from "../issue-relations.js";
 import { archiveIndexEnabled } from "../archive-index-config.js";
 import { readIndexedBodyFrame } from "../archive-index-bridge.js";
 import { indexedCheckSource } from "../archive-index-source.js";
-import { trackedArchiveIndexNote } from "../archive-index-tracked.js";
+import { companionTrackingNotes } from "../companion-tracking.js";
 import { noteFrameSource, scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
 import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
@@ -165,8 +165,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       verifyCommits: v["verify-commits"],
     });
     const code = report.ok ? 0 : 3;
-    const trackedIndex = ledgerPath === undefined ? undefined : trackedArchiveIndexNote(ledgerPath);
-    if (trackedIndex) notes.push(trackedIndex);
+    if (ledgerPath !== undefined) notes.push(...companionTrackingNotes(ledgerPath));
     const moved = movedRows(ledger).size;
     if (moved > 0 && !report.counts.closedUnreadable) notes.push(`${moved} of the closed rows ${moved === 1 ? "is" : "are"} in ${archiveNameHint(file)}, not in the table`);
     // Cache the completed probe, including a successful (undefined) result.

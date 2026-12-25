@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
@@ -261,7 +261,7 @@ test("sync --expunged does not infer gaps from an unreadable archive", async () 
   mkdirSync(path.replace(/\.md$/, ".archive.md"));
   const result = await run(["sync", path, "--expunged", "--dry-run"]);
   expect(result.code).toBe(3);
-  expect(result.stderr).toContain("cannot prove the retirement set");
+  expect(result.stderr).toContain("cannot prove unused ids");
   expect(read(path)).toBe(gapped);
 });
 
@@ -337,4 +337,37 @@ test("numeric gap repair refuses malformed or duplicate retirement metadata", as
     expect(result.stderr).toContain("E133");
     expect(read(path)).toBe(text);
   }
+});
+
+// Round 34: --expunged used to accept a gap that only the missing companion could explain.
+describe("ids are not retired on an incomplete history", () => {
+  const pointed = gapped.replace("## 附录", "## 附录\n\n<!-- issuemd:archived kind=body key=1 sha256=1234567890abcdef -->");
+
+  test("sync --expunged refuses while the companion the ledger points into is missing", async () => {
+    const path = fresh(pointed);
+    for (const ids of [["--ids", "5"], []]) {
+      const result = await run(["sync", path, "--expunged", ...ids, "--dry-run"]);
+      expect(result.code).toBe(3);
+      expect(result.stderr).toContain("W278");
+      expect(result.stderr).toContain("nothing written");
+    }
+    expect(read(path)).toBe(pointed);
+  });
+
+  test("a companion recorded as lost does not block retirement", async () => {
+    const path = fresh(pointed);
+    const lost = JSON.parse((await run(["sync", path, "--archive-lost", "--dry-run", "--json"])).stdout);
+    expect((await run(["sync", path, "--archive-lost", "--if-unchanged", lost.ifUnchanged])).code).toBe(0);
+    expect((await run(["sync", path, "--expunged", "--ids", "5", "--dry-run"])).code).toBe(0);
+  });
+
+  test("check offers the marker commands only when they could succeed", async () => {
+    const incomplete = (await report(fresh(pointed))).w282[0]!;
+    expect(incomplete.message).toContain("companion was not verified");
+    expect(incomplete.message).not.toContain("--skipped");
+    expect(incomplete.message).not.toContain("--expunged");
+    const whole = (await report(fresh(gapped))).w282[0]!;
+    expect(whole.message).toContain("--skipped --ids CONFIRMED_IDS --dry-run");
+    expect(whole.message).toContain("--expunged");
+  });
 });
