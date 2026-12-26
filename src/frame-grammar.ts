@@ -1,10 +1,8 @@
 /**
  * The fence grammar every fenced frame shares (round 73 fix wave, Task 17
- * low-risk subset): archive frames (archive-file.ts, archive-index.ts),
- * close-note records (close-notes.ts) and criteria-items records
- * (criteria-items-record.ts). A leaf that imports no module of its own, so
- * archive-index.ts can use it without the archive-file → archive-index-bridge
- * → archive-index → archive-file cycle.
+ * low-risk subset): archive frames (archive-file.ts), close-note records
+ * (close-notes.ts) and criteria-items records (criteria-items-record.ts).
+ * A leaf that imports no module of its own.
  */
 import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
@@ -48,7 +46,7 @@ export function readFencedPayload(lines: readonly string[], line: number, count:
 /**
  * Payload bytes as lines when they hash to `sha256` the way payloadSha does
  * (valid UTF-8 as is, anything else re-encoded from its decoded text), else
- * undefined; each caller keeps its own failure (E130 or a stale index).
+ * undefined; each caller keeps its own failure (E130).
  */
 export function verifiedPayload(bytes: Buffer, sha256: string): string[] | undefined {
   const digest = createHash("sha256").update(isUtf8(bytes) ? bytes : Buffer.from(bytes.toString("utf8"), "utf8")).digest("hex");

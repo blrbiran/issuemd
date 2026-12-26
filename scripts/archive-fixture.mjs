@@ -2,14 +2,13 @@
 /**
  * Build a ledger whose archive file holds COUNT body frames of about KB KiB
  * each, by filing and closing one large issue at a time with the given build
- * (each `close --criteria-from-body` publishes its body as a frame and, with
- * the index on, refreshes `<archive>.idx`). Used to re-measure the archive
- * index; nothing outside DIR is written.
+ * (each `close --criteria-from-body` publishes its body as a frame). Used to
+ * measure archive reads; nothing outside DIR is written.
  *
  *   node scripts/archive-fixture.mjs BUILD DIR [COUNT=95] [KB=1000]
  *
- * Then, for example (index on vs off, same build):
- *   node scripts/paired-bench.mjs BUILD BUILD --cand-env ISSUEMD_ARCHIVE_INDEX=off \
+ * Then, for example:
+ *   node scripts/paired-bench.mjs BASE_BUILD CAND_BUILD \
  *     -- show DIR/big.md 150 --json -- list DIR/big.md -- find DIR/big.md 复现消失 --json
  *
  * The archived ids are 100 … 100+COUNT-1. Exit 0 on success, 1 if a close

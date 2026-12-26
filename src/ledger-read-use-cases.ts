@@ -2,7 +2,6 @@ import { dirname } from "node:path";
 import { realpathSync } from "node:fs";
 import type { ArchiveRead, SiblingScan } from "./archive-file.js";
 import type { CheckFrameSource } from "./archive-check-facts.js";
-import { IndexFallback } from "./archive-index-source.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
 import { movedRows } from "./archived-row.js";
 import type { LedgerDocument } from "./ledger-document.js";
@@ -95,7 +94,6 @@ export function issueReadDiagnostics(
   readArchive?: () => ArchiveRead | undefined,
   selection?: string,
   scanBody?: ReadBodyScan,
-  readSource?: () => CheckFrameSource | undefined,
   scope: CheckScope = "full",
 ): CheckReport {
   // Round 72: a read view asks only for what it prints. The narrow scopes
@@ -104,16 +102,6 @@ export function issueReadDiagnostics(
   const countsMoved = selection == null && readArchive !== undefined && movedRows(document.parsed()).size > 0;
   if (!countsMoved && !needsArchivedNoteDiagnostics(document, selection)) {
     return checkLedgerWithIndex(document.parsed(), file, {}, scanBody, scope);
-  }
-  // Round 61: try the verified index source first; any doubt reruns the whole
-  // diagnostic on the buffered read, which is the pre-round-61 behavior.
-  if (readSource) {
-    try {
-      const source = readSource();
-      if (source) return checkLedgerWithIndex(document.parsed(), file, { archiveSource: source }, scanBody);
-    } catch (error) {
-      if (!(error instanceof IndexFallback)) throw error;
-    }
   }
   if (!readArchive) return checkLedgerWithIndex(document.parsed(), file, {}, scanBody, scope);
   const archive = readArchive() ?? { problem: "the ledger was read from stdin, so its archive file cannot be located" };

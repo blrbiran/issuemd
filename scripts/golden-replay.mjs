@@ -29,7 +29,7 @@ import { join, relative } from "node:path";
 import { applyToken, extractToken, maskedFiles, maskRandom, normalizeIdentityTokens } from "./golden-normalize.mjs";
 
 export const PINNED_DATE = "2026-12-08";
-const CASE_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
+const CASE_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
 export const replayEnvironment = (env, extraEnv) => ({ ISSUEMD_TEST_DATE: PINNED_DATE, ISSUEMD_TEST_HOOKS: "1", ...env, ...extraEnv });
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -132,12 +132,6 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
       const view = (normalize) => {
         const files = {};
         for (const [rel, bytes] of Object.entries(written)) {
-          // An archive index is a cache that records dev/ino/mtime: only whether
-          // the call left one is part of the contract.
-          if (rel.endsWith(".idx")) {
-            files[rel] = "index";
-            continue;
-          }
           const text = bytes.toString("utf8");
           files[rel] = Buffer.from(text, "utf8").equals(bytes) ? sha(Buffer.from(normalize(text), "utf8")) : sha(bytes);
         }
@@ -162,7 +156,7 @@ export function createReplay({ run, ledgerIdentityDigest, buildDir, home = proce
         const files = {};
         for (const [rel, bytes] of Object.entries(written)) {
           const text = bytes.toString("utf8");
-          files[rel] = rel.endsWith(".idx") ? "index" : Buffer.from(text, "utf8").equals(bytes) ? normalize(text) : `<binary sha256 ${sha(bytes)}>`;
+          files[rel] = Buffer.from(text, "utf8").equals(bytes) ? normalize(text) : `<binary sha256 ${sha(bytes)}>`;
         }
         extra.full = { code: result.code, stdout: text.stdout, stderr: text.stderr, meta: text.meta, files };
       }

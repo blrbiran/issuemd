@@ -3,8 +3,7 @@
  * Real-ledger differential: run a fixed read-only command set on each given
  * ledger with a baseline and a candidate build, and require byte-identical
  * stdout, stderr and exit codes. Also proves the run wrote nothing: each
- * ledger's SHA-256 and the `.idx` files next to it are the same before and
- * after.
+ * ledger's SHA-256 is the same before and after.
  *
  *   node scripts/real-ledger-probe.mjs BASE_BUILD CAND_BUILD LEDGER… [--json]
  *
@@ -18,8 +17,8 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const args = process.argv.slice(2).filter((arg) => arg !== "--json");
 const asJson = process.argv.includes("--json");
@@ -30,7 +29,6 @@ if (args.length < 3) {
 const [base, cand, ...ledgers] = args.map((path) => resolve(path));
 
 const sha = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
-const indexes = (path) => readdirSync(dirname(path)).filter((name) => name.endsWith(".idx")).sort().join("\n");
 function run(build, argv) {
   const res = spawnSync(process.execPath, [`${build}/bin/issuemd.js`, ...argv], { encoding: "utf8", env: { ...process.env, TZ: "UTC" }, maxBuffer: 1 << 30 });
   return { code: res.status, stdout: res.stdout, stderr: res.stderr };
@@ -39,7 +37,7 @@ function run(build, argv) {
 const differences = [];
 let comparisons = 0;
 for (const ledger of ledgers) {
-  const before = { sha: sha(ledger), idx: indexes(ledger) };
+  const before = sha(ledger);
   const ids = run(base, ["list", ledger]).stdout.split("\n").slice(0, 3).map((line) => line.split(/\s+/)[0]).filter(Boolean);
   const commands = [
     ["check"], ["check", "--json"], ["list"], ["list", "--json"], ["list", "--with-body", "--json"], ["counts", "--json"],
@@ -54,9 +52,7 @@ for (const ledger of ledgers) {
       if (a[field] !== b[field]) differences.push({ ledger, argv: argv.join(" "), field });
     }
   }
-  const after = { sha: sha(ledger), idx: indexes(ledger) };
-  if (after.sha !== before.sha) differences.push({ ledger, field: "sha256 changed" });
-  if (after.idx !== before.idx) differences.push({ ledger, field: ".idx files changed" });
+  if (sha(ledger) !== before) differences.push({ ledger, field: "sha256 changed" });
 }
 
 const result = { ledgers: ledgers.length, comparisons, differences };

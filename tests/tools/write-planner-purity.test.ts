@@ -49,7 +49,7 @@ function walk(dir: string): string[] {
   });
 }
 
-const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process|module)$|(?:^|\/)(?:io|lock|archive-file|archive-index)\.js$/;
+const FORBIDDEN_MODULES = /^(?:node:)?(?:fs(?:\/promises)?|process|child_process|module)$|(?:^|\/)(?:io|lock|archive-file)\.js$/;
 /** The pure exports of a forbidden module a planner may import by value (I7 forbids only the IO). */
 const PURE_EXPORTS: [RegExp, Set<string>][] = [
   [/(?:^|\/)archive-file\.js$/, new Set(["serializeArchiveFrame", "assertArchiveFrame", "payloadSha", "archiveNameOf", "findFrame", "sectionFrameTitle", "archiveFrameHeading", "framesAfterAppend",
@@ -238,7 +238,7 @@ test("the purity scan catches what it forbids", () => {
   const cases: [string, boolean][] = [];
   const want = (text: string, caught: boolean) => void cases.push([text, caught]);
   // Modules, in every import form and both quote styles.
-  for (const spec of ["node:fs", "fs", "fs/promises", "node:fs/promises", "node:process", "process", "node:child_process", "../../io.js", "../../lock.js", "../../archive-index.js"]) {
+  for (const spec of ["node:fs", "fs", "fs/promises", "node:fs/promises", "node:process", "process", "node:child_process", "../../io.js", "../../lock.js"]) {
     want(`import { x } from "${spec}";`, true);
     want(`import { x } from '${spec}';`, true);
     want(`import * as x from "${spec}";`, true);
@@ -268,7 +268,7 @@ test("the purity scan catches what it forbids", () => {
   want(`const o = { reuseSnapshot: reuseSnapshot(path, ledger) };`, true);
   want(`const o = x ? reuseSnapshot : y;`, true);
   // Modules that only share a name prefix are not forbidden.
-  want(`import { x } from "../../archive-index-config.js";`, false);
+  want(`import { x } from "../../archive-file-lines.js";`, false);
   want(`import { x } from "../../edit-plan.js";`, false);
   want(`import { x } from "../../fs-helpers.js";`, false);
   // The IO functions, wherever they are imported from, as free identifiers

@@ -18,13 +18,9 @@ if (process.env.ISSUEMD_TEST_TRACE_IMPORTS === "1") process.stderr.write("comman
 import { numberedCopiesHint, occurrenceOutOfRange } from "../label-selection.js";
 import { isCriteriaLabelName, labelLine, ledgerVocabulary, sectionRoleOf } from "../vocabulary.js";
 import { realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import { relationView } from "../issue-relations.js";
-import { archiveIndexEnabled } from "../archive-index-config.js";
-import { readIndexedBodyFrame } from "../archive-index-bridge.js";
-import { indexedCheckSource } from "../archive-index-source.js";
 import { companionTrackingNotes } from "../companion-tracking.js";
-import { noteFrameSource, scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
+import { scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
 import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, hasMovedEvidence, originText, unmovedBody, type ArchiveBodyResolver, type BodyLineOrigin, type BodySource, type UnmovedBody } from "../archive-body.js";
@@ -76,62 +72,9 @@ type Ledger = ReturnType<typeof parseLedger>;
 /** The W201 advice factory: built by the write path, injected so this module never imports it. */
 type BodySizeAdviceFactory = (file: string, ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => (id: string, baseline: import("../ledger-check.js").AdviceBaseline) => string | undefined;
 
-/**
- * A sparse body reader for one command: consults `<archive>.idx` before the
- * buffered archive read. Undefined for stdin, a disabled index, an underivable
- * archive name, or any stale/unverifiable frame — every one of which leaves
- * the buffered path in charge.
- */
-function indexedBodyReader(file: string, lines: readonly string[]) {
-  if (file === "-" || !archiveIndexEnabled(lines)) return undefined;
-  const ledgerPath = ledgerFilePath(file);
-  const archiveName = archiveNameOf(ledgerPath);
-  if (archiveName === undefined) return undefined;
-  const archivePath = join(dirname(ledgerPath), archiveName);
-  return (id: string, sha16: string) => readIndexedBodyFrame(archivePath, archiveName, id, sha16);
-}
-
-/**
- * One lazily built index-backed source per command (round 61). Read
- * diagnostics and the close-note display path share it, so the index is read
- * once and every verification failure falls back to the buffered archive read.
- */
-function indexedReadSource(file: string, lines: readonly string[]): () => CheckFrameSource | undefined {
-  let read = false;
-  let source: CheckFrameSource | undefined;
-  return () => {
-    if (!read) {
-      read = true;
-      if (file !== "-" && archiveIndexEnabled(lines)) {
-        const ledgerPath = ledgerFilePath(file);
-        const archiveName = archiveNameOf(ledgerPath);
-        if (archiveName !== undefined) {
-          source = indexedCheckSource(join(dirname(ledgerPath), archiveName), basename(ledgerPath));
-        }
-      }
-    }
-    return source;
-  };
-}
-
-/** A close-note lookup over the shared index source; `undefined` takes the buffered read. */
-function noteSourceFor(readSource: () => CheckFrameSource | undefined): () => ReturnType<typeof noteFrameSource> | undefined {
-  return () => {
-    const source = readSource();
-    return source ? noteFrameSource(source) : undefined;
-  };
-}
-
-type IssueArchiveRead = { archiveFile: ArchiveBodyResolver; readSource: () => CheckFrameSource | undefined };
-
-function issueArchiveRead(file: string, ledger: Ledger, records?: RecordRead): IssueArchiveRead {
-  if (records) {
-    const archiveFile = archiveBodyResolver(ledger, () => records.archive, undefined, undefined, records.positions);
-    return { archiveFile, readSource: () => undefined };
-  }
-  const readSource = indexedReadSource(file, ledger.lines);
-  const archiveFile = archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file), indexedBodyReader(file, ledger.lines), noteSourceFor(readSource));
-  return { archiveFile, readSource };
+function issueArchiveRead(file: string, ledger: Ledger, records?: RecordRead): ArchiveBodyResolver {
+  return records ? archiveBodyResolver(ledger, () => records.archive, records.positions)
+    : archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
 }
 
 function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): CliResult {
@@ -494,9 +437,9 @@ function cmdList(rest: string[], v: Values): CliResult {
   const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
   // Plain text list prints only the errors (structureNote); JSON and
   // --with-body also print warnings (round 72).
-  const { archiveFile, readSource } = issueArchiveRead(file, ledger, records);
+  const archiveFile = issueArchiveRead(file, ledger, records);
   const report = records ? checkParsedLedger(physical, file, { archive: records.archive })
-    : issueReadDiagnostics(opened, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody, bodyIndex ? readSource : undefined,
+    : issueReadDiagnostics(opened, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody,
       v.json || bodyIndex ? "full" : "errors");
   const stderr = structureNote(report.errors, new Set(physical.unreadable.map((row) => row.line))) +
     wrongPriority + undeclaredStatus + unreadableNote(physical) + (table === "open" ? "" : movedGaps.note);
@@ -588,8 +531,7 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   const ledger = loaded.parsed();
   // Text counts prints the counts and the errors only (round 72).
   const moved = movedRows(ledger).size > 0 && file !== "-";
-  const report = issueReadDiagnostics(loaded, file, moved ? () => archiveForCheck(file) : undefined, undefined, undefined,
-    moved ? indexedReadSource(file, ledger.lines) : undefined, v.json ? "full" : "errors");
+  const report = issueReadDiagnostics(loaded, file, moved ? () => archiveForCheck(file) : undefined, undefined, undefined, v.json ? "full" : "errors");
   const unusable = unusableLedger(ledger);
   if (unusable) return unusable;
   const stderr = structureNote(report.errors, new Set(ledger.unreadable.map((row) => row.line))) +
@@ -715,7 +657,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const physical = opened.parsed();
   const unusable = unusableLedger(physical);
   if (unusable) return unusable;
-  const { archiveFile, readSource } = issueArchiveRead(file, ledger, records);
+  const archiveFile = issueArchiveRead(file, ledger, records);
   const index = loaded.index();
   const positions = records?.positions;
   const snapshot = opened.byteSnapshot;
@@ -725,7 +667,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     if (records) return checkParsedLedger(physical, file, { archive: records.archive });
     const found = index.findRow(id);
     const block = found && index.bodyFor(found);
-    return issueReadDiagnostics(opened, file, archiveFile.archive, id, block && index.scansFor([block]), readSource, v.json ? "full" : scope);
+    return issueReadDiagnostics(opened, file, archiveFile.archive, id, block && index.scansFor([block]), v.json ? "full" : scope);
   };
   const view = viewIssue(ledger, id, archiveFile, index);
   if (!view) {

@@ -169,7 +169,7 @@ test("#405: a write on a missing ledger says 'not found' like a read", async () 
 test("#398: adopt --report refuses an archive-file name", async () => {
   const file = fixture();
   const dir = dirname(file);
-  for (const name of ["l.archive.md", "other.archive.md", "l.archive.md.idx"]) {
+  for (const name of ["l.archive.md", "other.archive.md"]) {
     const report = join(dir, name);
     const r = await run(["adopt", file, "--dry-run", "--report", report]);
     expect({ name, code: r.code }).toEqual({ name, code: 2 });
@@ -183,20 +183,18 @@ test("#398: adopt --report refuses an archive-file name", async () => {
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
 
 // Windows file names cannot hold `*`.
-test.skipIf(process.platform === "win32")("#413: a tracked .idx is judged by its literal path", async () => {
-  const dir = tempDir("issuemd-idx-glob-");
+test.skipIf(process.platform === "win32")("#413: a companion is judged by its literal path", async () => {
+  const dir = tempDir("issuemd-companion-glob-");
   mkdirSync(dir, { recursive: true });
   git(dir, "init", "-q");
   writeFileSync(join(dir, "a*b.md"), clean);
-  writeFileSync(join(dir, "a*b.archive.md.idx"), "x");
-  writeFileSync(join(dir, "axb.archive.md.idx"), "x");
-  git(dir, "add", "--", "axb.archive.md.idx");
-  const glob = JSON.parse((await run(["check", join(dir, "a*b.md"), "--json"])).stdout);
-  expect(glob.notes ?? []).toEqual([]);
-  git(dir, "--literal-pathspecs", "add", "--", "a*b.archive.md.idx");
-  const tracked = JSON.parse((await run(["check", join(dir, "a*b.md"), "--json"])).stdout);
-  const note = (tracked.notes ?? []).join("\n");
-  expect(note).toContain("--literal-pathspecs");
+  writeFileSync(join(dir, "a*b.archive.md"), "# a*b.md archive\n<!-- issuemd:archive-file:v1 ledger=a*b.md -->\n");
+  writeFileSync(join(dir, "axb.md"), clean);
+  git(dir, "add", "--", "axb.md");
+  const notes = async () => JSON.parse((await run(["check", join(dir, "a*b.md"), "--json"])).stdout).notes ?? [];
+  expect(await notes()).toEqual([]);
+  git(dir, "--literal-pathspecs", "add", "--", "a*b.md");
+  expect((await notes()).join("\n")).toContain("git --literal-pathspecs add -- ");
 });
 
 test("#397: list --with-body --fields gives closed rows the same views as show", async () => {

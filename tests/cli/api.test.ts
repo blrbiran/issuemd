@@ -5,9 +5,7 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { run as cliRun } from "../../src/cli.js";
 import { query, run, VERSION } from "../../src/index.js";
-import { archiveWrites, makeFixture, pinnedDate, tempDir, indexSmallArchives } from "../kit.js";
-
-indexSmallArchives();
+import { archiveWrites, makeFixture, pinnedDate, tempDir } from "../kit.js";
 
 pinnedDate("2026-12-09");
 
@@ -155,13 +153,9 @@ test("ten concurrent queries each get their own result and leave process.exitCod
 test("concurrent writes through run equal the same writes made one at a time", async () => {
   // Promise.all starts the calls together; each run keeps its own state, so
   // no write sees another's. This checks result equality, not true parallelism.
-  // Each close saves the body. With a companion it publishes frames and the
-  // third ledger turns indexing off; with no companion capability it keeps
-  // the body inline. Both storage decisions and index policy are per call.
+  // Each close saves the body: with a companion it publishes frames, with no
+  // companion capability it keeps the body inline.
   const ledgers = ["a", "b", "c", "d", "e"];
-  const text = (name: string) => name === "c"
-    ? fixtureText("canonical-clean.md").replace("\n", "\n<!-- issuemd:config archive-index=off -->\n")
-    : fixtureText("canonical-clean.md");
   const argvFor = (path: string, index: number) => index % 2 === 0
     ? ["close", path, "3", "--note", "复核通过", "--status", "已修"]
     : ["status", path, "2", "观察"];
@@ -169,7 +163,7 @@ test("concurrent writes through run equal the same writes made one at a time", a
     mkdirSync(root);
     const paths = ledgers.map((name) => {
       mkdirSync(join(root, name));
-      return makeFixture(join(root, name), "ledger.md", text(name));
+      return makeFixture(join(root, name), "ledger.md", fixtureText("canonical-clean.md"));
     });
     const calls = paths.map((path, index) => () => run(argvFor(path, index)));
     const results: Awaited<ReturnType<typeof run>>[] = [];
@@ -179,7 +173,7 @@ test("concurrent writes through run equal the same writes made one at a time", a
       const at = join(root, name);
       const plain = (value: string) => value.replaceAll(at, "<DIR>");
       const files = Object.fromEntries(readdirSync(at).sort().map((file) =>
-        [file, file.endsWith(".idx") ? "index" : plain(readFileSync(join(at, file), "utf8"))]));
+        [file, plain(readFileSync(join(at, file), "utf8"))]));
       const { code, stdout, stderr } = results[index]!;
       return { code, stdout: plain(stdout), stderr: plain(stderr), files };
     });
@@ -192,7 +186,5 @@ test("concurrent writes through run equal the same writes made one at a time", a
     expect(sequential.map(({ files }) => files["ledger.md"]!.includes("（已关闭，正文保留）"))).toEqual([true, false, true, false, true]);
     expect(sequential.some(({ files }) => "ledger.archive.md" in files)).toBe(false);
   }
-  if (archiveWrites && process.env.ISSUEMD_ARCHIVE_INDEX === undefined) {
-    expect(sequential.map(({ files }) => "ledger.archive.md.idx" in files)).toEqual([true, false, false, false, true]);
-  }
+  if (archiveWrites) expect(sequential.map(({ files }) => Object.keys(files).length)).toEqual([2, 1, 2, 1, 2]);
 });

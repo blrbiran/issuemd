@@ -26,31 +26,18 @@ function importsOf(text: string): string[] {
   return [...text.matchAll(/from "\.\/([a-z0-9/-]+)\.js"/g)].map((match) => match[1]!);
 }
 
-/**
- * `archive-index.ts` is the one extracted module allowed to write: its whole
- * job is `<archive>.idx`, it never touches a ledger or archive file, and only
- * the publish path calls its writer. The allowlist below pins the exact APIs
- * and the exact targets so it cannot grow into a general writer.
- */
-const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "marker-guard.ts", "document-index.ts", "cli-shared.ts", "body-scope.ts", "archive-index.ts", "archive-index-bridge.ts", "archive-index-config.ts", "archive-index-source.ts", "ledger-facts.ts"];
+const LEAF_MODULES = ["cli-help.ts", "cli-format.ts", "cli-result.ts", "marker-guard.ts", "document-index.ts", "cli-shared.ts", "body-scope.ts", "ledger-facts.ts"];
 // `commands/read.ts` is gated by tests/read-commands.test.ts on the emitted JS:
 // it lives one directory down, so `importsOf` (which only reads "./…") is blind
 // to it, and the real requirement there is a resolved import graph, not a name.
-const WRITE_ALLOWLIST: Record<string, RegExp> = {
-  "archive-index.ts": /^(?:writeFileSync|renameSync|rmSync)$/m,
-};
 
 test("the extracted CLI modules are leaves: no import of cli.ts, no file writes", () => {
   for (const name of LEAF_MODULES) {
     const text = read(name);
     expect({ name, importsCli: importsOf(text).includes("cli") }).toEqual({ name, importsCli: false });
     const writes = /(writeFileSync|appendFileSync|createWriteStream|sidecar-write)/.test(text);
-    const allowed = WRITE_ALLOWLIST[name]?.test(text) ?? false;
-    expect({ name, writes: writes && !allowed }).toEqual({ name, writes: false });
+    expect({ name, writes }).toEqual({ name, writes: false });
   }
-  // The index module must never reach the ledger/archive writers by name.
-  const indexText = read("archive-index.ts");
-  expect({ writesLedgerIo: /sidecar-write|writeAtomically|publishFrames/.test(indexText) }).toEqual({ writesLedgerIo: false });
 });
 
 test("the write executor and its planners import nothing from the command layer", () => {
@@ -139,8 +126,6 @@ test("each extracted module exports the code it moved, not a re-export shell", (
     "body-advice.ts": ["export function checkBodyAdvice", "export function archiveBodyAdvice", "export function validateEvidenceMove"],
     "local-date.ts": ["export function localDate"],
     "body-scope.ts": ["export function fencesOf", "export function visibilityOf"],
-    "archive-index.ts": ["export function writeArchiveIndex", "export function readIndexedFrame"],
-    "archive-index-source.ts": ["export class IndexFallback", "export function indexedCheckSource"],
   };
   for (const [name, needles] of Object.entries(expected)) {
     const text = read(name);

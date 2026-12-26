@@ -17,15 +17,12 @@ import { bothSpellings, LEGACY_LANG, VOCABULARIES, type Vocabulary } from "./voc
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeSync, type BigIntStats, type Stats,
+  accessSync, closeSync, constants, fchmodSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeSync, type BigIntStats, type Stats,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { digestFile, matchesFile, writeBufferSegmentsAtomically } from "./sidecar-write.js";
 import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCursor, type ArchiveLine } from "./archive-file-lines.js";
 import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow } from "./io.js";
-import { writeIndexFromManifest } from "./archive-index-bridge.js";
-import { archiveIndexMinBytes, envAllowsArchiveIndex } from "./archive-index-config.js";
-import { indexPath } from "./archive-index.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
 import { LEDGER } from "./cli-text.js";
@@ -473,12 +470,12 @@ type PhysicalFrameObserver = (frame: PhysicalFrameMeta, envelope: EnvelopeRange)
 type FrameScan<T> = { ledger?: string; frames: T[]; problems: ArchiveProblem[]; tornTail?: number; duplicates: number };
 
 /** Scan both storage views with the same grammar and ordered damage recovery. */
-function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: PhysicalFrameMeta, payload: string[] | undefined) => T, observe?: PayloadObserver, headingOffsets?: number[], onPhysicalFrame?: PhysicalFrameObserver): FrameScan<T> {
-  return scanFramesWith(cursor, collect, project, observe, false, headingOffsets, onPhysicalFrame)!;
+function scanFrames<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: PhysicalFrameMeta, payload: string[] | undefined) => T, observe?: PayloadObserver, onPhysicalFrame?: PhysicalFrameObserver): FrameScan<T> {
+  return scanFramesWith(cursor, collect, project, observe, false, onPhysicalFrame)!;
 }
 
 /** `failFast` stops at the first damaged frame so a byte scan can hand the whole file to indexed recovery. */
-function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: PhysicalFrameMeta, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, headingOffsets?: number[], onPhysicalFrame?: PhysicalFrameObserver): FrameScan<T> | undefined {
+function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (meta: PhysicalFrameMeta, payload: string[] | undefined) => T, observe: PayloadObserver | undefined, failFast: boolean, onPhysicalFrame?: PhysicalFrameObserver): FrameScan<T> | undefined {
   let ledger: string | undefined;
   let line = 1;
   const first = cursor.offset;
@@ -528,7 +525,6 @@ function scanFramesWith<T>(cursor: ArchiveCursor, collect: boolean, project: (me
     else {
       seen.add(identity);
       frames.push(project(frame, payload));
-      headingOffsets?.push(headingStart);
     }
     line = frame.end + 1;
   }
@@ -573,7 +569,7 @@ function scanBufferedArchive<T>(raw: Buffer, project: (frame: PhysicalFrameMeta,
   };
   // The scanner validates each payload with one joined hash. A projection
   // that retains only the identity releases those lines after this frame.
-  const scanned = scanFrames(cursor, true, project, undefined, undefined, onPhysicalFrame);
+  const scanned = scanFrames(cursor, true, project, undefined, onPhysicalFrame);
   return { ...scanned, finalNewline, encoding };
 }
 
@@ -857,7 +853,7 @@ export function withArchiveManifest<T>(
   consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[]) => T,
   observe?: PayloadObserver,
 ): ManifestRead<T> {
-  return withArchiveManifestOffsets(ledgerPath, consume, observe).read;
+  return scanManifest(ledgerPath, consume, observe);
 }
 
 export type ArchiveWitness = {
@@ -880,41 +876,35 @@ function manifestFrame({ heading, payloadBytes: _bytes, ...frame }: PhysicalFram
   return heading !== undefined && frame.kind === "section" ? { ...frame, heading } : frame;
 }
 
-/**
- * The `withArchiveManifest` scan, also reporting each retained
- * frame's heading byte offset (same order as `manifest.frames`). A publish
- * turns these into `<archive>.idx` rows; nothing else needs them.
- */
-export function withArchiveManifestOffsets<T>(
+/** The scan behind `withArchiveManifest` and `withArchivePhysicalFacts`. */
+function scanManifest<T>(
   ledgerPath: string,
   consume: (manifest: ArchiveManifest, loadPayload: (frame: FrameMeta) => string[], loadEnvelope: (range: EnvelopeRange) => Buffer, witness?: ArchiveWitness) => T,
   observe?: PayloadObserver,
   onPhysicalFrame?: PhysicalFrameObserver,
   maxLineBytes?: number,
   captureWitness = false,
-): { read: ManifestRead<T>; offsets: number[] } {
-  const missing = (problem: string): { read: { problem: string }; offsets: number[] } => ({ read: { problem }, offsets: [] });
+): ManifestRead<T> {
   let name = archiveNameOf(basename(ledgerPath)) ?? "the companion archive";
   try {
     const location = archiveLocation(ledgerPath);
-    if ("problem" in location) return missing(location.problem ?? "the archive file cannot be located");
+    if ("problem" in location) return { problem: location.problem ?? "the archive file cannot be located" };
     const { dir, ino, entries } = location;
     name = location.name;
     const requested = join(dir, name);
     const path = captureWitness ? join(realpathSync(dir), name) : requested;
-    const result = withRegularFileNoFollow(path, (fd, stat): { read: ManifestRead<T>; headingOffsets: number[] } => {
+    const result = withRegularFileNoFollow(path, (fd, stat): ManifestRead<T> => {
       const observed = captureWitness ? fstatSync(fd, { bigint: true }) : undefined;
       if (observed) verifyArchiveEntry(path, observed);
       const digest = observed && createHash("sha256");
       const cursor = new ArchiveFileLines(fd, stat.size, maxLineBytes, digest ? (chunk) => digest.update(chunk) : undefined);
-      const headingOffsets: number[] = [];
-      const scan = scanFrames(cursor, false, manifestFrame, observe, headingOffsets, onPhysicalFrame);
+      const scan = scanFrames(cursor, false, manifestFrame, observe, onPhysicalFrame);
       const manifest: ArchiveManifest = { ...scan, ...cursor.encodingFacts(), bytes: stat.size };
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
-      catch (error) { return { read: { problem: `cannot read the archive file: ${(error as Error).message}` }, headingOffsets }; }
+      catch (error) { return { problem: `cannot read the archive file: ${(error as Error).message}` }; }
       const owner = archiveOwnerProblem(manifest, ledgerName, name, entries, () => namesFrameOf(ledgerPath, manifest.frames));
-      if (owner) return { read: { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}), manifest }, headingOffsets };
+      if (owner) return { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}), manifest };
       manifest.name = name;
       testStage("archive-manifest-read");
       let active = true;
@@ -932,16 +922,14 @@ export function withArchiveManifestOffsets<T>(
           verifyArchiveEntry(path, observed);
           if (path !== requested) verifyArchiveEntry(requested, observed);
         }
-        return { read: { name, value } as ManifestRead<T>, headingOffsets };
+        return { name, value } as ManifestRead<T>;
       } finally {
         active = false;
       }
     });
-    return result
-      ? { read: result.read, offsets: result.headingOffsets }
-      : { read: { name, missing: true, problem: `'${name}' is missing` }, offsets: [] };
+    return result ?? { name, missing: true, problem: `'${name}' is missing` };
   } catch (error) {
-    return { read: archiveReadFailure(name, error), offsets: [] };
+    return archiveReadFailure(name, error);
   }
 }
 
@@ -1007,7 +995,7 @@ export type ArchivePhysicalFacts = FrameIdentities<PhysicalFrame> & {
 export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts: ArchivePhysicalFacts) => T,
   { witness: captureWitness, maxLineBytes, observe }: { witness?: boolean; maxLineBytes?: number; observe?: PayloadObserver } = {}): ManifestRead<T> {
   const identities = frameIdentityIndex<PhysicalFrame>();
-  return withArchiveManifestOffsets(ledgerPath, (manifest, loadPayload, readEnvelope, witness) => consume({
+  return scanManifest(ledgerPath, (manifest, loadPayload, readEnvelope, witness) => consume({
     manifest, witness, loadPayload,
     exact: identities.exact,
     prefix: identities.prefix,
@@ -1026,7 +1014,7 @@ export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts:
     selectedEnvelopes(selected, maxBytes) {
       return selectedArchiveEnvelopes(this, selected, maxBytes);
     },
-  }), observe, (meta, envelope) => identities.add({ meta, count: 1, envelope }), maxLineBytes, captureWitness).read;
+  }), observe, (meta, envelope) => identities.add({ meta, count: 1, envelope }), maxLineBytes, captureWitness);
 }
 
 type ArchiveEnvelopes = { value: string[][] } | { problem: string };
@@ -1202,7 +1190,7 @@ function publicationCursor(raw: Buffer): ArchiveCursor {
 function scanCleanArchive<T>(raw: Buffer, project: (frame: PhysicalFrameMeta) => T, onPhysicalFrame?: PhysicalFrameObserver) {
   const encoding = encodingOf(raw);
   if (encoding !== "ok") return undefined;
-  const scanned = scanFramesWith(publicationCursor(raw), false, project, undefined, true, undefined, onPhysicalFrame);
+  const scanned = scanFramesWith(publicationCursor(raw), false, project, undefined, true, onPhysicalFrame);
   return scanned && { ...scanned, finalNewline: raw.at(-1) === 10, encoding };
 }
 
@@ -1664,19 +1652,14 @@ function createArchive(
 
 /** Scan the proved bytes. Retain the indexed fence precheck on damaged history. */
 function scanPublishedBytes(prefix: Buffer, suffix: Buffer, damaged: boolean) {
-  if (damaged) return { ...parseArchive(suffix.length ? Buffer.concat([prefix, suffix]) : prefix), offsets: undefined };
+  if (damaged) return parseArchive(suffix.length ? Buffer.concat([prefix, suffix]) : prefix);
   const cursor = new ArchiveFileLines((start, length) => {
     const end = start + length;
     if (end <= prefix.length) return prefix.subarray(start, end);
     if (start >= prefix.length) return suffix.subarray(start - prefix.length, end - prefix.length);
     return Buffer.concat([prefix.subarray(start), suffix.subarray(0, end - prefix.length)], length);
   }, prefix.length + suffix.length);
-  const offsets: number[] = [];
-  const scan = scanFrames(cursor, false, ({ heading, kind, key, sha256, line, end, payloadStart, payloadEnd, namesEvidence }) => ({
-    kind, key, sha256, line, end, payloadStart, payloadEnd, namesEvidence,
-    ...(kind === "section" && heading !== undefined ? { heading } : {}),
-  }), undefined, offsets);
-  return { ...scan, ...cursor.encodingFacts(), bytes: prefix.length + suffix.length, offsets };
+  return scanFrames(cursor, false, frameIdentityOf);
 }
 
 /**
@@ -1693,7 +1676,6 @@ export function publishFrames(
   prepared: PreparedPublication,
   frames: readonly FrameInput[],
   stillOwned?: () => boolean,
-  indexWrite: boolean = envAllowsArchiveIndex(),
   inputsCurrent?: () => boolean,
   captureWitness?: { onReplace(): void },
 ): PublishedArchive | ArchiveRefusal | { lockLost: true } {
@@ -1781,17 +1763,6 @@ export function publishFrames(
     if (!("frame" in find(frame.kind, frame.key, frame.sha256))) return verifyFailed(`frame #${frame.key}`);
   }
   faultPoint("verified");
-  // Round 60: the freshly verified scan is the only source of `<archive>.idx`.
-  // A failed index write is a slower read next time, never a wrong one.
-  if (indexWrite && scanned.offsets && scanned.offsets.length === scanned.frames.length) {
-    if (!hasAppend && inputsCurrent && !inputsCurrent()) return changed;
-    try {
-      const stat = lstatSync(prepared.path);
-      // A small archive gets no index; one left from when it was larger goes.
-      if (stat.size < archiveIndexMinBytes()) rmSync(indexPath(prepared.path), { force: true });
-      else writeIndexFromManifest(prepared.path, { name: prepared.name, dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs }, scanned, scanned.offsets);
-    } catch { /* best effort */ }
-  }
   return {
     name: prepared.name,
     ...(verified ? { verified } : {}),
@@ -1808,12 +1779,11 @@ export function publishFrames(
 /**
  * Why issuemd must not write a file of its own (a report, an export) at
  * `path`: names it reserves for companions (#398). One rule for every
- * output path: an archive file, its index, a lock file.
+ * output path: an archive file, a lock file.
  */
 export function reservedCompanionName(path: string): string | undefined {
   const base = basename(path).toLowerCase();
   if (base.startsWith(".") && base.endsWith(".issuemd-lock")) return "the path is reserved for an issuemd lock";
   if (base.endsWith(".archive.md")) return "it is an archive file (*.archive.md), which holds issuemd frames";
-  if (base.endsWith(".archive.md.idx")) return "it is an archive file's index (*.archive.md.idx)";
   return undefined;
 }

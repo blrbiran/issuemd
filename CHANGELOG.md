@@ -34,7 +34,7 @@ notes** before you upgrade scripts or agents.
 
 ### Archives that lack a frame
 
-- `find`, and reads that use `<archive>.idx`, report evidence that a closed issue's archived body lost (W278, `scope.complete: false`), as `check` does. `check` no longer reads such bodies back when every frame is there, which makes it faster on large archives. An index file from an earlier build is ignored and rewritten by the next archive write.
+- `find` and `show` report evidence that a closed issue's archived body lost (W278, `scope.complete: false`), as `check` does. `check` no longer reads such bodies back when every frame is there, which makes it faster on large archives.
 - When the companion is missing, `check` and `sync --archive-lost` judge the archives beside it by everything the ledger relies on: a record's members and the evidence frames an archived body names, not only the frames the ledger points to. They name what a sibling lacks. A sibling that lacks only such a frame blocks `--archive-lost`, and the message says how to keep the rest.
 - `reopen` refuses (exit 3) when a record's criteria frame or a body's evidence frame cannot be read. A lost close note is named and keeps its pointer and W278, and no longer stops other issues from being archived. `close ID --criteria TEXT --replace-archived-criteria` drops a dead criteria pointer even when TEXT is the current cell.
 - `check` no longer tests whether this process may write the archive: `compaction.probeDenied` is gone and `compaction.blocked` speaks only of the files. Writes still test it and exit 2.
@@ -42,6 +42,10 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **The archive index is gone.** issuemd no longer writes or reads
+  `<ledger>.archive.md.idx`; delete one an older build left. The
+  `archive-index` ledger marker and `ISSUEMD_ARCHIVE_INDEX` have no effect.
+  `counts` on a large archive is faster without it (398 → 274 ms at 23 MB).
 - **An id is never retired on half a history.** `sync --expunged` refuses, as
   `--skipped` does, while the companion the ledger points into is missing or
   damaged; it used to accept ids only the companion accounts for. `check`
@@ -373,8 +377,6 @@ compact FILE --closed-records --dry-run` moves a ledger off them.
   closed table's cell is the whole record. Several items, `；`-joined items or
   a cell that cannot read back the same item still get one.
 - An empty generated body skeleton is not backed up on close.
-- `<ledger>.archive.md.idx` is written only for archives of 1 MiB or more; a
-  smaller write removes a stale index.
 - `reopen` fills a body without criteria (or with one empty criteria block)
   from the closed table, with no history line; `Criteria at close` is added
   only when the body keeps different criteria.

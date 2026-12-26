@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { archiveWritesSupported } from "../src/archive-file.js";
 import { starterLines } from "../src/start-ledger.js";
-import { envAllowsArchiveIndex } from "../src/archive-index-config.js";
 
 /** The token a preview printed for the next command: full S-I when present, else the bare snapshot. */
 export function printedToken(text: string): string {
@@ -60,15 +59,6 @@ export const WIN32 = {
   golden: "the golden corpus tooling is POSIX-only (the harvest takes only 0o644/0o755 files, templates POSIX paths, and the fast build pins POSIX-relative bundle paths); the Linux job runs golden",
   patch: "MSYS patch(1) writes its -o output in text mode (CRLF)",
 } as const;
-
-/**
- * Whether this run lets a write leave `<archive>.idx` (false when the suite
- * is run by hand under ISSUEMD_ARCHIVE_INDEX=off, the switch paired-bench
- * and the operator use; neither CI nor `npm test` sets it). A test
- * that asserts the index exists says what it expects under off, or, when it
- * measures reads through the index, skips with `test.skipIf(!archiveIndexOn)`.
- */
-export const archiveIndexOn = envAllowsArchiveIndex();
 
 /** Use only around in-process lock-refusal tests that do not assert timing or a second attempt. */
 export async function withoutLockPoll<T>(run: () => Promise<T>): Promise<T> {
@@ -168,17 +158,6 @@ export function legacyCloseForm(): void {
   let previous: string | undefined;
   beforeEach(() => { previous = process.env.ISSUEMD_TEST_CLOSED_RECORDS; process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off"; });
   afterEach(() => { if (previous === undefined) delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; else process.env.ISSUEMD_TEST_CLOSED_RECORDS = previous; });
-}
-
-/**
- * Round 10 §2.3: a write builds `<archive>.idx` only for archives of 1 MiB
- * or more. Tests of the index mechanics use small archives, so they lower
- * the threshold for every test of their file.
- */
-export function indexSmallArchives(): void {
-  let previous: string | undefined;
-  beforeEach(() => { previous = process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = "0"; });
-  afterEach(() => { if (previous === undefined) delete process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; else process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = previous; });
 }
 
 /** Round 10: the Chinese starter `new` lays out for Chinese input. */

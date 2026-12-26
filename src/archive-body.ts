@@ -13,7 +13,6 @@ import { findFrame, type ArchiveRead } from "./archive-file.js";
 import type { RecordReadLines } from "./closed-record.js";
 import { matchPointer, swappedLines } from "./compaction.js";
 import { evidencePointers } from "./frame-dependencies.js";
-import { attachNoteSource, type NoteFrameSource } from "./close-notes.js";
 import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 
@@ -48,30 +47,9 @@ export type ArchiveBodyResolver = {
 
 const covers = spanCovers;
 
-/**
- * Round 60: when given, `readIndexed` may answer a body pointer
- * without the full-file read. It is asked only after the pointer's sha prefix
- * is known and returns `undefined` for every stale or unverifiable case, which
- * leaves the buffered read in charge.
- */
-type IndexedBodyRead = (id: string, sha16: string) => { payload: string[]; archiveFile: string; frameLine: number; payloadLine: number; sha256: string } | undefined;
-
 export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
-): ArchiveBodyResolver;
-export function archiveBodyResolver(
-  ledger: ReturnType<typeof parseLedger>,
-  readArchive: () => ArchiveRead | undefined,
-  readIndexed: IndexedBodyRead | undefined,
-  readNoteSource?: () => NoteFrameSource | undefined,
-  positions?: RecordReadLines,
-): ArchiveBodyResolver;
-export function archiveBodyResolver(
-  ledger: ReturnType<typeof parseLedger>,
-  readArchive: () => ArchiveRead | undefined,
-  readIndexed?: IndexedBodyRead,
-  readNoteSource?: () => NoteFrameSource | undefined,
   positions?: RecordReadLines,
 ): ArchiveBodyResolver {
   let pointers: Map<string, ArchivedPointer[]> | undefined;
@@ -89,13 +67,6 @@ export function archiveBodyResolver(
       return { id, ...pointer, problem: `#${id} has ${own.length} archive pointers (${own.map(({ line }) => pointerLocation(line)).join(", ")}); see W278` };
     }
     const sha16 = own[0]!.sha16;
-    const sparse = readIndexed?.(id, sha16);
-    if (sparse) {
-      return {
-        id, payload: sparse.payload, archiveFile: sparse.archiveFile,
-        frameLine: sparse.frameLine, payloadLine: sparse.payloadLine, sha256: sparse.sha256, pointerLine,
-      };
-    }
     archive ??= { read: readArchive() };
     const read = archive.read;
     if (!read) return { id, ...pointer, problem: "the ledger was read from stdin, so its archive file cannot be located" };
@@ -147,7 +118,6 @@ export function archiveBodyResolver(
       return archive.read;
     },
   };
-  if (readNoteSource) attachNoteSource(resolver, readNoteSource);
   return resolver;
 }
 

@@ -3,8 +3,9 @@
  * archive holds only what the ledger cannot express, so closing a simple
  * issue touches one file and reopening it gives a clean body.
  */
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { run } from "../../src/cli.js";
 import { archiveWrites, tempDir, writer } from "../kit.js";
 
@@ -25,10 +26,6 @@ async function cli(...argv: string[]) {
 }
 const archive = (path: string) => path.replace(/\.md$/, ".archive.md");
 const show = async (path: string, id: string) => JSON.parse((await cli("show", path, id, "--json")).stdout);
-
-let minBytes: string | undefined;
-beforeEach(() => { minBytes = process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; delete process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; });
-afterEach(() => { if (minBytes === undefined) delete process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES; else process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = minBytes; });
 
 test("an empty skeleton closed with --criteria writes no companion and reopens with that criterion", async () => {
   const path = fixture();
@@ -77,7 +74,7 @@ test.skipIf(!archiveWrites)("several criteria, or one that reads as several, kee
   expect((await show(joined, "1")).criteriaJoined).toBeUndefined();
 });
 
-test.skipIf(!archiveWrites)("a body with prose is still backed up; the index waits for a large archive", async () => {
+test.skipIf(!archiveWrites)("a body with prose is still backed up, and the companion is the only file beside the ledger", async () => {
   const path = fixture();
   await cli("new", path, "--title", "有散文");
   const body = `${tempDir("issuemd-companion-body-")}/b.md`;
@@ -85,7 +82,7 @@ test.skipIf(!archiveWrites)("a body with prose is still backed up; the index wai
   await cli("body", path, "1", "--body-file", body);
   await cli("close", path, "1", "--status", "已修", "--criteria", "刷新后正常");
   expect(existsSync(archive(path))).toBe(true);
-  expect(existsSync(`${archive(path)}.idx`)).toBe(false);
+  expect(readdirSync(dirname(path)).filter((name) => name.startsWith(basename(path, ".md"))).sort()).toEqual([basename(archive(path)), basename(path)]);
   await cli("reopen", path, "1");
   const reopened = (await show(path, "1")).body.content as string;
   expect(reopened).toContain("**现象**：点击后白屏");
@@ -93,9 +90,6 @@ test.skipIf(!archiveWrites)("a body with prose is still backed up; the index wai
   expect(reopened).not.toContain("重开前的验收条件");
   expect(reopened).not.toContain("关闭时判据");
 
-  process.env.ISSUEMD_ARCHIVE_INDEX_MIN_BYTES = "0";
-  await cli("close", path, "1", "--status", "已修", "--criteria", "刷新后正常");
-  expect(existsSync(`${archive(path)}.idx`)).toBe(true);
 });
 
 test.skipIf(!archiveWrites)("a non-fixed close's cell comes back as its closing reason, not criteria history (round 11 §6, D2)", async () => {

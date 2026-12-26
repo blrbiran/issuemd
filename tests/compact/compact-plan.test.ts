@@ -146,7 +146,6 @@ test.skipIf(!archiveWrites).each([false, true])("archive link revalidates a stag
     expect(result.code).toBe(4);
     expect(result.data.changed).toEqual([{ id: "3", label: "第一轮复核（2026-11-01）", why: "changed" }]);
     expect(existsSync(f.archive)).toBe(false);
-    expect(existsSync(f.archive + ".idx")).toBe(false);
   } else {
     expect(result.code, result.stderr).toBe(0);
     expect(stages).toBe(2);

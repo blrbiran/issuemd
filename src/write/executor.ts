@@ -26,7 +26,6 @@ import { previewEvidencePointers } from "../evidence-workflow.js";
 import { snapshotOf } from "../ledger-document.js";
 import { unifiedDiff } from "../write.js";
 import { joinDocument, testStage } from "../io.js";
-import { archiveIndexEnabled } from "../archive-index-config.js";
 import {
   archiveFrameHeading, archiveHeaderChange, archiveTailDiff, archiveWritesSupported, faultPoint, planArchiveAppend, publishFrames,
   type FrameInput, type PreparedPublication, type ArchiveRefusal, type PublishedArchive, type PublishedFrame,
@@ -452,8 +451,6 @@ function commitWithFrames(
   if (readOnly) return { result: readOnly };
 
   const sourceSha = loaded.doc.stat.sha256;
-  // The ledger's own marker is authoritative, wherever it sits in the file.
-  const indexWrite = archiveIndexEnabled(loaded.lines);
   let locked: ReturnType<typeof withLedgerLock<LockedRefusal | { archive: PublishedArchive; ledgerNote: string }>>;
   let landed: PublishedArchive | undefined, archiveReplaced = false, ledgerReplaced = false;
   try {
@@ -472,8 +469,7 @@ function commitWithFrames(
       if (refusal) return { refusal: () => publishRefusal(file, loaded.snapshot, refusal) };
       if (!ownsLock()) return { refusal: () => lockLost(context, file, "nothing written") };
       const first = archivePublicationGuard(context, file, loaded, newLines, options, prepared.path);
-      const mayIndex = indexWrite && (!options.archiveMoveReview || append.described.some(({ appended }) => appended));
-      const published = publishFrames(prepared, frames, ownsLock, mayIndex, first.beforePublish, options.archiveMoveReview ? { onReplace: () => { archiveReplaced = true; } } : undefined);
+      const published = publishFrames(prepared, frames, ownsLock, first.beforePublish, options.archiveMoveReview ? { onReplace: () => { archiveReplaced = true; } } : undefined);
       const lateDrift = first.failure();
       if (lateDrift) return { refusal: () => lateDrift };
       if ("lockLost" in published) return { refusal: () => lockLost(context, file, "nothing written") };

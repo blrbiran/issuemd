@@ -8,7 +8,7 @@
  *
  * `--base-env`/`--cand-env` set environment variables for one arm only, so one
  * build can be compared with itself under two settings (for example
- * `--cand-env ISSUEMD_ARCHIVE_INDEX=off`).
+ * `--cand-env ISSUEMD_TEST_CLOSED_RECORDS=off`).
  *
  * Each `--`-separated group is one command (arguments after `issuemd`). Prints,
  * per command, the median and min of each arm, the candidate/baseline ratio of

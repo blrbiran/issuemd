@@ -8,10 +8,5 @@
     "file": "tests/tools/growth.test.ts",
     "reason": "The live check slope and the independent four-tier growth gate generate and run all tiers. Keep the 1,000-row golden and ordinary check byte oracles, not the three larger snapshots of equivalent readouts.",
     "ids": ["0f6629c55043f2ba", "424044e14927f745", "e289554996021637"]
-  },
-  {
-    "file": "tests/archive/archive-index-reads.test.ts",
-    "reason": "These are setup writes whose only extra archive content is unclaimed padding. The live test checks each write and verifies indexed/buffered equality, bounded frame loads and corrupt-index fallback. The smaller note and close-archive contracts still verify both policies, receipts and bytes.",
-    "ids": ["47e516857c2c6760", "49bbca25dac31b63", "91211caf0ca7b0f2", "afe4a03a53d7e13d", "de1c9b66cec4af9c", "e37b4237834e7d26"]
   }
 ]

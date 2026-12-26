@@ -162,7 +162,7 @@ When order cannot be proven (`may be newer`), the block stays. A mixed stamped/u
 - Any other write that would drop a section marker is refused (exit `2`) and names `issuemd section FILE "TITLE" --from-archive`; dropping only its `**外移记录**` line, or moving the pointer block under another section, counts as dropping it. `check` reports W278 for a marker whose frame is gone, one without its `**外移记录**` line, or one sitting under the wrong heading (a ledger section, or a section whose title differs from the frame's).
 
 <a id="closed-records"></a>
-Beside an archive file of 1 MiB or more, `<stem>.archive.md.idx` is a rebuildable read cache (a smaller write removes a stale one): delete it any time, never commit it (`check` prints a `note:` with the `git rm --cached` command when it is tracked; add `*.archive.md.idx` to `.gitignore`). The archive file itself must be committed: `check` prints a `note:` while git tracks the ledger but not it.
+The archive file must be committed with the ledger: `check` prints a `note:` while git tracks the ledger but not it. An `<stem>.archive.md.idx` left by an older issuemd is no longer read; delete it.
 
 ## Closed records
 

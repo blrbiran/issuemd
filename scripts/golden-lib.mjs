@@ -429,7 +429,7 @@ export function normalizeEntry(entry, blobs) {
   }
   return {
     argv, ...(relative ? { cwd: place } : {}), dirs: dirs.length, files, ...(templated.length ? { templated } : {}), identities, env: entry.env,
-    ...(entry.idxDropped ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}), ...(entry.testHook ? { testHook: true } : {}),
+    ...(tokenFrom ? { tokenFrom } : {}), ...(entry.testHook ? { testHook: true } : {}),
   };
 }
 

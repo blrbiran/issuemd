@@ -224,7 +224,6 @@ orca 用「一个状态一个 H3 小节」表达分组，代价是**换状态要
 
 - 关闭时只有一条、未用 `；` 拼接、且判据格能逐字读回同一条目的判据，**不写**判据条目记录，判据格就是完整记录；多条、拼接或读不回时照旧写记录。
 - 正文等于生成的空骨架（任一语言）时不备份；有散文时照旧备份进归档文件。
-- `<stem>.archive.md.idx` 只在归档文件 ≥ 1 MiB 时写（测试接缝 `ISSUEMD_ARCHIVE_INDEX_MIN_BYTES`）；更小的写入删掉同一归档的过期索引。
 - `reopen`：正文没有判据块、或只有一个空判据块时，把表里的判据直接填进去，不写历史行；已修关闭且正文判据不同时才写 `**关闭时判据**`；非已修关闭照旧写 `**关闭时判据**`（第四十一轮 #237 / W285 依赖它）。
 - `new --criteria TEXT | --criteria-file PATH|-` 与 manifest 条目的 `criteria`（字符串或字符串数组）在创建时写判据；W261 提示改为 `issuemd criteria FILE ID --criteria 'TEXT' --dry-run`（多条用 `--criteria-file` 写 Markdown 列表）。
 - 没有判据的 `close` 拒绝信息缩短为两条可执行路径：`--criteria 'TEXT'` 记结论，或 `--no-criteria` 不记。
@@ -518,7 +517,7 @@ error 28, warning 2。exit 3。
 - 读写命令打开台账失败用同一措辞：`cannot open 'FILE': not found`（不再泄漏 `ENOENT`/`lstat`）。
 - 输入文件的格式错误点名调用者实际用的选项（`narrow --note-file` 不再说 `--body-file`）。到达内容校验时，非法或截断 UTF-8 退出 2，绝不以替换字符写入；可以明确输入合法编码的 U+FFFD。文件读不到与无法解码分别报告。原始输入字节仍用于预演绑定；已变更受审输入按既有重试语义处理。
 - `show` 接受表里任意写法的区间（`7-20`、`7~20`、`7 – 20`），按 `7–20` 读。
-- issuemd 自己写出的普通文件（`adopt --report`）不能占用伴档名：`*.archive.md`、`*.archive.md.idx`、锁文件名，exit 2。
+- issuemd 自己写出的普通文件（`adopt --report`）不能占用伴档名：`*.archive.md`、锁文件名，exit 2。
 
 三条共同约束：
 
@@ -676,7 +675,9 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 
 设计与审阅见 `docs/superpowers/specs/2026-12-01-round36-archive-file-design.md`（§17 优先）。ADR-0006 增补：归档文件是台账的附属件，不是通用多文件能力。
 
-**索引缓存 `<stem>.archive.md.idx`**（第六十轮起；位置由 owner 2026-12-07 定、2026-12-18 确认）：与归档文件同目录、可随时删除、按需重建的缓存，只加速读取，不是数据。默认开启，台账里写 `<!-- issuemd:config archive-index=off -->` 或环境变量 `ISSUEMD_ARCHIVE_INDEX=off` 可关闭。它不应提交进仓库（两条分支各自关单就会冲突）：`check` 发现它被 git 跟踪时加一条 note（不是 warning，不改变退出码与 `--strict`；`--json` 在 `notes` 里），给出 `git rm --cached -- '<路径>'` 并建议把 `*.archive.md.idx` 加进 `.gitignore`；伴档和索引都不存在时不调用 git，git 出错按「未知是否跟踪」处理，不提示。**伴档没进 git（第三十四轮）**：台账被跟踪、伴档未跟踪且未被忽略时，同一次查询另给一条 note 和 `git add` 命令；刚关完第一条还没提交时也会出现，提交后消失。两条都由 `src/companion-tracking.ts` 给出。每行帧记录带 `namesEvidence`（正文帧各行所指的本号 evidence 摘要，第三十轮）；没有它的旧索引不采用，照全量读取，下次发布时重写。
+**伴档没进 git（第三十四轮）**：台账被 git 跟踪、伴档未跟踪且未被忽略时，`check` 加一条 note（不是 warning，不改变退出码与 `--strict`；`--json` 在 `notes` 里）和 `git add` 命令；刚关完第一条还没提交时也会出现，提交后消失。伴档不存在时不调用 git，git 出错按「未知是否跟踪」处理，不提示。由 `src/companion-tracking.ts` 给出。
+
+**没有索引文件（第三十五轮，取代第六十轮与 2026-12-07、2026-12-18 的裁定）**：伴档旁边不再写 `<stem>.archive.md.idx`，旧版本留下的不读、不删、不提示，可以手工删除；`issuemd:config archive-index` 标记和 `ISSUEMD_ARCHIVE_INDEX` 环境变量不再有含义。伴档只有一种读法：扫描并校验全文。
 
 **名字与归属**：每本台账最多一个归档文件，与台账同目录，由台账的真实文件名推导（目录里与台账 dev/ino 相同的那一项）：`issue-x.md` → `issue-x.archive.md`，无 `.md` 后缀则直接加 `.archive.md`。只在大小写或 NFC 规范化上相同的名字视为歧义（写入 exit 3；`check` 在依赖它的指针上报 W278）。文件前两行固定为：
 

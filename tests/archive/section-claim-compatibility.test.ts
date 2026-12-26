@@ -1,18 +1,16 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { parseArchive, payloadSha, readArchiveForCheck, withArchiveManifestOffsets, type FrameInput } from "../../src/archive-file.js";
+import { readFileSync, writeFileSync } from "node:fs";
+import { parseArchive, payloadSha, readArchiveForCheck, type FrameInput } from "../../src/archive-file.js";
 import { foldClaims, materializedSource, withArchiveFacts } from "../../src/archive-check-facts.js";
-import { writeIndexFromManifest } from "../../src/archive-index-bridge.js";
-import { indexedCheckSource } from "../../src/archive-index-source.js";
 import { __setTestHook } from "../../src/io.js";
 import { run } from "../../src/cli.js";
 import { checkParsedLedger } from "../../src/ledger-check.js";
 
 import { parseLedger } from "../../src/ledger.js";
 import * as claims from "../../src/section-claims.js";
-import { archiveIndexOn, archiveWrites, canonical, printedToken, tempDir, writerInDirs } from "../kit.js";
+import { archiveWrites, canonical, printedToken, tempDir, writerInDirs } from "../kit.js";
 import { ARCHIVE_HEADER, serializeArchiveFrame, serializeKeptBodyV3 } from "../zh.js";
 
 const fixture = writerInDirs(tempDir("issuemd-section-claims-"));
@@ -140,19 +138,6 @@ test("legacySectionProjectionParity", async () => {
     expect(readFileSync(file, "utf8"), name).toBe(ledger);
     expect(readFileSync(path), name).toEqual(raw);
   }
-});
-
-test.skipIf(!archiveIndexOn)("indexed compatibility facts do not imply physical uniqueness", async () => {
-  const { file, path } = setup(text(live), [frame, frame]);
-  const { dev, ino, size, mtimeMs } = statSync(path);
-  const scan = withArchiveManifestOffsets(file, (manifest) => manifest);
-  if (!("value" in scan.read)) throw new Error(scan.read.problem);
-  expect(writeIndexFromManifest(path, { name: "x.archive.md", dev, ino, size, mtimeMs }, scan.read.value, scan.offsets)).toBe(true);
-  const source = indexedCheckSource(path, "x.md")!;
-  expect(source.frames).toHaveLength(1);
-  expect(source.identities.prefix("section", frame.key, sha.slice(0, 16))).toHaveLength(1);
-  expect(source.identities.exact("section", frame.key, sha)?.count).toBeUndefined();
-  expect(await run(["read", file, selector, "--archived"])).toMatchObject({ code: 0, stdout: payload });
 });
 
 test.skipIf(!archiveWrites)("a section reuses only a unique, unclaimed physical prefix", async () => {

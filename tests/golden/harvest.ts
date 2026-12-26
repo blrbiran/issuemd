@@ -40,7 +40,7 @@ const MAX_CASE = 8 * 1024 * 1024;
  * manifest's directory is captured.
  */
 const MANIFEST_FLAGS = ["--from-manifest"];
-const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_ARCHIVE_INDEX", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
+const KEPT_ENV = ["ISSUEMD_TEST_DATE", "ISSUEMD_TEST_HOOKS", "ISSUEMD_METADATA", "ISSUEMD_TEST_PLATFORM"];
 const UNREPLAYABLE_ENV = ["ISSUEMD_TEST_FAULT", "ISSUEMD_TEST_HOLD", "ISSUEMD_TEST_LOCK_AGE_MS", "ISSUEMD_TMP", "ISSUEMD_TEST_TRACE_IMPORTS"];
 
 type Skip = { skip: string };
@@ -228,17 +228,10 @@ function testFrames(stack: string | undefined): string[] {
  * Capture `dir`: the files the call names and the archives, or, in a
  * manifest's directory (`full`), every regular non-hidden file.
  */
-function captureDir(dir: string, named: Set<string>, files: Record<string, string>, dropped: string[], full: boolean): Skip | undefined {
+function captureDir(dir: string, named: Set<string>, files: Record<string, string>, full: boolean): Skip | undefined {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     const info = lstatSync(path);
-    // An index sidecar carries dev/ino/mtime: the replay runs without it (an
-    // index never changes output), and the case says so, so its test is not
-    // retired on it.
-    if (name.endsWith(".idx")) {
-      dropped.push(name);
-      continue;
-    }
     // Writer locks (`.<name>.issuemd-lock`, `.reclaim`) and any other hidden
     // file the call did not name are state the replay would not have.
     if (name.startsWith(".") && !named.has(path)) return { skip: "hidden-file" };
@@ -331,9 +324,8 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
   const inside = [...dirs].some((dir) => cwd === dir || cwd.startsWith(`${dir}/`));
   if (relative && !inside) return [{ skip: "cwd-outside" }];
   const files: Record<string, string> = {};
-  const dropped: string[] = [];
   for (const dir of dirs) {
-    const skipped = captureDir(dir, named, files, dropped, full.has(dir));
+    const skipped = captureDir(dir, named, files, full.has(dir));
     if (skipped) return [skipped];
   }
   if (Object.values(files).reduce((sum, base64) => sum + Buffer.byteLength(base64, "base64"), 0) > MAX_CASE) return [{ skip: "case-large" }];
@@ -353,7 +345,7 @@ function record(argv: string[], stack: string | undefined, from?: { flag: string
   // of its id), so it never shares an id with the plain call; record's
   // faithfulness check says whether the hook changed anything.
   const testHook = !!currentTestHook() && process.env.ISSUEMD_TEST_HOOKS === "1";
-  return [{ argv, cwd, dirs: [...dirs], files, identities, env, ...(testHook ? { testHook: true } : {}), frames: testFrames(stack), ...(relative ? { relative: true } : {}), ...(Object.keys(reals).length ? { reals } : {}), ...(tokens.length ? { tokens } : {}), ...(dropped.length ? { idxDropped: true } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
+  return [{ argv, cwd, dirs: [...dirs], files, identities, env, ...(testHook ? { testHook: true } : {}), frames: testFrames(stack), ...(relative ? { relative: true } : {}), ...(Object.keys(reals).length ? { reals } : {}), ...(tokens.length ? { tokens } : {}), ...(tokenFrom ? { tokenFrom } : {}) }, own];
 }
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -389,7 +381,7 @@ function observe(entry: Entry, before: Map<string, Set<string>>, result: { code:
       // The replay holds the captured files and whatever this call created.
       if (!(path in entry.files) && kept.has(name)) continue;
       if (!lstatSync(path).isFile()) continue;
-      written.push([`d${index}/${name}`, name.endsWith(".idx") ? "index" : readFileSync(path)]);
+      written.push([`d${index}/${name}`, readFileSync(path)]);
     }
   });
   const meta = result.meta === undefined ? null : JSON.stringify(result.meta);

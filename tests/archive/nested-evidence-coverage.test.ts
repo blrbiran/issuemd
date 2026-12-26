@@ -1,16 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { archiveIndexOn, archiveWrites, canonical, printedToken, tempDir } from "../kit.js";
-import { legacyNotesMoved } from "../legacy-archive.js";
-import { withArchiveManifestOffsets } from "../../src/archive-file.js";
-import { indexSource } from "../../src/archive-index-bridge.js";
-import { writeArchiveIndex } from "../../src/archive-index.js";
+import { archiveWrites, canonical, printedToken, tempDir } from "../kit.js";
 
 // Dogfood #498: a closed issue's archived body can name evidence frames of its
 // own. Every reader of the archive must notice when one is gone, whichever way
-// it read the file: `check`'s scan, `find`'s scan, or `<archive>.idx`.
+// it read the file: `check`'s scan or `find`'s scan.
 
 const root = tempDir("issuemd-nested-evidence-");
 const ok = async (args: string[]) => {
@@ -82,22 +78,4 @@ test.skipIf(!archiveWrites)("the older appendix pointer to such a body is covere
   const json = (await ok(["find", file, "old needle", "--json"])).stdout;
   expect(JSON.parse(json).scope.complete).toBe(false);
   expect(w278(json)).toEqual(expected);
-});
-
-test.skipIf(!archiveWrites || !archiveIndexOn)("a read through the index reports what the full read does", async () => {
-  const { file, archive } = await closedWithRound("index", false);
-  legacyNotesMoved(file, "2");
-  dropEvidence(archive);
-  // The index a publish would leave beside this archive.
-  const { read, offsets } = withArchiveManifestOffsets(file, (manifest) => manifest);
-  if (!("value" in read)) throw new Error("no manifest");
-  const { dev, ino, size, mtimeMs } = statSync(archive);
-  expect(writeArchiveIndex(archive, indexSource(read.value, { name: "x.archive.md", dev, ino, size, mtimeMs }, offsets))).toBe(true);
-  const indexed = (await ok(["show", file, "2", "--json"])).stdout;
-  process.env.ISSUEMD_ARCHIVE_INDEX = "off";
-  let full: string;
-  try { full = (await ok(["show", file, "2", "--json"])).stdout; }
-  finally { delete process.env.ISSUEMD_ARCHIVE_INDEX; }
-  expect(w278(full)).toHaveLength(1);
-  expect(indexed).toBe(full);
 });

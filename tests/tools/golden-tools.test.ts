@@ -670,9 +670,9 @@ describe("session replay", () => {
     expect(normalizeEntry({ ...gone, tokenFrom: { ...gone.tokenFrom, producer: { ...gone.tokenFrom.producer, argv: ["status", "/tmp/AAAAAA/x.md", "--report=/tmp/GONE/r.md", "--dry-run"] } } }, {}).tokenFrom).toBeUndefined();
   });
 
-  // Task 4 review MINOR 3: an archive and an index the preview leaves (the
-  // close path) are gone when the apply runs.
-  test.skipIf(!archiveWrites)("a preview's archive and .idx are removed before the apply runs", async () => {
+  // Task 4 review MINOR 3: an archive the preview leaves (the close path)
+  // is gone when the apply runs.
+  test.skipIf(!archiveWrites)("a preview's archive is removed before the apply runs", async () => {
     const cases = await session(async (call, d, f) => {
       const preview = await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--dry-run"]);
       await call(["close", f, "2", "--status", "已修", "--note-file", join(d, "n.txt"), "--if-plan", /plan: (\S+)/.exec(preview.stderr)![1]!]);
@@ -684,7 +684,6 @@ describe("session replay", () => {
       if (argv.includes("--dry-run")) {
         const result = await run(argv);
         writeFileSync(ledger.replace(/\.md$/, ".archive.md"), "left by the preview\n");
-        writeFileSync(ledger.replace(/\.md$/, ".archive.md.idx"), "index\n");
         return result;
       }
       seen = readdirSync(dirname(ledger)).sort();

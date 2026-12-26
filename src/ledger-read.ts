@@ -13,8 +13,7 @@ import { type Vocabulary } from "./vocabulary.js";
 import { bodyLabels, bodyVisibility, type BodyVisibility, labelBlock, labelBlocksIn, type LabelBlock, criteriaOccurrences, criteriaOccurrencesFromLabelBlocks, criteriaItemsFromOccurrences, criteriaTextFromOccurrences, currentCriteriaOccurrences, isCriteriaLabel, isSentenceLikeLabel, joinClauses } from "./ledger-edit.js";
 import { visibleStamp } from "./round-stamps.js";
 import { closedCellIsCriteria, type StatusDeclaration } from "./statuses.js";
-import { inventoryCloseNotes, noteSourceOf, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
-import { IndexFallback } from "./archive-index-source.js";
+import { inventoryCloseNotes, type CloseNote, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { blankRunLines } from "./blank-lines.js";
 import type { ArchiveBodyResolver, ArchiveFileBody } from "./archive-body.js";
@@ -1030,21 +1029,9 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
   return (scope: readonly IdSpan[], table: TableKind): CloseNotesView => {
     const movedOut = scope.some((span) => pointerIds.has(span));
     if (movedOut && !archiveNotes) {
-      // Round 61: an index-backed note source reads only the pointed frames;
-      // any verification failure falls through to the buffered archive read.
-      const sparse = noteSourceOf(archiveFile);
-      if (sparse) {
-        try {
-          archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, sparse));
-        } catch (error) {
-          if (!(error instanceof IndexFallback)) throw error;
-        }
-      }
-      if (!archiveNotes) {
-        const read = archiveFile?.archive();
-        const archive = read?.parsed && !read.problem ? read.parsed : { frames: [] };
-        archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, archive));
-      }
+      const read = archiveFile?.archive();
+      const archive = read?.parsed && !read.problem ? read.parsed : { frames: [] };
+      archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, archive));
     }
     const notes = movedOut ? archiveNotes! : ledgerNotes;
     const own = notes.forScope(scope);
