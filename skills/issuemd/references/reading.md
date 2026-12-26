@@ -13,7 +13,7 @@ issuemd list FILE --open        # explicitly select the open table
 issuemd list FILE --status Open
 issuemd list FILE --closed      # the closed table; text output includes 判据
 issuemd list FILE --all         # both tables from one parse: `## 索引` + open section, a blank line, `## 已关闭` + closed section
-issuemd list FILE --status Fixed # a closed-category status reads the closed table by itself
+issuemd list FILE --status Fixed # a status is looked for in both tables
 issuemd find FILE '关键词' --json  # search summaries, closed criteria, bodies, readable archives,
                                   # close notes and moved evidence; column/columns locate all
                                   # non-overlapping matches in the source line
@@ -51,13 +51,13 @@ The `open` and `closed` objects use priority labels as keys. A missing priority 
 
 The other views are opt-in: `--fields labels,labelBlocks,criteriaBlocks,preamble,bodyText` (any subset; `bodyText` adds `body.text`), or `--fields all`. `--fields` needs `--json --with-body`. On an 867 KB ledger the default output went from 3.1 MB to 0.87 MB, so ask only for the views you will read.
 
-An unknown `--status` word is exit `2` (with the vocabulary listed). A closed-category `--status` (alone, or all values closed) reads the closed table without `--closed`; a mix of open and closed statuses is exit `2` and asks for `--all`; an open status with `--closed` is exit `2` (`drop --closed`).
+An unknown `--status` word is exit `2` (with the vocabulary listed). `--status` looks in both tables, so JSON has `table:"all"` and every issue its own `table`; text prints the section headers only when both tables have matches. `--open` or `--closed` narrows the search; when that leaves a match out, stderr says how many and which option to drop.
 
 `--all` lists both tables (text mode puts a `## 索引` line before the open rows and a `## 已关闭` line before the closed rows; a table with no rows prints neither its header nor rows; `--json`: `table:"all"`, every issue has `table: "open"|"closed"`, one `snapshot`, `rowCount`/`issueCount` summed; `--status`/`--priority`/`--expand`/`--with-body` apply to both) and `--all --closed` is exit `2`.
 
 A read command that accepts `--json` prints `{ok:false, code, command, error}` when it fails without a view. `check --json` keeps its diagnostic view when the ledger fails validation. A `list` with no matching rows exits `1` with an empty list in its usual JSON shape.
 
-An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. A priority that occurs only in the other table gets the parallel `add --closed` / `drop --closed` hint (`add --all` when the closed table was chosen by a closed `--status`). If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. The full JSON views include `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
+An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. `--priority` alone reads the open table; when only the other table has matches, stderr says so (`add --closed`). If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. The full JSON views include `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
 
 **Feeding `list` back into per-id commands:** an `id` is the cell as written. A comma cell (`30, 31`) is not a single issue: use `ids[]` (or `--expand`) and pass one id, or you get exit `2` naming the ids. A pure range cell (`7–20`) is accepted by `show` and renders the whole row.
 

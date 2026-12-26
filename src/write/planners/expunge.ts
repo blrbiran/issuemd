@@ -175,6 +175,11 @@ function selectRows(ledger: Ledger, given: readonly string[], ranged: ReadonlySe
     if (another && ranged.has(id)) { drop(id, "appears in more than one row"); continue; }
     if (another) return { error: `#${id} appears in more than one row; repair its ownership before expunging it`, code: 3 };
     if (open.has(id)) return { error: `#${id} is open; only closed rows can be expunged. Close it first: issuemd close ${LEDGER} ${id} --dry-run`, code: 2 };
+    if (ledger.statuses.classOf.get(row.status) === "open") {
+      const reason = `its status '${row.status}' is an open one`;
+      if (ranged.has(id)) { drop(id, reason); continue; }
+      return { error: `#${id} stands in the closed table but ${reason} (E112); correct that first: issuemd check ${LEDGER}`, code: 3 };
+    }
     if (soleId(row) === undefined) {
       const members = row.ids.reduce((total, { start, end }) => total + end - start + 1, 0);
       const remedy = members <= SPLIT_ID_LIMIT ? `split the row first: issuemd split ${LEDGER} ${id}` : "separate the row by hand, preserving each exact id";

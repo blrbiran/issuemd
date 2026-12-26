@@ -42,6 +42,11 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **`list --status` finds the rows wherever they stand.** It searches both
+  tables (JSON `table` is `"all"`, each issue has its own `table`), also for an
+  undeclared status; `--open`/`--closed` only narrow it. The refusals that asked
+  for `--all` or `--closed` are gone. `expunge` no longer takes a closed row
+  whose status is an open one (E112).
 - **An id on the command line has one spelling.** `01` is refused everywhere
   (`expunge 01` used to move #1), and so is a list with an empty item
   (`1,,5`). A ledger that spells `| 01 |` itself is still read.

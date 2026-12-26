@@ -387,38 +387,19 @@ function cmdList(rest: string[], v: Values): CliResult {
       return err(`issuemd list: unknown priority '${priority}'; priorities: ${PRIORITIES.filter(Boolean).join(" / ")}\n${movedGaps.note}`, 2);
     }
   }
-  const declaredKinds = [...new Set(statuses.map((status) => statusCategory(status)).filter((kind) => kind != null))];
-  // Round 40 #263: a closed-category --status reads the closed table by itself;
-  // a mix of open and closed ones (or one undeclared word beside a closed one)
-  // cannot pick a table, so it asks for --all. An explicit --closed keeps the
-  // old union behaviour for a mix.
-  const onlyClosed = declaredKinds.length === 1 && declaredKinds[0] === "closed" &&
-    statuses.every((status) => statusCategory(status) === "closed");
-  if (v.open && declaredKinds.includes("closed")) {
-    return err(`issuemd list: --status '${statuses.join(",")}' includes a closed status; ${onlyClosed ? "use --closed" : "use --all"} instead of --open\n`, 2);
-  }
-  if (!v.all && !v.closed && statuses.length > 1 && !onlyClosed && declaredKinds.includes("closed")) {
-    return err(`issuemd list: --status '${statuses.join(",")}' spans the open and closed tables; add --all to list both\n`, 2);
-  }
-  const table: TableKind | "all" = v.all ? "all" : v.closed || onlyClosed ? "closed" : "open";
+  // A status names rows, so it is looked for in both tables; --open and
+  // --closed only narrow that (round 35 #506). Which table a status is
+  // declared for decides nothing here: a row may stand in the other one, or
+  // its status may be undeclared.
+  const table: TableKind | "all" = v.all ? "all" : v.closed ? "closed" : v.open || statuses.length === 0 ? "open" : "all";
+  const matching = (kind: TableKind) => filterRows(ledger.rows[kind], { status: statuses, priority: priorities });
   const closedRows = table === "all" ? new Set(ledger.rows.closed) : undefined;
   const tableOf = (row: LedgerRow): TableKind => closedRows?.has(row) ? "closed" : "open";
-  const rows = table === "all"
-    ? [...filterRows(ledger.rows.open, { status: statuses, priority: priorities }),
-      ...filterRows(ledger.rows.closed, { status: statuses, priority: priorities })]
-    : filterRows(ledger.rows[table], { status: statuses, priority: priorities });
-  // An explicit --closed with only open-category statuses is a refusal, not
-  // "no matches": exit 2 (R9), so --json gets an error envelope.
-  if (table === "closed" && v.closed && statuses.length > 0 && declaredKinds.length > 0 && !declaredKinds.includes("closed")) {
-    return err(`issuemd list: '${statuses.join(",")}' is ${declaredKinds.join("/")}; drop --closed to list it\n`, 2);
-  }
-  const otherTable = table === "open" ? "closed" : "open";
-  const wrongPriority = table !== "all" && priorities.length > 0 &&
-      !ledger.rows[table].some((row) => priorities.includes(row.priority)) &&
-      ledger.rows[otherTable].some((row) => priorities.includes(row.priority))
-    ? `'${priorities.join(",")}' only occurs in the ${otherTable} table; ${table === "open" ? v.open ? "use --closed instead of --open" : "add --closed" : v.closed ? "drop --closed" : "add --all"} to list it\n`
-    : "";
-  const undeclared = statuses.filter((status) => statusCategory(status) == null && everyRow.some((row) => row.status === status));
+  const rows = table === "all" ? [...matching("open"), ...matching("closed")] : matching(table);
+  const elsewhere = table === "all" || rows.length > 0 || statuses.length + priorities.length === 0 ? 0 : matching(table === "open" ? "closed" : "open").length;
+  const elsewhereNote = elsewhere === 0 ? "" : `note: ${elsewhere} matching row${elsewhere === 1 ? " is" : "s are"} in the ${table === "open" ? "closed" : "open"} table; ` +
+    `${table === "closed" ? "drop --closed" : !v.open ? "add --closed" : statuses.length > 0 ? "drop --open" : "use --closed instead of --open"} to list ${elsewhere === 1 ? "it" : "them"}\n`;
+  const undeclared = statuses.filter((status) => statusCategory(status) == null && rows.some((row) => row.status === status));
   const undeclaredStatus = undeclared.length
     ? `warning W220: status '${undeclared.join("', '")}' is undeclared; this filter matches the existing row as written\n`
     : "";
@@ -442,7 +423,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     : issueReadDiagnostics(opened, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody,
       v.json || bodyIndex ? "full" : "errors");
   const stderr = structureNote(report.errors, new Set(physical.unreadable.map((row) => row.line))) +
-    wrongPriority + undeclaredStatus + unreadableNote(physical) + (table === "open" ? "" : movedGaps.note);
+    elsewhereNote + undeclaredStatus + unreadableNote(physical) + (table === "open" ? "" : movedGaps.note);
   if (v["ids-only"]) {
     const body = { file, snapshot: loaded.byteSnapshot(), ids: rows.map(rowIds) };
     return { code: rows.length === 0 ? 1 : 0, stdout: jsonPayload(body, "pretty"), stderr };
@@ -514,7 +495,9 @@ function cmdList(rest: string[], v: Values): CliResult {
   // --all: `## 索引` + the open section, one blank line, `## 已关闭` + the
   // closed section. An empty table prints neither its header nor its rows;
   // stray rows keep their place without a header (round 41 G6).
-  const stdout = table === "all"
+  // Without --all the headers tell the tables apart only when both have rows.
+  const both = v.all || new Set(issues.map((issue) => issue.table)).size > 1;
+  const stdout = table === "all" && both
     ? [[`## ${sectionName(ledger, "index")}\n`, issues.filter((issue) => issue.table === "open")] as const,
        [`## ${sectionName(ledger, "closed")}\n`, issues.filter((issue) => issue.table === "closed")] as const]
       .filter(([, section]) => section.length > 0).map(([header, section]) => header + text(section)).join("\n")

@@ -28,7 +28,7 @@ test("default check, list and counts keep their established output and guide kee
   const path = fixture();
   expect((await command("check", path)).stdout).toContain("open 3 (未决 1, 部分解决 1, 观察 1)   closed 17\n");
   expect((await command("counts", path)).stdout).toBe("open 3 (未决 1, 部分解决 1, 观察 1)   closed 17\n");
-  expect(JSON.parse((await command("list", path, "--status", "已修", "--json")).stdout).table).toBe("closed");
+  expect(JSON.parse((await command("list", path, "--status", "已修", "--json")).stdout).table).toBe("all");
   const empty = fixture(template);
   for (const [verb, flags] of [["sync", ["--guide"]], ["adopt", []]] as const) {
     await command(verb, empty, ...flags);
@@ -42,11 +42,11 @@ test("check, list and counts share the declared classes and order", async () => 
   expect((await command("counts", path)).stdout).toBe("open 3 (未决 1, 待复测 1, 观察 1)   closed 17\n");
   for (const [status, table, id] of [[word, "open", "3"], ["已废弃", "closed", "1"]]) {
     const result = JSON.parse((await command("list", path, "--status", status!, "--json")).stdout);
-    expect(result.table).toBe(table);
-    expect(result.issues.map((issue: { id: string }) => issue.id)).toEqual([id]);
+    expect(result.table).toBe("all");
+    expect(result.issues.map((issue: { id: string; table: string }) => [issue.id, issue.table])).toEqual([[id, table]]);
   }
-  await refusal("list", path, 2, "--status", "待复测,已废弃");
-  expect((await command("list", path, "--status", "待复测,已废弃", "--all", "--json")).stdout).toContain('"table": "all"');
+  const both = (await command("list", path, "--status", "待复测,已废弃", "--json")).stdout;
+  expect((await command("list", path, "--status", "待复测,已废弃", "--all", "--json")).stdout).toBe(both);
   expect((await refusal("list", path, 2, "--status", "other")).stderr).toContain("待复测 / 观察 / 已废弃");
 });
 

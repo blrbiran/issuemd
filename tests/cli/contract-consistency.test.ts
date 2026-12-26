@@ -12,14 +12,15 @@ import { tempDir, writerInDirs } from "../kit.js";
 const clean = readFileSync(new URL("../../fixtures/canonical-clean.md", import.meta.url), "utf8");
 const fixture = writerInDirs(tempDir("issuemd-contract-"), "l.md", clean);
 
-test("#466: --open locks the table selection even in the presence of status filters", async () => {
+test("#466: --open always means the open table", async () => {
   const path = fixture();
   expect(await run(["list", path, "--open", "--json"])).toEqual(await run(["list", path, "--json"]));
-  for (const args of [["--closed"], ["--all"], ["--status", "已修"], ["--status", "已修,未决"]]) {
+  for (const args of [["--closed"], ["--all"]]) {
     const result = await run(["list", path, "--open", ...args]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("--open");
   }
+  expect((await run(["list", path, "--status", "已修,未决", "--open"])).stdout).not.toContain("登录页闪烁");
   expect((await run(["list", path, "--status", "已修"])).stdout).toContain("登录页闪烁");
 });
 

@@ -126,7 +126,7 @@ const OPTION_HELP: Record<string, string> = {
   "verify-commits": "--verify-commits          check: verify commit references in the ledger directory (W240)",
   // Built from the one status table so the open set cannot drift (#232).
   status:
-    "--status <S>              list: filter by status (closed statuses alone read the closed table; mixed open+closed needs --all); new/reopen/narrow: any open status; close: a closed status\n" +
+    "--status <S>              list: filter by status, in both tables unless --open or --closed narrows it; new/reopen/narrow: any open status; close: a closed status\n" +
     `                            legacy open: ${statusesOf("open").join(" / ")} (new/reopen default 未决, narrow keeps the current one)\n` +
     `                            legacy closed: ${statusesOf("closed").join(" / ")} (default 已修)\n` +
     "                            The English starter defaults to Open and Fixed. Use status names from the ledger’s ## Statuses (## 状态口径).",
@@ -136,7 +136,7 @@ const OPTION_HELP: Record<string, string> = {
   "body-bytes": "--body-bytes <N>          limits: W201 byte limit for one issue body (UTF-8; default 20480)",
   "body-lines": "--body-lines <N>          limits: W201 line limit for one issue body (default 300)",
   clear: "--clear                   limits: remove the marker and use the defaults",
-  open: "--open                    list: explicitly select the open table; a closed status needs --closed or --all",
+  open: "--open                    list: only the open table (the default without --status)",
   closed: "--closed                  list: show the closed table instead of the index",
   all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table); a closed-category --status alone reads the closed table",
   markdown: "--markdown                counts: print one Markdown bullet with the same counts",
