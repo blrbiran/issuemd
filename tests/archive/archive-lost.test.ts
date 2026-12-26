@@ -131,7 +131,7 @@ test.skipIf(!archiveWrites)("dry-run lists every pointer as lost, the kept-body 
   expect(json.left).toEqual([expect.objectContaining({ reason: keptReason(path) })]);
 });
 
-test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body's, no new codes, idempotent, other bytes unchanged", async () => {
+test.skipIf(!archiveWrites)("applied: no missing-archive W294 but the kept body's, no new codes, idempotent, other bytes unchanged", async () => {
   const { path } = await lostFixture();
   const before = readFileSync(path, "utf8").split("\n");
   const beforeCodes = new Set(JSON.parse((await run(["check", path, "--json"])).stdout).diagnostics.warnings.map(({ code }: { code: string }) => code));
@@ -147,10 +147,10 @@ test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body'
 
   const check = JSON.parse((await run(["check", path, "--json"])).stdout);
   const kept = keptBodyLines(after);
-  const w278 = check.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278");
-  expect(w278).toHaveLength(1);
-  expect(w278[0].line).toBeGreaterThan(kept.start + 1);
-  expect(w278[0].line).toBeLessThan(kept.end + 1);
+  const away = check.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W294");
+  expect(away).toHaveLength(1);
+  expect(away[0].line).toBeGreaterThan(kept.start + 1);
+  expect(away[0].line).toBeLessThan(kept.end + 1);
   for (const { code } of check.diagnostics.warnings) expect(beforeCodes.has(code)).toBe(true);
   expect(check.diagnostics.warnings.some(({ code }: { code: string }) => code === "W284")).toBe(false);
   expect(check.diagnostics.errors).toEqual([]);
@@ -173,8 +173,8 @@ test.skipIf(!archiveWrites)("applied: no missing-archive W278 but the kept body'
 test.skipIf(!archiveWrites)("after the loss: archive writes create a new archive, note keys do not reuse a lost key, reopen gets a skeleton", async () => {
   const { dir, path, archive } = await lostFixture();
   await applied(["sync", path, "--archive-lost"]);
-  // The kept body still relies on the missing archive: reopen it, record its marker too.
-  expect((await run(["close", path, "5", "--status", "已修"])).code).toBe(3);
+  // The kept body still relies on the missing archive, so a close begins no new one: reopen it, record its marker too.
+  expect((await run(["close", path, "5", "--status", "已修", "--dry-run"])).stderr).toContain("ledger.archive.md is not here");
   await must(["reopen", path, "6"]);
   await applied(["sync", path, "--archive-lost"]);
   const closed = await run(["close", path, "5", "--status", "已修"]);
@@ -233,14 +233,12 @@ test.skipIf(!archiveWrites)("refusals: archive present exit 3, a sibling copy ex
   expect(apply.code).toBe(2);
 });
 
-test.skipIf(!archiveWrites)("W278 and compaction.blocked name the --archive-lost exit", async () => {
+test.skipIf(!archiveWrites)("check does not recommend --archive-lost; compaction.blocked points at its help (round 36)", async () => {
   const { path } = await lostFixture();
-  const text = (await run(["check", path])).stdout;
-  expect(text).toContain(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
+  expect((await run(["check", path])).stdout).not.toContain("--archive-lost");
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278").every(({ message }: { message: string }) =>
-    message.includes(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`))).toBe(true);
-  expect(json.compaction.blocked).toContain(`issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
+  expect(JSON.stringify(json)).not.toContain("--archive-lost");
+  expect(json.compaction.blocked).toContain("if it is lost for good, see issuemd sync --help");
   expect(json.compaction.blocked).toContain("6 frame(s)");
 });
 
@@ -254,16 +252,10 @@ test.skipIf(!archiveWrites)("a damaged archive header is blocked but not 'missin
   expect(size).not.toContain("--archive-lost");
 });
 
-test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --archive-lost; following it clears W278 (J1)", async () => {
+test.skipIf(!archiveWrites)("kept-body leftovers: --archive-lost advises reopen; following it clears W294 (J1)", async () => {
   const { path } = await lostFixture();
   await applied(["sync", path, "--archive-lost"]);
-  const text = (await run(["check", path])).stdout;
-  const w278 = text.split("\n").find((line) => line.includes("which is missing"))!;
-  expect(w278).toContain(`issuemd reopen ${ledgerArgument(path)} 6`);
-  expect(w278).not.toContain("--archive-lost");
-  const json = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(json.compaction.blocked).toContain(`issuemd reopen ${ledgerArgument(path)} 6`);
-  expect(json.compaction.blocked).not.toContain("--archive-lost");
+  expect((await run(["check", path])).stdout).toContain("warning W294 x1");
   const dry = JSON.parse((await run(["sync", path, "--archive-lost", "--dry-run", "--json"])).stdout);
   expect(dry.noChanges).toBe(true);
   expect(dry.nextCommand).toBe(`issuemd reopen ${ledgerArgument(path)} 6`);
@@ -272,7 +264,7 @@ test.skipIf(!archiveWrites)("kept-body leftovers: check advises reopen, not --ar
   await applied(["sync", path, "--archive-lost"]);
   await must(["close", path, "6", "--status", "已修", "--keep-body"]);
   const after = JSON.parse((await run(["check", path, "--json"])).stdout);
-  expect(after.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278")).toEqual([]);
+  expect(after.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278" || code === "W294")).toEqual([]);
   expect(after.compaction.blocked).toBeUndefined();
 });
 

@@ -155,7 +155,7 @@ test.skipIf(!archiveWrites)("compact distinguishes a missing companion from an a
   const replacement = await json(...args, "--dry-run");
   renameSync(archiveOf(file), join(dirname(file), "replacement.md"));
   expect(await json(...args, "--if-plan", replacement.plan)).toMatchObject({ code: 4 });
-  expect(await json(...args, "--dry-run")).toMatchObject({ code: 0, noChanges: true, skipped: [{ id: "1", reason: expect.stringContaining("missing") }] });
+  expect(await json(...args, "--dry-run")).toMatchObject({ code: 0, noChanges: true, skipped: [{ id: "1", reason: "'ledger.archive.md' is not beside the ledger (W294)" }] });
   expect(await json(...args, "--ids", "1", "--dry-run")).toMatchObject({ code: 3, error: expect.stringContaining("#1") });
   expect(rowOf(file, "1")).toContain("kind=record");
   expect(existsSync(archiveOf(file))).toBe(false);
@@ -246,10 +246,10 @@ test.skipIf(!archiveWrites)("show says a recorded id's history is unavailable wh
   expect((await run(["close", file, "1"])).code).toBe(0);
   renameSync(archiveOf(file), join(dirname(file), "held.md"));
   const text = await run(["show", file, "1"]);
-  expect(text.stderr).toContain("closed record cannot be read (W278)");
+  expect(text.stderr).toContain("closed record cannot be read (W294)");
   const shown = await json("show", file, "1");
   expect(shown.closeNotesComplete).toBe(false);
-  expect(shown.recordUnavailable).toContain("missing");
+  expect(shown.recordUnavailable).toContain("not beside the ledger");
 });
 
 test.skipIf(!archiveWrites)("sync --archive-lost records a lost record; reopen then rebuilds a skeleton", async () => {

@@ -107,11 +107,11 @@ test("a range loads an interior owner's moved note", async () => {
   expect(view.closeNotes).toEqual([expect.objectContaining({ id: "9", key: "9.1", text: "archived review", archived: true })]);
 });
 
-test("missing archive frames make the range incomplete with W278", async () => {
+test("an absent archive makes the range incomplete with W294", async () => {
   const path = fixture(append(closeNotePointerLabel("9", 1), closeNotePointerLine("9.1", "0123456789abcdef")));
   const view = await show(path);
   expect(view.closeNotesComplete).toBe(false);
-  expect(view.diagnostics.warnings.map(({ code }) => code)).toContain("W278");
+  expect(view.diagnostics.warnings.map(({ code }) => code)).toContain("W294");
 });
 
 test("show reports an orphaned moved note only for a selection that reaches its pointer", async () => {

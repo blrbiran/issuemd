@@ -88,14 +88,14 @@ test.skipIf(!archiveWrites)("show --archived expands evidence in place", async (
   expect((await run(["show", f.path, "1", "--label", "验收判据", "--archived"])).code).not.toBe(2);
 });
 
-test.skipIf(!archiveWrites)("show --archived with a missing frame exits 3 and points at W278", async () => {
+test.skipIf(!archiveWrites)("show --archived without the archive exits 3 and points at W294", async () => {
   const f = fresh(with2());
   await moveOld(f.path);
   unlinkSync(f.archive);
   const shown = await run(["show", f.path, "2", "--archived"]);
   expect(shown.code).toBe(3);
   expect(shown.stdout).toBe("");
-  expect(shown.stderr).toContain("W278");
+  expect(shown.stderr).toContain("W294");
 });
 
 test.skipIf(!archiveWrites)("show --json archivedEvidence", async () => {
@@ -259,7 +259,7 @@ test.skipIf(!archiveWrites)("W278: in-place marker whose frame is missing or amb
   await moveOld(f.path);
   const pointers = markerLines(read(f.path));
   unlinkSync(f.archive);
-  const missing = codes((await checkJson(f.path)).diagnostics.warnings, "W278");
+  const missing = codes((await checkJson(f.path)).diagnostics.warnings, "W294");
   // One cause, one warning: it stands at the first marker and counts them all (round 27).
   expect(missing).toMatchObject([{ line: pointers[0], ids: ["2"], message: expect.stringContaining(`${pointers.length} archive pointer(s)/marker(s) (#2) lead into`) }]);
 

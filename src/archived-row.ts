@@ -14,6 +14,7 @@
  * logic every closed row has; `check` only counts them. A row standing in a table always wins over the
  * marker, so the markers need not change for that.
  */
+import { absentProblem } from "./absent-companion.js";
 import { archiveNameOf, indexFrameLookup, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
 import { archivedRows, ARCHIVED_ROWS_MARKER, idsInTables } from "./archived-rows-marker.js";
 import { parseRowPayload } from "./frame-dependencies.js";
@@ -164,7 +165,7 @@ export function putRowsBack(ledger: Ledger, moved: ReadonlyMap<string, string>, 
     ({ lines: ledger.lines, archiveFile, rows: new Map(), unreadable: new Map(ids.map((id) => [id, problem])), physicalLine: (line) => line });
   if (file === "-") return none("the ledger was read from stdin; pass its path to locate the archive file");
   if (archive?.problem && !archive.missing) return none(archive.problem);
-  if (!archive?.parsed) return none(`'${archiveFile}' is missing`);
+  if (!archive?.parsed) return none(absentProblem(archiveFile));
   const find = indexFrameLookup(archive.parsed);
   const texts: string[] = [], rows = new Map<string, number>(), unreadable = new Map<string, string>();
   for (const id of ids) {

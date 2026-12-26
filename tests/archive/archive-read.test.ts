@@ -109,7 +109,7 @@ test.skipIf(!archiveWrites)("a missing archive file is reported explicitly, poin
   expect(shown.code).toBe(0);
   expect(shown.stdout).not.toContain("无保留正文");
   expect(shown.stdout).toContain("x.archive.md");
-  expect(shown.stderr).toMatch(/W277|W278/);
+  expect(shown.stderr).toContain("is not beside the ledger; see issuemd check");
   const only = await run(["show", framed.path, "2", "--body-only"]);
   expect(only.code).toBe(3);
   expect(only.stderr).not.toContain("has no body of its own");
@@ -118,7 +118,7 @@ test.skipIf(!archiveWrites)("a missing archive file is reported explicitly, poin
   const json = JSON.parse((await run(["show", framed.path, "2", "--json"])).stdout);
   expect(json.body).toBeUndefined();
   expect(json.bodyUnavailable.source).toBe("archive-file");
-  expect(json.bodyUnavailable.problem).toContain("missing");
+  expect(json.bodyUnavailable.problem).toContain("not beside the ledger");
   const listed = JSON.parse((await run(["list", framed.path, "--closed", "--json", "--with-body"])).stdout);
   expect(listed.issues.find((issue: { id: string }) => issue.id === "2").bodyUnavailable.archiveFile).toBe("x.archive.md");
 });

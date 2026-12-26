@@ -118,7 +118,7 @@ test.skipIf(!archiveWrites)("rows that cannot be read are named, and the total s
   };
   const archive = read(archiveOf(file));
   rmSync(archiveOf(file));
-  await expectGap("'ledger.archive.md' is missing");
+  await expectGap("'ledger.archive.md' is not beside the ledger");
   await expectGap("stdin", "-", text);
   writeFileSync(archiveOf(file), archive.replace(/(\| 3 \| 撤回)/u, "$1x"));
   const { counts } = await json("counts", file);

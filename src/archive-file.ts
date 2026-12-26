@@ -25,7 +25,7 @@ import { ArchiveFileLines, readArchiveBytes, unstableArchiveRead, type ArchiveCu
 import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, withRegularFileNoFollow } from "./io.js";
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
-import { LEDGER } from "./cli-text.js";
+import { absentProblem, companionRemedy } from "./absent-companion.js";
 import { fitsArchiveHeader, isWorkingName } from "./ledger-target.js";
 import { commentCloseAt } from "./scan.js";
 
@@ -713,9 +713,11 @@ function siblingCoverage(sibling: SiblingArchive, pointers: readonly PointerLike
 const printable = (text: string) => text.replace(/[\u0000-\u001f\u007f]/g, "?");
 
 /**
- * What to do about a missing companion. A sibling that holds every frame the
- * ledger names blocks recording the loss: copying it is the whole recovery,
- * because content, not the header, ties the pair (`archiveOwnerProblem`).
+ * What the archives beside the ledger say about a companion that is not there.
+ * One that holds every frame the ledger names is `available`: copying it is
+ * the whole recovery, because content, not the header, ties the pair
+ * (`archiveOwnerProblem`), and it blocks recording the loss. Else `hint` names
+ * one that holds some of them, or is empty.
  */
 export function missingArchiveRecovery(
   own: string,
@@ -739,11 +741,7 @@ export function missingArchiveRecovery(
       (gap === undefined ? "" : "; issuemd check then names each missing frame") };
   }
   const partial = covered[0];
-  const kept = pointers.length > 0 && pointers.every(({ inKeptBody }) => inKeptBody) ? pointers[0]!.keptId ?? pointers[0]!.id : undefined;
-  return { available: false, hint: (partial ? `${partial.name} beside it holds only some of them (${partial.gap}); ` : "") +
-    `restore it (for example from git), or if this ledger was copied or renamed, copy its original companion to ${target}` + (kept !== undefined
-    ? `; if it cannot be found, the pointers left are inside kept body #${kept}: reopen it first (issuemd reopen ${LEDGER} ${kept}), then follow check again; close ${kept} --keep-body later if you still want it kept`
-    : `; if it cannot be found, record the loss with issuemd sync ${LEDGER} --archive-lost --dry-run`) };
+  return { available: false, hint: partial ? `${partial.name} beside it holds only some of them (${partial.gap})` : "" };
 }
 
 // ---- reading (reopen, check, find) --------------------------------------
@@ -812,7 +810,7 @@ function readArchiveAndSiblings(
   }
   if (!read) {
     return {
-      name, missing: true, problem: `'${name}' is missing`,
+      name, missing: true, problem: absentProblem(name),
       ...(scanSiblings ? { siblings: scanSiblings(dir, entries, name), siblingsDir: dir } : {}),
     };
   }
@@ -926,7 +924,7 @@ function scanManifest<T>(
         active = false;
       }
     });
-    return result ?? { name, missing: true, problem: `'${name}' is missing` };
+    return result ?? { name, missing: true, problem: absentProblem(name) };
   } catch (error) {
     return archiveReadFailure(name, error);
   }
@@ -1330,8 +1328,10 @@ function missingArchiveRefusal({ dir, entries, name }: ArchiveWriteLocation, cla
   const scanned = siblings?.dir === dir ? siblings.archives : siblingArchives(dir, entries, name);
   const physicalDir = realpathSync(dir);
   const recovery = missingArchiveRecovery(name, scanned, pointers);
+  const where = `the ledger points to ${pointers.length} frame(s) in '${name}'`;
   return {
-    refusal: `the ledger points to ${pointers.length} frame(s) in '${name}', but that file is missing; ${recovery.hint}; then retry. issuemd will not create a new one`,
+    refusal: recovery.available ? `${where}, but that file is missing; ${recovery.hint}; then retry. issuemd will not create a new one`
+      : `${where}, which is not beside it, and issuemd will not create a new one. ${recovery.hint ? `${recovery.hint}. ` : ""}${companionRemedy({ missing: true })}`,
     code: 3, archiveMissing: true, archiveName: name, siblings: scanned, missingRecovery: { ...recovery, path: join(physicalDir, name) },
   };
 }

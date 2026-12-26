@@ -9,6 +9,7 @@
  * The archive file is read at most once per resolver, i.e. once per command.
  */
 
+import { companionCode } from "./absent-companion.js";
 import { findFrame, type ArchiveRead } from "./archive-file.js";
 import type { RecordReadLines } from "./closed-record.js";
 import { matchPointer, swappedLines } from "./compaction.js";
@@ -141,7 +142,7 @@ export function archiveFileProblemNote(problem: ArchiveFileBodyProblem, file: st
       "a ledger read from stdin has no directory, so pass the ledger's path instead of '-' to read it\n";
   }
   return `warning: #${problem.id}'s body was backed up${problem.archiveFile ? ` to '${problem.archiveFile}'` : ""} (${location}) ` +
-    `but cannot be read: ${problem.problem}; see W277/W278 in: issuemd check ${quoted(file)}\n`;
+    `but cannot be read: ${problem.problem}; see issuemd check ${quoted(file)}\n`;
 }
 
 // ---- moved evidence (round 37 C, spec §7) ----------------------------------
@@ -156,7 +157,7 @@ export type BodySource = { lines: readonly string[]; id: string; at(index: numbe
 /** Why the archive file cannot serve a frame, or undefined when it can. */
 function unusableArchive(archive: ArchiveRead | undefined): { problem: string; code?: string } | undefined {
   if (!archive) return { problem: "the ledger was read from stdin, so its archive file cannot be located; pass the ledger's path instead of '-'" };
-  if (!archive.parsed || archive.problem) return { problem: archive.problem ?? `${archive.name ?? "the archive file"} is unreadable`, code: "W277/W278" };
+  if (!archive.parsed || archive.problem) return { problem: archive.problem ?? `${archive.name ?? "the archive file"} is unreadable`, code: archive.missing ? companionCode(archive) : "W277/W278" };
   return undefined;
 }
 

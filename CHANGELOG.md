@@ -42,6 +42,17 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **A ledger works without its archive file.** `close` used to refuse (and to
+  offer flags that failed too); it now keeps the body, criteria record and note
+  in the appendix, and `compact --closed-records` files them once the archive
+  file is back. `check` reports the absence as the new advisory **W294**, so
+  `--strict` passes. It stays W278 when the file is within reach: a matching
+  archive beside the ledger, or a file git tracks that was deleted from the
+  work tree (the message has the command that restores it).
+- **No message recommends `sync --archive-lost` any more.** It cannot be undone;
+  its help and the documentation still describe it.
+- **A refused `close` names only flags that work** when the archive file is
+  damaged.
 - **An empty `list` exits 0** (was 1), in text, `--json` and `--ids-only`, as an
   empty `find` does. Read `rowCount` to tell whether anything matched.
 - **A lost `archived-rows` marker no longer hides a moved row.** `show`,

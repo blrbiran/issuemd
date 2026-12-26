@@ -195,7 +195,7 @@ test.skipIf(!archiveWrites)("an unreadable record leaves table criteria and its 
   expect((await run(["close", file, "3", "--criteria-from-body", "--status", "已修", "--keep-body", "--note", "kept"])).code).toBe(0);
   renameSync(archiveOf(file), join(dirname(file), "held.md"));
   const shown = await json("show", file, "2");
-  expect(shown).toMatchObject({ code: 0, closeNotesComplete: false, recordUnavailable: expect.stringContaining("missing") });
+  expect(shown).toMatchObject({ code: 0, closeNotesComplete: false, recordUnavailable: expect.stringContaining("not beside the ledger") });
   const text = await run(["show", file, "2"]);
   expect(text.stdout).toContain("close reviews incomplete");
   expect(text.stdout).toContain("closed record cannot be read");
@@ -217,7 +217,7 @@ test.skipIf(!archiveWrites)("an unreadable record leaves table criteria and its 
   expect((await json("show", file, "3", "--label", "根因")).paragraph).toBe("写入前对行数组做了去空。");
   const listed = await json("list", file, "--closed", "--with-body");
   expect(listed.issues.find((issue: any) => issue.id === "2")).toMatchObject({ recordUnavailable: shown.recordUnavailable, closeNotesComplete: false });
-  expect(listed.stderr).toContain("closed record cannot be read (W278)");
+  expect(listed.stderr).toContain("closed record cannot be read (W294)");
 });
 
 test.skipIf(!archiveWrites)("mixed criteria pointers name the closed row and physical appendix pointer", async () => {

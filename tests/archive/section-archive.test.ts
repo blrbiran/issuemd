@@ -344,7 +344,7 @@ test.skipIf(!archiveWrites)("read --archived names a missing archive file", asyn
   const result = await run(["read", f.path, "复核记录", "--archived"]);
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("x.archive.md");
-  expect(result.stderr).toContain("missing");
+  expect(result.stderr).toContain("not beside the ledger");
 });
 
 // The manifest path rewrites issue bodies only, so the section marker it can lose sits under ## 正文:

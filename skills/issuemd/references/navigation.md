@@ -112,3 +112,4 @@ Every `E`/`W` code the build can emit has one row. The target is the section tha
 | `W290` | list omitted from criteria | [check-codes.md#w290](check-codes.md#w290) |
 | `W292` | raw HTML hides a structural heading | [check-codes.md#w292](check-codes.md#w292) |
 | `W293` | Format words spelled in the other language | [check-codes.md#w293](check-codes.md#w293) |
+| `W294` | The archive file is not beside the ledger | [check-codes.md#w294](check-codes.md#w294) |

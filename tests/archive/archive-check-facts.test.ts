@@ -138,7 +138,7 @@ test("metadata append probes and buffered preparation agree on refusal and recov
   const healthy = makeArchive(...frame, "");
   const cases = [
     ["healthy", healthy, "", []],
-    ["missing", undefined, "file is missing", [{ kind: "body", id: "1", sha16: archive.payloadSha(payload).slice(0, 16) }]],
+    ["missing", undefined, "which is not beside it", [{ kind: "body", id: "1", sha16: archive.payloadSha(payload).slice(0, 16) }]],
     ["duplicate", makeArchive(...frame, "", ...frame, ""), "", [{ kind: "body", id: "1", sha16: archive.payloadSha(payload).slice(0, 16) }]],
     ["dangling", healthy, "does not hold", [{ kind: "body", id: "1", sha16: "deadbeefdeadbeef" }]],
     ["wrong owner", healthy.replace("ledger=x.md", "ledger=y.md"), "records ledger 'y.md'", []],
@@ -186,7 +186,7 @@ test("a shared archive is refused before the probe decodes payloads", () => {
 test("streamed facts report a missing archive with sibling identities", () => {
   const ledgerPath = fixture();
   const read = withArchiveFacts(ledgerPath, () => "unreachable");
-  expect(read).toMatchObject({ name: "x.archive.md", missing: true, problem: "'x.archive.md' is missing" });
+  expect(read).toMatchObject({ name: "x.archive.md", missing: true, problem: "'x.archive.md' is not beside the ledger" });
 });
 
 test("streamed and materialized check and reservation facts agree on 500 damaged archives", () => {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../../src/cli.js";
 import { STATUS_CLASSES } from "../../src/ledger-check.js";
 import { directoryEntries, prepareArchive, siblingArchives } from "../../src/archive-file.js";
+import { reliedPointers } from "../../src/archive-claims.js";
 import { archivedPointers, parseLedger } from "../../src/ledger.js";
 import { canonical, tempDir, archiveWrites, pinnedDate } from "../kit.js";
 import { legacyCloseForm } from "../kit.js";
@@ -156,16 +157,14 @@ test.skipIf(!archiveWrites)("#258: several viable companions require choosing th
   expect(checked.stdout).toContain("copy the one that belonged to it to 'y.archive.md'");
 });
 
-test.skipIf(!archiveWrites)("#258: with no matching sibling the hint still says how to handle a copy", async () => {
+test.skipIf(!archiveWrites)("#258: with no matching sibling the hint the copy is told where its text is", async () => {
   const { copy } = await copiedBeside();
   const elsewhere = join(freshDir(), "z.md");
   copyFileSync(copy, elsewhere);
   const checked = await run(["check", elsewhere]);
   const w278 = checked.stdout.split("\n").filter((line) => line.includes("z.archive.md"));
   expect(w278).toHaveLength(1);
-  expect(w278[0]).toContain("copied or renamed");
-  expect(w278[0]).toContain("restore it (for example from git)");
-  expect(w278[0]).toContain("copy its original companion to 'z.archive.md'");
+  expect(w278[0]).toContain("If only the ledger was copied here, nothing is wrong: put that file beside it");
 });
 
 test.skipIf(!archiveWrites)("#258: a sibling archive that lacks a pointed-to frame is not named", async () => {
@@ -177,12 +176,14 @@ test.skipIf(!archiveWrites)("#258: a sibling archive that lacks a pointed-to fra
   expect(checked.stdout).toContain("'x.archive.md'");
 });
 
-test.skipIf(!archiveWrites)("#258: an archive write on the copy gives the same hint", async () => {
+test.skipIf(!archiveWrites)("#258: a write that needs the archive gives the same hint; a close goes on (round 36)", async () => {
   const { copy } = await copiedBeside();
-  const refused = await run(["close", copy, "4", "--criteria-from-body", "--dry-run"]);
-  expect(refused.code).toBe(3);
-  expect(refused.stderr).toContain("copied or renamed");
-  expect(refused.stderr).toContain("'x.archive.md'");
+  const closed = await run(["close", copy, "4", "--criteria-from-body", "--dry-run"]);
+  expect(closed.code).toBe(0);
+  expect(closed.stderr).toContain("y.archive.md is not here");
+  const { refusal } = prepareArchive(copy, { pointers: reliedPointers(parseLedger(readFileSync(copy, "utf8"))) }) as { refusal: string };
+  expect(refusal).toContain("copied or renamed");
+  expect(refusal).toContain("'x.archive.md'");
 });
 
 // ---- sweep: W281 in the read views' stderr note --------------------------

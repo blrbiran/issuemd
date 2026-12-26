@@ -82,7 +82,7 @@ test.skipIf(!archiveWrites)("blocked archive writes: with a compaction line the 
   const text = (await run(["check", path])).stdout.split("\n");
   const compaction = text.find((entry) => entry.startsWith("compaction:"))!;
   expect(compaction).toContain("archive writes are blocked: ");
-  expect(compaction).toContain("--archive-lost --dry-run");
+  expect(compaction).toContain("see issuemd sync --help");
   const line = text.find((entry) => entry.startsWith("size:"))!;
   expect(line).toEndWith("; archive writes are blocked (see the compaction line above), so closing issues will not shrink it");
   expect(line).not.toContain("--archive-lost");
@@ -95,10 +95,9 @@ test.skipIf(!archiveWrites)("blocked archive writes without a compaction line: t
   const text = (await run(["check", path])).stdout.split("\n");
   expect(text.some((entry) => entry.startsWith("compaction:"))).toBe(false);
   const line = text.find((entry) => entry.startsWith("size:"))!;
-  expect(line).toContain("; archive writes are blocked (the ledger points to 1 frame(s) in 'ledger.archive.md', but that file is missing; restore it (for example from git)");
-  expect(line).toContain(`record the loss with issuemd sync ${ledgerArgument(path)} --archive-lost --dry-run`);
-  expect(line.split("--archive-lost").length).toBe(2);
-  expect(line.split("restore it").length).toBe(2);
+  expect(line).toContain("; archive writes are blocked (the ledger points to 1 frame(s) in 'ledger.archive.md', which is not beside it");
+  expect(line).toContain("see issuemd sync --help");
+  expect(line.split("sync --help").length).toBe(2);
   expect(line).toEndWith(", so closing issues will not shrink it");
   expect(line).not.toContain("moves its body");
 });

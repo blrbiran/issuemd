@@ -35,8 +35,8 @@ test.skipIf(!archiveWrites).each(["body", "criteria"])("expunge won't remove the
   renameSync(f.archive, join(f.dir, "aside.md"));
   const before = readFileSync(f.ledger);
   const check = await run(["check", f.ledger, "--strict", "--json"]);
-  expect(check.code).toBe(3);
-  expect(JSON.parse(check.stdout).strict.failures).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W278", ids: ["2"] })]));
+  expect(check.code).toBe(0);
+  expect(JSON.parse(check.stdout).diagnostics.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: "W294", ids: ["2"] })]));
   const result = await run(["expunge", f.ledger, "2", "--dry-run"]);
   expect(result.code, result.stderr).toBe(3);
   expect(result.stderr).toContain(`${mode} frame 2 `);

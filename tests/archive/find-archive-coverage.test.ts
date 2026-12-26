@@ -36,17 +36,17 @@ test.skipIf(!archiveWrites)("a missing claimed archive makes find incomplete", a
   const view = await search(copy, "search coverage needle");
   expect(view.matches).toEqual([]);
   expect(view.scope).toMatchObject({ complete: false, archiveFrames: 0, archiveFileSkipped: true });
-  expect(codes(view)).toContain("W278");
+  expect(codes(view)).toEqual(["W294"]);
   const text = await run(["find", copy, "search coverage needle"]);
   expect(text.stdout).toContain("skipped 1");
-  expect(text.stderr).toMatch(/W278.*missing/);
+  expect(text.stderr).toMatch(/W294.*not beside the ledger/);
   const piped = Bun.spawn([process.execPath, "run", "bin/issuemd.ts", "find", "-", "search coverage needle", "--json"], {
     stdin: Bun.file(copy), stdout: "pipe", stderr: "pipe",
   });
   const stdinView = JSON.parse(await new Response(piped.stdout).text());
   expect(await piped.exited).toBe(0);
   expect(stdinView.scope).toMatchObject({ complete: false, archiveFileSkipped: true });
-  expect(stdinView.diagnostics.warnings.some(({ code, message }: { code: string; message: string }) => code === "W278" && message.includes("stdin"))).toBe(true);
+  expect(stdinView.diagnostics.warnings.some(({ code, message }: { code: string; message: string }) => code === "W294" && message.includes("stdin"))).toBe(true);
 });
 
 for (const mode of ["missing member", "corrupt member", "missing record", "torn tail"] as const) {

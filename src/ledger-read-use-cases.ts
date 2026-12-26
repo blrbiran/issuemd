@@ -13,7 +13,7 @@ type CheckOptions = NonNullable<Parameters<typeof checkParsedLedger>[2]>;
 type CheckReport = ReturnType<typeof checkParsedLedger>;
 type LedgerInspection = { ledger: Ledger; archive?: ArchiveRead; archiveSource?: CheckFrameSource; siblings?: SiblingScan; report: CheckReport; notes: string[] };
 
-type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
+type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits" | "companionInGit"> & {
   readArchive: () => ArchiveRead | undefined;
   /** Streamed facts for the CLI check path; when present it replaces readArchive. */
   withSource?: <T>(consume: (source: CheckFrameSource) => T) => { name: string; value: T; problem?: string; foreign?: true } | { name?: string; problem?: string; missing?: true; foreign?: true; siblings?: CheckFrameSource["siblings"]; siblingsDir?: string };
@@ -24,7 +24,7 @@ type CheckInput = Pick<CheckOptions, "strict" | "verifyCommits"> & {
 
 export function inspectLedger(document: LedgerDocument, file: string, input: CheckInput): LedgerInspection {
   const ledger = document.parsed();
-  const common = { strict: input.strict, verifyCommits: input.verifyCommits, proseRepairFile: file };
+  const common = { strict: input.strict, verifyCommits: input.verifyCommits, companionInGit: input.companionInGit, proseRepairFile: file };
   if (file !== "-" && input.withSource) {
     const read = input.withSource((source) => checkParsedLedger(ledger, file, {
       ...common,

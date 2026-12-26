@@ -18,6 +18,10 @@ export function completeHistory(ledger: Ledger, file: string, archive: ArchiveRe
   if ((archive.problem && !archive.missing) || (parsed && (parsed.problems.length || parsed.tornTail != null))) {
     return { problem: "cannot prove unused ids with unreadable or damaged archive history; restore it first" };
   }
+  // The fact, not the code check gives it: a companion that is away is only advisory there, and proves nothing here.
+  if (archive.missing && reliedPointers(ledger).length > 0) {
+    return { problem: `cannot prove unused ids without the companion: ${archive.problem ?? "it is not beside the ledger"}, and it may account for them (W294)` };
+  }
   const report = checkParsedLedger(ledger, file, { archive });
   return report.warnings.some(({ code }) => code === "W277" || code === "W278")
     ? { problem: "cannot prove unused ids without a complete archive; inspect W277/W278" } : { report };

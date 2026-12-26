@@ -32,7 +32,7 @@ export function archiveForReservations(file: string, ledger?: ReturnType<typeof 
   const warning = read.problem && !read.missing && read.name
     ? `warning: archive file ${read.name} is not usable (${read.problem}); ids cited only inside it are not reserved\n`
     : markers > 0
-      ? `warning: archive file ${read.name} is missing but the ledger has ${markers} archive marker(s) pointing into it; ids cited only inside it are not reserved\n`
+      ? `warning: archive file ${read.name} is not beside the ledger, which has ${markers} archive marker(s) pointing into it; ids cited only inside it are not reserved\n`
       : "";
   return { ...(read.parsed ? { archive: read.parsed } : {}), ...(!read.problem ? { matching: true } : {}), warning };
 }

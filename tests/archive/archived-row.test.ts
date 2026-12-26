@@ -70,7 +70,7 @@ test.skipIf(!archiveWrites)("W278 when the archive, the row frame or anything be
   const gone = await ledger();
   moveRow(gone, "1");
   rmSync(archiveOf(gone));
-  const missing = found(await check(gone), "W278");
+  const missing = found(await check(gone), "W294");
   expect(missing.length).toBe(1);
   expect(missing[0].ids).toContain("1");
 
@@ -138,7 +138,7 @@ test.skipIf(!archiveWrites)("a companion without the row frame or what it needs 
     writeFileSync(from, read(archiveOf(file)).replace("# ledger.md", "# old.md").replace("ledger=ledger.md", "ledger=old.md")
       .replace(new RegExp(`### #1 [^\\n]*\\n<!-- issuemd:archive:v1 kind=${kind} [\\s\\S]*?<!-- issuemd:archive:end -->\\n`, "u"), ""));
     rmSync(archiveOf(file));
-    const { message } = found(await check(file), "W278")[0];
+    const { message } = found(await check(file), kind === "row" ? "W294" : "W278")[0];
     expect(message).toMatch(new RegExp(`${kind} 1 sha256 [0-9a-f]{16} has no matching frame`, "u"));
     expect(message).not.toContain("one table row");
   }

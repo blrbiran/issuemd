@@ -149,16 +149,13 @@ test("two evidence runs for one id are not W278; one (kind, key, sha16) twice is
   expect(found[0]!.message).toContain("evidence");
 });
 
-test.skipIf(!archiveWrites)("relied counts evidence and section markers: no archive file, close refuses and creates none", async () => {
+test.skipIf(!archiveWrites)("relied counts evidence and section markers: no archive file, close creates none", async () => {
   for (const text of [withEvidence([oldRound]), withSection()]) {
-    const { dir, path, archive } = fresh(text);
-    const before = read(path);
+    const { path, archive } = fresh(text);
     const closed = await run(["close", path, "3"]);
-    expect(closed.code).toBe(3);
-    expect(closed.stderr).toContain("missing");
+    expect(closed.code).toBe(0);
+    expect(closed.stderr).toContain("x.archive.md is not here");
     expect(existsSync(archive)).toBe(false);
-    expect(read(path)).toBe(before);
-    expect(readFileSync(join(dir, "x.md"), "utf8")).toBe(before);
   }
 });
 
@@ -181,11 +178,10 @@ test.skipIf(!archiveWrites)("marker inside kept body is relied on", async () => 
   expect(archivedPointers(ledger)).toEqual([]);
   expect(inPlaceMarkers(ledger).map(({ kind, id, inKeptBody }) => ({ kind, id, inKeptBody }))).toEqual([{ kind: "evidence", id: "2", inKeptBody: true }]);
 
-  const before = read(path);
   const closed = await run(["close", path, "3"]);
-  expect(closed.code).toBe(3);
+  expect(closed.code).toBe(0);
+  expect(closed.stderr).toContain("x.archive.md is not here");
   expect(existsSync(archive)).toBe(false);
-  expect(read(path)).toBe(before);
 });
 
 test("setArchivedPointer/removeArchivedPointer act on one (kind, id); the block sorts by kind, then id", () => {

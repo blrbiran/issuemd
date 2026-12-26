@@ -154,10 +154,10 @@ test.skipIf(!archiveWrites)("5: whatever is missing behind the row is W278; show
   }
   const gone = copy(file, "gone");
   rmSync(archiveOf(gone));
-  expect(await w278(gone)).not.toBe("");
+  expect((await run(["check", gone])).stdout).toContain("warning W294 x1");
   const shown = await run(["show", gone, "1", "--json"]);
   expect(shown.code).toBe(3);
-  expect(JSON.parse(shown.stdout)).toMatchObject({ ok: false, code: 3, id: "1", error: expect.stringContaining("missing") });
+  expect(JSON.parse(shown.stdout)).toMatchObject({ ok: false, code: 3, id: "1", error: expect.stringContaining("is not beside the ledger (W294)") });
 });
 
 test.skipIf(!archiveWrites)("every other write names the reopen command", async () => {
@@ -213,7 +213,7 @@ test.skipIf(!archiveWrites)("a missing archive sends show and reopen to check, w
   for (const args of [["show", file, "1"], ["reopen", file, "1"]]) {
     const refused = await run(args);
     expect(refused.code).toBe(3);
-    expect(refused.stderr).toContain("says how to recover it");
+    expect(refused.stderr).toContain("looks for a renamed one");
     expect(refused.stderr).not.toContain("--archive-lost");
   }
   const checked = await run(["check", file]);

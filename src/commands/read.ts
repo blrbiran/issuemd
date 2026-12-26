@@ -19,7 +19,8 @@ import { numberedCopiesHint, occurrenceOutOfRange } from "../label-selection.js"
 import { isCriteriaLabelName, labelLine, ledgerVocabulary, sectionRoleOf } from "../vocabulary.js";
 import { realpathSync } from "node:fs";
 import { relationView } from "../issue-relations.js";
-import { companionTrackingNotes } from "../companion-tracking.js";
+import { absentNote, absentProblem, companionCode, companionRemedy } from "../absent-companion.js";
+import { companionRestoreCommand, companionTrackingNotes } from "../companion-tracking.js";
 import { scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
 import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
@@ -108,6 +109,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       },
       bodySizeAdviceWithBaseline: (ledger, raw, siblings) => advice(file, ledger, raw, siblings),
       verifyCommits: v["verify-commits"],
+      ...(ledgerPath === undefined ? {} : { companionInGit: () => companionRestoreCommand(ledgerPath) }),
     });
     const code = report.ok ? 0 : 3;
     if (ledgerPath !== undefined) notes.push(...companionTrackingNotes(ledgerPath));
@@ -143,7 +145,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       for (const [groupCode, all] of groups) {
         lines.push(`${severity} ${groupCode} x${all.length}`);
         // A cause several issues share, or a missing companion, comes first and is never cut off.
-        const isShared = ({ code, file: about, ids }: Diagnostic) => (ids?.length ?? 0) > 1 || (code === "W278" && about !== undefined);
+        const isShared = ({ code, file: about, ids }: Diagnostic) => (ids?.length ?? 0) > 1 || ((code === "W278" || code === "W294") && about !== undefined);
         const shared = all.filter(isShared);
         const group = all.filter((diagnostic) => !isShared(diagnostic));
         const displayed = groupCode === "W202" ? group : [...shared, ...group.slice(0, 3)];
@@ -348,7 +350,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   const onlyOpen = v.status != null && splitFilter(v.status).every((status) => opened.parsed().statuses.classOf.get(status) === "open");
   const coversClosed = v.all || v.closed || (v.status != null && !onlyOpen) || v.priority != null || v.relations;
   const records = readWithMoved(opened, file, coversClosed ? movedRows(opened.parsed()) : new Map(), v["with-body"] === true);
-  const movedGaps = movedRowGaps(opened.parsed(), records?.moved);
+  const movedGaps = movedRowGaps(opened.parsed(), records?.moved, records?.archive);
   const loaded = records?.document ?? opened;
   const ledger = loaded.parsed();
   const physical = opened.parsed();
@@ -454,7 +456,7 @@ function cmdList(rest: string[], v: Values): CliResult {
       if (!issue.criteriaUnavailable || unavailable.has(issue.id) || records?.unreadable.has(issue.id)) continue;
       unavailable.add(issue.id);
       cutNote += `warning: #${issue.id}'s criteria were moved to the archive file but cannot be read: ${issue.criteriaUnavailable}; ` +
-        `criteriaItems is empty (see W278 in: issuemd check ${LEDGER})\n`;
+        `criteriaItems is empty (see issuemd check ${LEDGER})\n`;
     }
   }
   const dependencies = v.relations ? relationView(physical) : undefined;
@@ -526,7 +528,7 @@ function cmdCounts(rest: string[], v: Values): CliResult {
   return { code: 0, stdout: `${v.markdown ? "- " : ""}${summary}\n`, stderr };
 }
 
-type UnreadableRecord = { reason: string; restoreArchive: boolean };
+type UnreadableRecord = { reason: string; restoreArchive: boolean; missing?: true };
 type RecordRead = {
   document: LedgerDocument;
   archive?: ReturnType<typeof archiveForCheck>;
@@ -546,8 +548,8 @@ function readRecords(document: LedgerDocument, file: string, readArchive = () =>
   for (const { record } of ledger.rows.closed) {
     if (!record || members.has(record.id)) continue;
     const reason = file === "-" ? "the ledger was read from stdin; pass its path to locate the archive file"
-      : archive?.problem ?? (archive?.parsed ? `its record frame ${record.sha16} is missing or damaged` : `'${archiveNameOf(file)}' is missing`);
-    unreadable.set(record.id, { reason, restoreArchive: file !== "-" });
+      : archive?.problem ?? (archive?.parsed ? `its record frame ${record.sha16} is missing or damaged` : absentProblem(archiveNameOf(file) ?? "the archive file"));
+    unreadable.set(record.id, { reason, restoreArchive: file !== "-", ...(archive?.missing ? { missing: true as const } : {}) });
   }
   const context: RecordRead = { document, archive, unreadable };
   if (members.size === 0) return context;
@@ -586,14 +588,14 @@ function readWithMoved(document: LedgerDocument, file: string, moved: ReadonlyMa
 }
 
 /** Moved rows a listing could not read: the entries beside the ledger's own unreadable rows, and the warning. */
-function movedRowGaps(ledger: Ledger, moved: RecordRead["moved"]): { rows: { line: number; reason: string; ids: string[] }[]; note: string } {
+function movedRowGaps(ledger: Ledger, moved: RecordRead["moved"], archive: RecordRead["archive"]): { rows: { line: number; reason: string; ids: string[] }[]; note: string } {
   const reasons = new Map<string, string[]>();
   for (const [id, reason] of moved?.unreadable ?? []) reasons.set(reason, [...reasons.get(reason) ?? [], id]);
   const line = archivedRows(ledger).line ?? 1;
   return {
     rows: [...reasons].map(([reason, ids]) => ({ line, reason, ids })),
     note: [...reasons].map(([reason, ids]) => `warning: the row${ids.length === 1 ? "" : "s"} of ${idSample(ids)} ${ids.length === 1 ? "is" : "are"} in ${moved!.archiveFile} and cannot be read: ` +
-      `${reason} (W278); 'issuemd check ${LEDGER}' says how to recover ${ids.length === 1 ? "it" : "them"}\n`).join(""),
+      `${reason} (${companionCode(archive)}); ${archive?.missing ? "put that file beside the ledger to read" : `'issuemd check ${LEDGER}' says how to recover`} ${ids.length === 1 ? "it" : "them"}\n`).join(""),
   };
 }
 
@@ -606,7 +608,8 @@ function unavailableFields(unavailable?: UnreadableRecord) {
 function recordWarning(id: string, unavailable?: UnreadableRecord): string {
   if (!unavailable) return "";
   const restore = unavailable.restoreArchive;
-  return `warning: #${id}'s closed record cannot be read${restore ? " (W278)" : ""}: ${unavailable.reason}; its body backup, criteria record and close notes are unavailable${restore ? " — restore the archive file (for example from git)" : ""}\n`;
+  const how = !restore ? "" : unavailable.missing ? " — put that file beside the ledger to read them" : " — restore the archive file (for example from git)";
+  return `warning: #${id}'s closed record cannot be read${restore ? ` (${companionCode(unavailable)})` : ""}: ${unavailable.reason}; its body backup, criteria record and close notes are unavailable${how}\n`;
 }
 
 function cmdShow(rest: string[], v: Values): CliResult {
@@ -637,7 +640,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const records = readWithMoved(opened, file, new Map(movedRow && "sha16" in movedRow ? [[movedRow.id, movedRow.sha16]] : []), true, readArchive);
   const gap = movedRow && ("problem" in movedRow ? movedRow.problem : records?.moved?.unreadable.get(movedRow.id));
   if (gap !== undefined) {
-    const error = `issuemd show: #${id}'s row is in the archive file and cannot be read: ${gap}${file === "-" ? "" : ` (W278); 'issuemd check ${LEDGER}' says how to recover it`}`;
+    const error = `issuemd show: #${id}'s row is in the archive file and cannot be read: ${gap}${file === "-" ? "" : readArchive()?.missing ? ` (W294). ${companionRemedy({ missing: true })}` : ` (W278); 'issuemd check ${LEDGER}' says how to recover it`}`;
     return { ...err(`${error}\n`, 3), stdout: v.json ? jsonPayload({ ok: false, code: 3, command: "show", id, error, snapshot: opened.byteSnapshot() }) : "" };
   }
   const loaded = records?.document ?? opened;
@@ -721,7 +724,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   // criteriaItems empty; say why instead of letting [] look like "no criteria".
   const criteriaNote = view.criteriaUnavailable && !(view.table === "closed" && records?.unreadable.has(view.id))
     ? `warning: #${view.id}'s criteria were moved to the archive file but cannot be read: ${view.criteriaUnavailable}; ` +
-      `criteriaItems is empty (see W278 in: issuemd check ${LEDGER})\n`
+      `criteriaItems is empty (see issuemd check ${LEDGER})\n`
     : "";
   // Round 41 E3: what sync --archive-lost recorded as lost for this id, verbatim.
   const lostNote = lostRecordsFor(physical, view.id).map(({ line, text }) => `note: L${line} ${text}\n`).join("");
@@ -1049,7 +1052,7 @@ function readArchivedSection(file: string, document: LedgerDocument, title: stri
       return { code: 0, stdout: parts.map(({ payload }) => payload.join("\n")).join("\n\n") + "\n", stderr: notes.join("\n") + "\n" };
     }
     if (archive.missing) {
-      return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but the archive file ${archive.name ? `'${archive.name}' ` : ""}is missing; restore it (for example from git) (see 'issuemd check' W278)\n`, 3);
+      return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${absentNote(archive.name ?? "the archive file")} (W294)\n`, 3);
     }
     return err(`${verb}: ${archive.problem ?? "the archive file cannot be read"} (see 'issuemd check' W278)\n`, 3);
   } catch (error) {

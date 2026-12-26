@@ -17,6 +17,7 @@ import { materializedFrameIdentities } from "../../archive-file.js";
  * blocks), or put its pointer blocks back from the frames. The executor publishes every frame.
  */
 import { ledgerVocabulary, sectionHeading } from "../../vocabulary.js";
+import { companionRemedy } from "../../absent-companion.js";
 import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions } from "../../cli-commit.js";
 import { replayCommand, shellWord } from "../../cli-preview.js";
 import { appendixRefusal, err, type CliResult } from "../../cli-result.js";
@@ -421,7 +422,7 @@ function planClosedRow(snap: WriteSnapshot, input: CloseInput, found: FoundRow):
     if (own.length === 1) {
       const frame = snap.archive().readArchivedFrame("body", idText, own[0]!.sha16);
       if ("problem" in frame) {
-        return err(`${verb}: #${idText} is closed, but its backed-up body cannot be found: ${frame.problem} (W278); restore the archive file (for example from git)\n`, 3);
+        return err(`${verb}: #${idText} is closed, but its backed-up body cannot be read: ${frame.problem}. ${companionRemedy(snap.archive().readOrProblem())}\n`, 3);
       }
     }
     // Keep the lossy-input notice on the retry too: a caller that only sees
@@ -756,7 +757,7 @@ function planFromArchive(snap: WriteSnapshot, title: string, occurrence: number 
   if (pointers.length === 0) return unchanged(snap);
   const archive = snap.archive().readOrProblem();
   if (!archive.parsed || archive.problem) {
-    return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${archive.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
+    return err(`${verb}: section "${located.title}" has ${pointers.length} pointer block(s) but ${archive.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check')\n`, 3);
   }
   const restored = planSectionRestore(ledger, title, occurrence, archive.parsed.frames, materializedFrameIdentities(archive.parsed));
   if ("error" in restored) return refusal(verb, restored);

@@ -78,7 +78,7 @@ test.skipIf(!archiveWrites)("kept bodies never offer a move through a known miss
   for (const missing of [true, false]) {
     if (!missing) writeFileSync(archive, ARCHIVE_HEADER(basename(file)).join("\n") + "\n");
     const checked = await json("check", file);
-    expect(checked.diagnostics.warnings.some((w: any) => w.code === "W278")).toBe(true);
+    expect(checked.diagnostics.warnings.some((w: any) => w.code === (missing ? "W294" : "W278"))).toBe(true);
     const kept = checked.diagnostics.warnings.find((w: any) => w.code === "W250");
     expect(kept.message).toContain("companion problem");
     expect(kept.message).not.toContain("--to-archive --dry-run");

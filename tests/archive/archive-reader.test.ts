@@ -231,7 +231,7 @@ test("read --archived retains missing, foreign, and non-regular sidecar refusals
   const missing = sectionLedger(blocks);
   const result = await archivedRead(missing);
   expect(result.code).toBe(3);
-  expect(result.stderr).toContain("the archive file 'x.archive.md' is missing");
+  expect(result.stderr).toContain("'x.archive.md' is not beside the ledger");
 
   const foreign = sectionLedger(blocks);
   writeFileSync(join(foreign, "..", "x.archive.md"), makeArchive(...sectionFrame("selected")).replace("ledger=x.md", "ledger=x"));

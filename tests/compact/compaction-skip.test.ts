@@ -125,7 +125,7 @@ test.skipIf(!archiveWrites)("a missing archive with pointers: the batch refuses 
   expect(batch.code).toBe(3);
   const json = JSON.parse((await run(["check", path, "--json"])).stdout);
   expect(json.compaction.candidates.map(({ id }: { id: string }) => id)).toEqual(["2"]);
-  expect(json.compaction.blocked).toContain("missing");
+  expect(json.compaction.blocked).toContain("which is not beside it");
   const text = await run(["check", path]);
   const line = text.stdout.split("\n").find((entry) => entry.startsWith("compaction:"))!;
   expect(line).toContain("blocked");

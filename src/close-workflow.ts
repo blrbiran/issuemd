@@ -161,7 +161,7 @@ export function supersedesRefusal(idText: string, key: string, own: CloseNote[])
   const unread = own.filter((note) => note.archived && note.lines.length === 0).map((note) => note.key);
   if (unread.length > 0) {
     return err(`issuemd close: --supersedes ${key}: #${idText}'s moved close note${unread.length === 1 ? "" : "s"} ${unread.join(", ")} cannot be read from the archive file ` +
-      "(missing, unreadable or the frame is gone; see 'issuemd check' W278), so the existing corrections are unknown; restore the archive file (for example from git) and retry\n", 3);
+      "(not here, unreadable or the frame is gone; 'issuemd check' says which), so the existing corrections are unknown; put the archive file back and retry\n", 3);
   }
   const supersededBy = new Map(own.flatMap((note) => note.supersedes == null ? [] : [[note.supersedes, note.key] as const]));
   const available = own.map((note) => note.key).filter((entry) => !supersededBy.has(entry))

@@ -25,20 +25,20 @@ const archived = async () => {
   return { file, archive: join(dirname(file), "x.archive.md") };
 };
 
-test.skipIf(!archiveWrites)("a missing companion is one W278 in JSON and text, in check and find", async () => {
+test.skipIf(!archiveWrites)("an absent companion is one W294 in JSON and text, in check and find", async () => {
   const { file, archive } = await archived();
   rmSync(archive);
   const { code, data } = await check(file);
   expect(code).toBe(0);
-  const missing = of(data, "W278");
+  const missing = of(data, "W294");
   expect(missing).toHaveLength(1);
   expect(missing[0]).toMatchObject({ file: "x.archive.md", ids: ["2", "3"] });
-  expect(missing[0]!.message).toStartWith("2 archive pointer(s)/marker(s) (#2–3) lead into x.archive.md, which is missing; restore it");
-  expect((await check(file, "--strict")).code).toBe(3);
+  expect(missing[0]!.message).toStartWith("2 archive pointer(s)/marker(s) (#2–3) lead into x.archive.md: 'x.archive.md' is not beside the ledger.");
+  expect((await check(file, "--strict")).code).toBe(0);
   const text = await run(["check", file]);
-  expect(text.stdout).toContain("warning W278 x1\n");
+  expect(text.stdout).toContain("warning W294 x1\n");
   const found = JSON.parse((await run(["find", file, "note", "--json"])).stdout);
-  expect(found.diagnostics.warnings).toMatchObject([{ code: "W278", file: "x.archive.md", ids: ["2", "3"] }]);
+  expect(found.diagnostics.warnings).toMatchObject([{ code: "W294", file: "x.archive.md", ids: ["2", "3"] }]);
   expect(found.scope).toMatchObject({ archiveFileSkipped: true, complete: false });
 });
 
@@ -77,5 +77,5 @@ test("a section marker has no issue id: it is counted, never listed", () => {
 test.skipIf(!archiveWrites)("text never cuts the missing companion off behind other W278 entries", async () => {
   const strays = ["kind=body key=2", "kind=body key=3", "kind=body key=4", "kind=section key=s-0123456789ab"].map((frame) => `<!-- issuemd:archived ${frame} sha256=0123456789abcdef -->\n`).join("");
   const file = fixture(`${canonical.trimEnd()}\n\n${strays}`);
-  expect((await run(["check", file])).stdout).toContain("lead into x.archive.md, which is missing; restore it");
+  expect((await run(["check", file])).stdout).toContain("lead into x.archive.md: 'x.archive.md' is not beside the ledger.");
 });

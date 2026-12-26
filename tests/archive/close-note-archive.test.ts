@@ -140,13 +140,13 @@ test.skipIf(!archiveWrites)("a second run extends the id's pointer block", async
   expect((await run(["check", f.path])).code).toBe(0);
 });
 
-test.skipIf(!archiveWrites)("the archive file deleted: W278, and show says the notes are incomplete", async () => {
+test.skipIf(!archiveWrites)("the archive file deleted: W294, and show says the notes are incomplete", async () => {
   const f = await withNotes();
   moveOne(f.path);
   unlinkSync(f.archive);
   const report = await checkJson(f.path);
-  const w278 = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W278");
-  expect(w278).toMatchObject([{ ids: ["1"], message: expect.stringContaining("2 archive pointer(s)/marker(s) (#1) lead into") }]);
+  const away = report.diagnostics.warnings.filter((warning: { code: string }) => warning.code === "W294");
+  expect(away).toMatchObject([{ ids: ["1"], message: expect.stringContaining("2 archive pointer(s)/marker(s) (#1) lead into") }]);
   const view = await showJson(f.path, "1");
   expect(view.closeNotesComplete).toBe(false);
   expect(view.closeNotes.map((note: { key: string }) => note.key)).toEqual(["1.3"]);
@@ -294,7 +294,7 @@ test.skipIf(!archiveWrites)("--supersedes refuses while a moved note cannot be r
   const refused = await run(["close", f.path, "1", "--note", "d", "--supersedes", "1.1"]);
   expect(refused.code).toBe(3);
   expect(refused.stderr).toContain("cannot be read from the archive file");
-  expect(refused.stderr).toContain("W278");
+  expect(refused.stderr).toContain("'issuemd check' says which");
   expect(sha(f.path)).toBe(before);
   renameSync(away, f.archive);
   // The archive back, the same request is an ordinary refusal: 1.1 is taken by 1.2.

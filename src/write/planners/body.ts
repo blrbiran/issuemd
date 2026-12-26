@@ -754,7 +754,7 @@ export const planBodyFromArchive: Planner<FromArchiveInput> = (snap, { idText })
   if (pointers.length === 0) return { done: noChanges({ preview: dryRun, diff: false, snapshotNote: true }, snap.context, loaded) };
   const read = snap.archive().readOrProblem();
   if (!read.parsed || read.problem) {
-    return err(`${verb}: #${idText} has ${pointers.length} evidence pointer block(s) but ${read.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check' W278)\n`, 3);
+    return err(`${verb}: #${idText} has ${pointers.length} evidence pointer block(s) but ${read.problem ?? "the archive file cannot be read"}; nothing restored (see 'issuemd check')\n`, 3);
   }
   const restored = planEvidenceRestore(ledger, idText, read.parsed.frames);
   if ("error" in restored) return err(`${restored.error}; nothing restored\n`, restored.code);

@@ -10,6 +10,7 @@
  * is halved, down to `settleOne`. So n ordinary rows cost a few parses of the
  * ledger, not n, and every reason comes from the one-id code.
  */
+import { companionCode } from "../absent-companion.js";
 import type { EditSource } from "../edit-plan.js";
 import { collapseRecord, holdsLongCriteria, legacyRecordAttachmentIds, mergeRecord, recordFrames, resolveRecordFrames, shortenRow, singleRecordRow, type Renumbered } from "../closed-record.js";
 import type { FrameLookup, RecordMember } from "../frame-dependencies.js";
@@ -128,7 +129,7 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
         : "ambiguous" in resolved ? `record ${id} matches ${resolved.ambiguous} frames in the companion`
         : "problem" in resolved ? resolved.problem
         : resolved.unresolved.length > 0 ? memberProblem(resolved.unresolved[0]!) : undefined;
-      if (reason) { skipped.push({ id, reason: `${reason} (W278)` }); return; }
+      if (reason) { skipped.push({ id, reason: `${reason} (${companionCode(archive)})` }); return; }
       if (!attachments.has(id) && !kept.has(id)) return;
       if ("members" in resolved) members = resolved.members;
     } else if (!duplicate.has(id)) {

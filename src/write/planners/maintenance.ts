@@ -42,7 +42,7 @@ const planPruneLegacy: Planner<PruneInput> = (snap, { idText, toArchive }) => {
       if (!toArchive) {
         return err(`issuemd prune: #${idText}'s kept body is in ${frame.name ?? "the archive file"}; frames there are never pruned (v1)\n`, 2);
       }
-      if ("problem" in frame) return err(`issuemd prune: #${idText}'s pointer leads nowhere: ${frame.problem} (W278); nothing written\n`, 3);
+      if ("problem" in frame) return err(`issuemd prune: #${idText}'s pointer leads nowhere: ${frame.problem}; nothing written (see 'issuemd check')\n`, 3);
       return { change: { unchanged: { preview: snap.dryRun, diff: false, snapshotNote: true } }, gate: {} };
     }
     const locations = found.refusal.lines.map((line) => `L${line}`).join(", ");

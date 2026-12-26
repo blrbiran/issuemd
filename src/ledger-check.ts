@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { compareIds, exactKey, frameIssueId, idText, IdSet, parseExactId, parseId, rowHolding, singletonSpan, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "./issue-id.js";
+import { absentNote } from "./absent-companion.js";
 import { FRAME_KINDS, indexFrameLookup, missingArchiveRecovery, payloadSha, sectionFrameTitle, type ArchiveRead } from "./archive-file.js";
 import { matchArchivePayloads } from "./archive-payload-match.js";
 import { isStreamingSource, materializedSource, noteFrameSource, sourceAsCheckRead, type CheckFrameSource, type FrameHeader } from "./archive-check-facts.js";
@@ -79,6 +80,8 @@ type Options = {
 export type AdviceBaseline = { errors: Diagnostic[]; warnings: Diagnostic[] };
 type ParsedCheckOptions = Omit<Options, "archive"> & {
   archive?: ArchiveRead; archiveSource?: CheckFrameSource;
+  /** The command that brings back a companion git still tracks; asked only when the ledger needs one that is not here. */
+  companionInGit?: () => string | undefined;
   proseRepairFile?: string;
 };
 type RowId = { span: IdSpan; row: LedgerRow };
@@ -1215,7 +1218,7 @@ function checkRecordFrames(
  */
 function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, archive: ArchiveRead, notes: CloseNoteInventory | undefined,
   includeUnclaimed: boolean, source?: CheckFrameSource,
-  search?: ArchiveSearchCoverage, searchSource?: ArchiveDependencySource): FrameDiagnostics {
+  search?: ArchiveSearchCoverage, searchSource?: ArchiveDependencySource, inGit?: () => string | undefined): FrameDiagnostics {
   const { warnings } = ledger;
   const pointers = archivedPointers(ledger);
   const inPlace = inPlaceMarkers(ledger);
@@ -1366,16 +1369,12 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   if (dependents.length > 0) {
     // A missing archive is usually a copied or renamed ledger (#258): say so,
     // and name a sibling archive that holds the frames.
-    const reason = !archive.missing ? `which cannot be read: ${(archive.problem ?? "it is unreadable").replace(`${archive.name}: `, "")}`
-      : search?.stdin || archive.name === undefined ? "which cannot be located from stdin"
-      : search ? "which is missing"
-      : `which is missing; ${missingArchiveRecovery(archive.name, archive.siblings ?? [],
-        reliedPointers(ledger)).hint}`;
+    const { code, reason } = unservedPointers(ledger, archive, search, inGit);
     dependents.sort((a, b) => a.line - b.line);
     const affected = [...new Set(dependents.flatMap(({ id: affectedId }) => affectedId ?? []))];
     warnings.push({
-      code: "W278", line: dependents[0]!.line, ...(archive.name === undefined ? {} : { file: archive.name }), ...(affected.length ? { ids: affected } : {}),
-      message: `${dependents.length} archive pointer(s)/marker(s)${affected.length ? ` (${idListText(affected.map((text) => { const exact = parseExactId(text); return exact ? retirementId(exact) : text; }))})` : ""} lead into ${archive.name ?? "the companion archive"}, ${reason}`,
+      code, line: dependents[0]!.line, ...(archive.name === undefined ? {} : { file: archive.name }), ...(affected.length ? { ids: affected } : {}),
+      message: `${dependents.length} archive pointer(s)/marker(s)${affected.length ? ` (${idListText(affected.map((text) => { const exact = parseExactId(text); return exact ? retirementId(exact) : text; }))})` : ""} lead into ${archive.name ?? "the companion archive"}${reason}`,
     });
   }
   const result: FrameDiagnostics = { orphanFrames: [], ...(includeUnclaimed ? { unclaimedFrames: [] } : {}) };
@@ -1410,6 +1409,25 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
   return diagnostics;
 }
 
+/**
+ * Why no pointer resolves, and how much that means (round 36). A companion
+ * that is simply not here is W294, advisory: the usual ledger copied alone. It
+ * is W278 when the file is there and cannot be read, or when a file that would
+ * answer is at hand: an archive beside it with every frame (a renamed ledger,
+ * #258), or the one git still tracks.
+ */
+function unservedPointers(ledger: Ledger, archive: ArchiveRead, search: ArchiveSearchCoverage | undefined, inGit?: () => string | undefined): { code: "W278" | "W294"; reason: string } {
+  const { name } = archive;
+  if (!archive.missing) return { code: "W278", reason: `, which cannot be read: ${(archive.problem ?? "it is unreadable").replace(`${name}: `, "")}` };
+  if (search?.stdin || name === undefined) return { code: "W294", reason: ", which cannot be located from stdin" };
+  if (search) return { code: "W294", reason: `: ${absentNote(name)}` };
+  const beside = missingArchiveRecovery(name, archive.siblings ?? [], reliedPointers(ledger));
+  if (beside.available) return { code: "W278", reason: `, which is missing; ${beside.hint}` };
+  const restore = inGit?.();
+  if (restore !== undefined) return { code: "W278", reason: `, which is missing although git tracks it; bring it back with ${restore}` };
+  return { code: "W294", reason: `: ${absentNote(name)}${beside.hint ? ` (${beside.hint})` : ""}` };
+}
+
 /** Coverage facts, without check's sibling discovery, orphan or repair work. */
 export function findArchiveCoverage(parsed: Ledger, archive: ArchiveRead, source?: ArchiveDependencySource, stdin = false) {
   const coverage: ArchiveSearchCoverage = { skipped: !archive.missing && archive.problem !== undefined, incomplete: false, stdin };
@@ -1424,7 +1442,7 @@ export function findArchiveCoverage(parsed: Ledger, archive: ArchiveRead, source
     coverage.skipped = true;
     if (!coverage.incomplete) {
       coverage.incomplete = true;
-      warnings.push({ code: "W278", line: 1, message: stdin ? "the companion archive cannot be located from stdin" : `'${archive.name ?? "the companion archive"}' is missing` });
+      warnings.push({ code: "W294", line: 1, message: stdin ? "the companion archive cannot be located from stdin" : absentNote(archive.name ?? "the companion archive") });
     }
   }
   if (coverage.skipped && warnings.length === 0 && archive.problem) warnings.push({ code: "W277", line: 1, message: archive.problem });
@@ -1637,6 +1655,8 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
  */
 type ArchiveInspection = {
   scope: GapScope;
+  /** The ledger needs its companion, and it is not here. */
+  away?: true;
   keptBlocker?: (id: string) => string | undefined;
   absentReservation?: (key: string) => boolean;
 };
@@ -1657,17 +1677,17 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveRead, source?: Check
     // duplicate physical frames do not make the writer's digest lookup ambiguous.
     unrepairable ??= claims.filter((claim) => missing || source && source.identities.prefix(claim.kind, claim.id, claim.sha16).length !== 1);
     const problem = unrepairable.find((claim) => claim.kind !== "body" || claim.id !== id);
-    return problem && (missing ? "the ledger points into a missing archive (W278)" : `no unique frame for ${problem.kind} ${problem.id} (W278)`);
+    return problem && (missing ? "the companion it belongs in is not beside the ledger (W294)" : `no unique frame for ${problem.kind} ${problem.id} (W278)`);
   };
   // We have frame headers, not a full reservation census. Unknown is not an
   // empty archive; a body frame alone cannot contribute a reservation.
   const kinds = source && !broken && !source.problems.length ? new Set(source.frames.map(({ kind }) => kind)) : undefined;
   const absentReservation = missing ? () => true : kinds ? (key: string) => key.startsWith("cited:") ? !kinds.has("evidence")
     : key.startsWith("#") ? !kinds.has("evidence") && !kinds.has("section") && !kinds.has("criteria") : !kinds.has("close-note") : undefined;
-  return { scope, keptBlocker, absentReservation };
+  return { scope, ...(missing && claims.length ? { away: true as const } : {}), keptBlocker, absentReservation };
 }
 
-function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope, gapFramed: readonly IdSpan[], archive?: CheckFrameSource) {
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope, away: boolean, gapFramed: readonly IdSpan[], archive?: CheckFrameSource) {
 // A citation alone can establish a collision, not a historical allocation or eligibility to reclaim.
 const { ownedIds, hiddenLines } = skippedIds(parsed);
 const proseReferences = missingProseReferences(parsed, framed);
@@ -1686,7 +1706,7 @@ for (const { id, line, start } of proseReferences) {
     const message = noteHolders.has(id) ? `#${id} has no row and is reserved by close note history; it cannot be reclaimed`
       : hidden !== undefined ? `#${id} is held by ${hiddenSkipRecovery(hidden)}`
       : broken || recordedLoss
-        ? `#${id} is marked skipped, but archive history is incomplete; restore it before attempting to reclaim the id`
+        ? `#${id} is marked skipped, but ${away ? "the companion is not here; put it in place" : "archive history is incomplete; restore it"} before attempting to reclaim the id`
         : archiveHolders.has(id)
           ? `#${id} is marked skipped but is reserved by archived history; it cannot be reclaimed`
           : `#${id} is marked skipped; if this is the intended id, preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE; the preview verifies history)`;
@@ -1696,7 +1716,8 @@ for (const { id, line, start } of proseReferences) {
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
     warnings.push({ code: "W271", id, line, column,
       message: `#${id} is within the allocated range but has no row; ` +
-        (broken ? "the archived history is not whole and may account for it: repair it first (see W277/W278); "
+        (away ? "the companion is not here and may account for it; "
+          : broken ? "the archived history is not whole and may account for it: repair it first (see W277/W278); "
           : `if you confirm it was used and deliberately removed, preview retirement with issuemd sync ${LEDGER} --expunged --ids ${id} --dry-run; `) +
         `if it belongs to another ledger, add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples})`,
     });
@@ -1727,7 +1748,8 @@ if (missing.length > 0) {
     ...(missing.length === 1 ? { id: String(missing[0]) } : {}),
     message: `ids missing from the tables: ${ranges ?? `${missing.length} gaps; full list: ${fullList}`} (not expunged); ` +
       "leave uncertain gaps advisory or restore deleted rows. " +
-      (broken ? "The archived history is not whole and may account for some: repair it before deciding any (see W277/W278)"
+      (away ? "The companion is not here and may account for some: decide any only with it in place (see W294)"
+        : broken ? "The archived history is not whole and may account for some: repair it before deciding any (see W277/W278)"
         : gapScope === "ledger-only" ? `The companion was not verified and may account for some: before deciding any, run issuemd check ${path} with its companion in place`
         // Reuse asks for more than retirement does: no recorded loss, no duplicate frame.
         : recordedLoss || archive?.duplicates ? `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --expunged --ids CONFIRMED_IDS --dry-run retires them for good`
@@ -1905,7 +1927,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
 
   let closeNotes: CloseNoteInventory | undefined;
-  let referenceCheck: { framed: IdSpan[]; gapFramed: IdSpan[]; scope: GapScope } | undefined;
+  let referenceCheck: { framed: IdSpan[]; gapFramed: IdSpan[]; scope: GapScope; away: boolean } | undefined;
   if (full) {
     // errors-scope: skip
     closeNotes = readCloseNotes(parsed, checkSource, warnings);
@@ -1927,7 +1949,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
         ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame), ledger.statuses.classOf)
         : archivedCitations(options.archive?.parsed, ledger.statuses.classOf)).flatMap(({ ids }) => ids);
       const noteSpans = checkSource && !checkSource.foreign && !checkSource.problem ? archiveCloseNoteSpans(checkSource.frames) : [];
-      referenceCheck = { framed: [...framed, ...noteSpans], gapFramed: framed, scope: companion.scope };
+      referenceCheck = { framed: [...framed, ...noteSpans], gapFramed: framed, scope: companion.scope, away: companion.away === true };
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
@@ -1944,9 +1966,9 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
     // errors-scope: end
   }
   const archive = options.archive || options.archiveSource
-    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource)
+    ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, undefined, undefined, options.companionInGit)
     : undefined;
-  if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, referenceCheck.gapFramed, checkSource);
+  if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, referenceCheck.away, referenceCheck.gapFramed, checkSource);
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the

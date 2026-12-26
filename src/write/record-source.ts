@@ -5,6 +5,7 @@
  * still diffs, gates and CAS-checks against the file's own bytes: the plan
  * returns a whole candidate, and `judged` hands the gate the legacy pair.
  */
+import { companionCode, companionRemedy } from "../absent-companion.js";
 import type { FrameInput } from "../archive-file.js";
 import { err, type CliResult } from "../cli-result.js";
 import { LEDGER } from "../cli-text.js";
@@ -36,8 +37,8 @@ export function expandForPlanning(snap: WriteSnapshot, verb: string, ids: Iterab
   const members = recordMembers(ledger, read, wanted);
   const unread = recorded.find((row) => !members.has(row.record!.id));
   if (unread) {
-    const why = read?.problem ?? (read?.parsed ? "its record frame is missing, ambiguous or damaged (see W278)" : "the archive file is missing (see W278)");
-    return err(`${verb}: #${unread.record!.id}'s closed record cannot be read: ${why}; nothing written. ${RECOVERY}\n`, 3);
+    const why = read?.problem ?? (read?.parsed ? "its record frame is missing, ambiguous or damaged (see W278)" : "the archive file is unreadable");
+    return err(`${verb}: #${unread.record!.id}'s closed record cannot be read: ${why}; nothing written. ${recovery(read)}\n`, 3);
   }
   // Checked after the read: the merge itself needs the record.
   const mixed = recordsWithLegacyAttachments(ledger).find((id) => wanted.has(id));
@@ -60,7 +61,7 @@ function onLines(snap: WriteSnapshot, lines: string[]): WriteSnapshot {
 }
 
 /** Only `check` looks beside the ledger for a renamed or matching archive, so it alone says what to run. */
-const RECOVERY = `'issuemd check ${LEDGER}' says how to recover it`;
+const recovery = (read: { missing?: true } | undefined) => read?.missing ? companionRemedy(read) : `'issuemd check ${LEDGER}' says how to recover it`;
 
 const LINE_NOTE = "note: line numbers above count ";
 
@@ -80,11 +81,11 @@ export function planOnMovedRow(
   const readArchive = () => archive ??= snap.archive().archiveForCheck(false);
   const moved = findMovedRow(ledger, given, readArchive);
   if (!moved) return inner(snap);
-  if ("problem" in moved) return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${moved.problem}; nothing written. ${RECOVERY}\n`, 3);
+  if ("problem" in moved) return err(`${verb}: #${moved.id}'s row cannot be read back (${companionCode(readArchive())}): ${moved.problem}; nothing written. ${recovery(readArchive())}\n`, 3);
   const back = putRowsBack(ledger, new Map([[moved.id, moved.sha16]]), loaded.path, readArchive());
   const problem = back.unreadable.get(moved.id);
   if (problem !== undefined) {
-    return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${problem}; nothing written. ${RECOVERY}\n`, 3);
+    return err(`${verb}: #${moved.id}'s row cannot be read back (${companionCode(readArchive())}): ${problem}; nothing written. ${recovery(readArchive())}\n`, 3);
   }
   const only = new Set([moved.id]);
   const rows = rowsToName(ledger, readArchive());

@@ -102,7 +102,8 @@ test.skipIf(!archiveWrites)("a sibling with some of the frames is named as such,
   const copy = join(dirname(path), "copied.md");
   copyFileSync(path, copy);
   cutFrame(companion(path), "record", "3");
-  expect((await w278(copy))[0]).toMatch(/'old\.archive\.md' beside it holds only some of them \(record 3 sha256 [0-9a-f]{16} has no matching frame\)/u);
+  expect(await w278(copy)).toEqual([]);
+  expect((await run(["check", copy])).stdout).toMatch(/'old\.archive\.md' beside it holds only some of them \(record 3 sha256 [0-9a-f]{16} has no matching frame\)/u);
   const lost = await run(["sync", copy, "--archive-lost", "--dry-run"]);
   expect(lost.code).toBe(0);
 });
@@ -159,10 +160,12 @@ test.skipIf(!archiveWrites)("reopen keeps the pointer of a lost note, says so, a
   await apply(["close", path, "2", "--status", "已修", "--criteria-from-body"]);
   expect(readFileSync(path, "utf8")).toContain("kind=record key=2");
   expect((await w278(path)).join()).toContain("names a close-note frame 2.1");
-  // With the file gone altogether the note still counts: no fresh archive is begun over it.
+  // With the file gone altogether the note still counts: no fresh archive is begun over it (round 36: the body stays in the ledger).
   await apply(["reopen", path, "2"]);
   rmSync(companion(path));
-  expect((await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--dry-run"])).code).toBe(3);
+  const inline = await run(["close", path, "2", "--status", "已修", "--criteria-from-body", "--dry-run"]);
+  expect(inline.code).toBe(0);
+  expect(inline.stderr).toContain("is not here");
 });
 
 test.skipIf(!archiveWrites)("evidence inside an archived body is the third layer for check and reopen", async () => {

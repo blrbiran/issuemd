@@ -660,7 +660,7 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
   if ("code" in plan) return err(plan.message, plan.code);
   const lostNotes = unreadableReopenNotes(ledger, idText, () => snap.archive().archiveForCheck());
   const lostNotesNote = lostNotes.length === 0 ? "" : `note: #${idText} ${dryRun ? "would be" : "is"} open with ${lostNotes.length} closing review note${lostNotes.length === 1 ? "" : "s"} that cannot be read: ${lostNotes.join("; ")}; ` +
-    "the pointer stays and check reports it (W278) until the archive file is restored\n";
+    "the pointer stays, and check reports it until the archive file is back\n";
   const { edit: { source: _source, ...change }, criteriaPromoted, skeletonReason, bodyLines, restored } = plan;
   return {
     change,

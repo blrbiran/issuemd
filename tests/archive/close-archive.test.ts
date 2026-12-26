@@ -109,13 +109,13 @@ test.skipIf(!archiveWrites)("a torn archive tail: default close exits 3 with bot
   expect((await run(["close", path, "2", "--drop-body"])).code).toBe(0);
 });
 
-test.skipIf(!archiveWrites)("pointers but no archive file: 3, and no new archive file is created", async () => {
+test.skipIf(!archiveWrites)("pointers but no archive file: the body stays in the ledger, and no new archive file is created", async () => {
   const { path, archive } = fresh();
   await run(["close", path, "2"]);
   rmSync(archive);
   const result = await run(["close", path, "3"]);
-  expect(result.code).toBe(3);
-  expect(result.stderr).toContain("missing");
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("x.archive.md is not here");
   expect(existsSync(archive)).toBe(false);
 });
 
@@ -149,7 +149,7 @@ test.skipIf(!archiveWrites)("a retried close on the closed id checks the frame: 
   expect(result.stderr).toContain("x.archive.md");
 });
 
-test.skipIf(!archiveWrites)("N1: a stale pointer on the open id is removed by --drop-body and --keep-body, replaced by a default close", async () => {
+test.skipIf(!archiveWrites)("N1: a stale pointer on the open id is removed by --drop-body and --keep-body, and by a default close, which starts no archive", async () => {
   const stale = (path: string) => {
     const lines = parseLedger(read(path)).lines;
     writeFileSync(path, setArchivedPointer(lines, parseLedger(read(path)), "2", "f".repeat(16)).join("\n") + "\n");
@@ -163,7 +163,8 @@ test.skipIf(!archiveWrites)("N1: a stale pointer on the open id is removed by --
   const { path } = fresh();
   stale(path);
   expect((await run(["close", path, "2"])).code).toBe(0);
-  expect(pointers(path)).toEqual([["2", payloadSha(payload2).slice(0, 16)]]);
+  expect(pointers(path)).toEqual([]);
+  expect((await run(["check", path, "--strict"])).code).toBe(0);
 });
 
 test.skipIf(!archiveWrites)("ISSUEMD_TEST_DATE dates the frame only when ISSUEMD_TEST_HOOKS=1", async () => {

@@ -350,7 +350,7 @@ describe("ids are not retired on an incomplete history", () => {
     for (const ids of [["--ids", "5"], []]) {
       const result = await run(["sync", path, "--expunged", ...ids, "--dry-run"]);
       expect(result.code).toBe(3);
-      expect(result.stderr).toContain("W278");
+      expect(result.stderr).toContain("W294");
       expect(result.stderr).toContain("nothing written");
     }
     expect(read(path)).toBe(pointed);
@@ -365,7 +365,7 @@ describe("ids are not retired on an incomplete history", () => {
 
   test("check offers the marker commands only when they could succeed", async () => {
     const incomplete = (await report(fresh(pointed))).w282[0]!;
-    expect(incomplete.message).toContain("see W277/W278");
+    expect(incomplete.message).toContain("see W294");
     expect(incomplete.message).not.toContain("--skipped");
     expect(incomplete.message).not.toContain("--expunged");
     const whole = (await report(fresh(gapped))).w282[0]!;
@@ -375,7 +375,7 @@ describe("ids are not retired on an incomplete history", () => {
     expect(missingIdsMessage(gapped)).toMatch(/run issuemd check \S+ with its companion in place/);
   });
 
-  test("any W278 withholds the commands it makes refuse, W271's too", async () => {
+  test("any W278 or W294 withholds the commands it makes refuse, W271's too", async () => {
     // Both the missing companion and a pointer line that is only misplaced.
     const cited = (text: string) => text.replace("## 附录", "见本台账 #5。\n\n## 附录");
     const twice = "<!-- issuemd:archived kind=record key=1 sha256=1234567890abcdef -->";
@@ -383,11 +383,11 @@ describe("ids are not retired on an incomplete history", () => {
       const path = fresh(text);
       const { w282, json } = await report(path);
       const codes = json.diagnostics.warnings.map(({ code }: { code: string }) => code);
-      expect(codes).toContain("W278");
+      expect(codes).toContain(text === cited(pointed) ? "W294" : "W278");
       const prose = json.diagnostics.warnings.find(({ code, id }: { code: string; id: string }) => code === "W271" && id === "5");
       expect((await run(["sync", path, "--expunged", "--ids", "5", "--dry-run"])).code).toBe(3);
       for (const { message } of [prose, ...w282]) expect(message).not.toMatch(/--expunged|--skipped/u);
-      expect(prose.message).toContain("W277/W278");
+      expect(prose.message).toContain("the companion is not here");
     }
   });
 

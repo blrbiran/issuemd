@@ -127,7 +127,7 @@ test("#468: standalone skip advice is a preview, and known missing evidence take
   expect(await json("new", file, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 0, id: "21" });
   const incomplete = source.replace("## 附录", "## 附录\n\n### Issue 20: lost body\n\n<!-- issuemd:archived kind=body key=20 sha256=0123456789abcdef -->\n");
   const missing = fixture(incomplete);
-  expect(await warning(missing)).toContain("archive history is incomplete");
+  expect(await warning(missing)).toContain("the companion is not here");
   expect(await json("new", missing, "--id", "21", "--title", "Claim", "--dry-run")).toMatchObject({ code: 3 });
   expect(readFileSync(missing, "utf8")).toBe(incomplete);
 });

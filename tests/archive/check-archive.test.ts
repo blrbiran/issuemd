@@ -70,7 +70,7 @@ test.skipIf(!archiveWrites)("W277: torn tail, malformed middle frame, BOM, CRLF,
   expect(foreignCheck.messages).toContain("records ledger 'x'");
 });
 
-test.skipIf(!archiveWrites)("W278: the frame is gone, or the archive file is missing", async () => {
+test.skipIf(!archiveWrites)("W278: the frame is gone; W294: the archive file is not here", async () => {
   const gone = await closed();
   writeFileSync(gone.archive, ARCHIVE_HEADER("x.md").join("\n") + "\n");
   expect((await check(gone.path)).messages).toMatch(/#2.*no body frame/);
@@ -78,8 +78,8 @@ test.skipIf(!archiveWrites)("W278: the frame is gone, or the archive file is mis
   const missing = await closed();
   rmSync(missing.archive);
   const result = await check(missing.path);
-  expect(result.codes).toContain("W278");
-  expect(result.messages).toContain("missing");
+  expect(result.codes).toEqual(["W294"]);
+  expect(result.messages).toContain("not beside the ledger");
 });
 
 test.skipIf(!archiveWrites)("W278: a pointer on an open id, on an unknown id, two pointers for one id, pointer plus kept body", async () => {
@@ -104,7 +104,7 @@ test.skipIf(!archiveWrites)("W278: a pointer on an open id, on an unknown id, tw
 
 test.skipIf(!archiveWrites)("--strict fails on W277/W278 (they are not advisory)", async () => {
   const { path, archive } = await closed();
-  rmSync(archive);
+  writeFileSync(archive, ARCHIVE_HEADER("x.md").join("\n") + "\n");
   const plain = await check(path);
   expect(plain.code).toBe(0);
   const strict = await check(path, "--strict");

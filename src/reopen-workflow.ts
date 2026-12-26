@@ -1,3 +1,4 @@
+import { companionRemedy } from "./absent-companion.js";
 import { bodyVocabulary, criteriaVocabulary, isCanonicalCriteriaLabel, isCriteriaAtCloseLabel, labelLine, ledgerVocabulary, mixedCriteriaLines, spellingsOf, type Vocabulary } from "./vocabulary.js";
 import { closedCellIsCriteria } from "./statuses.js";
 import { findFrame, type ArchiveRead, type Frame } from "./archive-file.js";
@@ -289,7 +290,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   const criteriaSource = closedCriteriaSource(ledger, readCriteriaArchive, idText, found.row.criteria);
   if (criteriaSource.unavailable) {
     return refuse(`issuemd reopen: #${idText}'s criteria were moved to the archive file but cannot be read: ${criteriaSource.unavailable}. ` +
-      "Restore the archive file (for example from git) and retry; reopening now would replace the criteria with the short summary. " +
+      `${companionRemedy(readCriteriaArchive())}; reopening now would replace the criteria with the short summary. ` +
       `If the frame is lost for good, rewrite the cell first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria, then reopen ` +
       "(--skeleton does not cover criteria; it only replaces a lost body)\n", 3);
   }
@@ -297,7 +298,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   if (lostItems && !lostItems.file) {
     // The pointer goes with the closed row, so nothing would name the loss any more (#496).
     return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${lostItems.problem}. ` +
-      "Restore the archive file (for example from git) and retry; reopening now would drop the item boundaries without a trace. " +
+      `${companionRemedy(readCriteriaArchive())}; reopening now would drop the item boundaries without a trace. ` +
       `If the frame is lost for good, drop its pointer first: issuemd close ${LEDGER} ${idText} --criteria "TEXT" --replace-archived-criteria --dry-run ` +
       `(TEXT may be the cell as it is; to name the items again use issuemd criteria ${LEDGER} ${idText} --criteria-file ITEMS --replace-archived-criteria --dry-run), then reopen\n`, 3);
   }
@@ -371,7 +372,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       if (!skeleton) {
         return refuse(
           `issuemd reopen: #${idText}'s body was backed up${frame.name ? ` to '${frame.name}'` : ""} but cannot be restored: ${frame.problem}. ` +
-            `Restore the file (for example from git) and retry, or reopen with a skeleton body: issuemd reopen ${LEDGER} ${idText} --skeleton\n`,
+            `${companionRemedy(readCriteriaArchive())}. Or reopen with a skeleton body: issuemd reopen ${LEDGER} ${idText} --skeleton\n`,
           3,
         );
       }
@@ -382,7 +383,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
       framePayload = frame.frame.payload;
       const gap = archiveGaps(readCriteriaArchive, frameDependencies("body", idText, framePayload))[0];
       if (gap) {
-        return refuse(`issuemd reopen: #${idText}'s backed-up body points to moved evidence that cannot be read: ${gap} in '${frame.name}' (W278). Restore the archive file (for example from git) and retry\n`, 3);
+        return refuse(`issuemd reopen: #${idText}'s backed-up body points to moved evidence that cannot be read: ${gap} in '${frame.name}' (W278). ${companionRemedy(undefined)}\n`, 3);
       }
     }
   } else if (skeleton && (archived || !hasLostBody(ledger, idText))) {

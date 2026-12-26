@@ -188,7 +188,7 @@ test.skipIf(!archiveWrites)("item 4: new warns when the ledger has archive marke
   rmSync(f.archive);
   const added = await run(["new", f.path, "--title", "新问题"]);
   expect(added.code).toBe(0);
-  expect(added.stderr).toMatch(/warning: .*missing.*not reserved/);
+  expect(added.stderr).toMatch(/warning: .*not beside the ledger.*not reserved/);
   // No markers, no archive: nothing to warn about.
   const plain = fresh(canonical);
   const quiet = await run(["new", plain.path, "--title", "新问题"]);

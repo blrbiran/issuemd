@@ -430,8 +430,8 @@ test.skipIf(!archiveWrites)("review 5: an unreadable closed record is never show
   rmSync(missing.replace(/l\.md$/u, "l.archive.md"));
   const lost = await run(["show", missing, "1"]);
   expect(lost.stdout).toContain("its closed record cannot be read");
-  expect(lost.stderr).toContain("(W278)");
-  expect(lost.stderr).toContain("restore the archive file");
+  expect(lost.stderr).toContain("(W294)");
+  expect(lost.stderr).toContain("put that file beside the ledger");
 });
 
 // ---- Code review of round 15 ----

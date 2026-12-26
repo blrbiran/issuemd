@@ -25,7 +25,7 @@ test("every warning code in src/ has exactly one class; the advisory set is unch
   const missing = [...used].filter((code) => !WARNING_CODES.includes(code));
   expect(missing).toEqual([]);
   for (const code of WARNING_CODES) expect(() => diagnosticClass(code)).not.toThrow();
-  expect([...STRICT_EXEMPT_WARNINGS].sort()).toEqual(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W275", "W279", "W282", "W283", "W285", "W286", "W287", "W288", "W293"]);
+  expect([...STRICT_EXEMPT_WARNINGS].sort()).toEqual(["W201", "W202", "W203", "W250", "W264", "W271", "W272", "W275", "W279", "W282", "W283", "W285", "W286", "W287", "W288", "W293", "W294"]);
 });
 
 const unclosed = ["<!--", "<pre>", "<script>", "<style>", "<textarea>", "<![CDATA[", "<?php"];

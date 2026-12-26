@@ -103,7 +103,7 @@ test("archive pointer ownership handles ranges and misses without scanning the t
   expect(scans).toBeLessThan(16);
 });
 
-test("a missing archive is one W278 and every other W278 stays individual", () => {
+test("an absent archive is one W294 and every W278 stays individual", () => {
   const dir = tempDir("issuemd-check-missing-group-");
   const path = join(dir, "ledger.md");
   writeFileSync(path, missingArchiveLedger(96));
@@ -111,11 +111,11 @@ test("a missing archive is one W278 and every other W278 stays individual", () =
   const text = cli(candidate, ["check", path]);
   expect(text.stdout).toContain("97 archive pointer(s)/marker(s)");
   expect(text.stdout).toContain("… (1 more, use --json for all)");
-  expect(text.stdout).toContain("W278 x5");
+  expect(text.stdout).toContain("W278 x4");
   const report = JSON.parse(cli(candidate, ["check", path, "--json"]).stdout);
   expect(report).not.toHaveProperty("errors");
   expect(report).not.toHaveProperty("warnings");
   const w278 = report.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W278");
-  expect(w278).toHaveLength(5);
-  expect(w278.filter(({ message }: { message: string }) => message.includes("which is missing;"))).toHaveLength(1);
+  expect(w278).toHaveLength(4);
+  expect(report.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W294")).toHaveLength(1);
 });

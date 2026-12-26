@@ -68,7 +68,7 @@ test.skipIf(!archiveWrites)("summary none keeps the moved marker and the origina
   expect(after.criteriaItems).toEqual(before);
   expect(codesOf(await checkJson(f.path))).not.toContain("W278");
   unlinkSync(f.archive);
-  expect(codesOf(await checkJson(f.path))).toContain("W278");
+  expect(codesOf(await checkJson(f.path))).toContain("W294");
 });
 
 test.skipIf(!archiveWrites)("criteriaItems unchanged after move (with record, without record, kept body)", async () => {
@@ -137,16 +137,16 @@ test.skipIf(!archiveWrites)("missing archive: criteriaItems [] with criteriaUnav
   expect(shown.code).toBe(0);
   const view = JSON.parse(shown.stdout);
   expect(view.criteriaItems).toEqual([]);
-  expect(view.criteriaUnavailable).toContain("missing");
+  expect(view.criteriaUnavailable).toContain("not beside the ledger");
   expect(view.criteriaJoined).toBeUndefined();
   expect(shown.stderr).toMatch(/warning: #1's criteria were moved to the archive file/);
   const entry = await listed(f.path, "1");
   expect(entry.criteriaItems).toEqual([]);
-  expect(entry.criteriaUnavailable).toContain("missing");
+  expect(entry.criteriaUnavailable).toContain("not beside the ledger");
   const reopen = await run(["reopen", f.path, "1"]);
   expect(reopen.code).toBe(3);
   const check = await checkJson(f.path);
-  expect(check.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W278")).toBe(true);
+  expect(check.diagnostics.warnings.some((warning: { code: string }) => warning.code === "W294")).toBe(true);
 });
 
 // Round 40 §5 (#249): the rewrite needs --replace-archived-criteria, and the
