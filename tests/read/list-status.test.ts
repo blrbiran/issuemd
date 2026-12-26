@@ -32,7 +32,7 @@ test("an undeclared status is found in the closed table, in both, and beside ano
 
 test("--open and --closed narrow; a match left out is named", async () => {
   const open = await list(closedOnly, "--status", "历史词", "--open");
-  expect(open).toMatchObject({ code: 1, table: "open", rows: [] });
+  expect(open).toMatchObject({ code: 0, table: "open", rows: [] });
   expect(open.plain.stderr).toBe("note: 1 matching row is in the closed table; drop --open to list it\n");
   expect(await list(inBoth, "--status", "历史词", "--closed")).toMatchObject({ code: 0, table: "closed", rows: [["1", undefined]] });
   expect((await list(canonical, "--status", "未决", "--closed")).plain.stderr).toContain("drop --closed");
@@ -44,7 +44,7 @@ test("without --status the open table is the default, --status \"\" included", a
   expect(await list(canonical, "--status", "")).toMatchObject({ code: 0, table: "open", rows: all.rows });
   const text = canonical.replace(/\| 1 \| 已修 \| P\d \|/u, "| 1 | 已修 | Q9 |");
   const priority = await list(text, "--priority", "Q9");
-  expect(priority.code).toBe(1);
+  expect(priority.code).toBe(0);
   expect(priority.plain.stderr).toContain("add --closed to list it");
 });
 

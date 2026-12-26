@@ -139,7 +139,7 @@ First try the diagnostic's reviewed command, or recover the matching ledger and 
 <a id="w272"></a>
 - `W272` — advisory: substantial kept-body volume. Shows up to five largest entries with closed row and kept-body locations. It uses the same next-step assessment as W250. A reference elsewhere with the same reservation key may permit a move; when companion evidence is incomplete, the preview checks the full candidate.
 
-Exit codes: `0` ok · `1` no such issue / empty result · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry). Read-only commands are safe anywhere. Write commands modify the file in place; `--dry-run` prints a diff instead.
+Exit codes: `0` ok · `1` no such issue · `2` usage or I/O error · `3` ledger validation failed · `4` file changed concurrently (retry). Read-only commands are safe anywhere. Write commands modify the file in place; `--dry-run` prints a diff instead.
 
 <a id="sync"></a>
 ## Fix drift mechanically: sync

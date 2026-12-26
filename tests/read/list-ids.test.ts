@@ -19,9 +19,9 @@ test("--ids-only matches the full list's row IDs, including ranges and filters",
   }
 });
 
-test("--ids-only with no matches returns an empty array and exit 1", async () => {
+test("--ids-only with no matches returns an empty array and exit 0", async () => {
   const result = await run(["list", file, "--status", "观察", "--priority", "P0", "--json", "--ids-only"]);
-  expect(result.code).toBe(1);
+  expect(result.code).toBe(0);
   expect(JSON.parse(result.stdout)).toEqual({ file, snapshot: expect.stringMatching(/^[a-f0-9]{16}$/), ids: [] });
 });
 

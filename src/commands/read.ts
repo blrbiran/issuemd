@@ -428,7 +428,7 @@ function cmdList(rest: string[], v: Values): CliResult {
     elsewhereNote + undeclaredStatus + unreadableNote(physical) + (table === "open" ? "" : movedGaps.note);
   if (v["ids-only"]) {
     const body = { file, snapshot: loaded.byteSnapshot(), ids: rows.map(rowIds) };
-    return { code: rows.length === 0 ? 1 : 0, stdout: jsonPayload(body, "pretty"), stderr };
+    return { code: 0, stdout: jsonPayload(body, "pretty"), stderr };
   }
   let cutNote = "";
   if (bodyIndex && index) {
@@ -489,9 +489,9 @@ function cmdList(rest: string[], v: Values): CliResult {
       },
       "pretty",
     );
-    return { code: rows.length === 0 && !dependencies ? 1 : 0, stdout: body, stderr: stderr + cutNote };
+    return { code: 0, stdout: body, stderr: stderr + cutNote };
   }
-  if (rows.length === 0) return { code: 1, stdout: "(no issues)\n", stderr: stderr + cutNote };
+  if (rows.length === 0) return { code: 0, stdout: "(no issues)\n", stderr: stderr + cutNote };
   const words = ledgerVocabulary(ledger.lines);
   const text = (list: ListedIssue[]) => list.map((issue) => formatListedIssue(issue, words)).join("\n") + "\n";
   // --all: `## 索引` + the open section, one blank line, `## 已关闭` + the

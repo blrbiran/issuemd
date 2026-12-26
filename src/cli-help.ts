@@ -85,7 +85,7 @@ export const COMMANDS = {
 type Command = keyof typeof COMMANDS;
 
 const EXIT_CODES =
-  "Exit codes: 0 ok, 1 no such issue / empty result, 2 usage or I/O error, 3 ledger validation error,\n" +
+  "Exit codes: 0 ok, 1 no such issue, 2 usage or I/O error, 3 ledger validation error,\n" +
   "            4 ledger content changed (E130), or the preview token, file or inputs no longer match (E132)\n" +
   "              — re-read or re-run the dry-run, and retry.";
 

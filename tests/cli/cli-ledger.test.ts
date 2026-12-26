@@ -28,11 +28,11 @@ describe("cli: list", () => {
     expect(result.stdout).toContain("2  未决  P1  侧栏宽度不可调");
   });
 
-  test("--status and --priority filter; an empty result exits 1", async () => {
+  test("--status and --priority filter; an empty result exits 0", async () => {
     expect((await run(["list", fixture, "--status", "观察"])).stdout).toContain("4  观察");
     expect((await run(["list", fixture, "--priority", "P1"])).stdout).toContain("2  未决");
     const empty = await run(["list", fixture, "--status", "观察", "--priority", "P0"]);
-    expect(empty.code).toBe(1);
+    expect(empty.code).toBe(0);
     expect(empty.stdout).toBe("(no issues)\n");
   });
 

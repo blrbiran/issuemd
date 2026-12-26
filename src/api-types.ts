@@ -71,7 +71,7 @@ export interface ListedIssueJson {
   [key: string]: unknown;
 }
 
-/** `issuemd list FILE --json` (exit 1 with an empty `issues` when nothing matches). */
+/** `issuemd list FILE --json` (exit 0 with an empty `issues` when nothing matches). */
 export interface ListJson {
   file: string;
   /** The ledger's 16-hex content snapshot. */

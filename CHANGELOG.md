@@ -42,6 +42,8 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **An empty `list` exits 0** (was 1), in text, `--json` and `--ids-only`, as an
+  empty `find` does. Read `rowCount` to tell whether anything matched.
 - **A lost `archived-rows` marker no longer hides a moved row.** `show`,
   `reopen` and `new --id` find it in the archive file, and the next `expunge`
   or `reopen` writes the marker back. If the archive file holds several

@@ -49,7 +49,7 @@ test("an unknown value in a comma list exits 2 and names it", async () => {
 test("single-value and --closed output are unchanged", async () => {
   const path = await seeded();
   expect((await run(["list", path, "--priority", "P1"])).stdout.trim().split("\n")).toHaveLength(2);
-  expect((await run(["list", path, "--closed"])).code).toBe(1);
+  expect((await run(["list", path, "--closed"])).code).toBe(0);
 });
 
 // Round 35 (D4): byPriority answers "how many open P0/P1" directly; the

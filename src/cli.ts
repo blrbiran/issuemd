@@ -14,7 +14,7 @@
  *
  * Exit codes:
  *   0  success
- *   1  no such issue / empty result
+ *   1  no such issue
  *   2  usage or I/O error
  *   3  ledger validation failed
  */

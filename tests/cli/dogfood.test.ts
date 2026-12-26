@@ -522,11 +522,11 @@ describe("#33 list --status is validated", () => {
   test("a closed status needs no --closed (round 40 #263)", async () => {
     const path = await withIssue("**现象**：a\n\n**验收判据**：x\n");
     const result = await run(["list", path, "--status", "已修"]);
-    expect(result.code).toBe(1);
+    expect(result.code).toBe(0);
     expect(result.stderr).not.toContain("--closed");
     expect(JSON.parse((await run(["list", path, "--status", "已修", "--json"])).stdout).table).toBe("all");
     const narrowed = await run(["list", path, "--status", "未决", "--closed"]);
-    expect(narrowed.code).toBe(1);
+    expect(narrowed.code).toBe(0);
     expect(narrowed.stderr).toContain("drop --closed");
   });
 

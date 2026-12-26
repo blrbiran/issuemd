@@ -65,17 +65,17 @@ test("query check on a ledger with errors exits 3 but is a complete report", asy
 test("a document comes with the CLI's stderr hints", async () => {
   // The unset priority only occurs in the closed table: the hint is stderr-only.
   const result = await query("list", clean, { priority: "" });
-  expect(result).toMatchObject({ ok: true, code: 1, stderr: "note: 3 matching rows are in the closed table; add --closed to list them\n" });
+  expect(result).toMatchObject({ ok: true, code: 0, stderr: "note: 3 matching rows are in the closed table; add --closed to list them\n" });
   const plain = await query("list", clean);
   expect(plain.ok && plain.stderr).toBe("");
 });
 
-test("an empty list exits 1 and is still a document", async () => {
+test("an empty list is an answer: exit 0 and a document", async () => {
   const result = await query("list", clean, { status: "撤回" });
   // 撤回 is a closed status: the closed table by itself (round 40 #263).
   expect(result.ok).toBe(true);
   const none = await query("list", clean, { closed: true, priority: "P1" });
-  expect(none.code).toBe(1);
+  expect(none.code).toBe(0);
   expect(none.ok && none.data.issues).toEqual([]);
 });
 
