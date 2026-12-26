@@ -33,6 +33,7 @@ import type { CommitOptions } from "../cli-commit.js";
 import { reviewedStampArchive } from "./reviewed-ledger.js";
 import { archiveBodyAdvice, moveReservations, type ArchiveAdviceSource } from "../body-advice.js";
 import { localDate } from "../local-date.js";
+import { staysInLedger } from "../archive-destination.js";
 import { archiveForCheck, archiveNameHint, readArchiveOrProblem, unusableLedger } from "../cli-shared.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -73,8 +74,10 @@ export interface ArchiveView {
   readArchivedFrame(kind: string, key: string, sha16: string): ReturnType<typeof readArchivedFrame>;
   /** One id's close-note history: the ledger's notes plus the moved ones read back from the archive (`close --note`). */
   noteHistory(ledger: Ledger, inventory: CloseNoteInventory, idText: string): CloseNote[];
-  /** Whether this platform takes archive file writes; a body backup is refused before planning further when not (`close`). */
+  /** Whether this platform takes archive file writes; what a command that moves text on request asks (`compact`, `expunge`, `body --to-archive`). */
   writesSupported(): boolean;
+  /** Why text a close moves stays in the ledger, or undefined when the companion takes it; decided once per write (`close`). */
+  staysInLedger(): string | undefined;
   /** The kept-body archive `prune` would delete or move, or why there is none (`prune`). */
   prunableArchive(ledger: Ledger, id: string): ReturnType<typeof prunableArchive>;
   /** The archive file prepared for these pointers, or why it cannot take frames; throws as the read does (`sync --archive-lost`). */
@@ -168,6 +171,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
   let openedIdentityKey: { real: string; parent: string } | undefined;
   let today: string | undefined;
   let stampArchive: ReturnType<typeof reviewedStampArchive> | undefined;
+  let destination: { stays: string | undefined } | undefined;
   const archive: ArchiveView = {
     reservations: (ledger) => archiveForReservations(file, ledger),
     ...allocationArchiveReaders(context, file, source.loaded.path),
@@ -187,6 +191,7 @@ export function openWriteSnapshot(context: RunContext, file: string, dryRun: boo
     readArchivedFrame: (kind, key, sha16) => readArchivedFrame(source.loaded.path, kind, key, sha16),
     noteHistory: (ledger, inventory, idText) => noteHistory(source.loaded, ledger, inventory, idText, readArchiveOrProblem),
     writesSupported: () => archiveWritesSupported(),
+    staysInLedger: () => (destination ??= { stays: staysInLedger(source.loaded.path, source.ledger) }).stays,
     prunableArchive: (ledger, id) => prunableArchive(ledger, id),
     prepareArchive: (pointers) => prepareArchive(source.loaded.path, { pointers }),
     absentGuard: (path) => absentArchiveGuard(context, path),

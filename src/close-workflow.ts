@@ -412,7 +412,8 @@ export function planOpenClose(input: {
   // survives. Compare against the very renderer reopen would use, only for
   // the otherwise skippable path; a body with prose already needs storage.
   let backup: OpenClosePlan["backup"];
-  let automaticInline = false;
+  /** Why the body stays in the appendix although nobody asked for it. */
+  let automaticInline: string | undefined;
   if (block && !keepBody && !v["drop-body"]) {
     const promotes = fromBody != null && criteria === fromBody;
     const payload = bodyText.slice(1);
@@ -426,10 +427,11 @@ export function planOpenClose(input: {
     // A heading with nothing under it: a frame cannot be empty, and nothing is lost without one.
     const nothing = payload.every((line) => line.trim() === "");
     if (!nothing && !generatedSkeleton && (prose.lines > 0 || !sameReopenPayload(bodyText, reopenSkeletonBody(idText, found.row.summary, words, label, criteria.trim(), bodyItems ?? []), words))) {
-      if (!snap.archive().writesSupported()) {
+      automaticInline = snap.archive().staysInLedger();
+      if (automaticInline !== undefined) {
         const problem = keptBodyRefusal();
         if (problem) return problem;
-        keepBody = automaticInline = true;
+        keepBody = true;
       } else {
         const exact = prose.lines === 0;
         const unrepresented = exact ? { ...prose, lines: payload.length, bytes: Buffer.byteLength(payload.join("\n")), labels: [activeCriteriaLabel] } : prose;
@@ -441,8 +443,7 @@ export function planOpenClose(input: {
           stderr: `issuemd close: #${idText}: the archive file changed while closing; nothing was deleted — retry the same command (${reason})\n`,
           meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] },
         } : {
-          stderr: `issuemd close: #${idText} body has ${unrepresented.lines} line(s), ${unrepresented.bytes} bytes ${what} (labels: ${unrepresented.labels.slice(0, 6).join(", ")}${unrepresented.labels.length > 6 ? `, … ${unrepresented.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n` +
-            `Choose: --keep-body (archive the body in ${appendixName}; reopen restores it) or --drop-body (delete it; git history keeps it)\n`,
+          stderr: `issuemd close: #${idText} body has ${unrepresented.lines} line(s), ${unrepresented.bytes} bytes ${what} (labels: ${unrepresented.labels.slice(0, 6).join(", ")}${unrepresented.labels.length > 6 ? `, … ${unrepresented.labels.length - 6} more` : ""}); it cannot be backed up: ${reason}.\n`,
           meta: { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [], prose: unrepresented },
         };
         backup = { payload, refusal, prose: unrepresented, what };
@@ -674,7 +675,7 @@ export function planOpenClose(input: {
   const removedBytes = Buffer.byteLength(removedPayload.join("\n"), "utf8");
   const archiveName = backup ? archiveNameOf(loaded.path) ?? "the archive file" : undefined;
   const bodyNotice = block == null ? "" : keepBody
-    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in ${appendixName}${archiveLine ? ` at L${archiveLine}` : ""}${automaticInline ? " (this platform cannot write the companion archive)" : ""}\n`
+    ? `kept ${removedLines} body line(s), ${removedBytes} bytes in ${appendixName}${archiveLine ? ` at L${archiveLine}` : ""}${automaticInline === undefined ? "" : ` (${automaticInline})`}\n`
     : backup
     ? v["dry-run"]
       ? `#${idText} body would be backed up to ${archiveName} (${removedLines} lines, ${removedBytes} bytes, sha256 ${payloadSha(removedPayload).slice(0, 8)}); reopen would restore it\n`
@@ -718,7 +719,7 @@ export function planOpenClose(input: {
   // or a reviewed choice of backup storage. Direct ungated close is unchanged.
   const deletesBody = block != null && !keepBody && !!v["drop-body"];
   const overridesCriteria = cellCriteria != null || (!!v["no-criteria"] && fromBody != null);
-  const choosesBackup = automaticInline || backup !== undefined;
+  const choosesBackup = automaticInline !== undefined || backup !== undefined;
   const requiresFullToken = deletesBody || overridesCriteria || choosesBackup
     ? `issuemd close: #${idText}: this close ${deletesBody ? "deletes the body without a backup" : overridesCriteria ? "replaces the recorded criteria cell" : "selects how the original body is backed up"}; ` +
       "apply the S-I token the preview printed (a bare snapshot compares only the ledger's bytes), or re-run --dry-run and review\n"

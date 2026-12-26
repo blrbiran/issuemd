@@ -58,7 +58,7 @@ export function planCloseBatchSteps(input: {
   const nearbyAdvice = nearbyCloseAdvice(opened.ledger);
   const steps: BatchStep[] = [];
   const refused: { idText: string; result: CliResult }[] = [];
-  const mayBatch = !oneByOneCloseForTest() && !v["keep-body"] && services.snap.archive().writesSupported();
+  const mayBatch = !oneByOneCloseForTest() && !v["keep-body"] && services.snap.archive().staysInLedger() === undefined;
   // Each step starts from the previous step's gated candidate, as the next
   // single-id close would start from the file the previous one wrote.
   let current = opened;

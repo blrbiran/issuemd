@@ -154,10 +154,11 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   if (v["replace-archived-criteria"]) {
     return err(`issuemd close: --replace-archived-criteria applies to an already closed id; #${idText} is open\n`, 2);
   }
-  const planned = planOpenClose({
+  const planWith = (v: Values, withPlan: boolean) => planOpenClose({
     ...closeServices(snap),
-    file, v, idText, found, ledger, loaded, baselineWarnings: snap.source.warnings, note, cellCriteria, closeDate, supersedes, withPlan: true,
+    file, v, idText, found, ledger, loaded, baselineWarnings: snap.source.warnings, note, cellCriteria, closeDate, supersedes, withPlan,
   });
+  const planned = planWith(v, true);
   if ("code" in planned) return planned;
   const { frame, backup, escapedNote, keepBody, overLimit: overLimitOf, plan, requiresFullToken } = planned;
   // #385: the closed issue's attachments collapse into one record pointer.
@@ -173,7 +174,13 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
     return {
       change: { candidate: lines },
       frames: [...(frame ? [frame] : []), ...recordFrames],
-      gate: { ...options, ...(backup ? { archiveRefusal: backup.refusal } : {}), archiveSummary: !v["archive-patch"] },
+      gate: { ...options, ...(backup ? { archiveRefusal: (reason: string, code: number) => {
+        const refused = backup.refusal(reason, code);
+        return code === 4 ? refused : { ...refused, stderr: refused.stderr + withoutCompanion(sectionName(ledger, "appendix"), "the body", (flag) => {
+          const other = planWith({ ...v, [flag]: true }, false);
+          return !("code" in other) && !other.frame && recordClosed(snap, other.lines, idText, closeDate).frames.length === 0;
+        }) };
+      } } : {}), archiveSummary: !v["archive-patch"] },
       ...token,
       ...destructiveGate,
       finish(backedUp, { archive: written, preview }) {
@@ -248,12 +255,26 @@ export function planClosedCriteria(snap: WriteSnapshot, idText: string, items: s
 }
 
 /**
+ * The ways to close without writing a companion that refuses (round 36): only
+ * those that work are named. An issue with a close note or a criteria record,
+ * from this close or an earlier one, has frames to file whatever its body does.
+ */
+function withoutCompanion(appendix: string, what: "the body" | "the bodies", works: (flag: "keep-body" | "drop-body") => boolean): string {
+  const one = what === "the body";
+  const ways = [
+    ...(works("keep-body") ? [`--keep-body (archive ${what} in ${appendix}; reopen restores ${one ? "it" : "them"})`] : []),
+    ...(works("drop-body") ? [`--drop-body (delete ${one ? "it" : "them"}; git history keeps ${one ? "it" : "them"})`] : []),
+  ];
+  return ways.length === 0 ? "" : `Choose: ${ways.join(" or ")}\n`;
+}
+
+/**
  * #385: collapse closed `id`'s legacy attachments in `lines` into a record
- * when this platform writes archive files; otherwise (or when the id cannot
- * take a record) the legacy form stays, as before.
+ * when the companion takes new text; otherwise (or when the id cannot take a
+ * record) the legacy form stays, as before.
  */
 export function recordClosed(snap: WriteSnapshot, lines: string[], id: string, date: string, archive = () => snap.archive().archiveForCheck()): { lines: string[]; frames: FrameInput[] } {
-  if (!snap.archive().writesSupported() || legacyCloseForTest()) return { lines, frames: [] };
+  if (snap.archive().staysInLedger() !== undefined || legacyCloseForTest()) return { lines, frames: [] };
   const collapsed = collapseRecord(lines, id, date, "issuemd close", archive);
   if ("skip" in collapsed || collapsed.members.length === 0) return { lines, frames: [] };
   return { lines: collapsed.lines, frames: collapsed.frames };
@@ -544,7 +565,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   // One read of the companion serves every id.
   let companion: { read: ReturnType<ReturnType<WriteSnapshot["archive"]>["archiveForCheck"]> } | undefined;
   const record = (lines: string[], id: string) => recordClosed(snap, lines, id, closeDate, () => (companion ??= { read: snap.archive().archiveForCheck() }).read);
-  const { steps, refused, current, finalParse } = planCloseBatchSteps({
+  const stepsWith = (v: Values) => planCloseBatchSteps({
     opened: snap.source, ids, file, v, noteFor, closeDate, batchStatus: status, services: closeServices(snap),
     find: (ledger, id) => perIdRow("close", ledger, id),
     gate: (source, lines, options) => gateCandidate(file, source.loaded, source.errors, lines, {
@@ -552,6 +573,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     }),
     record,
   });
+  const { steps, refused, current, finalParse } = stepsWith(v);
   const meta = { dryRun: !!v["dry-run"], snapshot: loaded.snapshot, warnings: [] as Diagnostic[], ids };
   if (refused.length > 0) {
     // §12 R6, as `status`/`priority` batches list theirs: every refused id
@@ -640,7 +662,16 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     meta: { ...meta, prose: backedUp.map(({ idText, plan }) => ({ id: idText, ...plan.backup!.prose })) },
     stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
-      `Choose: --keep-body (archive the bodies in ${sectionName(snap.source.ledger, "appendix")}; reopen restores them) or --drop-body (delete them; git history keeps them)\n`,
+      withoutCompanion(sectionName(snap.source.ledger, "appendix"), "the bodies", (flag) => {
+        const other = stepsWith({ ...v, [flag]: true });
+        if (other.refused.length > 0) return false;
+        let lines = other.current.loaded.lines;
+        return other.steps.every(({ idText, plan, finished }) => {
+          const recorded = finished ? { lines, frames: finished } : record(lines, idText);
+          lines = recorded.lines;
+          return !plan.frame && recorded.frames.length === 0;
+        });
+      }),
   };
   const shape = (name: string, created: boolean, list: PublishedFrame[]) => ({
     file: name, created, frames: list.map(({ key, sha256, lines, bytes, appended }) => ({ key, sha256, lines, bytes, appended })),
