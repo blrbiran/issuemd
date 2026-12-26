@@ -19,10 +19,9 @@
  * waits for another process's ledger lock synchronously, for up to about 2 s.
  */
 import { resolve } from "node:path";
-import { parseArgs } from "node:util";
 import { run as runCli, VERSION as CLI_VERSION } from "./cli.js";
 import { INPUT_FLAGS } from "./cli-preview.js";
-import { OPTIONS } from "./cli-shared.js";
+import { parseCommandLine } from "./cli-args.js";
 import type { FailureJson, QueryData } from "./api-types.js";
 
 export type {
@@ -54,11 +53,11 @@ function isStdin(path: string): boolean {
 
 /** The input argument the CLI would read stdin for (FILE, or an input file option's value), if any. */
 function stdinInput(argv: readonly string[]): string | undefined {
-  const { positionals, tokens } = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true, strict: false, tokens: true });
+  const { positionals, options } = parseCommandLine([...argv]);
   const file = positionals[1];
   if (file !== undefined && isStdin(file)) return file;
-  for (const token of tokens) {
-    if (token.kind === "option" && STDIN_FLAGS.has(token.name) && token.value !== undefined && isStdin(token.value)) return token.value;
+  for (const { name, value } of options) {
+    if (STDIN_FLAGS.has(name) && value !== undefined && isStdin(value)) return value;
   }
   return undefined;
 }

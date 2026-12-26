@@ -881,16 +881,10 @@ export const retirementBase = (id: RetirementId): number => typeof id === "numbe
  * `a-b` runs (a ≤ b), no spaces. Returns the ids ascending and deduplicated,
  * or undefined when the text is not such a list.
  */
-export function parseIdRanges(text: string): number[] | undefined {
-  return parseMarkerIds(text, false);
-}
-
 export function parseRetirementIds(text: string): RetirementId[] | undefined {
   return parseMarkerIds(text, true);
 }
 
-function parseMarkerIds(text: string, allowSuffix: false): number[] | undefined;
-function parseMarkerIds(text: string, allowSuffix: boolean): RetirementId[] | undefined;
 function parseMarkerIds(text: string, allowSuffix: boolean): RetirementId[] | undefined {
   if (text === "") return undefined;
   const ids = new Set<RetirementId>();
@@ -911,7 +905,7 @@ function parseMarkerIds(text: string, allowSuffix: boolean): RetirementId[] | un
   return [...ids].sort(allowSuffix ? compareRetirementIds : (a, b) => Number(a) - Number(b));
 }
 
-function compareRetirementIds(a: RetirementId, b: RetirementId): number {
+export function compareRetirementIds(a: RetirementId, b: RetirementId): number {
   const base = retirementBase(a) - retirementBase(b);
   if (base !== 0 || a === b) return base;
   if (typeof a === "number") return -1;

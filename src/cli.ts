@@ -20,20 +20,20 @@
  */
 import { isLocalReview, parseIfUnchanged, retryResult } from "./cli-token.js";
 import { INPUT_FLAGS, type RunContext, withInputSnapshot, withNextCommand } from "./cli-preview.js";
-import { parseErrorAdvice, unsupportedOptionAdvice } from "./cli-arg-advice.js";
-import { nearestMatch, mergeListFilters, OPTIONS } from "./cli-shared.js";
+import { parseCommandLine, unsupportedOptions } from "./cli-args.js";
+import { nearestMatch } from "./cli-shared.js";
 import { jsonPayload, renderEnvelope } from "./cli-envelope.js";
 import { targetBeforeInput } from "./cli-target.js";
 import { shownAfterWrite } from "./diagnostic-classes.js";
 import { ledgerArgument, renderLedgerArgument, renderLedgerArgumentChunks, renderLedgerArgumentDeep } from "./cli-text.js";
 import { parseId } from "./issue-id.js";
+import { leadingZeroProblem } from "./typed-ids.js";
 import { installedPackage } from "./package-root.js";
-import { parseArgs } from "node:util";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { operationDigest } from "./preview-operation.js";
-import { acceptsJson, COMMANDS, commandHelp, commandMode, envelopeId, HELP } from "./cli-help.js";
+import { acceptsJson, COMMANDS, commandHelp, commandMode, envelopeId, HELP, idArguments } from "./cli-help.js";
 import { err, ok, type CliResult } from "./cli-result.js";
 
 /**
@@ -145,61 +145,16 @@ export async function runForBin(argv: string[]): Promise<BinResult> {
 
 /** Run one command. Async so the read module loads only when a read verb runs. */
 async function runCommand(argv: string[], streamOutput: boolean): Promise<BinResult> {
-  const rawArgv = argv;
-  argv = mergeListFilters(argv);
-  let parsed;
-  try {
-    parsed = parseArgs({
-      args: argv,
-      options: OPTIONS,
-      allowPositionals: true,
-      strict: true,
-      tokens: true,
-    });
-  } catch (e) {
-    const error = e as Error;
-    // Stop before `--` so permissive parsing cannot consume it as a value.
-    const delimiter = rawArgv.indexOf("--");
-    const optionEnd = delimiter < 0 ? rawArgv.length : delimiter;
-    const { values: flags, positionals } = parseArgs({
-      args: rawArgv.slice(0, optionEnd),
-      options: OPTIONS,
-      allowPositionals: true,
-      strict: false,
-    });
-    const word = positionals[0] ?? rawArgv[optionEnd + 1];
-    // Keep the copyable `find` hint and the `body`/`new` input hint when
-    // formatting the same parse failure for JSON callers (#197, #226).
-    const advice = parseErrorAdvice(argv, rawArgv, error);
-    const inline = /Unknown option '(--(?:body|body-text|text|content))'/.exec(error.message)?.[1];
-    const hint = /ambiguous/.test(error.message)
-      ? "A value that starts with '-' must be attached with '=', e.g. --title=\"--body-file is confusing\".\n"
-      : "";
-    let message = advice ?? `issuemd: ${error.message}\n${hint}Try 'issuemd --help'.\n`;
-    if (inline && (word === "body" || word === "new")) {
-      message = `issuemd ${word}: there is no ${inline} option; body text comes from a file or stdin with --body-file PATH|-, e.g.\n` +
-        `  printf '%s\\n' 'text' | issuemd ${word} ${ledgerArgument(positionals[1] ?? "-")} ${word === "body" ? `${positionals[2] ?? "ID"} --append` : "--title T"} --body-file -\n`;
-    }
-    const refusal = err(message, 2);
-    if (word == null || !acceptsJson(word) || flags.json !== true) return refusal;
+  const { values, positionals, options, problem } = parseCommandLine(argv);
+  const head = positionals[0];
+  if (problem) {
+    const refusal = err(problem.message, 2);
+    if (head == null || !Object.hasOwn(COMMANDS, head) || !acceptsJson(head) || values.json !== true) return refusal;
+    const write = commandMode(head, values.id != null) === "write";
     // `--help` / `--version` suppress the envelope only for read commands; a
     // write command that produced one before round 42 still does (#282 fix wave).
-    const write = commandMode(word, flags.id !== undefined) === "write";
-    if ((flags.help !== undefined || flags.version !== undefined) && !write) return refusal;
-    return renderEnvelope(word, refusal, "read");
-  }
-
-  const { values, positionals } = parsed;
-  const head = positionals[0];
-  // #403: a single-value option given twice must not silently keep the last
-  // value. The same value twice is harmless; two different values are refused.
-  const repeated = repeatedOption(parsed.tokens);
-  if (repeated) {
-    const where = head == null ? "issuemd" : `issuemd ${head}`;
-    const detail = repeated.values.length ? ` with different values (${repeated.values.map((value) => `'${value}'`).join(", ")})` : "";
-    const refusal = err(`${where}: --${repeated.name} is given more than once${detail}; pass it once\n`, 2);
-    return head != null && values.json && Object.hasOwn(COMMANDS, head) && acceptsJson(head)
-      ? renderEnvelope(head, refusal, commandMode(head, values.id != null) === "write" ? "write" : "read") : refusal;
+    if (!problem.repeated && (values.help !== undefined || values.version !== undefined) && !write) return refusal;
+    return renderEnvelope(head, refusal, problem.repeated && write ? "write" : "read");
   }
   if (head == null) {
     if (values.version) return ok(`${VERSION} (build: ${BUILD_DIR}) (source: ${buildSource()})\n`);
@@ -211,7 +166,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     const allowed: readonly string[] = COMMANDS[command].options;
     const stray = Object.keys(values).filter((name) => !allowed.includes(name));
     if (stray.length > 0) {
-      const refusal = err(unsupportedOptionAdvice(argv, command, stray), 2);
+      const refusal = err(unsupportedOptions(argv, command, stray), 2);
       return values.json && allowed.includes("json") ? renderEnvelope(command, refusal, "read") : refusal;
     }
     const stdin = INPUT_FLAGS.filter((flag) => values[flag] === "-");
@@ -231,9 +186,9 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   // The read mode rejects the flag itself, regardless of its value.
   const expected = head === "limits" && mode === "read" ? undefined : values["if-unchanged"];
   const gate = expected == null ? undefined : parseIfUnchanged(expected);
-  const gates = "tokens" in parsed ? parsed.tokens.filter((token) => token.kind === "option" && token.name === "if-unchanged") : [];
-  const hasReviewed = gate?.reviewedEffect != null || gates.length > 1 && gates.some((token) =>
-    token.kind === "option" && token.value != null && parseIfUnchanged(token.value.toLowerCase())?.reviewedEffect != null);
+  const gates = options.filter(({ name }) => name === "if-unchanged");
+  const hasReviewed = gate?.reviewedEffect != null || gates.length > 1 && gates.some(({ value }) =>
+    value != null && parseIfUnchanged(value.toLowerCase())?.reviewedEffect != null);
   const narrowReview = head === "narrow" && (values.note != null || values["note-file"] != null) &&
     (gate?.reviewedEffect?.version === "r1" || (isLocalReview(gate) &&
       values.criteria == null && values["criteria-file"] == null));
@@ -254,6 +209,12 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
   if (gate) values["if-unchanged"] = gate.ledger;
   if (reversedFileAndId(head, positionals[1], positionals[2])) {
     const refusal = err(`issuemd ${head}: the ledger is the first argument, followed by the issue ID. Use 'issuemd ${head} ${ledgerArgument(positionals[2]!)} ${positionals[1]} ...'.\n`, 2);
+    return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;
+  }
+  // Lists (`expunge`, `--ids`) are read by readTypedIds, which says the same.
+  const zero = [...idArguments(head, positionals), ...values.id != null ? [values.id] : []].map(leadingZeroProblem).find((problem) => problem !== undefined);
+  if (zero) {
+    const refusal = err(`issuemd ${head}: ${zero}\n`, 2);
     return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;
   }
   const context: RunContext = {
@@ -337,27 +298,6 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
 }
 
 // ---- write commands ---------------------------------------------------
-
-/** Reject repeated booleans and conflicting single-value options. */
-function repeatedOption(tokens: readonly { kind: string; name?: string; value?: string }[] | undefined): { name: string; values: string[] } | undefined {
-  const seen = new Map<string, string[]>();
-  for (const token of tokens ?? []) {
-    if (token.kind !== "option" || !token.name) continue;
-    const spec = (OPTIONS as Record<string, { type: string; multiple?: boolean }>)[token.name];
-    if (!spec || spec.multiple) continue;
-    if (spec.type === "boolean") {
-      if (seen.has(token.name)) return { name: token.name, values: [] };
-      seen.set(token.name, []);
-      continue;
-    }
-    if (token.value === undefined) continue;
-    const values = seen.get(token.name) ?? [];
-    if (!values.includes(token.value)) values.push(token.value);
-    seen.set(token.name, values);
-    if (values.length > 1) return { name: token.name, values };
-  }
-  return undefined;
-}
 
 /**
  * A text-mode write says which content warnings it leaves (Q2′): the JSON

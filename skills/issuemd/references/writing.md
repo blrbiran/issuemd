@@ -217,7 +217,7 @@ Run the preview’s `next:` command, then use the name with `new --status`, `nar
 
 - **`--body-file`** (for `new` and `body`) is the text that goes *under* `### Issue N: <title>` — never include the heading yourself. An `### Issue N:` heading anywhere in the file is refused (exit `2`, `contains an issue heading at input LN`). Minimal file: `printf '**现象**：…\n\n**验收判据**：…\n' > body.md`. To edit a paragraph, use `show FILE ID --body-only`, edit the text, then pass it to `issuemd body FILE ID --body-file -`. To add a retest note, pass just the new paragraph to `body --append --body-file PATH|-`.
 - **`body` and `new` take no inline text.** `--body` (and `--text`, `--body-text`, `--content`) or extra positional words exit `2` and name `--body-file -`, e.g. `printf '%s\n' 'text' | issuemd body FILE ID --append --body-file -`.
-- **A title starting with `-`** must be attached with `=`: `--title="--body-file 的语义"`; otherwise you get `Option '--title' argument is ambiguous`.
+- **A title starting with `--`** must be attached with `=`: `--title="--body-file 的语义"`; a separate word starting with `--` reads as the next option, and `--title` then "needs a value". One dash (`--title "-x marks"`) is fine either way.
 <a id="priority"></a>
 - **Priorities are `P0`–`P3` or empty.** `new` refuses anything else; `check` warns `W221` about existing ones. `issuemd` stores the value and defines no tiers: it does not check whether a priority matches the issue's state. A team may adopt a mapping (a common one is `P0` data loss or security, `P1` the main path is blocked, `P2` usable with a workaround, `P3` experience or documentation), but that is a convention, not something the tool enforces.
 <a id="split"></a>

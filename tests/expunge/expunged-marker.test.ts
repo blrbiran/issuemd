@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../../src/cli.js";
-import { expungedIds, formatIdRanges, parseIdRanges, parseLedger, setIdMarker, skippedIds } from "../../src/ledger.js";
+import { expungedIds, formatIdRanges, parseLedger, parseRetirementIds, setIdMarker, skippedIds } from "../../src/ledger.js";
 import { canonical, tempDir } from "../kit.js";
 
 // Round 40 C Task 1 (spec §3.1, §11 B2/S3/S5): the `expunged` and `skipped`
@@ -39,14 +39,14 @@ const codes = async (path: string, ...extra: string[]) => {
   };
 };
 
-test("parseIdRanges and formatIdRanges round-trip ascending, compressed lists", () => {
-  expect(parseIdRanges("3,5-9")).toEqual([3, 5, 6, 7, 8, 9]);
+test("parseRetirementIds and formatIdRanges round-trip ascending, compressed lists", () => {
+  expect(parseRetirementIds("3,5-9")).toEqual([3, 5, 6, 7, 8, 9]);
   expect(formatIdRanges([9, 3, 5, 6, 7, 8])).toBe("3,5-9");
   expect(formatIdRanges([5, 6])).toBe("5-6");
   expect(formatIdRanges([4, 4, 1])).toBe("1,4");
   expect(formatIdRanges([])).toBe("");
   for (const bad of ["3,,5", "", "0", "9-5", "3, 5", "a", "3-", "-3", "5–9", "1-900000000"]) {
-    expect(parseIdRanges(bad)).toBeUndefined();
+    expect(parseRetirementIds(bad)).toBeUndefined();
   }
 });
 

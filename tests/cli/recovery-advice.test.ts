@@ -59,7 +59,7 @@ test("an option belonging to another verb does not ask for a value it cannot acc
   expect(find.code).toBe(2);
   expect(JSON.parse(find.stdout).error).toContain("issuemd find --json - -- '--status'");
   const legitimate = await run(["list", file, "--status"]);
-  expect(legitimate.stderr).toContain("argument missing");
+  expect(legitimate.stderr).toContain("--status needs a value");
 });
 
 test("find does not offer a multiline literal the search command refuses", async () => {

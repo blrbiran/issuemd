@@ -1,7 +1,7 @@
 import { exactKey, parseExactId } from "./issue-id.js";
 /**
  * Small, CLI-wide helpers that depend only on the standard library or on
- * modules outside `cli.ts`: argument merging, archive-name hints and the two "this ledger cannot be used"
+ * modules outside `cli.ts`: archive-name hints and the two "this ledger cannot be used"
  * refusals.
  *
  * They live here so `cli.ts` keeps only dispatch, command flow and the write
@@ -21,52 +21,6 @@ import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
 import { labelName } from "./ledger-edit.js";
 import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
 import type { StatusDeclaration } from "./statuses.js";
-
-/**
- * `list` accepts the same filter more than once; parseArgs keeps only the
- * last. Merge repeats into one comma list before parsing so `--status a
- * --status b` means the union (dogfood #200), as `--status a,b` already did.
- */
-export function mergeListFilters(argv: string[]): string[] {
-  if (argv[0] !== "list") return argv;
-  const out: string[] = [];
-  const seen = new Map<string, { index: number; values: string[] }>();
-  for (let index = 0; index < argv.length; index++) {
-    const token = argv[index]!;
-    if (token === "--") { out.push(...argv.slice(index)); break; }
-    let consumed = false;
-    for (const name of ["--priority", "--status"] as const) {
-      if (token === name && index + 1 < argv.length && !/^-.+/u.test(argv[index + 1]!)) {
-        const entry = seen.get(name);
-        if (entry) {
-          entry.values.push(argv[index + 1]!);
-          out[entry.index] = `${name}=${entry.values.join(",")}`;
-        } else {
-          seen.set(name, { index: out.push(`${name}=${argv[index + 1]}`) - 1, values: [argv[index + 1]!] });
-        }
-        index++;
-        consumed = true;
-        break;
-      }
-      if (token.startsWith(`${name}=`)) {
-        const value = token.slice(name.length + 1);
-        const entry = seen.get(name);
-        if (entry) {
-          entry.values.push(value);
-          out[entry.index] = `${name}=${entry.values.join(",")}`;
-        } else {
-          seen.set(name, { index: out.push(token) - 1, values: [value] });
-        }
-        consumed = true;
-        break;
-      }
-    }
-    // A lone `--priority` (no value) falls through so parseArgs still reports
-    // the missing argument; everything not merged passes through untouched.
-    if (!consumed) out.push(token);
-  }
-  return out;
-}
 
 /** The archive file a default close would write for `file`, for hints. */
 export function archiveNameHint(file: string): string {

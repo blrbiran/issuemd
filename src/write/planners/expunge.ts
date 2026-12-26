@@ -21,6 +21,7 @@ import {
 } from "../../ledger.js";
 import { archiveReservationFactsOf } from "../../ledger-search.js";
 import { spanText } from "../../ledger-read.js";
+import type { TypedIds } from "../../typed-ids.js";
 import { collapseClosedRows } from "../collapse-closed.js";
 import type { Planner } from "../types.js";
 
@@ -30,12 +31,12 @@ type Refusal = { error: string; code: 1 | 2 | 3 };
 const verb = "issuemd expunge";
 const RETIREMENT_LINE = /^<!-- issuemd:(?:expunged|archived-rows|high-water): /u;
 
-export const planExpungeRows: Planner<{ ids: readonly string[]; json: boolean }> = (snap, { ids, json }) => {
+export const planExpungeRows: Planner<{ ids: TypedIds; json: boolean }> = (snap, { ids, json }) => {
   const { loaded, ledger } = snap.source;
   const refuse = (error: string, code = 3): CliResult => err(`${verb}: ${error}; nothing written\n`, code);
   if (!snap.archive().writesSupported()) return refuse("archive file writes are not supported on this platform", 2);
   const { given, ranged, left } = expandRanges(ledger, ids);
-  const nothing = () => err(`${verb}: no closed row to move in ${ids.join(" ")}${leftText(left)}\n`, 1);
+  const nothing = () => err(`${verb}: no closed row to move in ${[...ids.singles, ...ids.ranges.map(({ start, end }) => `${start}-${end}`)].join(" ")}${leftText(left)}\n`, 1);
   if (given.length === 0) return nothing();
   let selected = selectRows(ledger, given, ranged, left);
   if ("error" in selected) return selected.code === 1 ? err(`${verb}: ${selected.error}\n`, 1) : refuse(selected.error, selected.code);
@@ -109,20 +110,16 @@ const byNumber = (left: readonly LeftRow[]) => [...left].sort((a, b) => Number.p
 const leftText = (left: readonly LeftRow[]) => left.length === 0 ? "" : `; left in the table: ${byNumber(left).map(({ id, reason }) => `#${id} (${reason})`).join(", ")}`;
 
 /**
- * The ids `given` names, each `A-B` (bare numbers) replaced by the closed rows
- * it covers. A range says "whatever is closed in here", so it passes over ids
- * with no row and leaves rows this verb does not take (`ranged` are the ids
- * only a range named); a plain id is a claim, and refuses the write. Anything else goes through as it is.
+ * The ids to move, each range replaced by the closed rows it covers. A range
+ * says "whatever is closed in here", so it passes over ids with no row and
+ * leaves rows this verb does not take (`ranged` are the ids only a range
+ * named); a plain id is a claim, and refuses the write.
  */
-function expandRanges(ledger: Ledger, given: readonly string[]): { given: string[]; ranged: Set<string>; left: LeftRow[] } {
+function expandRanges(ledger: Ledger, { singles, ranges }: TypedIds): { given: string[]; ranged: Set<string>; left: LeftRow[] } {
   const ids: string[] = [];
   const ranged = new Set<string>();
-  const plain: string[] = [];
   const left = new Map<string, string>();
-  for (const token of given.flatMap((text) => text.split(",").filter((part, _, all) => part !== "" || all.length === 1))) {
-    const range = /^([1-9]\d*)-([1-9]\d*)$/u.exec(token);
-    const [start, end] = range ? [Number(range[1]), Number(range[2])] : [0, -1];
-    if (!Number.isSafeInteger(end) || end < start) { plain.push(token); continue; }
+  for (const { start, end } of ranges) {
     const covers = (span: IdSpan) => span.suffix === "" && span.start <= end && span.end >= start;
     for (const { ids: held } of ledger.unreadable) for (const span of held ?? []) if (covers(span)) left.set(spanText(span), "its row cannot be read");
     for (const row of ledger.rows.open) for (const span of row.ids) if (covers(span)) left.set(spanText(span), "open");
@@ -132,7 +129,7 @@ function expandRanges(ledger: Ledger, given: readonly string[]): { given: string
       else if (covers(row.ids[0]!)) ids.push(id);
     }
   }
-  const claimed = new Set(plain);
+  const claimed = new Set(singles);
   for (const id of ids) if (!claimed.has(id)) ranged.add(id);
   return { given: [...claimed, ...ranged], ranged, left: [...left].map(([id, reason]) => ({ id, reason })) };
 }
@@ -143,9 +140,7 @@ function selectRows(ledger: Ledger, given: readonly string[], ranged: ReadonlySe
   if (problem) return { error: `E133 at L${problem.line}: ${problem.message}; repair it before expunging more ids`, code: 3 };
   const wanted = new Map<string, ExactId>();
   for (const text of given) {
-    const parsed = parseExactId(text);
-    if (!parsed) return { error: `'${text}' is not an issue id`, code: 2 };
-    wanted.set(exactKey(parsed), parsed);
+    wanted.set(text, parseExactId(text)!);
     if (wanted.size > ID_MARKER_LIMIT) return { error: `expunge selects more than ${ID_MARKER_LIMIT} ids`, code: 2 };
   }
   const drop = (id: string, reason: string) => { wanted.delete(id); left.push({ id, reason }); };

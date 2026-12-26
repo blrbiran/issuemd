@@ -3,8 +3,8 @@ import { archiveReadSet, type Values } from "../cli-shared.js";
 import { bindExactRetirementOperation, type RunContext } from "../cli-preview.js";
 import { err, type CliResult } from "../cli-result.js";
 import { COMMANDS } from "../cli-help.js";
-import { expungedIds, formatIdRanges, parseIdRanges } from "../ledger.js";
-import { idText, parseId } from "../issue-id.js";
+import { expungedIds, formatIdRanges } from "../ledger.js";
+import { listTypedIds } from "../typed-ids.js";
 import { operationDigest } from "../preview-operation.js";
 import {
   planSyncArchiveLost, planSyncBlankLines, planSyncCriteriaLabels, planSyncExpunged, planSyncFixTables, planSyncGuide,
@@ -17,24 +17,6 @@ import { planSyncSkipped } from "../write/planners/skipped.js";
 import { planSyncAppendixStrays } from "../write/planners/appendix-strays.js";
 import { validStatusName } from "../statuses.js";
 import type { Planner, PlannerInput } from "../write/types.js";
-
-/** `--ids` also accepts suffix IDs in this mode. Numeric ranges keep the retirement parser's bounds. */
-function selectedLabelIds(values: string[]): Set<string> | undefined {
-  const ids = new Set<string>();
-  const ranges: string[] = [];
-  for (const part of values.join(",").split(",")) {
-    const token = part.trim();
-    const parsed = parseId(token);
-    if (parsed?.suffix) ids.add(idText(parsed));
-    else ranges.push(token);
-  }
-  if (ranges.length > 0) {
-    const numeric = parseIdRanges(ranges.join(","));
-    if (!numeric) return undefined;
-    for (const id of numeric) ids.add(String(id));
-  }
-  return ids.size > 0 && ids.size <= 100_000 ? ids : undefined;
-}
 
 export function cmdSync(context: RunContext, rest: string[], v: Values): CliResult {
   const file = rest[0];
@@ -55,8 +37,10 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
     if (Object.keys(v).some((option) => !["skipped", "ids", "dry-run", "if-unchanged", "json"].includes(option))) {
       return err(`${verb}: record known unused IDs on its own\n`, 2);
     }
-    const selected = v.ids && parseIdRanges(v.ids.join(","));
-    if (!selected) return err(`${verb}: --ids needs an explicit bounded comma list or ranges, e.g. 1-10,15\n`, 2);
+    if (!v.ids) return err(`${verb}: --ids needs an explicit bounded comma list or ranges, e.g. 1-10,15\n`, 2);
+    const listed = listTypedIds(v.ids, true);
+    if ("problem" in listed) return err(`${verb}: --ids: ${listed.problem}\n`, 2);
+    const selected = listed.ids;
     context.operation = operationDigest("sync", [], { ...v, ids: [formatIdRanges(selected)] });
     return executeWrite(context, file, !!v["dry-run"], {
       ...previewRequired(needsPreview(verb), needsFullToken(verb, "known unused IDs")), readSet: () => archiveReadSet(file),
@@ -106,8 +90,9 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   }
   if (v["fix-hashes"]) return sync(planSyncFixHashes, { requireComplete: !!v["require-complete"] });
   if (v.expunged) {
-    const selected = v.ids && parseIdRanges(v.ids.join(","));
-    if (v.ids && !selected) return err("issuemd sync --expunged: --ids needs a bounded comma list of ids or ranges, e.g. 1-10,15\n", 2);
+    const listed = v.ids && listTypedIds(v.ids, true);
+    if (listed && "problem" in listed) return err(`issuemd sync --expunged: --ids: ${listed.problem}\n`, 2);
+    const selected = listed?.ids;
     if (selected) context.operation = operationDigest("sync", [], { ...v, ids: [formatIdRanges(selected)] });
     bindExactRetirementOperation(context, (ledger) => expungedIds(ledger).suffixedBases.size > 0);
     return executeWrite(context, file, dry, { ...UNGUARDED, readSet: () => archiveReadSet(file) }, planSyncExpunged, { selected });
@@ -119,8 +104,9 @@ export function cmdSync(context: RunContext, rest: string[], v: Values): CliResu
   if (v["fix-tables"]) return sync(planSyncFixTables, {});
   if (selectingCriteria && v.ids) {
     const verb = v["merge-nearby"] ? "issuemd sync --merge-nearby" : "issuemd sync --criteria-labels";
-    const selected = selectedLabelIds(v.ids);
-    if (!selected) return err(`${verb}: --ids expects a bounded list such as 3,5-7,9a\n`, 2);
+    const listed = listTypedIds(v.ids);
+    if ("problem" in listed) return err(`${verb}: --ids: ${listed.problem}\n`, 2);
+    const selected = new Set(listed.ids.map(String));
     if (v["merge-nearby"] && Object.keys(v).some((option) => !["merge-nearby", "ids", "dry-run", "if-unchanged", "json"].includes(option))) {
       return err(`${verb}: run the selected repair on its own\n`, 2);
     }

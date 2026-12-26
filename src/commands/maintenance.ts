@@ -2,6 +2,7 @@
  * `sync`, `prune`, `expunge` and `unlock`: ledger-wide repairs and removals.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
+import { readTypedIds } from "../typed-ids.js";
 import { retryPreview } from "../cli-token.js";
 import { executeWrite, previewRequired } from "../write/executor.js";
 import { needsFullToken, needsPreview } from "../write/text.js";
@@ -108,8 +109,10 @@ export function cmdExpunge(context: RunContext, rest: string[], v: Values): CliR
   const verb = "issuemd expunge";
   const [file, ...ids] = rest;
   if (file == null || ids.length === 0) return err(`usage: ${COMMANDS.expunge.usage}\n`, 2);
+  const typed = readTypedIds(ids);
+  if ("problem" in typed) return err(`${verb}: ${typed.problem}; nothing written\n`, 2);
   return executeWrite(context, file, !!v["dry-run"], {
     ...previewRequired(needsPreview(verb), needsFullToken(verb)),
     readSet: () => archiveReadSet(file),
-  }, planExpungeRows, { ids, json: !!v.json });
+  }, planExpungeRows, { ids: typed, json: !!v.json });
 }
