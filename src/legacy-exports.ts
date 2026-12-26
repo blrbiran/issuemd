@@ -6,11 +6,12 @@
  * nobody checks any more. `compact --closed-records` rewrites v2 lines as v1.
  */
 import { compareIds, exactKey, parseExactId, parseId } from "./issue-id.js";
-import { boundedRetirementList, numberedPreambleLines, parseRetirementIds, retirementId, type Preamble, type RetirementId } from "./ledger.js";
+import { archivedRows } from "./archived-rows-marker.js";
+import { boundedRetirementList, expungedIds, numberedPreambleLines, parseRetirementIds, retirementId, type Preamble, type RetirementId } from "./ledger.js";
 
 type ExportRoute = { ids: RetirementId[]; path: string; line: number };
 type LegacyExports = {
-  /** Each retired id once: a v2 line wins over a v1 line. */
+  /** Each id still there once: a v2 line wins over a v1 line. */
   routes: ExportRoute[];
   /** The v2 lines, `expunged-proof-required` included. */
   v2: number[];
@@ -58,9 +59,13 @@ export function legacyExports(ledger: Preamble): LegacyExports {
     if (path && ids) (second ? proved : old).push({ ids, path, line });
     else problems.push({ line, message: "this expunged-to record cannot be read, so its export file is not known; restore the line (for example from git)" });
   }
+  // A route holds while its id is retired and has no row in the archive file:
+  // a row moved again, or brought back, left the old export behind (#500).
+  const retired = expungedIds(ledger), moved = archivedRows(ledger).rows;
+  const holds = (id: RetirementId) => !moved.has(String(id)) && (retired.problems.length > 0 || retired.ids.has(id));
   const seen = new Set<RetirementId>();
   const routes = [...proved, ...old].flatMap(({ ids, path, line }) => {
-    const own = ids.filter((id) => !seen.has(id));
+    const own = ids.filter((id) => !seen.has(id) && holds(id));
     for (const id of own) seen.add(id);
     return own.length > 0 ? [{ ids: own, path, line }] : [];
   }).sort((left, right) => left.line - right.line);

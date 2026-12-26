@@ -1,5 +1,5 @@
 import { legacyExports } from "./legacy-exports.js";
-import { archivedRows } from "./archived-row.js";
+import { archivedRows } from "./archived-rows-marker.js";
 import { allocatedMax, expungedIds, highWaterRecords, skippedIds, type parseLedger } from "./ledger.js";
 
 type Ledger = ReturnType<typeof parseLedger>;

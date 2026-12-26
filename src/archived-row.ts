@@ -5,7 +5,8 @@
  *
  *     <!-- issuemd:archived-rows: 5=0123456789abcdef,22a=fedcba9876543210 -->
  *
- * names each such id with its frame's digest: a subset of the `expunged` ids.
+ * names each such id with its frame's digest: a subset of the `expunged` ids
+ * (archived-rows-marker.ts reads it).
  *
  * A moved row is still a closed row: every read view that covers closed issues
  * includes it (round 32). A reader or writer that wants moved rows puts them
@@ -14,78 +15,61 @@
  * marker, so the markers need not change for that.
  */
 import { archiveNameOf, indexFrameLookup, type ArchiveRead } from "./archive-file.js";
+import { archivedRows, ARCHIVED_ROWS_MARKER } from "./archived-rows-marker.js";
 import { parseRowPayload } from "./frame-dependencies.js";
 import { compareIds, exactKey, IdSet, idText, parseExactId, parseId, singletonSpan } from "./issue-id.js";
-import { boundedRetirementList, expungedIds, ID_MARKER_LIMIT, lostRecordLines, numberedPreambleLines, parseLedger, retirementId, setIdMarker, skippedIds, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
+import { boundedRetirementList, expungedIds, lostRecordLines, numberedPreambleLines, parseLedger, retirementId, setIdMarker, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
 import { insertLines, tableRange } from "./ledger-edit.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
-
-// ---- the marker --------------------------------------------------------------
-
-type ArchivedRows = {
-  /** id → the first 16 hex digits of its row frame's sha256. */
-  rows: ReadonlyMap<string, string>;
-  /** The marker's line, when there is one. */
-  line?: number;
-  problems: { line: number; message: string }[];
-};
-
-const MARKER = /^ {0,3}<!-- issuemd:archived-rows:/;
-const FULL = /^ {0,3}<!-- issuemd:archived-rows: (\S+) -->[ \t]*$/;
-const cache = new WeakMap<readonly string[], ArchivedRows>();
-
-function parseEntries(text: string): Map<string, string> | undefined {
-  const rows = new Map<string, string>();
-  for (const entry of text.split(",")) {
-    const match = /^([1-9]\d*[a-z]?)=([0-9a-f]{16})$/.exec(entry);
-    const id = match && parseExactId(match[1]!);
-    if (!id || exactKey(id) !== match[1] || rows.has(match[1]!) || rows.size === ID_MARKER_LIMIT) return undefined;
-    rows.set(match[1]!, match[2]!);
-  }
-  return rows;
-}
-
-/** What the marker says, whether or not a table also has a row for the id. */
-export function archivedRows(ledger: Preamble): ArchivedRows {
-  const cached = cache.get(ledger.lines);
-  if (cached) return cached;
-  const problems: ArchivedRows["problems"] = [];
-  let rows: ReadonlyMap<string, string> = new Map();
-  let line: number | undefined;
-  for (const record of numberedPreambleLines(ledger, MARKER)) {
-    if (!record.owned) continue;
-    if (line !== undefined) {
-      problems.push({ line: record.at, message: `The archived-rows marker is duplicated (first at L${line}); merge them into one preamble marker` });
-      continue;
-    }
-    line = record.at;
-    const parsed = parseEntries(FULL.exec(record.line)?.[1] ?? "");
-    if (!parsed) {
-      problems.push({ line, message: "The archived-rows marker is malformed; it lists each id once as ID=SHA16, e.g. '<!-- issuemd:archived-rows: 5=0123456789abcdef -->' (restore it, for example from git)" });
-      continue;
-    }
-    rows = parsed;
-    const retired = expungedIds(ledger).ownedIds;
-    const outside = [...parsed.keys()].filter((id) => !retired.has(retirementId(parseExactId(id)!)));
-    if (outside.length > 0) problems.push({ line, message: `The archived-rows marker names ${outside.map((id) => `#${id}`).join(", ")}, which the expunged marker does not; add the id(s) there` });
-  }
-  const facts = { rows, ...(line === undefined ? {} : { line }), problems };
-  cache.set(ledger.lines, facts);
-  return facts;
-}
-
-/** The first id marker nothing may be allocated, retired or rewritten past (E133). */
-export const idMarkerProblem = (ledger: Preamble) =>
-  [...expungedIds(ledger).problems, ...skippedIds(ledger).problems, ...archivedRows(ledger).problems][0];
 
 /** The ids whose row is only in the archive file: a row in a table (readable or not) wins. */
 export function movedRows(ledger: Ledger): ReadonlyMap<string, string> {
   const { rows } = archivedRows(ledger);
   if (rows.size === 0) return rows;
-  const live = new IdSet([...ledger.rows.open, ...ledger.rows.closed, ...ledger.unreadable].flatMap(({ ids }) => ids ?? []));
+  const live = idsInTables(ledger);
   return new Map([...rows].filter(([id]) => !live.has(parseId(id)!)));
 }
+
+/** Every id a table holds, in a row that can be read or not. */
+const idsInTables = (ledger: Ledger) => new IdSet([...ledger.rows.open, ...ledger.rows.closed, ...ledger.unreadable].flatMap(({ ids }) => ids ?? []));
+
+type RowFrame = { sha16: string; line: number };
+
+/**
+ * Retired ids whose row the archive file holds while nothing in the ledger
+ * says where it went: the marker was lost. Each with its different row frames.
+ * One is the row; of several none can be picked, because publishing reuses an
+ * identical older frame, so the last in the file need not be the current one.
+ */
+export function unnamedRows(ledger: Ledger, frames: readonly { kind: string; key: string; sha256: string; line: number }[]): Map<string, RowFrame[]> {
+  const found = new Map<string, RowFrame[]>();
+  const named = archivedRows(ledger).rows, lost = lostRows(ledger), retired = expungedIds(ledger).ids;
+  for (const { kind, key, sha256, line } of frames) {
+    if (kind !== "row" || named.has(key) || lost.has(key)) continue;
+    const sha16 = sha256.slice(0, 16), choices = found.get(key);
+    if (!choices) found.set(key, [{ sha16, line }]);
+    else if (!choices.some((choice) => choice.sha16 === sha16)) choices.push({ sha16, line });
+  }
+  if (found.size === 0) return found;
+  const live = idsInTables(ledger);
+  return new Map([...found].filter(([key]) => {
+    const id = parseExactId(key);
+    return id && retired.has(retirementId(id)) && !live.has(singletonSpan(id));
+  }));
+}
+
+/** The rows the marker should name: those it names, and those the archive file alone still tells. */
+export function rowsToName(ledger: Ledger, archive: ArchiveRead | undefined): Map<string, string> {
+  const rows = new Map(archivedRows(ledger).rows);
+  if (archive?.parsed && !archive.problem) {
+    for (const [id, choices] of unnamedRows(ledger, archive.parsed.frames)) if (choices.length === 1) rows.set(id, choices[0]!.sha16);
+  }
+  return rows;
+}
+
+export const rowChoicesText = (choices: readonly RowFrame[], archiveFile: string) =>
+  `${archiveFile} holds ${choices.length} different rows for it (${choices.map(({ sha16, line }) => `${sha16} at L${line}`).join(", ")}) and no archived-rows marker says which is current`;
 
 /** Moved rows that went with a lost archive file: id → the line that records it (`sync --archive-lost`). */
 export const lostRows = (ledger: Ledger): ReadonlyMap<string, number> =>
@@ -96,7 +80,7 @@ export function setRetiredRows(lines: readonly string[], retired: Iterable<Retir
   const parse = (text: readonly string[]) => parseLedger(text.join("\n"));
   const out = setIdMarker([...lines], parse(lines), "expunged", [...retired]);
   const ledger = parse(out);
-  const own = [...numberedPreambleLines(ledger, MARKER)].filter(({ owned }) => owned).map(({ at }) => at);
+  const own = [...numberedPreambleLines(ledger, ARCHIVED_ROWS_MARKER)].filter(({ owned }) => owned).map(({ at }) => at);
   const entries = [...rows].sort(([a], [b]) => compareIds(parseId(a)!, parseId(b)!)).map(([id, sha16]) => `${id}=${sha16}`);
   const marker = entries.length > 0 ? [`<!-- issuemd:archived-rows: ${entries.join(",")} -->`] : [];
   for (const at of own.slice(1).reverse()) out.splice(at - 1, 1);
@@ -128,6 +112,24 @@ export function movedRowOf(ledger: Ledger, given: string): { id: string; sha16: 
   const id = span && idText(span);
   const sha16 = id && movedRows(ledger).get(id);
   return sha16 ? { id: id!, sha16 } : undefined;
+}
+
+/**
+ * Where #given's row is when no table has it: the marker's word, or else the
+ * archive file's. `readArchive` is called only for a retired id the ledger
+ * does not place. Every command about one id asks here.
+ */
+export function findMovedRow(ledger: Ledger, given: string, readArchive: () => ArchiveRead | undefined): { id: string; sha16: string } | { id: string; problem: string } | undefined {
+  const named = movedRowOf(ledger, given);
+  if (named) return named;
+  const id = parseExactId(given);
+  if (!id || !expungedIds(ledger).ids.has(retirementId(id)) || lostRows(ledger).has(exactKey(id)) || idsInTables(ledger).has(singletonSpan(id))) return undefined;
+  const archive = readArchive();
+  if (!archive?.parsed || archive.problem) return undefined;
+  const key = exactKey(id);
+  const choices = unnamedRows(ledger, archive.parsed.frames.filter((frame) => frame.key === key)).get(key);
+  if (!choices) return undefined;
+  return choices.length === 1 ? { id: key, sha16: choices[0]!.sha16 } : { id: key, problem: rowChoicesText(choices, archive.name ?? "the archive file") };
 }
 
 type RowsBack = {

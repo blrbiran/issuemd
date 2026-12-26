@@ -26,7 +26,8 @@
  */
 import { ledgerVocabulary } from "./vocabulary.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { archivedRows, movedRows, setRetiredRows } from "./archived-row.js";
+import { movedRows, setRetiredRows } from "./archived-row.js";
+import { archivedRows } from "./archived-rows-marker.js";
 import { insertAtAppendixTop, setRowRecord, singleRecordRow } from "./closed-record.js";
 import { hasMovedSuffix, movedSuffixOf } from "./criteria-items-record.js";
 import { idText, parseId, spanCovers } from "./issue-id.js";

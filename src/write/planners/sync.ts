@@ -25,7 +25,7 @@ import { idText } from "../../issue-id.js";
 import { collapseBlankRuns } from "../../blank-lines.js";
 import { completeHistory } from "../../archive-gap-proof.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
-import { idMarkerProblem } from "../../archived-row.js";
+import { idMarkerProblem } from "../../archived-rows-marker.js";
 import { criteriaProjectionChanges, describeLostPointer, lossSummary, planArchiveLost } from "../../archive-lost.js";
 import { missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
 import { archivedIssueOwners } from "../../issue-allocation.js";

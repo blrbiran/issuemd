@@ -4,7 +4,8 @@ import { archivedPointers, inPlaceMarkers, type parseLedger } from "./ledger.js"
 import { exactKey, frameIssueId, rowHolding, singletonSpan, type IdSpan } from "./issue-id.js";
 import { resolveRecordFrames } from "./closed-record.js";
 import { parseRowPayload, type ArchiveClaim, type FrameLookup } from "./frame-dependencies.js";
-import { archivedRows, movedRows } from "./archived-row.js";
+import { movedRows } from "./archived-row.js";
+import { archivedRows } from "./archived-rows-marker.js";
 import { resolveBodyEvidence } from "./archived-body-claims.js";
 
 /**

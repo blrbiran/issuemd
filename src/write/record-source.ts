@@ -15,7 +15,10 @@ import { registerLedgerView, sectionName, parseLedger } from "../ledger.js";
 import { materializeEdits, type EditSource } from "../edit-plan.js";
 import type { WriteSnapshot } from "./snapshot.js";
 import type { WritePlan } from "./types.js";
-import { archivedRows, idMarkerProblem, movedRowOf, putRowsBack, setRetiredRows, withoutRetired } from "../archived-row.js";
+import { findRow } from "../ledger-read.js";
+import { isExpunged } from "../cli-shared.js";
+import { findMovedRow, movedRowOf, putRowsBack, rowsToName, setRetiredRows, withoutRetired } from "../archived-row.js";
+import { idMarkerProblem } from "../archived-rows-marker.js";
 
 export type ExpandedPlanning = { snap: WriteSnapshot; members: Map<string, RecordMember[]> };
 
@@ -70,17 +73,22 @@ export function planOnMovedRow(
   snap: WriteSnapshot, verb: string, given: string, inner: (snap: WriteSnapshot) => WritePlan | CliResult | { done: CliResult },
 ): WritePlan | CliResult | { done: CliResult } {
   const { ledger, loaded } = snap.source;
-  const moved = movedRowOf(ledger, given);
-  if (!moved) return inner(snap);
+  if (movedRowOf(ledger, given) === undefined && !(isExpunged(ledger, given) && !findRow(ledger, given))) return inner(snap);
   const badMarker = idMarkerProblem(ledger);
   if (badMarker) return err(`${verb}: E133 at L${badMarker.line}: ${badMarker.message}; repair it before bringing a row back; nothing written\n`, 3);
-  const back = putRowsBack(ledger, new Map([[moved.id, moved.sha16]]), loaded.path, snap.archive().archiveForCheck(false));
+  let archive: ReturnType<ReturnType<WriteSnapshot["archive"]>["archiveForCheck"]>;
+  const readArchive = () => archive ??= snap.archive().archiveForCheck(false);
+  const moved = findMovedRow(ledger, given, readArchive);
+  if (!moved) return inner(snap);
+  if ("problem" in moved) return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${moved.problem}; nothing written. ${RECOVERY}\n`, 3);
+  const back = putRowsBack(ledger, new Map([[moved.id, moved.sha16]]), loaded.path, readArchive());
   const problem = back.unreadable.get(moved.id);
   if (problem !== undefined) {
     return err(`${verb}: #${moved.id}'s row cannot be read back (W278): ${problem}; nothing written. ${RECOVERY}\n`, 3);
   }
   const only = new Set([moved.id]);
-  const rows = new Map([...archivedRows(ledger).rows].filter(([id]) => id !== moved.id));
+  const rows = rowsToName(ledger, readArchive());
+  rows.delete(moved.id);
   const planning = onLines(snap, setRetiredRows(back.lines, withoutRetired(ledger, only), rows));
   const plan = inner(planning);
   if ("code" in plan && plan.code !== 0 && /\bL\d+/u.test(plan.stderr) && !plan.stderr.includes(LINE_NOTE)) {

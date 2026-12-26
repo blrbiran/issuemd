@@ -240,8 +240,10 @@ test.skipIf(!archiveWrites)("a damaged archived-rows marker stops every write th
     expect(refused.code, args.join(" ")).toBe(3);
     expect(refused.stderr).toContain("E133 at L");
   }
-  // The id only the second line names: show says which line it cannot read.
-  expect((await run(["show", file, "1"])).stderr).toMatch(/L\d+ cannot be read/u);
+  // The id only the second line names: its one row frame still tells, and the note names the bad line.
+  const shown = await run(["show", file, "1"]);
+  expect(shown.code).toBe(0);
+  expect(shown.stderr).toMatch(/E133 L\d+/u);
   rmSync(archiveOf(file));
   const lost = await run(["sync", file, "--archive-lost", "--dry-run"]);
   expect(lost.code).toBe(3);

@@ -4,7 +4,8 @@
  * it), then moves byte for byte into a `row` frame that both retirement
  * markers name; src/archived-row.ts reads it back.
  */
-import { archivedRows, idMarkerProblem, insertRows, movedRows, retirementFits, setRetiredRows, soleId } from "../../archived-row.js";
+import { idMarkerProblem } from "../../archived-rows-marker.js";
+import { rowsToName, insertRows, movedRows, retirementFits, setRetiredRows, soleId } from "../../archived-row.js";
 import { payloadSha, type ArchiveRead, type Frame, type FrameInput } from "../../archive-file.js";
 import { receiptIds } from "../../cli-format.js";
 import { err, type CliResult } from "../../cli-result.js";
@@ -74,7 +75,7 @@ export const planExpungeRows: Planner<{ ids: TypedIds; json: boolean }> = (snap,
   // The markers go in while the rows still count for the high-water mark.
   const retired = [...new Set([...expungedIds(ledger).ownedIds, ...selected.exact.map(retirementId)])];
   if (!retirementFits(retired)) return refuse(`the expunged marker would exceed the ${ID_MARKER_LIMIT}-id limit`);
-  const marked = parse(setRetiredRows(finished.lines, retired, new Map([...archivedRows(ledger).rows, ...named])));
+  const marked = parse(setRetiredRows(finished.lines, retired, new Map([...rowsToName(ledger, archive), ...named])));
   const drop = new Set(marked.rows.closed.filter((row) => wanted.has(soleId(row) ?? "")).map(({ line }) => line));
   const lines = marked.lines.filter((_, index) => !drop.has(index + 1));
   const after = parse(lines);

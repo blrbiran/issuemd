@@ -57,7 +57,8 @@ import {
   type ListedIssue,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
-import { archivedRows, movedRowOf, movedRows, putRowsBack } from "../archived-row.js";
+import { findMovedRow, movedRows, putRowsBack } from "../archived-row.js";
+import { archivedRows } from "../archived-rows-marker.js";
 import { archivedCitations, archiveLineColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
 import { ledgerFilePath } from "../ledger-target.js";
@@ -566,10 +567,11 @@ function readRecords(document: LedgerDocument, file: string, readArchive = () =>
  * like any other. Every line that stands for such a row is its line in the
  * archive file. `bodies`: also expand the closed records.
  */
-function readWithMoved(document: LedgerDocument, file: string, moved: ReadonlyMap<string, string>, bodies: boolean): RecordRead | undefined {
-  if (moved.size === 0) return bodies ? readRecords(document, file) : undefined;
+function readWithMoved(document: LedgerDocument, file: string, moved: ReadonlyMap<string, string>, bodies: boolean,
+  readArchive = () => file === "-" ? undefined : archiveForCheck(file)): RecordRead | undefined {
+  if (moved.size === 0) return bodies ? readRecords(document, file, readArchive) : undefined;
   const ledger = document.parsed();
-  const archive = file === "-" ? undefined : archiveForCheck(file);
+  const archive = readArchive();
   const back = putRowsBack(ledger, moved, file, archive);
   const whole = back.rows.size === 0 ? document : ledgerDocument(document.raw, back.lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
   const records: RecordRead = (bodies ? readRecords(whole, file, () => archive) : undefined) ?? { document: whole, archive, unreadable: new Map() };
@@ -629,9 +631,11 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  const movedRow = movedRowOf(opened.parsed(), id);
-  const records = readWithMoved(opened, file, new Map(movedRow ? [[movedRow.id, movedRow.sha16]] : []), true);
-  const gap = movedRow && records?.moved?.unreadable.get(movedRow.id);
+  let readOnce: { archive: ReturnType<typeof archiveForCheck> } | undefined;
+  const readArchive = () => (readOnce ??= { archive: file === "-" ? undefined : archiveForCheck(file) }).archive;
+  const movedRow = findMovedRow(opened.parsed(), id, readArchive);
+  const records = readWithMoved(opened, file, new Map(movedRow && "sha16" in movedRow ? [[movedRow.id, movedRow.sha16]] : []), true, readArchive);
+  const gap = movedRow && ("problem" in movedRow ? movedRow.problem : records?.moved?.unreadable.get(movedRow.id));
   if (gap !== undefined) {
     const error = `issuemd show: #${id}'s row is in the archive file and cannot be read: ${gap}${file === "-" ? "" : ` (W278); 'issuemd check ${LEDGER}' says how to recover it`}`;
     return { ...err(`${error}\n`, 3), stdout: v.json ? jsonPayload({ ok: false, code: 3, command: "show", id, error, snapshot: opened.byteSnapshot() }) : "" };
@@ -662,7 +666,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     // Round 40: an expunged id left the tables on purpose; say so instead of
     // "no such issue" (spec §3.2).
     if (isExpunged(ledger, id)) {
-      const gone = expungedIssue(ledger, id, 1, (where) => `issuemd show: #${id} was expunged${where}`);
+      const gone = expungedIssue(ledger, id, 1, (where) => `issuemd show: #${id} was expunged${where}`, readArchive);
       return v.json
         ? { ...gone, stdout: jsonPayload({ ok: false, code: 1, command: "show", id, error: gone.stderr.trimEnd(), snapshot: loaded.byteSnapshot(), ...(gone.expungedTo !== undefined ? { expungedTo: gone.expungedTo } : {}) }) }
         : gone;

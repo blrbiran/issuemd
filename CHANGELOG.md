@@ -42,6 +42,14 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **A lost `archived-rows` marker no longer hides a moved row.** `show`,
+  `reopen` and `new --id` find it in the archive file, and the next `expunge`
+  or `reopen` writes the marker back. If the archive file holds several
+  different rows for the id, none is picked: `check` (W278), `show` and
+  `reopen` list them.
+- **One damaged marker is one E133**, and `reopen` reports it instead of
+  calling the row's destination unknown. An old `expunged-to` route no longer
+  speaks for a row that is in the archive file or was reopened.
 - **A name that cannot be a ledger's is refused by the preview too.** That is
   `.issuemd-*`, `*.archive.md`, `-->` or a control character in the name, and a
   name too long for the lock file beside it (over 233 bytes on most file

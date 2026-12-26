@@ -214,7 +214,8 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
     }
     if (findRow(ledger, wantedId)) return err(`issuemd new: id ${wantedId} already exists\n`, 2);
     if (isExpunged(ledger, wantedId)) {
-      return expungedIssue(ledger, wantedId, 2, (where) => `issuemd new: id ${wantedId} was expunged${where}; expunged ids are never reused, pick another id`);
+      return expungedIssue(ledger, wantedId, 2, (where) => `issuemd new: id ${wantedId} was expunged${where}; expunged ids are never reused, pick another id`,
+        () => snap.archive().archiveForCheck(false));
     }
     if (noteReservations.has(wantedId)) return err(`issuemd new: id ${wantedId} is reserved by close note history\n`, 2);
     const bad = unreadableHolding(ledger, wantedId);
@@ -606,7 +607,8 @@ const planReopenLegacy: Planner<ReopenInput> = (snap, { idText, wanted, skeleton
   }
   const found = findRow(ledger, idText);
   if (!found && isExpunged(ledger, idText)) {
-    return expungedIssue(ledger, idText, 2, (where) => `issuemd reopen: no such issue: ${idText}; #${idText} was expunged${where} and cannot be reopened`);
+    return expungedIssue(ledger, idText, 2, (where) => `issuemd reopen: no such issue: ${idText}; #${idText} was expunged${where} and cannot be reopened`,
+      () => snap.archive().archiveForCheck(false));
   }
   if (!found) return missingRow("reopen", ledger, idText);
   const refused = perIdRefusal("reopen", idText, found);

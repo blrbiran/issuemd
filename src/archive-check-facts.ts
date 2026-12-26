@@ -3,7 +3,7 @@ import { archivedPointers, parseArchivedMarker } from "./ledger.js";
 import { inventoryCloseNotes } from "./close-notes.js";
 import { parseCloseNotePointer } from "./record-pointer.js";
 import { splitRecordCell } from "./record-pointer.js";
-import { archivedRows } from "./archived-row.js";
+import { archivedRows } from "./archived-rows-marker.js";
 import { dependencyReader, namedEvidence, type FrameDependencies } from "./frame-dependencies.js";
 
 /**

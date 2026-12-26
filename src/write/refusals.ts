@@ -9,7 +9,10 @@ import { countSuffix, highWaterRecords, malformedHighWater, retirementId, type p
 import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
-import { archivedRows, idMarkerProblem, lostRows, movedRowOf } from "../archived-row.js";
+import type { ArchiveRead } from "../archive-file.js";
+import { findMovedRow, lostRows, movedRowOf } from "../archived-row.js";
+import { archivedRows, idMarkerProblem } from "../archived-rows-marker.js";
+import { isExpunged } from "../cli-shared.js";
 import { exactKey, parseExactId } from "../issue-id.js";
 import { exportedTo, legacyExports } from "../legacy-exports.js";
 import { commentCloseAt } from "../scan.js";
@@ -27,18 +30,24 @@ export const normalizeNewTitle = (title: string) => unescapeCell(title.trim().re
 
 /** No row for this id: it never was, or its row is in the archive file and must come back first. */
 export function missingRow(verb: string, ledger: ReturnType<typeof parseLedger>, idText: string): CliResult {
-  if (movedRowOf(ledger, idText) === undefined) return missingIssue(verb, idText);
+  if (movedRowOf(ledger, idText) === undefined) {
+    const missing = missingIssue(verb, idText);
+    return missing.code === 1 && isExpunged(ledger, idText)
+      ? { ...missing, stderr: `${missing.stderr}note: #${idText} is retired; 'issuemd show ${LEDGER} ${idText}' says where its row is\n` } : missing;
+  }
   return err(`issuemd ${verb}: #${idText}'s row is in the archive file; bring it back first: issuemd reopen ${LEDGER} ${idText}\n`, 2);
 }
 
 /** An id whose row left the ledger: `message` gets where it went, in parentheses. `new --id`, `reopen` and `show` share it. */
-export function expungedIssue(ledger: ReturnType<typeof parseLedger>, idText: string, code: number, message: (where: string) => string): CliResult {
+export function expungedIssue(ledger: ReturnType<typeof parseLedger>, idText: string, code: number, message: (where: string) => string,
+  readArchive: () => ArchiveRead | undefined): CliResult {
   const id = parseExactId(idText);
-  const path = id && exportedTo(ledger, retirementId(id));
   const lost = id && lostRows(ledger).get(exactKey(id));
-  const unread = path === undefined ? [...archivedRows(ledger).problems, ...legacyExports(ledger).problems] : [];
-  const where = path !== undefined ? `moved to ${path}`
-    : movedRowOf(ledger, idText) !== undefined ? "its row is in the archive file"
+  const moved = findMovedRow(ledger, idText, readArchive) !== undefined;
+  const path = !moved && id ? exportedTo(ledger, retirementId(id)) : undefined;
+  const unread = [...archivedRows(ledger).problems, ...legacyExports(ledger).problems];
+  const where = moved ? "its row is in the archive file"
+    : path !== undefined ? `moved to ${path}`
     : lost !== undefined ? `its row was lost with the archive file; recorded at L${lost}`
     : `destination not recorded${unread.length > 0 ? `; L${unread.map(({ line }) => line).join(", L")} cannot be read` : ""}`;
   return { ...err(`${message(` (${where})`)}\n`, code), ...(path === undefined ? {} : { expungedTo: path }) };
