@@ -127,3 +127,41 @@ test.skipIf(!archiveWrites)("lists and counts go by the marker and read no archi
   writeFileSync(archive, "not an archive file\n");
   expect(await views()).toBe(before);
 });
+
+// ---- findings of the implementation review ---------------------------------------
+
+test.skipIf(!archiveWrites)("a damaged archive file proves nothing about a lost marker: the older row is not taken for the current one", async () => {
+  const { file } = await moved();
+  await apply("reopen", file, "2");
+  await ok("close", file, "2", "--status", "撤回", "--criteria", "改为撤回");
+  await apply("expunge", file, "2");
+  const archive = join(dirname(file), "L.archive.md");
+  edit(archive, (text) => { const at = text.lastIndexOf("改为撤回"); return `${text.slice(0, at)}改成撤回${text.slice(at + 4)}`; });
+  edit(file, (text) => text.replace(LINE("archived-rows"), ""));
+  for (const args of [["show", file, "2"], ["reopen", file, "2", "--dry-run"]]) {
+    const refused = await json(...args);
+    expect(refused.code).toBe(3);
+    expect(refused.error).toContain("L.archive.md is damaged at L");
+  }
+  const { diagnostics } = await json("check", file);
+  const lost = diagnostics.warnings.find(({ code, id }: { code: string; id?: string }) => code === "W278" && String(id) === "2");
+  expect(lost.message).toContain("2=SHA16");
+  const next = await run(["expunge", file, "5", "--dry-run"]);
+  expect(next.stdout).not.toMatch(/^\+.*archived-rows: .*\b2=/mu);
+});
+
+test.skipIf(!archiveWrites)("the only frame is damaged: the refusal says the archive file could not be read whole", async () => {
+  const { file } = await moved();
+  const archive = join(dirname(file), "L.archive.md");
+  edit(archive, (text) => { const at = text.lastIndexOf("侧栏宽度不可调"); return `${text.slice(0, at)}侧栏宽度不可改${text.slice(at + 7)}`; });
+  edit(file, (text) => text.replace(LINE("archived-rows"), ""));
+  expect((await run(["show", file, "2"])).stderr).toMatch(/destination not recorded; L\.archive\.md is damaged at L\d+/u);
+});
+
+test.each([["one id lost", "<!-- issuemd:expunged: 22 -->\n"], ["the whole marker lost", ""]])("an old route outlives the expunged marker that lost its id (%s)", async (_name, expunged) => {
+  const sha = (digit: string) => digit.repeat(64);
+  const file = fixture(`<!-- issuemd:high-water: 30 -->\n${expunged}<!-- issuemd:expunged-to:v2 owner="L.md" path="old.md" count=2 proofs="21:${sha("1")},22:${sha("2")}" -->\n${canonical}`);
+  expect((await json("check", file)).expunged).toEqual([{ ids: [21, 22], path: "old.md", exists: false }]);
+  const preview = await run(["compact", file, "--closed-records", "--dry-run"]);
+  expect(preview.stdout).toContain('+<!-- issuemd:expunged-to: 21-22 path="old.md" -->');
+});

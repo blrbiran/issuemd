@@ -6,9 +6,10 @@
  * nobody checks any more. `compact --closed-records` rewrites v2 lines as v1.
  */
 import { compareIds, exactKey, parseExactId, parseId } from "./issue-id.js";
-import { archivedRows } from "./archived-rows-marker.js";
-import { boundedRetirementList, expungedIds, numberedPreambleLines, parseRetirementIds, retirementId, type Preamble, type RetirementId } from "./ledger.js";
+import { archivedRows, idsInTables } from "./archived-rows-marker.js";
+import { boundedRetirementList, expungedIds, numberedPreambleLines, parseRetirementIds, retirementId, type parseLedger, type RetirementId } from "./ledger.js";
 
+type Ledger = ReturnType<typeof parseLedger>;
 type ExportRoute = { ids: RetirementId[]; path: string; line: number };
 type LegacyExports = {
   /** Each id still there once: a v2 line wins over a v1 line. */
@@ -42,7 +43,7 @@ function proofIds(text: string): RetirementId[] | undefined {
   return ids;
 }
 
-export function legacyExports(ledger: Preamble): LegacyExports {
+export function legacyExports(ledger: Ledger): LegacyExports {
   const cached = cache.get(ledger.lines);
   if (cached) return cached;
   const old: ExportRoute[] = [], proved: ExportRoute[] = [];
@@ -59,10 +60,11 @@ export function legacyExports(ledger: Preamble): LegacyExports {
     if (path && ids) (second ? proved : old).push({ ids, path, line });
     else problems.push({ line, message: "this expunged-to record cannot be read, so its export file is not known; restore the line (for example from git)" });
   }
-  // A route holds while its id is retired and has no row in the archive file:
-  // a row moved again, or brought back, left the old export behind (#500).
-  const retired = expungedIds(ledger), moved = archivedRows(ledger).rows;
-  const holds = (id: RetirementId) => !moved.has(String(id)) && (retired.problems.length > 0 || retired.ids.has(id));
+  // A route is over once the id's row is in the archive file, or back in a
+  // table (#500). An id that is merely missing from the expunged marker keeps
+  // its route: with that marker damaged it is the last trace of the id.
+  const retired = expungedIds(ledger), moved = archivedRows(ledger).rows, live = idsInTables(ledger);
+  const holds = (id: RetirementId) => !moved.has(String(id)) && (retired.problems.length > 0 || retired.ids.has(id) || !live.has(parseId(String(id))!));
   const seen = new Set<RetirementId>();
   const routes = [...proved, ...old].flatMap(({ ids, path, line }) => {
     const own = ids.filter((id) => !seen.has(id) && holds(id));
@@ -75,7 +77,7 @@ export function legacyExports(ledger: Preamble): LegacyExports {
 }
 
 /** The routes grouped by path, in file order. */
-export function exportsByPath(ledger: Preamble): ExportRoute[] {
+export function exportsByPath(ledger: Ledger): ExportRoute[] {
   const byPath = new Map<string, ExportRoute>();
   for (const { ids, path, line } of legacyExports(ledger).routes) {
     const known = byPath.get(path);
@@ -87,11 +89,11 @@ export function exportsByPath(ledger: Preamble): ExportRoute[] {
 }
 
 /** The export file an older build moved #id's row to. */
-export const exportedTo = (ledger: Preamble, id: RetirementId): string | undefined =>
+export const exportedTo = (ledger: Ledger, id: RetirementId): string | undefined =>
   legacyExports(ledger).routes.find(({ ids }) => ids.includes(id))?.path;
 
 /** `lines` with every export route in one v1 line per path, when v2 lines are left and all can be read. */
-export function compactExportMarkers(ledger: Preamble, lines: readonly string[]): string[] | undefined {
+export function compactExportMarkers(ledger: Ledger, lines: readonly string[]): string[] | undefined {
   const { routes, v2, problems } = legacyExports(ledger);
   if (v2.length === 0 || problems.length > 0) return undefined;
   const drop = new Set([...v2, ...routes.map(({ line }) => line)]);

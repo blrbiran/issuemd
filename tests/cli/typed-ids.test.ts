@@ -72,3 +72,9 @@ test.skipIf(!archiveWrites)("a valid list still moves rows and leaves what a ran
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout).ids).toEqual(["1", "5"]);
 });
+
+test("--depends-on says the same about a leading zero", async () => {
+  const refused = await run(["relate", "nowhere.md", "3", "--depends-on", "04", "--dry-run"]);
+  expect(refused.code).toBe(2);
+  expect(refused.stderr).toContain("ids have no leading zeros (4)");
+});

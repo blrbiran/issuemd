@@ -212,7 +212,7 @@ async function runCommand(argv: string[], streamOutput: boolean): Promise<BinRes
     return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;
   }
   // Lists (`expunge`, `--ids`) are read by readTypedIds, which says the same.
-  const zero = [...idArguments(head, positionals), ...values.id != null ? [values.id] : []].map(leadingZeroProblem).find((problem) => problem !== undefined);
+  const zero = [...idArguments(head, positionals), ...[values.id, values["depends-on"]].filter((id) => id !== undefined)].map(leadingZeroProblem).find((problem) => problem !== undefined);
   if (zero) {
     const refusal = err(`issuemd ${head}: ${zero}\n`, 2);
     return values.json && acceptsJson(head) ? renderEnvelope(head, refusal, isWrite ? "write" : "read") : refusal;

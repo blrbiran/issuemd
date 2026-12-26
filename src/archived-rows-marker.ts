@@ -3,8 +3,8 @@
  * (`archived-rows: ID=SHA16,…`), as text. What it means for a row is
  * archived-row.ts; this is below it so legacy-exports.ts can ask too.
  */
-import { exactKey, parseExactId } from "./issue-id.js";
-import { expungedIds, ID_MARKER_LIMIT, numberedPreambleLines, retirementId, skippedIds, type Preamble } from "./ledger.js";
+import { exactKey, IdSet, parseExactId } from "./issue-id.js";
+import { expungedIds, ID_MARKER_LIMIT, numberedPreambleLines, retirementId, skippedIds, type parseLedger, type Preamble } from "./ledger.js";
 
 type ArchivedRows = {
   /** id → the first 16 hex digits of its row frame's sha256. */
@@ -64,3 +64,7 @@ export function archivedRows(ledger: Preamble): ArchivedRows {
 /** The first id marker nothing may be allocated, retired or rewritten past (E133). */
 export const idMarkerProblem = (ledger: Preamble) =>
   [...expungedIds(ledger).problems, ...skippedIds(ledger).problems, ...archivedRows(ledger).problems][0];
+
+/** Every id a table holds, in a row that can be read or not. */
+export const idsInTables = (ledger: ReturnType<typeof parseLedger>): IdSet =>
+  new IdSet([...ledger.rows.open, ...ledger.rows.closed, ...ledger.unreadable].flatMap(({ ids }) => ids ?? []));

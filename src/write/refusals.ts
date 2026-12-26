@@ -10,7 +10,7 @@ import { findRow, spanText } from "../ledger-read.js";
 import { unescapeCell } from "../ledger-edit.js";
 import { LEDGER } from "../cli-text.js";
 import type { ArchiveRead } from "../archive-file.js";
-import { findMovedRow, lostRows, movedRowOf } from "../archived-row.js";
+import { archiveDamage, findMovedRow, lostRows, movedRowOf } from "../archived-row.js";
 import { archivedRows, idMarkerProblem } from "../archived-rows-marker.js";
 import { isExpunged } from "../cli-shared.js";
 import { exactKey, parseExactId } from "../issue-id.js";
@@ -45,11 +45,14 @@ export function expungedIssue(ledger: ReturnType<typeof parseLedger>, idText: st
   const lost = id && lostRows(ledger).get(exactKey(id));
   const moved = findMovedRow(ledger, idText, readArchive) !== undefined;
   const path = !moved && id ? exportedTo(ledger, retirementId(id)) : undefined;
+  // The row may be there all the same: say that the look-up failed.
+  const archive = moved || path !== undefined || lost !== undefined ? undefined : readArchive();
+  const blind = archive?.parsed && !archive.problem ? archiveDamage(archive.parsed) : archive?.problem && !archive.missing ? "not readable" : undefined;
   const unread = [...archivedRows(ledger).problems, ...legacyExports(ledger).problems];
   const where = moved ? "its row is in the archive file"
     : path !== undefined ? `moved to ${path}`
     : lost !== undefined ? `its row was lost with the archive file; recorded at L${lost}`
-    : `destination not recorded${unread.length > 0 ? `; L${unread.map(({ line }) => line).join(", L")} cannot be read` : ""}`;
+    : `destination not recorded${unread.length > 0 ? `; L${unread.map(({ line }) => line).join(", L")} cannot be read` : ""}${blind ? `; ${archive!.name ?? "the archive file"} is ${blind}, so its row may be there` : ""}`;
   return { ...err(`${message(` (${where})`)}\n`, code), ...(path === undefined ? {} : { expungedTo: path }) };
 }
 

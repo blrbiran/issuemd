@@ -138,7 +138,7 @@ const OPTION_HELP: Record<string, string> = {
   clear: "--clear                   limits: remove the marker and use the defaults",
   open: "--open                    list: only the open table (the default without --status)",
   closed: "--closed                  list: show the closed table instead of the index",
-  all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table); a closed-category --status alone reads the closed table",
+  all: "--all                     list: both tables from one parse (open first, then closed; --json table:\"all\", each issue has table)",
   markdown: "--markdown                counts: print one Markdown bullet with the same counts",
   expand: "--expand                  list: one entry per id (a `20, 24` or `7–20` row becomes several)",
   "ids-only": "--ids-only                list --json: return file, snapshot and row ids (excludes --with-body, --fields and --expand)",

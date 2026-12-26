@@ -14,10 +14,10 @@
  * logic every closed row has; `check` only counts them. A row standing in a table always wins over the
  * marker, so the markers need not change for that.
  */
-import { archiveNameOf, indexFrameLookup, type ArchiveRead } from "./archive-file.js";
-import { archivedRows, ARCHIVED_ROWS_MARKER } from "./archived-rows-marker.js";
+import { archiveNameOf, indexFrameLookup, type ArchiveRead, type ParsedArchive } from "./archive-file.js";
+import { archivedRows, ARCHIVED_ROWS_MARKER, idsInTables } from "./archived-rows-marker.js";
 import { parseRowPayload } from "./frame-dependencies.js";
-import { compareIds, exactKey, IdSet, idText, parseExactId, parseId, singletonSpan } from "./issue-id.js";
+import { compareIds, exactKey, idText, parseExactId, parseId, singletonSpan } from "./issue-id.js";
 import { boundedRetirementList, expungedIds, lostRecordLines, numberedPreambleLines, parseLedger, retirementId, setIdMarker, idMarkerRecords, type Preamble, type RetirementId } from "./ledger.js";
 import { insertLines, tableRange } from "./ledger-edit.js";
 
@@ -31,45 +31,59 @@ export function movedRows(ledger: Ledger): ReadonlyMap<string, string> {
   return new Map([...rows].filter(([id]) => !live.has(parseId(id)!)));
 }
 
-/** Every id a table holds, in a row that can be read or not. */
-const idsInTables = (ledger: Ledger) => new IdSet([...ledger.rows.open, ...ledger.rows.closed, ...ledger.unreadable].flatMap(({ ids }) => ids ?? []));
+/** What is known of an archive file's frames, however it was read. */
+type Frames = {
+  frames: readonly { kind: string; key: string; sha256: string; line: number }[];
+  problems: readonly ParsedArchive["problems"][number][]; tornTail?: number; encoding?: ParsedArchive["encoding"];
+};
 
-type RowFrame = { sha16: string; line: number };
+/** The row a lost marker named, or why it cannot be told. */
+export type UnnamedRow = { sha16: string } | { problem: string };
+
+/** Where the archive file has a part that cannot be read: any frame may have stood there. */
+export function archiveDamage(archive: Omit<Frames, "frames">): string | undefined {
+  const lines = [...archive.problems.filter(({ kind }) => kind !== "unknown-kind").map(({ line }) => line), ...archive.tornTail === undefined ? [] : [archive.tornTail]];
+  return lines.length > 0 ? `damaged at L${Math.min(...lines)}` : archive.encoding === "invalid-utf8" ? "not valid UTF-8" : undefined;
+}
 
 /**
  * Retired ids whose row the archive file holds while nothing in the ledger
- * says where it went: the marker was lost. Each with its different row frames.
- * One is the row; of several none can be picked, because publishing reuses an
- * identical older frame, so the last in the file need not be the current one.
+ * says where it went: the marker was lost. The row is told only when the file
+ * is whole and holds one row for the id. Of several none can be picked,
+ * because publishing reuses an identical older frame, so the last in the file
+ * need not be the current one; and a damaged part may be another.
  */
-export function unnamedRows(ledger: Ledger, frames: readonly { kind: string; key: string; sha256: string; line: number }[]): Map<string, RowFrame[]> {
-  const found = new Map<string, RowFrame[]>();
+export function unnamedRows(ledger: Ledger, archive: Frames, name: string): Map<string, UnnamedRow> {
+  const found = new Map<string, { sha16: string; line: number }[]>();
   const named = archivedRows(ledger).rows, lost = lostRows(ledger), retired = expungedIds(ledger).ids;
-  for (const { kind, key, sha256, line } of frames) {
+  for (const { kind, key, sha256, line } of archive.frames) {
     if (kind !== "row" || named.has(key) || lost.has(key)) continue;
     const sha16 = sha256.slice(0, 16), choices = found.get(key);
     if (!choices) found.set(key, [{ sha16, line }]);
     else if (!choices.some((choice) => choice.sha16 === sha16)) choices.push({ sha16, line });
   }
-  if (found.size === 0) return found;
-  const live = idsInTables(ledger);
-  return new Map([...found].filter(([key]) => {
+  const out = new Map<string, UnnamedRow>();
+  if (found.size === 0) return out;
+  const live = idsInTables(ledger), damage = archiveDamage(archive);
+  for (const [key, choices] of found) {
     const id = parseExactId(key);
-    return id && retired.has(retirementId(id)) && !live.has(singletonSpan(id));
-  }));
+    if (!id || !retired.has(retirementId(id)) || live.has(singletonSpan(id))) continue;
+    const listed = choices.map(({ sha16, line }) => `${sha16} at L${line}`).join(", ");
+    out.set(key, choices.length > 1 ? { problem: `${name} holds ${choices.length} different rows for it (${listed}) and no archived-rows marker says which is current` }
+      : damage ? { problem: `no archived-rows marker names its row, and ${name} is ${damage}, where a newer one than ${listed} may have been` }
+      : { sha16: choices[0]!.sha16 });
+  }
+  return out;
 }
 
 /** The rows the marker should name: those it names, and those the archive file alone still tells. */
 export function rowsToName(ledger: Ledger, archive: ArchiveRead | undefined): Map<string, string> {
   const rows = new Map(archivedRows(ledger).rows);
   if (archive?.parsed && !archive.problem) {
-    for (const [id, choices] of unnamedRows(ledger, archive.parsed.frames)) if (choices.length === 1) rows.set(id, choices[0]!.sha16);
+    for (const [id, row] of unnamedRows(ledger, archive.parsed, "")) if ("sha16" in row) rows.set(id, row.sha16);
   }
   return rows;
 }
-
-export const rowChoicesText = (choices: readonly RowFrame[], archiveFile: string) =>
-  `${archiveFile} holds ${choices.length} different rows for it (${choices.map(({ sha16, line }) => `${sha16} at L${line}`).join(", ")}) and no archived-rows marker says which is current`;
 
 /** Moved rows that went with a lost archive file: id → the line that records it (`sync --archive-lost`). */
 export const lostRows = (ledger: Ledger): ReadonlyMap<string, number> =>
@@ -127,9 +141,8 @@ export function findMovedRow(ledger: Ledger, given: string, readArchive: () => A
   const archive = readArchive();
   if (!archive?.parsed || archive.problem) return undefined;
   const key = exactKey(id);
-  const choices = unnamedRows(ledger, archive.parsed.frames.filter((frame) => frame.key === key)).get(key);
-  if (!choices) return undefined;
-  return choices.length === 1 ? { id: key, sha16: choices[0]!.sha16 } : { id: key, problem: rowChoicesText(choices, archive.name ?? "the archive file") };
+  const row = unnamedRows(ledger, { ...archive.parsed, frames: archive.parsed.frames.filter((frame) => frame.key === key) }, archive.name ?? "the archive file").get(key);
+  return row && { id: key, ...row };
 }
 
 type RowsBack = {
