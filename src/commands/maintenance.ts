@@ -2,6 +2,7 @@
  * `sync`, `prune`, `expunge` and `unlock`: ledger-wide repairs and removals.
  * Loaded on demand by cli.ts (round 68: one module per verb family).
  */
+import { ledgerFilePath, ledgerNameProblem } from "../ledger-target.js";
 import { readTypedIds } from "../typed-ids.js";
 import { retryPreview } from "../cli-token.js";
 import { executeWrite, previewRequired } from "../write/executor.js";
@@ -23,7 +24,14 @@ export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliRe
   if (file == null || rest.length !== 1 || !!v["dry-run"] === !!v.confirm) return err(`usage: ${COMMANDS.unlock.usage}\n`, 2);
   // A mistyped FILE must not read as "nothing to unlock".
   if (!existsSync(file)) return err(`issuemd unlock: no such ledger '${file}'\n`, 1);
-  const info = readLock(file);
+  // The lock stands beside the ledger, not beside a link to it (#513).
+  const path = ledgerFilePath(file);
+  let info: ReturnType<typeof readLock>;
+  try { info = readLock(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENAMETOOLONG") throw error;
+    return err(`issuemd unlock: '${file}' has no lock: ${ledgerNameProblem(path)}\n`, 2);
+  }
   const legacy = !!v.legacy;
   if (legacy && info.kind === "file" && !info.legacy) {
     return err("issuemd unlock: --legacy only applies to a pid-only lock (this one records a host); run unlock without --legacy\n", 2);
@@ -71,10 +79,10 @@ export function cmdUnlock(context: RunContext, rest: string[], v: Values): CliRe
   // Test-only seam (inert unless ISSUEMD_TEST_HOOKS=1): a lock rewritten
   // after the checks must be kept, exit 4.
   testStage("unlock-checked");
-  const removal = removeCheckedLock(file, info);
+  const removal = removeCheckedLock(path, info);
   if (removal === "busy") {
     let sentinel = "";
-    try { sentinel = describeSentinel(file); } catch { /* keep the plain refusal */ }
+    try { sentinel = describeSentinel(path); } catch { /* keep the plain refusal */ }
     return retryUnlock("issuemd unlock: another process is removing this lock right now; nothing removed. Re-run --dry-run\n" + sentinel);
   }
   if (removal === "changed") {

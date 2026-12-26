@@ -1,7 +1,7 @@
 // W201 uses the same archive planning as writes, without loading write verbs.
 import { writeBlockReason, adviceGate, archivePointersAfterPublishing } from "./cli-commit.js";
 import { reliedPointers } from "./archive-edit-plans.js";
-import { ledgerFilePath } from "./cli-shared.js";
+import { ledgerFilePath } from "./ledger-target.js";
 import { statSync } from "node:fs";
 import { decodeDocument, joinDocument, sha256Hex } from "./io.js";
 import { SiblingScan, archiveWritesSupported, probeArchive } from "./archive-file.js";

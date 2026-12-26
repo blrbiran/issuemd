@@ -42,6 +42,13 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **A name that cannot be a ledger's is refused by the preview too.** That is
+  `.issuemd-*`, `*.archive.md`, `-->` or a control character in the name, and a
+  name too long for the lock file beside it (over 233 bytes on most file
+  systems). These used to fail only when applied, or with a stack trace.
+  Reading such a file still works.
+- **`unlock` and `check --verify-commits` follow a linked ledger** to the file
+  itself, as every other command did.
 - **`list --status` finds the rows wherever they stand.** It searches both
   tables (JSON `table` is `"all"`, each issue has its own `table`), also for an
   undeclared status; `--open`/`--closed` only narrow it. The refusals that asked

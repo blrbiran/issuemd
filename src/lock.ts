@@ -314,7 +314,7 @@ function pidNamespaceCheck(info: LockInfo): UnlockCheck {
 }
 
 /** Where removers of a stale lock serialize: `.<name>.issuemd-lock.reclaim`. */
-function reclaimSentinelPath(ledgerPath: string): string {
+export function reclaimSentinelPath(ledgerPath: string): string {
   return `${lockPath(ledgerPath)}.reclaim`;
 }
 

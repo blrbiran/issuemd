@@ -516,6 +516,7 @@ error 28, warning 2。exit 3。
 - 写命令同时给 `--dry-run` 与 `--if-unchanged` 是用法错误，exit 2，不读入以备应用。`compact --closed-records` 的非法 `--if-plan` 同样是用法错误；格式合法但绑定已改变仍 exit 4。模式专属的选项不可跨模式，例如 `sync --force` 只修饰 `--criteria-labels`。
 - 读写命令打开台账失败用同一措辞：`cannot open 'FILE': not found`（不再泄漏 `ENOENT`/`lstat`）。
 - 输入文件的格式错误点名调用者实际用的选项（`narrow --note-file` 不再说 `--body-file`）。到达内容校验时，非法或截断 UTF-8 退出 2，绝不以替换字符写入；可以明确输入合法编码的 U+FFFD。文件读不到与无法解码分别报告。原始输入字节仍用于预演绑定；已变更受审输入按既有重试语义处理。
+- **台账的路径与名字（第三十五轮 #510、#513、#516、#521、#522，`src/ledger-target.ts`）**：FILE 是符号链接时一律先取真实文件，锁、伴档、`unlock` 与 `--verify-commits` 的 git 目录都由它推出。写命令在规划之前（预演也一样）拒绝不能当台账的名字，exit 2：`.issuemd-*`、`.*.issuemd-lock`、`*.archive.md`（不分大小写），含 `-->`、控制字符或 U+2028/2029，或 `.NAME.issuemd-lock.reclaim` 在该文件系统上过长。只读命令不受限；`unlock` 只在锁名本身放不下时拒绝。
 - **命令行上的编号只有一种写法（第三十五轮 #511、#524，`src/typed-ids.ts`）**：前导零（`01`、`001`、`01a`、`01-05`）在每个命令、`--id` 与 `--depends-on` 都是 exit 2，并给出规范写法。取列表的地方（`expunge`、`sync … --ids`、`compact --closed-records --ids`）用同一个读法：单号与 `A-B`，以单个逗号分隔，可带空格；空段（`1,,5`、`,1`、`1-3,`）exit 2。台账正文里手写的 `| 01 |` 照旧读作 #1。
 - **命令行只解析一次（第三十五轮 #502、#507，`src/cli-args.ts`）**：没有用 `=` 连着写的值，若以 `--` 开头或就是 `-h`，按选项读，前一个选项报 `needs a value` 并给出 `--NAME='…'` 写法；`-1`、`-x 文字` 是值，由命令判断。单独的 `--` 总是结束选项。`list` 重复给出的 `--status`/`--priority` 取并集，与写在动词前后无关；其他单值选项重复给出不同的值 exit 2。
 - `show` 接受表里任意写法的区间（`7-20`、`7~20`、`7 – 20`），按 `7–20` 读。

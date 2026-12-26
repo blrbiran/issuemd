@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { currentSnapshot, isLocalReview, openFailure, retryPreview, retryResult } from "./cli-token.js";
 import { ApplyMode, inputsRefusal, type RunContext } from "./cli-preview.js";
-import { archiveFileRefusal, ledgerFilePath, unusableLedger } from "./cli-shared.js";
+import { archiveFileRefusal, unusableLedger } from "./cli-shared.js";
+import { ledgerFilePath, ledgerNameProblem } from "./ledger-target.js";
 
 import { accessSync, closeSync, constants as fsConstants, lstatSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
@@ -96,6 +97,8 @@ export function loadWritable(
     const doc: Document = { ...decodeDocument(raw), stat };
     const archived = archiveFileRefusal(file, doc.text);
     if (archived) return archived;
+    const unusable = ledgerNameProblem(path);
+    if (unusable) return err(`issuemd: cannot write a ledger at '${file}': ${unusable}\n`, 2);
     // Split without the trailing sentinel: `joinDocument` adds the final
     // newline back, so keeping the "" would double it on every rewrite.
     const lines = doc.text === ""

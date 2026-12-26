@@ -7,7 +7,7 @@ import type { RunContext } from "../cli-preview.js";
 import { Values } from "../cli-shared.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { reservedCompanionName } from "../archive-file.js";
+import { reservedCompanionName } from "../ledger-target.js";
 import { COMMANDS } from "../cli-help.js";
 import { err, CliResult } from "../cli-result.js";
 import type { StatusClass } from "../statuses.js";

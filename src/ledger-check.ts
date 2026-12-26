@@ -64,8 +64,8 @@ type Options = {
   archive?: ArchiveRead;
   /** W288 and its inventory are explicit check output, not read-view diagnostics. */
   includeUnclaimedFrames?: boolean;
-  /** Directory of a named ledger for `check` to probe expunge targets. */
-  exportDir?: string;
+  /** The directory a named ledger is really in: where `check` looks for old export files and asks git about commits. */
+  ledgerDir?: string;
   /** CLI check can verify whether this open body can move older rounds to its archive. */
   bodySizeAdvice?: (id: string) => string | undefined;
   /**
@@ -744,7 +744,7 @@ function isIssuemdMetadataLine(line: string): boolean {
   return ISSUEMD_METADATA.test(line);
 }
 
-function checkHashes(ledger: Ledger, file: string, verify: boolean) {
+function checkHashes(ledger: Ledger, file: string, verify: boolean, ledgerDir: string | undefined) {
   // Where a hash is *meant* to be: the closed table's 判据 column records the
   // commit that closed an issue (GLOSSARY: "a test count, a commit, …").
   // Those are verified by --verify-commits but are not "pinned" (W202).
@@ -816,7 +816,7 @@ function checkHashes(ledger: Ledger, file: string, verify: boolean) {
   });
   if (!verify || verification.size === 0) return;
   const hashesToCheck = [...verification.keys()];
-  const cwd = file === "-" ? process.cwd() : dirname(resolve(file));
+  const cwd = ledgerDir ?? (file === "-" ? process.cwd() : dirname(resolve(file)));
   // rev-parse uses the same exit status for a non-repository and real errors.
   // Classify its diagnostic in a known locale without changing the caller's.
   const env = { ...process.env, LC_ALL: "C", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0" };
@@ -1629,7 +1629,7 @@ function checkAllocationMarkers(ledger: Ledger, errors: Diagnostic[], warnings: 
       }
     }
   }
-  checkHashes(ledger, file, options.verifyCommits ?? false);
+  checkHashes(ledger, file, options.verifyCommits ?? false, options.ledgerDir);
   const limitsRecordsFound = limitsRecords(ledger);
   if (limitsRecordsFound.length > 1 || limitsRecordsFound.some((record) => record.problem)) {
     warnings.push({
@@ -1836,7 +1836,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const full = scope === "full";
   // The errors scope is for an in-memory candidate only: archive reads, expunge
   // targets and W201 advice would be silently dropped with the warnings.
-  if (!full && (options.archive || options.archiveSource || options.exportDir !== undefined || options.bodySizeAdvice || options.bodySizeAdviceWithBaseline)) {
+  if (!full && (options.archive || options.archiveSource || options.ledgerDir !== undefined || options.bodySizeAdvice || options.bodySizeAdviceWithBaseline)) {
     throw new Error("checkLedgerWithIndex: the errors scope takes no archive, expunge-target or advice options");
   }
   const ledger = {
@@ -1944,10 +1944,10 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
   const notes: string[] = [];
   for (const { line, message } of legacyExports(ledger).problems) warnings.push({ code: "W287", line, message });
-  const { exportDir } = options;
+  const { ledgerDir } = options;
   // Whether such a file is still there is a fact, not a finding: nothing here reads it.
-  const expunged = exportDir === undefined || file === "-" ? [] : exportsByPath(ledger).map(({ ids, path }) =>
-    ({ ids, path, exists: existsSync(resolve(exportDir, path)) }));
+  const expunged = ledgerDir === undefined || file === "-" ? [] : exportsByPath(ledger).map(({ ids, path }) =>
+    ({ ids, path, exists: existsSync(resolve(ledgerDir, path)) }));
   if (full) {
     // errors-scope: skip
     checkArchiveFacts(ledger, file, options, checkSource, ids.open);

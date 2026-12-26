@@ -7,7 +7,8 @@
  */
 import { statSync, type Stats } from "node:fs";
 import { dirname } from "node:path";
-import { archiveCompanionPresent, reservedCompanionName } from "./archive-file.js";
+import { archiveCompanionPresent } from "./archive-file.js";
+import { ledgerNameProblem } from "./ledger-target.js";
 import { inputsRefusal, replayCommand, type RunContext } from "./cli-preview.js";
 import { err, type CliResult } from "./cli-result.js";
 import { isLocalReview, retryPreview } from "./cli-token.js";
@@ -83,8 +84,8 @@ export function startBlocker(file: string, path: string, absent: boolean): { rea
     }
     if (!parent.isDirectory()) return { reason: `'${directory}' is not a directory`, code: 2 };
   }
-  const reserved = reservedCompanionName(path);
-  if (reserved) return { reason: reserved, code: 2 };
+  const unusable = ledgerNameProblem(path);
+  if (unusable) return { reason: unusable, code: 2 };
   const archive = archiveCompanionPresent(path);
   if (archive) {
     return { reason: `the ledger is ${absent ? "missing" : "empty"} but its archive '${archive}' exists; ` +

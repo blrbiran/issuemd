@@ -18,6 +18,7 @@ import { readSetIdentity, type ReadSetEntry } from "./cli-preview.js";
 import { cannotOpen, err, type CliResult } from "./cli-result.js";
 import { LEDGER } from "./cli-text.js";
 import { expungedIds, retirementId, type parseLedger } from "./ledger.js";
+import { ledgerFilePath } from "./ledger-target.js";
 import { labelName } from "./ledger-edit.js";
 import { readLedgerDocument, type LedgerDocument } from "./ledger-document.js";
 import type { StatusDeclaration } from "./statuses.js";
@@ -25,7 +26,7 @@ import type { StatusDeclaration } from "./statuses.js";
 /** The archive file a default close would write for `file`, for hints. */
 export function archiveNameHint(file: string): string {
   try {
-    return archiveNameOf(lstatSync(file).isSymbolicLink() ? realpathSync(file) : file) ?? "<stem>.archive.md";
+    return archiveNameOf(ledgerFilePath(file)) ?? "<stem>.archive.md";
   } catch {
     return "<stem>.archive.md";
   }
@@ -180,12 +181,6 @@ export function loadFile(file: string): LedgerDocument | CliResult {
 }
 
 // ---- read commands -----------------------------------------------------
-
-export function ledgerFilePath(file: string): string {
-  const symlink = lstatSync(file).isSymbolicLink();
-  // ENOENT here means the link exists but its target is missing.
-  return symlink ? realpathSync(file) : file;
-}
 
 /** Where a missing `file` would be created (its real parent joined with its name), or undefined when something is there. */
 function absentEntry(file: string): string | undefined {

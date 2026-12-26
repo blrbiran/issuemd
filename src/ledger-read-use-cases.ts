@@ -1,5 +1,4 @@
-import { dirname } from "node:path";
-import { realpathSync } from "node:fs";
+import { ledgerDirectory } from "./ledger-target.js";
 import type { ArchiveRead, SiblingScan } from "./archive-file.js";
 import type { CheckFrameSource } from "./archive-check-facts.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, missingIdsNotes } from "./ledger-check.js";
@@ -33,7 +32,7 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
       bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, undefined),
       archiveSource: source,
       includeUnclaimedFrames: true,
-      exportDir: dirname(realpathSync(file)),
+      ledgerDir: ledgerDirectory(file),
     }));
     if ("value" in read) {
       const report = read.value;
@@ -59,7 +58,7 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
       bodySizeAdviceWithBaseline: input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
       archive,
       includeUnclaimedFrames: true,
-      exportDir: dirname(realpathSync(file)),
+      ledgerDir: ledgerDirectory(file),
     });
     return { ledger, archive, siblings, report, notes: [...missingIdsNotes(ledger), ...(report.notes ?? [])] };
   }
@@ -70,7 +69,7 @@ export function inspectLedger(document: LedgerDocument, file: string, input: Che
     bodySizeAdvice: file === "-" ? undefined : input.bodySizeAdvice?.(ledger, document.raw, siblings),
     bodySizeAdviceWithBaseline: file === "-" ? undefined : input.bodySizeAdviceWithBaseline?.(ledger, document.raw, siblings),
     ...(archive ? { archive, includeUnclaimedFrames: true } : {}),
-    exportDir: file === "-" ? undefined : dirname(realpathSync(file)),
+    ledgerDir: file === "-" ? undefined : ledgerDirectory(file),
   });
   return { ledger, archive, siblings, report, notes: [...missingIdsNotes(ledger), ...(report.notes ?? [])] };
 }

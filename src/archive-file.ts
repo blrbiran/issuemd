@@ -26,6 +26,7 @@ import { fsyncDir, fsyncFile, readBytesNoFollow, sidecarReadChanged, testStage, 
 import { idText, parseId } from "./issue-id.js";
 import { fenceFor, FRAME_MARKER, tildeRun, validDate, verifiedPayload } from "./frame-grammar.js";
 import { LEDGER } from "./cli-text.js";
+import { fitsArchiveHeader, isWorkingName } from "./ledger-target.js";
 import { commentCloseAt } from "./scan.js";
 
 // ---- names -------------------------------------------------------------
@@ -61,7 +62,6 @@ export function directoryEntries(dir: string): DirEntry[] {
 // Case folding via upper-then-lower also folds ß/ẞ and similar; NFC first so
 // a decomposed é and a precomposed é compare equal (spec §1).
 const fold = (name: string) => name.normalize("NFC").toUpperCase().toLowerCase();
-const reservedName = (name: string) => name.startsWith(".issuemd-") || /^\..*\.issuemd-lock$/.test(name);
 
 /**
  * Derive the archive name from the ledger's real directory entry.
@@ -87,7 +87,7 @@ export function archiveNameFor(
     return { refusal: `'${ledgerBase}' has several names in its directory (${names}); a hard-linked ledger cannot own an archive file`, code: 3 };
   }
   const name = companionName(own[0]!.name);
-  if (reservedName(name)) return { refusal: `the archive file name '${name}' is reserved for issuemd's own files`, code: 3 };
+  if (isWorkingName(name)) return { refusal: `the archive file name '${name}' is reserved for issuemd's own files`, code: 3 };
   const twins = entries.filter((entry) => entry.name !== name && fold(entry.name) === fold(name));
   if (twins.length > 0) {
     const names = twins.map(({ name: twin }) => `'${twin}'`).join(", ");
@@ -137,9 +137,8 @@ const HEADER_MARKER = /^<!-- issuemd:archive-file:v1 ledger=(.+) -->$/;
  * ledgers can never share one archive and one ledger lock covers every writer.
  */
 export function ARCHIVE_HEADER(ledgerName: string, vocabulary: Vocabulary): [string, string] {
-  // The value sits inside an HTML comment: `-->` would end it early, and a
-  // line break or control character would split or hide the header.
-  if (ledgerName === "" || commentCloseAt(ledgerName) >= 0 || /[\u0000-\u001f\u007f\u2028\u2029]/.test(ledgerName)) {
+  // ledgerNameProblem refuses such a ledger before anything is planned.
+  if (!fitsArchiveHeader(ledgerName)) {
     throw new Error(`Ledger name cannot be recorded in an archive header: ${JSON.stringify(ledgerName)}`);
   }
   return [`# ${ledgerName} ${vocabulary.archiveTitleWord}`, `<!-- issuemd:archive-file:v1 ledger=${ledgerName} -->`];
@@ -672,7 +671,7 @@ type PointerLike = ArchiveClaim & { inKeptBody?: boolean; keptId?: string; repla
  */
 export function siblingArchives(dir: string, entries: readonly DirEntry[], own: string): SiblingArchive[] {
   const names = entries.map(({ name }) => name)
-    .filter((name) => name !== own && name.endsWith(".archive.md") && !reservedName(name))
+    .filter((name) => name !== own && name.endsWith(".archive.md") && !isWorkingName(name))
     .sort()
     .slice(0, SIBLING_SCAN_LIMIT);
   const out: SiblingArchive[] = [];
@@ -1774,16 +1773,4 @@ export function publishFrames(
     notes: prepared.notes,
     newFile: !prepared.current || published.every((frame) => described.some((own) => own.kind === frame.kind && own.key === frame.key && own.sha256 === frame.sha256)),
   };
-}
-
-/**
- * Why issuemd must not write a file of its own (a report, an export) at
- * `path`: names it reserves for companions (#398). One rule for every
- * output path: an archive file, a lock file.
- */
-export function reservedCompanionName(path: string): string | undefined {
-  const base = basename(path).toLowerCase();
-  if (base.startsWith(".") && base.endsWith(".issuemd-lock")) return "the path is reserved for an issuemd lock";
-  if (base.endsWith(".archive.md")) return "it is an archive file (*.archive.md), which holds issuemd frames";
-  return undefined;
 }

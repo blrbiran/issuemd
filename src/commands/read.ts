@@ -30,7 +30,7 @@ import { jsonPayload } from "../cli-envelope.js";
 import { COMMANDS, LIST_BODY_FIELDS } from "../cli-help.js";
 import { badIdText, err, missingIssue, noMatch, ok, type CliResult } from "../cli-result.js";
 import {
-  archiveForCheck, archiveNameHint, archiveReadThrew, isExpunged, ledgerFilePath,
+  archiveForCheck, archiveNameHint, archiveReadThrew, isExpunged,
   isFindPattern, loadFile, nearestMatch, parseOccurrence, renameCopyHint, suggestLabel, unusableLedger, type Values,
 } from "../cli-shared.js";
 import { LEDGER, shellQuote } from "../cli-text.js";
@@ -60,6 +60,7 @@ import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js
 import { archivedRows, movedRowOf, movedRows, putRowsBack } from "../archived-row.js";
 import { archivedCitations, archiveLineColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
+import { ledgerFilePath } from "../ledger-target.js";
 import { closedRowSavings, expandRecordsForRead, hasRecords, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
