@@ -110,8 +110,8 @@ test("bad ids or sha prefixes are refused", () => {
 });
 
 // Since T7, check reads the archive file: these pointers lead nowhere (there
-// is no archive file, and #2 is open), so W278 (the open id) and W294 are the only new diagnostics.
-test("pointers without their archive add only W278 and W294", async () => {
+// is no archive file, and #2 is open), so W294 is the only new diagnostic, the open id included.
+test("pointers without their archive add only W294", async () => {
   const dir = mkdtempSync(join(tmpdir(), "issuemd-archive-pointer-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const plain = join(dir, "plain.md");
@@ -124,6 +124,6 @@ test("pointers without their archive add only W278 and W294", async () => {
     return { code, errors: json.diagnostics.errors, warnings: json.diagnostics.warnings.map(({ code: c }: { code: string }) => c) };
   };
   const withPointers = await report(pointed);
-  expect({ ...withPointers, warnings: withPointers.warnings.filter((c: string) => c !== "W294" && c !== "W278") }).toEqual(await report(plain));
-  expect(withPointers.warnings.filter((c: string) => c === "W294" || c === "W278")).toEqual(["W278", "W294"]);
+  expect({ ...withPointers, warnings: withPointers.warnings.filter((c: string) => c !== "W294") }).toEqual(await report(plain));
+  expect(withPointers.warnings.filter((c: string) => c === "W294" || c === "W278")).toEqual(["W294"]);
 });

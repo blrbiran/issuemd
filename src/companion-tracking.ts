@@ -34,14 +34,15 @@ export function companionTrackingNotes(ledgerPath: string): string[] {
 /**
  * The command that brings back a companion that is not here although git
  * tracks it: deleted from the work tree, not from the index. A path a sparse
- * checkout leaves out (`S`) is away on purpose.
+ * checkout leaves out (`S`) is away on purpose; one in conflict (`M`) has no
+ * single version to bring back.
  */
 export function companionRestoreCommand(ledgerPath: string): string | undefined {
   const name = archiveNameOf(ledgerPath);
   if (!name) return undefined;
   const dir = dirname(ledgerPath);
-  const mark = gitMarks(dir, ["--cached"], [name]).get(name);
-  if (mark === undefined || mark === "S") return undefined;
+  // `H`: in the index, whole, and wanted here.
+  if (gitMarks(dir, ["--cached"], [name]).get(name) !== "H") return undefined;
   return `git -C ${shellQuote(dir)} --literal-pathspecs checkout -- ${shellQuote(name)}`;
 }
 

@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { run } from "../../src/cli.js";
+import { parseLedger } from "../../src/ledger.js";
+import { setArchivedPointer } from "../../src/ledger-edit.js";
 import { archiveWrites, pinnedDate, tempDir } from "../kit.js";
 
 pinnedDate("2026-12-26");
@@ -187,17 +189,76 @@ needsArchive("no output recommends --archive-lost", async () => {
 });
 
 needsArchive("a damaged companion: every choice the refusal offers works", async () => {
-  for (const id of ["4", "6"]) {
+  for (const [id, before] of [["4", "open"], ["6", "open"], ["6", "reopened"]] as const) {
     const at = await ledgerWithCompanion();
+    if (before === "reopened") {
+      // Its old note is filed again with it, whatever its body does.
+      await ok(["close", at.path, id, "--status", "已修", "--note", "旧"]);
+      await ok(["reopen", at.path, id]);
+      copyFileSync(at.companion, at.away);
+    }
     writeFileSync(at.companion, `${readFileSync(at.away, "utf8")}\n### torn\n<!-- issuemd:archive v1 kind=body key=9 lines=3 sha256=00 -->\n`);
     const refused = await run(["close", at.path, id]);
     expect(refused.code).toBe(3);
     const offered = refused.stderr.match(/--(?:keep|drop)-body/gu) ?? [];
-    expect(offered.length > 0).toBe(id === "6");
-    const before = at.text();
+    expect(offered.length > 0).toBe(id === "6" && before === "open");
+    const source = at.text();
     for (const flag of offered) {
-      writeFileSync(at.path, before);
+      writeFileSync(at.path, source);
       expect([flag, (await run(["close", at.path, id, flag])).code]).toEqual([flag, 0]);
     }
   }
+});
+
+/** #4 is open and an older client left the pointer to its old backup. */
+const withStalePointer = (at: { path: string; text: () => string }) => {
+  const lines = at.text().replace(/\n$/u, "").split("\n");
+  writeFileSync(at.path, `${setArchivedPointer(lines, parseLedger(at.text()), "4", "0123456789abcdef").join("\n")}\n`);
+};
+
+needsArchive("an open issue's own stale pointer is part of the one W294, and a close that drops it says so", async () => {
+  const at = await ledgerWithCompanion();
+  withStalePointer(at);
+  expect((await codes(at.path)).named).toEqual(["W278"]);
+  at.leave();
+  const away = await codes(at.path);
+  expect(away).toMatchObject({ strict: true, named: ["W294"] });
+  expect(away.warnings[0]!.ids).toContain("4");
+  for (const flags of [[], ["--keep-body"], ["--drop-body"]]) {
+    const source = at.text();
+    const closed = await ok(["close", at.path, "4", ...flags]);
+    expect(closed.stderr).toContain("note: #4's pointer to an older backup, body frame sha256 0123456789abcdef in L.archive.md, is removed");
+    expect((await codes(at.path)).strict).toBe(true);
+    writeFileSync(at.path, source);
+  }
+});
+
+needsArchive("reopen: criteria that only the absent companion holds point at the file, not at --archive-lost", async () => {
+  const at = await ledgerWithCompanion();
+  at.leave();
+  await ok(["close", at.path, "4", "--drop-body"]);
+  const lines = at.text().replace(/\n$/u, "").split("\n");
+  const from = lines.findIndex((line) => line.includes("criteria-items:") && line.includes("4"));
+  const to = lines.findIndex((line, index) => index > from && line.includes("criteria-items:end"));
+  expect(from).toBeGreaterThan(0);
+  let heading = from;
+  while (!lines[heading]!.startsWith("### ")) heading--;
+  lines.splice(heading, to - heading + 1);
+  writeFileSync(at.path, `${setArchivedPointer(lines, parseLedger(`${lines.join("\n")}\n`), "4", "0123456789abcdef", "criteria").join("\n")}\n`);
+  const refused = await run(["reopen", at.path, "4"]);
+  expect(refused.code).toBe(3);
+  expect(refused.stderr).toContain("Put that file beside the ledger");
+  expect(refused.stderr).not.toContain("--archive-lost");
+});
+
+needsArchive("a batch the damaged companion refuses names no body when none was to be backed up", async () => {
+  const at = await ledgerWithCompanion();
+  writeFileSync(at.companion, `${readFileSync(at.away, "utf8")}\n### torn\n`);
+  const kept = await run(["close", at.path, "4", "5", "--keep-body", "--dry-run"]);
+  expect(kept.code).toBe(3);
+  expect(kept.stderr).toStartWith("issuemd: ");
+  expect(kept.stderr).not.toContain("the bodies of");
+  const plain = await run(["close", at.path, "4", "6", "--dry-run"]);
+  expect(plain.stderr).toContain("the bodies of #4, #6 cannot be backed up");
+  expect(plain.stderr).not.toContain("Choose:");
 });

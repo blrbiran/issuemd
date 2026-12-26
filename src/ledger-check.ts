@@ -1296,7 +1296,7 @@ function checkArchiveFile(ledger: Ledger, ids: { open: IdSet; closed: IdSet }, a
     const wanted = parseId(id);
     const closed = wanted !== undefined && ids.closed.has(wanted);
     const open = wanted !== undefined && ids.open.has(wanted);
-    if (kind === "body" && open) {
+    if (kind === "body" && open && !archive.missing) {
       // The frame may hold text the open body no longer has (an older client
       // reopened it without restoring): never advise deleting it blind.
       w278(`#${id} is open but ${sectionName(ledger, "appendix")} still has its archive pointer: the backed-up body is frame sha256 ${own[0]!.sha16} in ${name}; ` +

@@ -461,7 +461,7 @@ id marker（第四十轮，§11 B2/S3/S5）：高水位 marker 下一行可有 `
 | W290 | **非 advisory，会使 `--strict` 失败**（第四十四轮 #124/#155/#241）：判据列表之后，普通说明或短注意类标签后的可见候选列表并未进入 `criteriaItems`。候选不是归属断言。`check`、`show`、`list --with-body` 的 JSON 诊断带 `candidates: [{line, firstItemLine, reason}]`（台账绝对行号）。从正文取判据的单条和批量关闭退出 2，不写入；`--keep-body` 也不放行。审阅后修正文，或明确选择 选择关闭状态后传 `--criteria TEXT` / `--no-criteria`。明确独立标签、带章复核块及文字示例不算候选。 |
 | W292 | **非 advisory，会使 `--strict` 失败**（2026-12-19，标题模型，#401）：**只有代码围栏能遮住标题**——在 fence 之外的 ATX 标题对 issuemd 一律是结构（主解析、归档清单、`sectionOwners`、`read`、`adopt`、大小统计共用 `scan` 这一个来源），raw HTML 与注释都不遮标题。raw HTML 块在渲染里遮住结构标题（H1/H2、正文下的 `### Issue N:`、附录下的 H3）时，在块的起始行报一条，点名被遮的标题（至多 3 个，再 `and N more`）：`raw HTML block <pre> hides L70 "### Issue 3: …" from rendering, but it is still structure to issuemd. Quote examples in a code fence, or close the block before it`（`<div>` 等到空行结束的块提示 `put a blank line before it`）。注释的同类情形由 W262 报告并同样点名。写入新增 W292 时拒绝；`adopt` 遇到源文件里遮住结构标题的 raw HTML 或注释时拒绝转换；归档写入在结构 `## 附录` 被遮住时拒绝；`section --to-archive`/`drop` 的区间末尾仍在未闭合块里时拒绝（不把块切成两半）。段落里单独一行的标签（`text` 后接 `<img src=x>`，CommonMark 7 型）不能打断段落，不开 raw HTML 块。第十七轮：行首开的注释（缩进 ≤ 3 的 `<!--`，单行或多行）是 CommonMark 第 2 类 HTML 块，闭合后段落已结束，其后单独一行的标签照常开块；跟在段落文字之后开的注释是行内的，闭合后段落继续，其后的单独标签仍是段落文字。附录遮挡与正文视图同一条规则（`startsCommentBlock`）。第十八轮：注释在哪开、在哪关只有一处（`scan.ts` 的 `commentEnd`/`scanComments`）：`<!--` 之后从开头偏移 +2 找第一个 `-->`，所以 `<!-->`、`<!--->` 是完整的空注释；上一行开的注释在本行第一个 `-->` 关闭，其后同一行的 `<!--` 照常开新注释（渲染近似：没闭合的 `<!--` 遮到下一个 `-->`）。表格可见性扫描只认独占一行的 `-->` 作接续关闭，是有意的例外。第十九轮：`--!>` 也结束注释（HTML 分词器的行为；从开头偏移 +4 起找，`<!--!>` 不结束）；行首开的注释被 `--!>` 结束而本行没有 `-->` 时，CommonMark 第 2 类块仍开到含 `-->` 的行，两处遍历把这段当原始 HTML 块。围栏的开/关规则只在 `fenceOpener`/`closesFence`，逐行状态只在 `FenceTracker`；`htmlBlockLines` 的块规则读 `rawHtmlBlockEnd`（单独一行的 `</pre>` 等闭合标签与其它单独标签一样开一个到空行的块）。引用块、列表项内能确认的原文边界见 §3.12；此规则不是完整 CommonMark 容器解析。 |
 | W293 | advisory（第十轮；第十一轮扩展，§3.6）：台账有格式词用另一种语言拼写（`foreignSpellings`：角色标题、表头、受管块、前言、开放正文的规范标签）。照常读写；给出 `issuemd adopt FILE --dry-run`，adopt 改成台账自己的拼写。消息不列行号与个数。 |
-| W294 | advisory（0.2 第三十六轮）：台账有指针，而伴档不在旁边；同目录没有含全部帧的归档，git 索引里也没有它（未跟踪、删除已暂存或已提交；稀疏检出的 `S` 算不在；git 出错算不知道）。一条，带 `file`、`ids`、`line`（第一处指针）。常见原因是只拷了台账，没有东西坏了，`--strict` 通过。git 只在 `check` 且伴档不在、台账有指针时问一次。`find`、`show`、`list` 不看旁边和 git，伴档不在一律报它。 |
+| W294 | advisory（0.2 第三十六轮）：台账有指针，而伴档不在旁边；同目录没有含全部帧的归档，git 索引里也没有它（未跟踪、删除已暂存或已提交；稀疏检出的 `S` 与合并冲突中的条目算不在；git 出错算不知道）。一条，带 `file`、`ids`、`line`（第一处指针）。常见原因是只拷了台账，没有东西坏了，`--strict` 通过。开放 id 自己的旧指针也并在这一条里，因为没有伴档就无从比较；伴档回来后仍是 W278。git 只在 `check` 且伴档不在、台账有指针时问一次。`find`、`show`、`list` 不看旁边和 git，伴档不在一律报它。 |
 
 ### 6.3 `--verify-commits`（默认关）
 
@@ -757,6 +757,7 @@ issuemd close FILE 57 --keep-body            # 改为留在 ## 附录；--drop-b
 - **新内容写到哪只由一处判断**（`src/archive-destination.ts` 的 `staysInLedger`）：平台不能写伴档，或伴档不在，`close`（单条、批量、重开后再关）就把正文、判据记录与备注留在附录，exit 0，收据写明原因。不另建新伴档：原伴档拷回来会覆盖它。伴档回来后 `compact FILE --closed-records` 照常收拢。
 - 伴档在而不能用（损坏、别人的、只读、悬空链接）仍拒绝。拒绝里的 `Choose:` 只列照做就能成功的选项；这一条还有备注或判据记录要写时两个都不行，就不列。
 - 明确要求写伴档的命令（`body`／`section`／`prune --to-archive`、`compact`、`expunge`）与要读旧内容的操作（对已有记录的行 `reopen`、`close --note`、改判据）仍 exit 3。
+- 关闭时按惯例去掉该 id 遗留的旧正文指针；伴档不在时回执用一行 `note:` 写出它的 sha 与文件名，不静默丢线索。
 - `check` 报一条 **W294**（advisory）；何时仍是 W278 见诊断表的 W278、W294 两行。`sync --expunged`、`--skipped` 看「不在且有指针」这个事实，照样拒绝。
 - 说明文字只在 `src/absent-companion.ts`。
 - 伴档不在时批量关闭逐条进行，耗时随条数平方增长（300 条约 24 s），同 Windows 与 `--keep-body`。

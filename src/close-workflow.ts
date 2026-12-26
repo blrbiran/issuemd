@@ -12,7 +12,7 @@ import { criteriaItemsFromCell, criteriaItemsRecordProblem, inventoryCriteriaIte
 import { criteriaRepairOwners, formatNearbyCriteriaRepair, nearbyCriteriaRepair } from "./criteria-repair.js";
 import { finalizeCandidate, terminate, type Loaded } from "./edit-plan.js";
 import { joinDocument } from "./io.js";
-import { sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix, AppendixRefusal } from "./ledger.js";
+import { archivedPointers, sectionName, APPENDIX_AUTO, archiveFramingSnapshot, archiveInventory as discoverArchives, archivePayloadSnapshot, hiddenArchiveNote, parseLedger, structuralView, validateSerializedArchive, type Diagnostic, writableAppendix, AppendixRefusal } from "./ledger.js";
 import { closedCellIsCriteria, malformedStatusMessage, statusChoices, type StatusDeclaration } from "./statuses.js";
 import {
   bareLabelHint, closingCriteriaAdvice, closingCriteriaMismatch, criteriaItemsFromOccurrences, criteriaOccurrences,
@@ -625,6 +625,7 @@ export function planOpenClose(input: {
   // this id first (spec §17 N1): one left behind by an older client would
   // make a later reopen restore an old frame after --drop-body.
   let frame: FrameInput | undefined;
+  let staleNote = "";
   try {
     if (backup) {
       // The pointer goes into 附录: the same guards as any frame written there
@@ -634,6 +635,8 @@ export function planOpenClose(input: {
       frame = { kind: "body", key: idText, date: closeDate, payload: backup.payload };
       lines = setArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText, payloadSha(backup.payload).slice(0, 16));
     } else {
+      const stale = snap.archive().staysInLedger() === undefined ? undefined : archivedPointers(ledger).find((pointer) => pointer.kind === "body" && pointer.id === idText);
+      if (stale) staleNote = `note: #${idText}'s pointer to an older backup, body frame sha256 ${stale.sha16} in ${snap.archiveNameHint()}, is removed; that file keeps the text\n`;
       lines = removeArchivedPointer(lines, structuralView(lines, loaded.doc.finalNewline), idText);
     }
   } catch (error) {
@@ -690,7 +693,7 @@ export function planOpenClose(input: {
   const reservationNote = freed ? `note: no longer reserved after the body moved out: ${freed}\n` : "";
   let overLimit: Diagnostic | undefined;
   const options: OpenCloseOptions = {
-    report: (overrideNote ?? "") + bodyNotice + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] && plan ? `plan: ${plan}\n` : ""}` : ""),
+    report: (overrideNote ?? "") + bodyNotice + staleNote + (noteKey ? `note: ${noteKey}\nnote-sha256: ${note!.digest}\n${v["dry-run"] && plan ? `plan: ${plan}\n` : ""}` : ""),
     // A criteria items record (or no note) uses the generic close-note
     // preservation check; only an actual note needs the appended-frame proof.
     ...(noteKey && noteFrame ? { appendedNote: { key: noteKey, lines: noteFrame } } : {}),

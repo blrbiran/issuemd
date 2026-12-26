@@ -14777,689 +14777,6 @@ stderr = run 1 stderr
 "
 `;
 
-exports[`expunge of one id 1`] = `
-"$ expunge $DIR/x.md 1 --dry-run
-exit 0  (run 1)
-stdout:
-  |--- a$DIR/x.md
-  |+++ b$DIR/x.md
-  |@@ -2,6 +2,9 @@
-  | 
-  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
-  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
-  |+<!-- issuemd:high-water: 20 -->
-  |+<!-- issuemd:expunged: 1 -->
-  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  | 
-  | ## 怎么用
-  | 
-  |@@ -44,7 +47,6 @@
-  | 
-  | | # | 状态 | P | 摘要 | 判据 |
-  | |---|---|---|---|---|
-  |-| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  | | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
-  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
-  |archive x.archive.md (new file): append 1 frame(s); review the source text and frame hashes
-  |  ### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 70 bytes, sha256 ccd6d0281d7e3736
-stderr:
-  |would move 1 of 4 closed row(s) to the archive file; 3 remain in the table
-  |archive: x.archive.md absent
-  |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |next: issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>
-
-$ expunge $DIR/x.md 1 --dry-run --json
-exit 0  (run 2)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["1"]
-  dryRun: true
-  snapshot: "9982ff0f21b60ba4"
-  inputs: "62148a7a523e40ed"
-  ifUnchanged: "<token 1>"
-  receipt: "preview: expunge #1"
-  report: "would move 1 of 4 closed row(s) to the archive file; 3 remain in the table\\narchive: x.archive.md absent\\n"
-  nextCommand: "issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>"
-  diff = run 1 stdout
-  expunged: ["1"]
-  closedRows: 4
-  remaining: 3
-  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":true}]}
-  warnings: []
-
-$ expunge $DIR/x.md 1 --if-unchanged <token 1>
-exit 0  (run 3)
-stderr:
-  |moved 1 of 4 closed row(s) to the archive file; 3 remain in the table
-  |wrote $DIR/x.md expunged #1 (snapshot dcf10a7cc8b7fd25)
-  |note: created x.archive.md — commit it together with the ledger
-file x.md:
-  @@ 5, 5 @@
-  +<!-- issuemd:high-water: 20 -->
-  +<!-- issuemd:expunged: 1 -->
-  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  @@ 47, 50 @@
-  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-file x.archive.md (new):
-  |# x.md 归档
-  |<!-- issuemd:archive-file:v1 ledger=x.md -->
-  |
-  |### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=row key=1 sha256=ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8 lines=1 date=2026-12-08 -->
-  |~~~
-  || 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  |~~~
-  |<!-- issuemd:archive:end -->
-
-<token 1> 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>
-"
-`;
-
-exports[`expunge of two ids 1`] = `
-"$ expunge $DIR/x.md 1 5 --dry-run
-exit 0  (run 1)
-stdout:
-  |--- a$DIR/x.md
-  |+++ b$DIR/x.md
-  |@@ -2,6 +2,9 @@
-  | 
-  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
-  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
-  |+<!-- issuemd:high-water: 20 -->
-  |+<!-- issuemd:expunged: 1,5 -->
-  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
-  | 
-  | ## 怎么用
-  | 
-  |@@ -44,8 +47,6 @@
-  | 
-  | | # | 状态 | P | 摘要 | 判据 |
-  | |---|---|---|---|---|
-  |-| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  |-| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
-  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
-  | 
-  |archive x.archive.md (new file): append 2 frame(s); review the source text and frame hashes
-  |  ### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 70 bytes, sha256 ccd6d0281d7e3736
-  |  ### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 78 bytes, sha256 a7fb24300822d1fb
-stderr:
-  |would move 2 of 4 closed row(s) to the archive file; 2 remain in the table
-  |archive: x.archive.md absent
-  |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |next: issuemd expunge $DIR/x.md 1 5 --if-unchanged <token 1>
-
-$ expunge $DIR/x.md 1 5 --dry-run --json
-exit 0  (run 2)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["1","5"]
-  dryRun: true
-  snapshot: "9982ff0f21b60ba4"
-  inputs: "62148a7a523e40ed"
-  ifUnchanged: "<token 1>"
-  receipt: "preview: expunge #1, #5"
-  report: "would move 2 of 4 closed row(s) to the archive file; 2 remain in the table\\narchive: x.archive.md absent\\n"
-  nextCommand: "issuemd expunge $DIR/x.md 1 5 --if-unchanged <token 1>"
-  diff = run 1 stdout
-  expunged: ["1","5"]
-  closedRows: 4
-  remaining: 2
-  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":true},{"kind":"row","key":"5","sha256":"a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364","lines":1,"bytes":78,"appended":true}]}
-  warnings: []
-
-$ expunge $DIR/x.md 1 5 --if-unchanged <token 1>
-exit 0  (run 3)
-stderr:
-  |moved 2 of 4 closed row(s) to the archive file; 2 remain in the table
-  |wrote $DIR/x.md expunged #1, #5 (snapshot c1750e432a834ef4)
-  |note: created x.archive.md — commit it together with the ledger
-file x.md:
-  @@ 5, 5 @@
-  +<!-- issuemd:high-water: 20 -->
-  +<!-- issuemd:expunged: 1,5 -->
-  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
-  @@ 47, 50 @@
-  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  -| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-file x.archive.md (new):
-  |# x.md 归档
-  |<!-- issuemd:archive-file:v1 ledger=x.md -->
-  |
-  |### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=row key=1 sha256=ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8 lines=1 date=2026-12-08 -->
-  |~~~
-  || 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  |~~~
-  |<!-- issuemd:archive:end -->
-  |
-  |### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=row key=5 sha256=a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364 lines=1 date=2026-12-08 -->
-  |~~~
-  || 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  |~~~
-  |<!-- issuemd:archive:end -->
-
-<token 1> 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>
-"
-`;
-
-exports[`expunge after another expunge 1`] = `
-"$ expunge $DIR/x.md 5 --dry-run
-exit 0  (run 1)
-stdout:
-  |--- a$DIR/x.md
-  |+++ b$DIR/x.md
-  |@@ -3,8 +3,8 @@
-  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
-  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
-  | <!-- issuemd:high-water: 20 -->
-  |-<!-- issuemd:expunged: 1 -->
-  |-<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  |+<!-- issuemd:expunged: 1,5 -->
-  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
-  | 
-  | ## 怎么用
-  | 
-  |@@ -47,7 +47,6 @@
-  | 
-  | | # | 状态 | P | 摘要 | 判据 |
-  | |---|---|---|---|---|
-  |-| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
-  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
-  | 
-  |archive x.archive.md: append 1 frame(s); review the source text and frame hashes
-  |  ### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 78 bytes, sha256 a7fb24300822d1fb
-stderr:
-  |would move 1 of 3 closed row(s) to the archive file; 2 remain in the table
-  |archive: x.archive.md sha256 02f4636e0c63d623
-  |snapshot: dcf10a7cc8b7fd25 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |next: issuemd expunge $DIR/x.md 5 --if-unchanged <token 1>
-
-$ expunge $DIR/x.md 5 --dry-run --json
-exit 0  (run 2)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["5"]
-  dryRun: true
-  snapshot: "dcf10a7cc8b7fd25"
-  inputs: "1f3db5ed1c4d16a9"
-  ifUnchanged: "<token 1>"
-  receipt: "preview: expunge #5"
-  report = run 1 stderr [0, 121)
-  nextCommand: "issuemd expunge $DIR/x.md 5 --if-unchanged <token 1>"
-  diff = run 1 stdout
-  expunged: ["5"]
-  closedRows: 3
-  remaining: 2
-  archive: {"file":"x.archive.md","created":false,"frames":[{"kind":"row","key":"5","sha256":"a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364","lines":1,"bytes":78,"appended":true}]}
-  warnings: []
-
-$ expunge $DIR/x.md 5 --if-unchanged <token 1>
-exit 0  (run 3)
-stderr:
-  |moved 1 of 3 closed row(s) to the archive file; 2 remain in the table
-  |wrote $DIR/x.md expunged #5 (snapshot c1750e432a834ef4)
-file x.archive.md:
-  @@ 11, 11 @@
-  +### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  +<!-- issuemd:archive:v1 kind=row key=5 sha256=a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364 lines=1 date=2026-12-08 -->
-  +~~~
-  +| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  +~~~
-  +<!-- issuemd:archive:end -->
-  +
-file x.md:
-  @@ 6, 6 @@
-  -<!-- issuemd:expunged: 1 -->
-  -<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  +<!-- issuemd:expunged: 1,5 -->
-  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
-  @@ 50, 50 @@
-  -| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-
-<token 1> dcf10a7cc8b7fd25-<ID>1f3db5ed1c4d16a9<OP>
-"
-`;
-
-exports[`expunge with its row already in the archive file (a rerun after a crash) 1`] = `
-"$ expunge $DIR/x.md 1 --dry-run
-exit 0  (run 1)
-stdout:
-  |--- a$DIR/x.md
-  |+++ b$DIR/x.md
-  |@@ -2,6 +2,9 @@
-  | 
-  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
-  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
-  |+<!-- issuemd:high-water: 20 -->
-  |+<!-- issuemd:expunged: 1 -->
-  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  | 
-  | ## 怎么用
-  | 
-  |@@ -44,7 +47,6 @@
-  | 
-  | | # | 状态 | P | 摘要 | 判据 |
-  | |---|---|---|---|---|
-  |-| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  | | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
-  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
-stderr:
-  |would move 1 of 4 closed row(s) to the archive file; 3 remain in the table
-  |archive: x.archive.md sha256 02f4636e0c63d623
-  |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |next: issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>
-
-$ expunge $DIR/x.md 1 --dry-run --json
-exit 0  (run 2)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["1"]
-  dryRun: true
-  snapshot: "9982ff0f21b60ba4"
-  inputs: "1f3db5ed1c4d16a9"
-  ifUnchanged: "<token 1>"
-  receipt: "preview: expunge #1"
-  report = run 1 stderr [0, 121)
-  nextCommand: "issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>"
-  diff = run 1 stdout
-  expunged: ["1"]
-  closedRows: 4
-  remaining: 3
-  archive: {"file":"x.archive.md","created":false,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":false}]}
-  warnings: []
-
-$ expunge $DIR/x.md 1 --if-unchanged <token 1>
-exit 0  (run 3)
-stderr:
-  |moved 1 of 4 closed row(s) to the archive file; 3 remain in the table
-  |wrote $DIR/x.md expunged #1 (snapshot dcf10a7cc8b7fd25)
-  |note: x.archive.md holds only frames this command wrote; if it is not committed yet, commit it together with the ledger
-file x.md:
-  @@ 5, 5 @@
-  +<!-- issuemd:high-water: 20 -->
-  +<!-- issuemd:expunged: 1 -->
-  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  @@ 47, 50 @@
-  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-
-<token 1> 9982ff0f21b60ba4-<ID>1f3db5ed1c4d16a9<OP>
-"
-`;
-
-exports[`expunge of a closed id with a kept body 1`] = `
-"$ expunge $DIR/x.md 2 --dry-run
-exit 0  (run 1)
-stdout:
-  |--- a$DIR/x.md
-  |+++ b$DIR/x.md
-  |@@ -2,6 +2,9 @@
-  | 
-  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
-  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
-  |+<!-- issuemd:high-water: 20 -->
-  |+<!-- issuemd:expunged: 2 -->
-  |+<!-- issuemd:archived-rows: 2=1f2a6e7ce9591276 -->
-  | 
-  | ## 怎么用
-  | 
-  |@@ -47,7 +50,6 @@
-  | | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
-  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
-  |-| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |
-  | 
-  | ## 正文
-  | 
-  |@@ -67,28 +69,8 @@
-  | 
-  | ## 附录
-  | 
-  |-### 关闭判据记录 #2（2026-12-08）
-  |-<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->
-  |-~~~
-  |-重启后保持上次宽度。
-  |-~~~
-  |-<!-- issuemd:criteria-items:end -->
-  |-
-  | ### 2026-11-20 复核记录
-  | 
-  | | 命令 | 结果 |
-  | |---|---|
-  |-| \`npm test\` | 128/128 |
-  |-
-  |-### #2 侧栏宽度不可调（已关闭，正文保留）
-  |-<!-- issuemd:kept-body:v3 -->
-  |-<!-- issuemd:kept-body:start -->
-  |-<!-- issuemd:kept-body:lines:6 -->
-  |-
-  |-**现象**：侧栏固定 240px，无法拖拽。
-  |-**根因**：宽度写死在 CSS 变量。
-  |-**期望**：可拖拽并记忆。
-  |-**验收判据**：重启后保持上次宽度。
-  |-
-  |-
-  |-<!-- issuemd:kept-body:end -->
-  |\\ No newline at end of file
-  |+| \`npm test\` | 128/128 |
-  |\\ No newline at end of file
-  |archive x.archive.md (new file): append 4 frame(s); review the source text and frame hashes
-  |  ### #2 关闭正文（issuemd 外置，勿手改） — 6 lines, 179 bytes, sha256 0deaef39177b649a
-  |  ### #2 外移的判据（issuemd 外置，勿手改） — 8 lines, 218 bytes, sha256 f4f3406b8f77204c
-  |  ### #2 关闭记录（issuemd 外置，勿手改） — 2 lines, 135 bytes, sha256 97e6c581bb13e15a
-  |  ### #2 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 144 bytes, sha256 1f2a6e7ce9591276
-stderr:
-  |would move 1 of 5 closed row(s) to the archive file; 4 remain in the table
-  |archive: x.archive.md absent
-  |snapshot: c74bff1644f8fd19 (apply this reviewed operation: add --if-unchanged <token 1>)
-  |next: issuemd expunge $DIR/x.md 2 --if-unchanged <token 1>
-
-$ expunge $DIR/x.md 2 --dry-run --json
-exit 0  (run 2)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["2"]
-  dryRun: true
-  snapshot: "c74bff1644f8fd19"
-  inputs: "62148a7a523e40ed"
-  ifUnchanged: "<token 1>"
-  receipt: "preview: expunge #2"
-  report: "would move 1 of 5 closed row(s) to the archive file; 4 remain in the table\\narchive: x.archive.md absent\\n"
-  nextCommand: "issuemd expunge $DIR/x.md 2 --if-unchanged <token 1>"
-  diff = run 1 stdout
-  expunged: ["2"]
-  closedRows: 5
-  remaining: 4
-  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"body","key":"2","sha256":"0deaef39177b649ad9164ccc9ffdc1a113a664ab8e1c49034ed1e25cb0e624c1","lines":6,"bytes":179,"appended":true},{"kind":"criteria","key":"2","sha256":"f4f3406b8f77204c69b66e92c81ec9bd8ce51e23778b5321b69c0b25f0d2316d","lines":8,"bytes":218,"appended":true},{"kind":"record","key":"2","sha256":"97e6c581bb13e15afd755c4eccdc20a96a2b2e02552248340e2fb5aea56c26c3","lines":2,"bytes":135,"appended":true},{"kind":"row","key":"2","sha256":"1f2a6e7ce9591276ab1f895c76f8cd58f57f28217dc1f9b9aaed9d712a830cb0","lines":1,"bytes":144,"appended":true}]}
-  warnings: []
-
-$ expunge $DIR/x.md 2 --if-unchanged <token 1>
-exit 0  (run 3)
-stderr:
-  |moved 1 of 5 closed row(s) to the archive file; 4 remain in the table
-  |wrote $DIR/x.md expunged #2 (snapshot 1d8da07fcfcf0ae0)
-  |note: created x.archive.md — commit it together with the ledger
-file x.md:
-  @@ 5, 5 @@
-  +<!-- issuemd:high-water: 20 -->
-  +<!-- issuemd:expunged: 2 -->
-  +<!-- issuemd:archived-rows: 2=1f2a6e7ce9591276 -->
-  @@ 50, 53 @@
-  -| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |
-  @@ 70, 72 @@
-  -### 关闭判据记录 #2（2026-12-08）
-  -<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->
-  -~~~
-  -重启后保持上次宽度。
-  -~~~
-  -<!-- issuemd:criteria-items:end -->
-  -
-  @@ 82, 77 @@
-  -
-  -### #2 侧栏宽度不可调（已关闭，正文保留）
-  -<!-- issuemd:kept-body:v3 -->
-  -<!-- issuemd:kept-body:start -->
-  -<!-- issuemd:kept-body:lines:6 -->
-  -
-  -**现象**：侧栏固定 240px，无法拖拽。
-  -**根因**：宽度写死在 CSS 变量。
-  -**期望**：可拖拽并记忆。
-  -**验收判据**：重启后保持上次宽度。
-  -
-  -
-  -<!-- issuemd:kept-body:end -->
-file x.archive.md (new):
-  |# x.md 归档
-  |<!-- issuemd:archive-file:v1 ledger=x.md -->
-  |
-  |### #2 关闭正文（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=body key=2 sha256=0deaef39177b649ad9164ccc9ffdc1a113a664ab8e1c49034ed1e25cb0e624c1 lines=6 date=2026-12-08 -->
-  |~~~
-  |
-  |**现象**：侧栏固定 240px，无法拖拽。
-  |**根因**：宽度写死在 CSS 变量。
-  |**期望**：可拖拽并记忆。
-  |**验收判据**：重启后保持上次宽度。
-  |
-  |~~~
-  |<!-- issuemd:archive:end -->
-  |
-  |### #2 外移的判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=criteria key=2 sha256=f4f3406b8f77204c69b66e92c81ec9bd8ce51e23778b5321b69c0b25f0d2316d lines=8 date=2026-12-08 -->
-  |~~~~
-  |重启后保持上次宽度。
-  |
-  |### 关闭判据记录 #2（2026-12-08）
-  |<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->
-  |~~~
-  |重启后保持上次宽度。
-  |~~~
-  |<!-- issuemd:criteria-items:end -->
-  |~~~~
-  |<!-- issuemd:archive:end -->
-  |
-  |### #2 关闭记录（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=record key=2 sha256=97e6c581bb13e15afd755c4eccdc20a96a2b2e02552248340e2fb5aea56c26c3 lines=2 date=2026-12-08 -->
-  |~~~
-  |<!-- issuemd:archived kind=body key=2 sha256=0deaef39177b649a -->
-  |<!-- issuemd:archived kind=criteria key=2 sha256=f4f3406b8f77204c -->
-  |~~~
-  |<!-- issuemd:archive:end -->
-  |
-  |### #2 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=row key=2 sha256=1f2a6e7ce9591276ab1f895c76f8cd58f57f28217dc1f9b9aaed9d712a830cb0 lines=1 date=2026-12-08 -->
-  |~~~
-  || 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 <!-- issuemd:archived kind=record key=2 sha256=97e6c581bb13e15a --> |
-  |~~~
-  |<!-- issuemd:archive:end -->
-
-<token 1> c74bff1644f8fd19-<ID>62148a7a523e40ed<OP>
-"
-`;
-
-exports[`expunge of an open id (refusal) 1`] = `
-"$ expunge $DIR/x.md 2 --dry-run
-exit 2  (run 1)
-stderr:
-  |issuemd expunge: #2 is open; only closed rows can be expunged. Close it first: issuemd close $DIR/x.md 2 --dry-run; nothing written
-
-$ expunge $DIR/x.md 2 --dry-run --json
-exit 2  (run 2)
-stdout (one JSON line):
-  ok: false
-  code: 2
-  command: "expunge"
-  error = run 1 stderr [0, 131)
-stderr = run 1 stderr
-"
-`;
-
-exports[`expunge of a missing id (refusal) 1`] = `
-"$ expunge $DIR/x.md 99 --dry-run
-exit 1  (run 1)
-stderr:
-  |issuemd expunge: no such issue: 99
-
-$ expunge $DIR/x.md 99 --dry-run --json
-exit 1  (run 2)
-stdout (one JSON line):
-  ok: false
-  code: 1
-  command: "expunge"
-  error: "issuemd expunge: no such issue: 99"
-stderr:
-  |issuemd expunge: no such issue: 99
-"
-`;
-
-exports[`expunge of an expunged id (refusal) 1`] = `
-"$ expunge $DIR/x.md 1 --dry-run
-exit 2  (run 1)
-stderr:
-  |issuemd expunge: #1 is already in the archive file; read it with issuemd show $DIR/x.md 1, or bring it back with issuemd reopen $DIR/x.md 1; nothing written
-
-$ expunge $DIR/x.md 1 --dry-run --json
-exit 2  (run 2)
-stdout (one JSON line):
-  ok: false
-  code: 2
-  command: "expunge"
-  error = run 1 stderr [0, 156)
-stderr = run 1 stderr
-"
-`;
-
-exports[`expunge's pre-open refusals and --json apply 1`] = `
-"$ expunge $DIR/x.md
-exit 2  (run 1)
-stderr:
-  |usage: issuemd expunge FILE ID|A-B [ID|A-B…] (--dry-run | --if-unchanged S-I) [--json]
-
-$ expunge $DIR/x.md 1
-exit 2  (run 2)
-stderr:
-  |issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
-
-$ expunge $DIR/x.md 1 --json
-exit 2  (run 3)
-stdout (one JSON line):
-  ok: false
-  code: 2
-  command: "expunge"
-  error: "issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
-stderr = run 2 stderr
-
-$ expunge $DIR/x.md 1 --if-unchanged <token 1> --json
-exit 0  (run 4)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["1"]
-  dryRun: false
-  snapshot: "dcf10a7cc8b7fd25"
-  snapshotBefore: "9982ff0f21b60ba4"
-  receipt: "expunged #1"
-  report: "moved 1 of 4 closed row(s) to the archive file; 3 remain in the table\\nnote: created x.archive.md — commit it together with the ledger\\n"
-  expunged: ["1"]
-  closedRows: 4
-  remaining: 3
-  archive: {"file":"x.archive.md","created":true,"durable":true,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":true}]}
-  warnings: []
-file x.md:
-  @@ 5, 5 @@
-  +<!-- issuemd:high-water: 20 -->
-  +<!-- issuemd:expunged: 1 -->
-  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
-  @@ 47, 50 @@
-  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-file x.archive.md (new):
-  |# x.md 归档
-  |<!-- issuemd:archive-file:v1 ledger=x.md -->
-  |
-  |### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=row key=1 sha256=ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8 lines=1 date=2026-12-08 -->
-  |~~~
-  || 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
-  |~~~
-  |<!-- issuemd:archive:end -->
-## a CRLF ledger with a byte order mark
-
-$ expunge $DIR/x.md 5 --dry-run
-exit 0  (run 5)
-stdout:
-  |--- a$DIR/x.md
-  |+++ b$DIR/x.md
-  |@@ -2,6 +2,9 @@
-  | ␍
-  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。␍
-  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`␍
-  |+<!-- issuemd:high-water: 20 -->␍
-  |+<!-- issuemd:expunged: 5 -->␍
-  |+<!-- issuemd:archived-rows: 5=a7fb24300822d1fb -->␍
-  | ␍
-  | ## 怎么用␍
-  | ␍
-  |@@ -45,7 +48,6 @@
-  | | # | 状态 | P | 摘要 | 判据 |␍
-  | |---|---|---|---|---|␍
-  | | 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |␍
-  |-| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |␍
-  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |␍
-  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |␍
-  | ␍
-  |archive x.archive.md (new file): append 1 frame(s); review the source text and frame hashes
-  |  ### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 78 bytes, sha256 a7fb24300822d1fb
-stderr:
-  |would move 1 of 4 closed row(s) to the archive file; 3 remain in the table
-  |archive: x.archive.md absent
-  |snapshot: a982c1535c370e06 (apply this reviewed operation: add --if-unchanged <token 2>)
-  |next: issuemd expunge $DIR/x.md 5 --if-unchanged <token 2>
-
-$ expunge $DIR/x.md 5 --dry-run --json
-exit 0  (run 6)
-stdout (one JSON line):
-  ok: true
-  code: 0
-  command: "expunge"
-  ids: ["5"]
-  dryRun: true
-  snapshot: "a982c1535c370e06"
-  inputs: "62148a7a523e40ed"
-  ifUnchanged: "<token 2>"
-  receipt: "preview: expunge #5"
-  report: "would move 1 of 4 closed row(s) to the archive file; 3 remain in the table\\narchive: x.archive.md absent\\n"
-  nextCommand: "issuemd expunge $DIR/x.md 5 --if-unchanged <token 2>"
-  diff = run 5 stdout
-  expunged: ["5"]
-  closedRows: 4
-  remaining: 3
-  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"row","key":"5","sha256":"a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364","lines":1,"bytes":78,"appended":true}]}
-  warnings: []
-
-$ expunge $DIR/x.md 5 --if-unchanged <token 2>
-exit 0  (run 7)
-stderr:
-  |moved 1 of 4 closed row(s) to the archive file; 3 remain in the table
-  |wrote $DIR/x.md expunged #5 (snapshot b2be9b10fb3535fb)
-  |note: created x.archive.md — commit it together with the ledger
-file x.md (CRLF):
-  @@ 5, 5 @@
-  +<!-- issuemd:high-water: 20 -->
-  +<!-- issuemd:expunged: 5 -->
-  +<!-- issuemd:archived-rows: 5=a7fb24300822d1fb -->
-  @@ 48, 51 @@
-  -| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-file x.archive.md (new):
-  |# x.md 归档
-  |<!-- issuemd:archive-file:v1 ledger=x.md -->
-  |
-  |### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
-  |<!-- issuemd:archive:v1 kind=row key=5 sha256=a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364 lines=1 date=2026-12-08 -->
-  |~~~
-  || 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
-  |~~~
-  |<!-- issuemd:archive:end -->
-
-<token 1> 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>
-<token 2> a982c1535c370e06-<ID>62148a7a523e40ed<OP>
-"
-`;
-
 exports[`adopt (orca-shaped.md), its report files included 1`] = `
 "$ adopt $DIR/x.md --dry-run
 exit 0  (run 1)
@@ -17196,5 +16513,688 @@ $ adopt $DIR/x.md --dry-run --report $DIR/nope/r.txt
 exit 2  (run 2)
 stderr:
   |issuemd adopt: cannot write --report: ENOENT: no such file or directory, open '$DIR/nope/r.txt'
+"
+`;
+
+exports[`expunge of one id 1`] = `
+"$ expunge $DIR/x.md 1 --dry-run
+exit 0  (run 1)
+stdout:
+  |--- a$DIR/x.md
+  |+++ b$DIR/x.md
+  |@@ -2,6 +2,9 @@
+  | 
+  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
+  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
+  |+<!-- issuemd:high-water: 20 -->
+  |+<!-- issuemd:expunged: 1 -->
+  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  | 
+  | ## 怎么用
+  | 
+  |@@ -44,7 +47,6 @@
+  | 
+  | | # | 状态 | P | 摘要 | 判据 |
+  | |---|---|---|---|---|
+  |-| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  | | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
+  |archive x.archive.md (new file): append 1 frame(s); review the source text and frame hashes
+  |  ### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 70 bytes, sha256 ccd6d0281d7e3736
+stderr:
+  |would move 1 of 4 closed row(s) to the archive file; 3 remain in the table
+  |archive: x.archive.md absent
+  |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
+  |next: issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>
+
+$ expunge $DIR/x.md 1 --dry-run --json
+exit 0  (run 2)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["1"]
+  dryRun: true
+  snapshot: "9982ff0f21b60ba4"
+  inputs: "62148a7a523e40ed"
+  ifUnchanged: "<token 1>"
+  receipt: "preview: expunge #1"
+  report: "would move 1 of 4 closed row(s) to the archive file; 3 remain in the table\\narchive: x.archive.md absent\\n"
+  nextCommand: "issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>"
+  diff = run 1 stdout
+  expunged: ["1"]
+  closedRows: 4
+  remaining: 3
+  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":true}]}
+  warnings: []
+
+$ expunge $DIR/x.md 1 --if-unchanged <token 1>
+exit 0  (run 3)
+stderr:
+  |moved 1 of 4 closed row(s) to the archive file; 3 remain in the table
+  |wrote $DIR/x.md expunged #1 (snapshot dcf10a7cc8b7fd25)
+  |note: created x.archive.md — commit it together with the ledger
+file x.md:
+  @@ 5, 5 @@
+  +<!-- issuemd:high-water: 20 -->
+  +<!-- issuemd:expunged: 1 -->
+  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  @@ 47, 50 @@
+  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+file x.archive.md (new):
+  |# x.md 归档
+  |<!-- issuemd:archive-file:v1 ledger=x.md -->
+  |
+  |### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=row key=1 sha256=ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8 lines=1 date=2026-12-08 -->
+  |~~~
+  || 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  |~~~
+  |<!-- issuemd:archive:end -->
+
+<token 1> 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>
+"
+`;
+
+exports[`expunge of two ids 1`] = `
+"$ expunge $DIR/x.md 1 5 --dry-run
+exit 0  (run 1)
+stdout:
+  |--- a$DIR/x.md
+  |+++ b$DIR/x.md
+  |@@ -2,6 +2,9 @@
+  | 
+  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
+  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
+  |+<!-- issuemd:high-water: 20 -->
+  |+<!-- issuemd:expunged: 1,5 -->
+  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
+  | 
+  | ## 怎么用
+  | 
+  |@@ -44,8 +47,6 @@
+  | 
+  | | # | 状态 | P | 摘要 | 判据 |
+  | |---|---|---|---|---|
+  |-| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  |-| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
+  | 
+  |archive x.archive.md (new file): append 2 frame(s); review the source text and frame hashes
+  |  ### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 70 bytes, sha256 ccd6d0281d7e3736
+  |  ### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 78 bytes, sha256 a7fb24300822d1fb
+stderr:
+  |would move 2 of 4 closed row(s) to the archive file; 2 remain in the table
+  |archive: x.archive.md absent
+  |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
+  |next: issuemd expunge $DIR/x.md 1 5 --if-unchanged <token 1>
+
+$ expunge $DIR/x.md 1 5 --dry-run --json
+exit 0  (run 2)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["1","5"]
+  dryRun: true
+  snapshot: "9982ff0f21b60ba4"
+  inputs: "62148a7a523e40ed"
+  ifUnchanged: "<token 1>"
+  receipt: "preview: expunge #1, #5"
+  report: "would move 2 of 4 closed row(s) to the archive file; 2 remain in the table\\narchive: x.archive.md absent\\n"
+  nextCommand: "issuemd expunge $DIR/x.md 1 5 --if-unchanged <token 1>"
+  diff = run 1 stdout
+  expunged: ["1","5"]
+  closedRows: 4
+  remaining: 2
+  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":true},{"kind":"row","key":"5","sha256":"a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364","lines":1,"bytes":78,"appended":true}]}
+  warnings: []
+
+$ expunge $DIR/x.md 1 5 --if-unchanged <token 1>
+exit 0  (run 3)
+stderr:
+  |moved 2 of 4 closed row(s) to the archive file; 2 remain in the table
+  |wrote $DIR/x.md expunged #1, #5 (snapshot c1750e432a834ef4)
+  |note: created x.archive.md — commit it together with the ledger
+file x.md:
+  @@ 5, 5 @@
+  +<!-- issuemd:high-water: 20 -->
+  +<!-- issuemd:expunged: 1,5 -->
+  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
+  @@ 47, 50 @@
+  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  -| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+file x.archive.md (new):
+  |# x.md 归档
+  |<!-- issuemd:archive-file:v1 ledger=x.md -->
+  |
+  |### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=row key=1 sha256=ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8 lines=1 date=2026-12-08 -->
+  |~~~
+  || 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  |~~~
+  |<!-- issuemd:archive:end -->
+  |
+  |### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=row key=5 sha256=a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364 lines=1 date=2026-12-08 -->
+  |~~~
+  || 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  |~~~
+  |<!-- issuemd:archive:end -->
+
+<token 1> 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>
+"
+`;
+
+exports[`expunge after another expunge 1`] = `
+"$ expunge $DIR/x.md 5 --dry-run
+exit 0  (run 1)
+stdout:
+  |--- a$DIR/x.md
+  |+++ b$DIR/x.md
+  |@@ -3,8 +3,8 @@
+  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
+  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
+  | <!-- issuemd:high-water: 20 -->
+  |-<!-- issuemd:expunged: 1 -->
+  |-<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  |+<!-- issuemd:expunged: 1,5 -->
+  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
+  | 
+  | ## 怎么用
+  | 
+  |@@ -47,7 +47,6 @@
+  | 
+  | | # | 状态 | P | 摘要 | 判据 |
+  | |---|---|---|---|---|
+  |-| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
+  | 
+  |archive x.archive.md: append 1 frame(s); review the source text and frame hashes
+  |  ### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 78 bytes, sha256 a7fb24300822d1fb
+stderr:
+  |would move 1 of 3 closed row(s) to the archive file; 2 remain in the table
+  |archive: x.archive.md sha256 02f4636e0c63d623
+  |snapshot: dcf10a7cc8b7fd25 (apply this reviewed operation: add --if-unchanged <token 1>)
+  |next: issuemd expunge $DIR/x.md 5 --if-unchanged <token 1>
+
+$ expunge $DIR/x.md 5 --dry-run --json
+exit 0  (run 2)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["5"]
+  dryRun: true
+  snapshot: "dcf10a7cc8b7fd25"
+  inputs: "1f3db5ed1c4d16a9"
+  ifUnchanged: "<token 1>"
+  receipt: "preview: expunge #5"
+  report = run 1 stderr [0, 121)
+  nextCommand: "issuemd expunge $DIR/x.md 5 --if-unchanged <token 1>"
+  diff = run 1 stdout
+  expunged: ["5"]
+  closedRows: 3
+  remaining: 2
+  archive: {"file":"x.archive.md","created":false,"frames":[{"kind":"row","key":"5","sha256":"a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364","lines":1,"bytes":78,"appended":true}]}
+  warnings: []
+
+$ expunge $DIR/x.md 5 --if-unchanged <token 1>
+exit 0  (run 3)
+stderr:
+  |moved 1 of 3 closed row(s) to the archive file; 2 remain in the table
+  |wrote $DIR/x.md expunged #5 (snapshot c1750e432a834ef4)
+file x.archive.md:
+  @@ 11, 11 @@
+  +### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  +<!-- issuemd:archive:v1 kind=row key=5 sha256=a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364 lines=1 date=2026-12-08 -->
+  +~~~
+  +| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  +~~~
+  +<!-- issuemd:archive:end -->
+  +
+file x.md:
+  @@ 6, 6 @@
+  -<!-- issuemd:expunged: 1 -->
+  -<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  +<!-- issuemd:expunged: 1,5 -->
+  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736,5=a7fb24300822d1fb -->
+  @@ 50, 50 @@
+  -| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+
+<token 1> dcf10a7cc8b7fd25-<ID>1f3db5ed1c4d16a9<OP>
+"
+`;
+
+exports[`expunge with its row already in the archive file (a rerun after a crash) 1`] = `
+"$ expunge $DIR/x.md 1 --dry-run
+exit 0  (run 1)
+stdout:
+  |--- a$DIR/x.md
+  |+++ b$DIR/x.md
+  |@@ -2,6 +2,9 @@
+  | 
+  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
+  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
+  |+<!-- issuemd:high-water: 20 -->
+  |+<!-- issuemd:expunged: 1 -->
+  |+<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  | 
+  | ## 怎么用
+  | 
+  |@@ -44,7 +47,6 @@
+  | 
+  | | # | 状态 | P | 摘要 | 判据 |
+  | |---|---|---|---|---|
+  |-| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  | | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
+stderr:
+  |would move 1 of 4 closed row(s) to the archive file; 3 remain in the table
+  |archive: x.archive.md sha256 02f4636e0c63d623
+  |snapshot: 9982ff0f21b60ba4 (apply this reviewed operation: add --if-unchanged <token 1>)
+  |next: issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>
+
+$ expunge $DIR/x.md 1 --dry-run --json
+exit 0  (run 2)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["1"]
+  dryRun: true
+  snapshot: "9982ff0f21b60ba4"
+  inputs: "1f3db5ed1c4d16a9"
+  ifUnchanged: "<token 1>"
+  receipt: "preview: expunge #1"
+  report = run 1 stderr [0, 121)
+  nextCommand: "issuemd expunge $DIR/x.md 1 --if-unchanged <token 1>"
+  diff = run 1 stdout
+  expunged: ["1"]
+  closedRows: 4
+  remaining: 3
+  archive: {"file":"x.archive.md","created":false,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":false}]}
+  warnings: []
+
+$ expunge $DIR/x.md 1 --if-unchanged <token 1>
+exit 0  (run 3)
+stderr:
+  |moved 1 of 4 closed row(s) to the archive file; 3 remain in the table
+  |wrote $DIR/x.md expunged #1 (snapshot dcf10a7cc8b7fd25)
+  |note: x.archive.md holds only frames this command wrote; if it is not committed yet, commit it together with the ledger
+file x.md:
+  @@ 5, 5 @@
+  +<!-- issuemd:high-water: 20 -->
+  +<!-- issuemd:expunged: 1 -->
+  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  @@ 47, 50 @@
+  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+
+<token 1> 9982ff0f21b60ba4-<ID>1f3db5ed1c4d16a9<OP>
+"
+`;
+
+exports[`expunge of a closed id with a kept body 1`] = `
+"$ expunge $DIR/x.md 2 --dry-run
+exit 0  (run 1)
+stdout:
+  |--- a$DIR/x.md
+  |+++ b$DIR/x.md
+  |@@ -2,6 +2,9 @@
+  | 
+  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。
+  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`
+  |+<!-- issuemd:high-water: 20 -->
+  |+<!-- issuemd:expunged: 2 -->
+  |+<!-- issuemd:archived-rows: 2=1f2a6e7ce9591276 -->
+  | 
+  | ## 怎么用
+  | 
+  |@@ -47,7 +50,6 @@
+  | | 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |
+  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |
+  |-| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |
+  | 
+  | ## 正文
+  | 
+  |@@ -67,28 +69,8 @@
+  | 
+  | ## 附录
+  | 
+  |-### 关闭判据记录 #2（2026-12-08）
+  |-<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->
+  |-~~~
+  |-重启后保持上次宽度。
+  |-~~~
+  |-<!-- issuemd:criteria-items:end -->
+  |-
+  | ### 2026-11-20 复核记录
+  | 
+  | | 命令 | 结果 |
+  | |---|---|
+  |-| \`npm test\` | 128/128 |
+  |-
+  |-### #2 侧栏宽度不可调（已关闭，正文保留）
+  |-<!-- issuemd:kept-body:v3 -->
+  |-<!-- issuemd:kept-body:start -->
+  |-<!-- issuemd:kept-body:lines:6 -->
+  |-
+  |-**现象**：侧栏固定 240px，无法拖拽。
+  |-**根因**：宽度写死在 CSS 变量。
+  |-**期望**：可拖拽并记忆。
+  |-**验收判据**：重启后保持上次宽度。
+  |-
+  |-
+  |-<!-- issuemd:kept-body:end -->
+  |\\ No newline at end of file
+  |+| \`npm test\` | 128/128 |
+  |\\ No newline at end of file
+  |archive x.archive.md (new file): append 4 frame(s); review the source text and frame hashes
+  |  ### #2 关闭正文（issuemd 外置，勿手改） — 6 lines, 179 bytes, sha256 0deaef39177b649a
+  |  ### #2 外移的判据（issuemd 外置，勿手改） — 8 lines, 218 bytes, sha256 f4f3406b8f77204c
+  |  ### #2 关闭记录（issuemd 外置，勿手改） — 2 lines, 135 bytes, sha256 97e6c581bb13e15a
+  |  ### #2 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 144 bytes, sha256 1f2a6e7ce9591276
+stderr:
+  |would move 1 of 5 closed row(s) to the archive file; 4 remain in the table
+  |archive: x.archive.md absent
+  |snapshot: c74bff1644f8fd19 (apply this reviewed operation: add --if-unchanged <token 1>)
+  |next: issuemd expunge $DIR/x.md 2 --if-unchanged <token 1>
+
+$ expunge $DIR/x.md 2 --dry-run --json
+exit 0  (run 2)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["2"]
+  dryRun: true
+  snapshot: "c74bff1644f8fd19"
+  inputs: "62148a7a523e40ed"
+  ifUnchanged: "<token 1>"
+  receipt: "preview: expunge #2"
+  report: "would move 1 of 5 closed row(s) to the archive file; 4 remain in the table\\narchive: x.archive.md absent\\n"
+  nextCommand: "issuemd expunge $DIR/x.md 2 --if-unchanged <token 1>"
+  diff = run 1 stdout
+  expunged: ["2"]
+  closedRows: 5
+  remaining: 4
+  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"body","key":"2","sha256":"0deaef39177b649ad9164ccc9ffdc1a113a664ab8e1c49034ed1e25cb0e624c1","lines":6,"bytes":179,"appended":true},{"kind":"criteria","key":"2","sha256":"f4f3406b8f77204c69b66e92c81ec9bd8ce51e23778b5321b69c0b25f0d2316d","lines":8,"bytes":218,"appended":true},{"kind":"record","key":"2","sha256":"97e6c581bb13e15afd755c4eccdc20a96a2b2e02552248340e2fb5aea56c26c3","lines":2,"bytes":135,"appended":true},{"kind":"row","key":"2","sha256":"1f2a6e7ce9591276ab1f895c76f8cd58f57f28217dc1f9b9aaed9d712a830cb0","lines":1,"bytes":144,"appended":true}]}
+  warnings: []
+
+$ expunge $DIR/x.md 2 --if-unchanged <token 1>
+exit 0  (run 3)
+stderr:
+  |moved 1 of 5 closed row(s) to the archive file; 4 remain in the table
+  |wrote $DIR/x.md expunged #2 (snapshot 1d8da07fcfcf0ae0)
+  |note: created x.archive.md — commit it together with the ledger
+file x.md:
+  @@ 5, 5 @@
+  +<!-- issuemd:high-water: 20 -->
+  +<!-- issuemd:expunged: 2 -->
+  +<!-- issuemd:archived-rows: 2=1f2a6e7ce9591276 -->
+  @@ 50, 53 @@
+  -| 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 |
+  @@ 70, 72 @@
+  -### 关闭判据记录 #2（2026-12-08）
+  -<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->
+  -~~~
+  -重启后保持上次宽度。
+  -~~~
+  -<!-- issuemd:criteria-items:end -->
+  -
+  @@ 82, 77 @@
+  -
+  -### #2 侧栏宽度不可调（已关闭，正文保留）
+  -<!-- issuemd:kept-body:v3 -->
+  -<!-- issuemd:kept-body:start -->
+  -<!-- issuemd:kept-body:lines:6 -->
+  -
+  -**现象**：侧栏固定 240px，无法拖拽。
+  -**根因**：宽度写死在 CSS 变量。
+  -**期望**：可拖拽并记忆。
+  -**验收判据**：重启后保持上次宽度。
+  -
+  -
+  -<!-- issuemd:kept-body:end -->
+file x.archive.md (new):
+  |# x.md 归档
+  |<!-- issuemd:archive-file:v1 ledger=x.md -->
+  |
+  |### #2 关闭正文（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=body key=2 sha256=0deaef39177b649ad9164ccc9ffdc1a113a664ab8e1c49034ed1e25cb0e624c1 lines=6 date=2026-12-08 -->
+  |~~~
+  |
+  |**现象**：侧栏固定 240px，无法拖拽。
+  |**根因**：宽度写死在 CSS 变量。
+  |**期望**：可拖拽并记忆。
+  |**验收判据**：重启后保持上次宽度。
+  |
+  |~~~
+  |<!-- issuemd:archive:end -->
+  |
+  |### #2 外移的判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=criteria key=2 sha256=f4f3406b8f77204c69b66e92c81ec9bd8ce51e23778b5321b69c0b25f0d2316d lines=8 date=2026-12-08 -->
+  |~~~~
+  |重启后保持上次宽度。
+  |
+  |### 关闭判据记录 #2（2026-12-08）
+  |<!-- issuemd:criteria-items:v1 id=2 cell=bcd574f6a91f74a8 lines=1 -->
+  |~~~
+  |重启后保持上次宽度。
+  |~~~
+  |<!-- issuemd:criteria-items:end -->
+  |~~~~
+  |<!-- issuemd:archive:end -->
+  |
+  |### #2 关闭记录（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=record key=2 sha256=97e6c581bb13e15afd755c4eccdc20a96a2b2e02552248340e2fb5aea56c26c3 lines=2 date=2026-12-08 -->
+  |~~~
+  |<!-- issuemd:archived kind=body key=2 sha256=0deaef39177b649a -->
+  |<!-- issuemd:archived kind=criteria key=2 sha256=f4f3406b8f77204c -->
+  |~~~
+  |<!-- issuemd:archive:end -->
+  |
+  |### #2 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=row key=2 sha256=1f2a6e7ce9591276ab1f895c76f8cd58f57f28217dc1f9b9aaed9d712a830cb0 lines=1 date=2026-12-08 -->
+  |~~~
+  || 2 | 已修 | P1 | 侧栏宽度不可调 | 重启后保持上次宽度。 <!-- issuemd:archived kind=record key=2 sha256=97e6c581bb13e15a --> |
+  |~~~
+  |<!-- issuemd:archive:end -->
+
+<token 1> c74bff1644f8fd19-<ID>62148a7a523e40ed<OP>
+"
+`;
+
+exports[`expunge of an open id (refusal) 1`] = `
+"$ expunge $DIR/x.md 2 --dry-run
+exit 2  (run 1)
+stderr:
+  |issuemd expunge: #2 is open; only closed rows can be expunged. Close it first: issuemd close $DIR/x.md 2 --dry-run; nothing written
+
+$ expunge $DIR/x.md 2 --dry-run --json
+exit 2  (run 2)
+stdout (one JSON line):
+  ok: false
+  code: 2
+  command: "expunge"
+  error = run 1 stderr [0, 131)
+stderr = run 1 stderr
+"
+`;
+
+exports[`expunge of a missing id (refusal) 1`] = `
+"$ expunge $DIR/x.md 99 --dry-run
+exit 1  (run 1)
+stderr:
+  |issuemd expunge: no such issue: 99
+
+$ expunge $DIR/x.md 99 --dry-run --json
+exit 1  (run 2)
+stdout (one JSON line):
+  ok: false
+  code: 1
+  command: "expunge"
+  error: "issuemd expunge: no such issue: 99"
+stderr:
+  |issuemd expunge: no such issue: 99
+"
+`;
+
+exports[`expunge of an expunged id (refusal) 1`] = `
+"$ expunge $DIR/x.md 1 --dry-run
+exit 2  (run 1)
+stderr:
+  |issuemd expunge: #1 is already in the archive file; read it with issuemd show $DIR/x.md 1, or bring it back with issuemd reopen $DIR/x.md 1; nothing written
+
+$ expunge $DIR/x.md 1 --dry-run --json
+exit 2  (run 2)
+stdout (one JSON line):
+  ok: false
+  code: 2
+  command: "expunge"
+  error = run 1 stderr [0, 156)
+stderr = run 1 stderr
+"
+`;
+
+exports[`expunge's pre-open refusals and --json apply 1`] = `
+"$ expunge $DIR/x.md
+exit 2  (run 1)
+stderr:
+  |usage: issuemd expunge FILE ID|A-B [ID|A-B…] (--dry-run | --if-unchanged S-I) [--json]
+
+$ expunge $DIR/x.md 1
+exit 2  (run 2)
+stderr:
+  |issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply
+
+$ expunge $DIR/x.md 1 --json
+exit 2  (run 3)
+stdout (one JSON line):
+  ok: false
+  code: 2
+  command: "expunge"
+  error: "issuemd expunge needs --dry-run to preview, then --if-unchanged S-I (from the preview) to apply"
+stderr = run 2 stderr
+
+$ expunge $DIR/x.md 1 --if-unchanged <token 1> --json
+exit 0  (run 4)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["1"]
+  dryRun: false
+  snapshot: "dcf10a7cc8b7fd25"
+  snapshotBefore: "9982ff0f21b60ba4"
+  receipt: "expunged #1"
+  report: "moved 1 of 4 closed row(s) to the archive file; 3 remain in the table\\nnote: created x.archive.md — commit it together with the ledger\\n"
+  expunged: ["1"]
+  closedRows: 4
+  remaining: 3
+  archive: {"file":"x.archive.md","created":true,"durable":true,"frames":[{"kind":"row","key":"1","sha256":"ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8","lines":1,"bytes":70,"appended":true}]}
+  warnings: []
+file x.md:
+  @@ 5, 5 @@
+  +<!-- issuemd:high-water: 20 -->
+  +<!-- issuemd:expunged: 1 -->
+  +<!-- issuemd:archived-rows: 1=ccd6d0281d7e3736 -->
+  @@ 47, 50 @@
+  -| 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+file x.archive.md (new):
+  |# x.md 归档
+  |<!-- issuemd:archive-file:v1 ledger=x.md -->
+  |
+  |### #1 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=row key=1 sha256=ccd6d0281d7e37362d70ff23535e4c9ca5e5887608a7de47530ad91e93d2a5d8 lines=1 date=2026-12-08 -->
+  |~~~
+  || 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |
+  |~~~
+  |<!-- issuemd:archive:end -->
+## a CRLF ledger with a byte order mark
+
+$ expunge $DIR/x.md 5 --dry-run
+exit 0  (run 5)
+stdout:
+  |--- a$DIR/x.md
+  |+++ b$DIR/x.md
+  |@@ -2,6 +2,9 @@
+  | ␍
+  | > 唯一台账 + 唯一正文。状态只在下表；正文不写状态。编号不回收。␍
+  | > 读法：\`issuemd list <file>\` / \`issuemd show <file> <id>\` / \`issuemd check <file>\`␍
+  |+<!-- issuemd:high-water: 20 -->␍
+  |+<!-- issuemd:expunged: 5 -->␍
+  |+<!-- issuemd:archived-rows: 5=a7fb24300822d1fb -->␍
+  | ␍
+  | ## 怎么用␍
+  | ␍
+  |@@ -45,7 +48,6 @@
+  | | # | 状态 | P | 摘要 | 判据 |␍
+  | |---|---|---|---|---|␍
+  | | 1 | 已修 | P3 | 登录页闪烁 | \`a1b2c3d\`：连续 3 轮 12/12 |␍
+  |-| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |␍
+  | | 7–20 | 撤回 | | 无记录 | 早期关闭，编号已退休 |␍
+  | | 6 | 并入 | | 重复的导出问题 | 并入 #3 |␍
+  | ␍
+  |archive x.archive.md (new file): append 1 frame(s); review the source text and frame hashes
+  |  ### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改） — 1 lines, 78 bytes, sha256 a7fb24300822d1fb
+stderr:
+  |would move 1 of 4 closed row(s) to the archive file; 3 remain in the table
+  |archive: x.archive.md absent
+  |snapshot: a982c1535c370e06 (apply this reviewed operation: add --if-unchanged <token 2>)
+  |next: issuemd expunge $DIR/x.md 5 --if-unchanged <token 2>
+
+$ expunge $DIR/x.md 5 --dry-run --json
+exit 0  (run 6)
+stdout (one JSON line):
+  ok: true
+  code: 0
+  command: "expunge"
+  ids: ["5"]
+  dryRun: true
+  snapshot: "a982c1535c370e06"
+  inputs: "62148a7a523e40ed"
+  ifUnchanged: "<token 2>"
+  receipt: "preview: expunge #5"
+  report: "would move 1 of 4 closed row(s) to the archive file; 3 remain in the table\\narchive: x.archive.md absent\\n"
+  nextCommand: "issuemd expunge $DIR/x.md 5 --if-unchanged <token 2>"
+  diff = run 5 stdout
+  expunged: ["5"]
+  closedRows: 4
+  remaining: 3
+  archive: {"file":"x.archive.md","created":true,"frames":[{"kind":"row","key":"5","sha256":"a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364","lines":1,"bytes":78,"appended":true}]}
+  warnings: []
+
+$ expunge $DIR/x.md 5 --if-unchanged <token 2>
+exit 0  (run 7)
+stderr:
+  |moved 1 of 4 closed row(s) to the archive file; 3 remain in the table
+  |wrote $DIR/x.md expunged #5 (snapshot b2be9b10fb3535fb)
+  |note: created x.archive.md — commit it together with the ledger
+file x.md (CRLF):
+  @@ 5, 5 @@
+  +<!-- issuemd:high-water: 20 -->
+  +<!-- issuemd:expunged: 5 -->
+  +<!-- issuemd:archived-rows: 5=a7fb24300822d1fb -->
+  @@ 48, 51 @@
+  -| 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+file x.archive.md (new):
+  |# x.md 归档
+  |<!-- issuemd:archive-file:v1 ledger=x.md -->
+  |
+  |### #5 移出的关闭行：编号｜状态｜优先级｜摘要｜判据（issuemd 外置，勿手改）
+  |<!-- issuemd:archive:v1 kind=row key=5 sha256=a7fb24300822d1fb87703e446b7c4cec94ec358ea753b2479c1fe5558b1f4364 lines=1 date=2026-12-08 -->
+  |~~~
+  || 5 | 决定不改 | | 支持 IE11 | 产品裁决：只支持常青浏览器 |
+  |~~~
+  |<!-- issuemd:archive:end -->
+
+<token 1> 9982ff0f21b60ba4-<ID>62148a7a523e40ed<OP>
+<token 2> a982c1535c370e06-<ID>62148a7a523e40ed<OP>
 "
 `;

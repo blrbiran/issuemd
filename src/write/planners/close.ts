@@ -262,9 +262,11 @@ export function planClosedCriteria(snap: WriteSnapshot, idText: string, items: s
  */
 function withoutCompanion(appendix: string, what: "the body" | "the bodies", works: (flag: "keep-body" | "drop-body") => boolean): string {
   const one = what === "the body";
+  // Cheaper first: a batch that keeps its bodies is planned one id at a time.
+  const drop = works("drop-body"), keep = works("keep-body");
   const ways = [
-    ...(works("keep-body") ? [`--keep-body (archive ${what} in ${appendix}; reopen restores ${one ? "it" : "them"})`] : []),
-    ...(works("drop-body") ? [`--drop-body (delete ${one ? "it" : "them"}; git history keeps ${one ? "it" : "them"})`] : []),
+    ...(keep ? [`--keep-body (archive ${what} in ${appendix}; reopen restores ${one ? "it" : "them"})`] : []),
+    ...(drop ? [`--drop-body (delete ${one ? "it" : "them"}; git history keeps ${one ? "it" : "them"})`] : []),
   ];
   return ways.length === 0 ? "" : `Choose: ${ways.join(" or ")}\n`;
 }
@@ -656,6 +658,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   const backedUp = steps.filter(({ plan }) => plan.backup);
   const named = ids.map((id) => `#${id}`).join(", ");
   // §12 R3: one refusal for the batch. A race never suggests --drop-body.
+  let filed = false;
   const archiveRefusal = (reason: string, code: number): ArchiveRefusalText => code === 4 ? {
     meta,
     stderr: `issuemd close: the archive file changed while closing ${named}; nothing was deleted — retry the same command (${reason})\n`,
@@ -664,13 +667,16 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     stderr: `issuemd close: the bodies of ${backedUp.map(({ idText }) => `#${idText}`).join(", ")} cannot be backed up: ${reason}.\n` +
       backedUp.map(({ idText, plan }) => `  #${idText}: ${plan.backup!.prose.lines} line(s), ${plan.backup!.prose.bytes} bytes ${plan.backup!.what}\n`).join("") +
       withoutCompanion(sectionName(snap.source.ledger, "appendix"), "the bodies", (flag) => {
+        if (filed) return false;
         const other = stepsWith({ ...v, [flag]: true });
         if (other.refused.length > 0) return false;
         let lines = other.current.loaded.lines;
         return other.steps.every(({ idText, plan, finished }) => {
           const recorded = finished ? { lines, frames: finished } : record(lines, idText);
           lines = recorded.lines;
-          return !plan.frame && recorded.frames.length === 0;
+          // Notes and criteria records are filed whatever the bodies do.
+          filed ||= recorded.frames.length > 0;
+          return !plan.frame && !filed;
         });
       }),
   };
@@ -679,7 +685,7 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
   });
   return {
     change, frames, ...guard,
-    gate: { ...options, archiveRefusal, archiveSummary: !v["archive-patch"] },
+    gate: { ...options, ...(backedUp.length > 0 ? { archiveRefusal } : {}), archiveSummary: !v["archive-patch"] },
     finish(result, { archive: written, preview }) {
       if (result.code !== 0 || !result.meta) return withIds(result);
       const receipt = kept.length > 0 ? keptBodyReceipt(result) : result;

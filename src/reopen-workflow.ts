@@ -392,8 +392,7 @@ export function planReopenCandidate(input: ReopenCandidateInput): ReopenPlan | R
   }
   // The body's own refusals above come first: they name the repair of the file.
   if (lostItems && skeletonReason === undefined) {
-    return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${lostItems.problem}. Repair or restore the archive file and retry; ` +
-      `if it is lost for good, record that first: issuemd sync ${LEDGER} --archive-lost --dry-run\n`, 3);
+    return refuse(`issuemd reopen: #${idText}'s recorded criteria items cannot be read: ${lostItems.problem}. ${companionRemedy(readCriteriaArchive())}\n`, 3);
   }
   // The archive spans heading → end marker. Archives written before the
   // marker existed fall back to the H3's extent, minus trailing blank lines
