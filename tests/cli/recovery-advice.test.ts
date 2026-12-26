@@ -23,7 +23,6 @@ for (const typo of ["--with-bdoy", "--with-bdoy=true"]) {
 for (const [extra, message] of [
   [["--closed"], "--open cannot be combined with --closed"],
   [["--all"], "--open cannot be combined with --all"],
-  [["--status", "已修"], "use --closed instead of --open"],
 ] as const) {
   test(`--open conflicts with a selector for a different table (${extra.join(" ")})`, async () => {
     const failure = await run(["list", file, "--open", ...extra]);

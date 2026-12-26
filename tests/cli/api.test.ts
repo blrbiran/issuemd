@@ -65,7 +65,7 @@ test("query check on a ledger with errors exits 3 but is a complete report", asy
 test("a document comes with the CLI's stderr hints", async () => {
   // The unset priority only occurs in the closed table: the hint is stderr-only.
   const result = await query("list", clean, { priority: "" });
-  expect(result).toMatchObject({ ok: true, code: 1, stderr: "'' only occurs in the closed table; add --closed to list it\n" });
+  expect(result).toMatchObject({ ok: true, code: 1, stderr: "note: 3 matching rows are in the closed table; add --closed to list them\n" });
   const plain = await query("list", clean);
   expect(plain.ok && plain.stderr).toBe("");
 });

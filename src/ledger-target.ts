@@ -17,7 +17,7 @@ export function ledgerFilePath(file: string): string {
 export const ledgerDirectory = (file: string): string => dirname(realpathSync(file));
 
 /** Names issuemd uses for its own files beside a ledger, in any case. */
-export const isWorkingName = (name: string) => /^\.(?:issuemd-|.*\.issuemd-lock$)/iu.test(name);
+export const isWorkingName = (name: string) => /^\.(?:issuemd-|.*\.issuemd-lock$)/isu.test(name);
 
 /** Why nothing of the user's may be written at `path`: issuemd keeps that name for a file of its own (#398). */
 export function reservedCompanionName(path: string): string | undefined {
