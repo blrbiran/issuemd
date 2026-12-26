@@ -162,6 +162,7 @@ test.each([["one id lost", "<!-- issuemd:expunged: 22 -->\n"], ["the whole marke
   const sha = (digit: string) => digit.repeat(64);
   const file = fixture(`<!-- issuemd:high-water: 30 -->\n${expunged}<!-- issuemd:expunged-to:v2 owner="L.md" path="old.md" count=2 proofs="21:${sha("1")},22:${sha("2")}" -->\n${canonical}`);
   expect((await json("check", file)).expunged).toEqual([{ ids: [21, 22], path: "old.md", exists: false }]);
+  if (!archiveWrites) return; // compact needs them
   const preview = await run(["compact", file, "--closed-records", "--dry-run"]);
   expect(preview.stdout).toContain('+<!-- issuemd:expunged-to: 21-22 path="old.md" -->');
 });
