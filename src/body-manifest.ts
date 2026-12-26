@@ -188,6 +188,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** What an item of a `body` manifest may say; help-contract.test.ts holds the help and the skill to it. */
+export const BODY_ITEM_KEYS: readonly string[] = ["id", "file", "dropCriteria", "allowRemove"];
+
 type ManifestItem = {
   id: string; path: string; inputPath: string; parentIdentity: string; bytes: Buffer;
   dropCriteria?: true;
@@ -200,8 +203,7 @@ type ManifestItem = {
  */
 function manifestItemProblem(item: unknown): string | undefined {
   if (!isRecord(item)) return "each item must be an object";
-  const allowedKeys = new Set(["id", "file", "dropCriteria", "allowRemove"]);
-  const unknown = Object.keys(item).find((key) => !allowedKeys.has(key));
+  const unknown = Object.keys(item).find((key) => !BODY_ITEM_KEYS.includes(key));
   if (unknown !== undefined) return `unknown key '${unknown}'`;
   if (typeof item.id !== "string") {
     return typeof item.id === "number" ? `"id" must be a string (write "id": "${item.id}")` : `"id" must be a string`;
@@ -262,7 +264,25 @@ export function parseManifestJson(bytes: Buffer, path: string): unknown {
   let parsed: unknown;
   try { parsed = JSON.parse(source); } catch { throw new ManifestError(`invalid JSON in '${path}'`); }
   rejectDuplicateKeys(source);
+  const unpaired = unpairedSurrogate(parsed, "");
+  if (unpaired !== undefined) throw new ManifestError(`${unpaired} in '${path}' has an unpaired surrogate (a \\ud800–\\udfff escape without its other half), which no UTF-8 file can hold; correct the escape`);
   return parsed;
+}
+
+/**
+ * The first string that is not well-formed Unicode, as `items[0].title`. JSON
+ * escapes can spell one; writing it would put U+FFFD in its place unasked. Any
+ * other character is the author's, control characters included.
+ */
+function unpairedSurrogate(value: unknown, at: string): string | undefined {
+  if (typeof value === "string") return /\p{Surrogate}/u.test(value) ? at || "the document" : undefined;
+  if (value === null || typeof value !== "object") return undefined;
+  for (const [key, child] of Object.entries(value)) {
+    if (/\p{Surrogate}/u.test(key)) return `a key of ${at || "the document"}`;
+    const found = unpairedSurrogate(child, Array.isArray(value) ? `${at}[${key}]` : at ? `${at}.${key}` : key);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 export function captureManifest(path: string, ledgerPath: string): {

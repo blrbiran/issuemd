@@ -176,8 +176,10 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   if (!category) return err(`issuemd new: unknown status '${status}'${statusChoices(statuses)}\n`, 2);
   if (category === "closed") {
     const argument = DEFAULT_STATUSES.classOf.has(status) ? status : shellWord(status);
-    return err(`issuemd new: '${status}' is a closed status; create the issue open, then run ` +
-      `'issuemd close ${LEDGER} ID --status ${argument} --criteria "…"'\n`, 2);
+    // Criteria given to `new` go into the open body, and `close` takes them from there.
+    const given = criteria !== undefined || bodyFile !== undefined;
+    return err(`issuemd new: '${status}' is a closed status; create the issue open${given ? " (the same command without --status)" : ""}, then run ` +
+      `'issuemd close ${LEDGER} ID --status ${argument}${given ? "" : ' --criteria "…"'}'${given ? ", which takes the criteria from its body" : ""}\n`, 2);
   }
 
   // A retried `new` (the first call landed, its reply was lost) is the usual

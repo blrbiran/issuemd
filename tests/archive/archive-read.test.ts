@@ -111,7 +111,7 @@ test.skipIf(!archiveWrites)("a missing archive file is reported explicitly, poin
   expect(shown.stdout).toContain("x.archive.md");
   expect(shown.stderr).toMatch(/W277|W278/);
   const only = await run(["show", framed.path, "2", "--body-only"]);
-  expect(only.code).toBe(1);
+  expect(only.code).toBe(3);
   expect(only.stderr).not.toContain("has no body of its own");
   expect(only.stderr).toContain("x.archive.md");
   expect(only.stderr).toContain("issuemd check");
@@ -126,10 +126,12 @@ test.skipIf(!archiveWrites)("a missing archive file is reported explicitly, poin
 test.skipIf(!archiveWrites)("a frame whose payload was edited by hand is not shown", async () => {
   const { framed } = await closedPair();
   writeFileSync(framed.archive, readFileSync(framed.archive, "utf8").replace("无法拖拽", "可以拖拽"));
-  const only = await run(["show", framed.path, "2", "--body-only"]);
-  expect(only.code).toBe(1);
-  expect(only.stdout).toBe("");
-  expect(only.stderr).toContain("no body frame for #2");
+  // Every way of asking for the text that is gone answers the same (#504).
+  for (const extra of [["--body-only"], ["--archived"], ["--label", "现象", "--archived"]]) {
+    const only = await run(["show", framed.path, "2", ...extra]);
+    expect({ extra, code: only.code, stdout: only.stdout }).toEqual({ extra, code: 3, stdout: "" });
+    expect(only.stderr).toContain("no body frame for #2");
+  }
   const shown = await run(["show", framed.path, "2"]);
   expect(shown.stdout).not.toContain("可以拖拽");
 });

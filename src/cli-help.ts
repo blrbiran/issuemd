@@ -191,11 +191,14 @@ const OPTION_HELP: Record<string, string> = {
   "body-file": "--body-file <path|->      new/body: use bold labels inside the body; no #, ##, or leading ### Issue heading\n" +
     "                            Pass '-' to read from stdin. Empty or whitespace-only input is rejected; W201 is advisory; the write still applies",
   "from-manifest":
-    "--from-manifest <path>    new: atomically file ordered {title, file?, status?, priority?} items with automatic IDs.\n" +
+    "--from-manifest <path>    new: atomically file ordered {title, file?, criteria?, status?, priority?} items with automatic IDs;\n" +
+    "                            criteria is a string or an array of one-line items, and does not combine with file.\n" +
     "                            With new or body use {\"version\":1,\"items\":[...]}; preview before applying.\n" +
-    "                            body items {id,file} replace bodies (or append with --append) in one\n" +
-    "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview;\n" +
-    "                            an item drops **外移记录** pointer blocks only with \"allowRemove\": [\"(archived)\"]",
+    "                            body items {id, file, dropCriteria?, allowRemove?} replace bodies (or append with --append) in one\n" +
+    "                            commit; preview with --dry-run, apply with --if-plan <token> from the preview.\n" +
+    "                            \"allowRemove\": [LABEL, …] names every non-empty block the new body removes or empties\n" +
+    "                            (\"(preamble)\" is the text before the first label, \"(archived)\" the **外移记录** pointer blocks);\n" +
+    "                            \"dropCriteria\": true lets it delete every criteria item",
   append: "--append                  body: add text at the end of the existing issue body",
   "drop-criteria":
     "--drop-criteria           body --body-file: allow the replacement to delete every criteria item (without it\n" +

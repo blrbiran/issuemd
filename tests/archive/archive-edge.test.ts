@@ -55,7 +55,7 @@ test.skipIf(!archiveWrites)("another ledger's archive is named, not shown, and n
   expect(view.body).toBeUndefined();
   expect(view.bodyUnavailable.problem).toContain("records ledger 'x'");
   expect(shown.stderr).toContain("records ledger 'x'");
-  expect((await run(["show", path, "2", "--body-only"])).code).toBe(1);
+  expect((await run(["show", path, "2", "--body-only"])).code).toBe(3);
 });
 
 test.skipIf(!archiveWrites)("two pointers for one id: no body is guessed", async () => {

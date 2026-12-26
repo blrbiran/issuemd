@@ -42,6 +42,21 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- **An id on the command line has one spelling.** `01` is refused everywhere
+  (`expunge 01` used to move #1), and so is a list with an empty item
+  (`1,,5`). A ledger that spells `| 01 |` itself is still read.
+- **Options are read once.** `list` unites repeated `--status`/`--priority`
+  wherever they stand; `--id -1` reaches the command's own check; an option
+  without its value says so. A title that starts with one dash needs no `=`.
+- **A backed-up body that cannot be read exits 3** from `show --body-only` and
+  `--archived`, as `--label … --archived` did (was 1).
+- **`find` is not complete over a damaged ledger.** `scope.complete` is false
+  for errors found after parsing too (E106, E112, E131, E133, E135).
+- **A manifest string with half a surrogate pair is refused** instead of being
+  written as U+FFFD.
+- `check` no longer suggests `compact --closed-records` for export records it
+  would leave alone. `new` with a closed status names a `close` command that
+  fits the criteria given. The help lists every manifest key.
 - **The archive index is gone.** issuemd no longer writes or reads
   `<ledger>.archive.md.idx`; delete one an older build left. The
   `archive-index` ledger marker and `ISSUEMD_ARCHIVE_INDEX` have no effect.

@@ -62,3 +62,49 @@ test.skipIf(skipOnWin32(WIN32.manifest))("a manifest item may carry criteria, bu
   expect(bad.code).toBe(2);
   expect(bad.stderr).toContain("criteria cannot be combined with file");
 });
+
+// #499: the advice follows what was given, and running it works.
+test("a closed status is refused with a close command that fits the given criteria", async () => {
+  const path = fixture();
+  const before = readFileSync(path);
+  const dir = tempDir("issuemd-new-closed-");
+  writeFileSync(`${dir}/b.md`, "**现象**：x\n\n**验收判据**：正文里的判据\n");
+  writeFileSync(`${dir}/c.md`, "- 甲\n- 乙\n");
+  for (const given of [["--body-file", `${dir}/b.md`], ["--criteria-file", `${dir}/c.md`], ["--criteria", "一条"]]) {
+    const refused = await run(["new", path, "--title", "已做完", "--status", "已修", ...given, "--json"]);
+    expect(refused.code).toBe(2);
+    const { error } = JSON.parse(refused.stdout);
+    expect(error).toContain("the same command without --status");
+    expect(error).toMatch(/ID --status 已修', which takes the criteria from its body$/u);
+    expect(readFileSync(path)).toEqual(before);
+  }
+  expect((await run(["new", path, "--title", "已做完", "--status", "已修"])).stderr).toContain("--status 已修 --criteria \"…\"'");
+  const made = JSON.parse((await run(["new", path, "--title", "已做完", "--criteria-file", `${dir}/c.md`, "--json"])).stdout);
+  const closed = await run(["close", path, made.id, "--status", "已修", "--keep-body"]);
+  expect(closed.code, closed.stderr).toBe(0);
+  expect((await show(path, made.id)).criteriaItems ?? (await show(path, made.id)).criteria).toBeTruthy();
+});
+
+// #517: JSON can spell half a surrogate pair; UTF-8 cannot, and would hold U+FFFD instead.
+test.skipIf(skipOnWin32(WIN32.manifest))("a manifest string that is not well-formed Unicode is refused and named", async () => {
+  const path = fixture();
+  const before = readFileSync(path);
+  const file = `${tempDir("issuemd-new-unicode-")}/m.json`;
+  const plan = async (item: string) => {
+    writeFileSync(file, `{"version":1,"items":[{"title":"好的"},${item}]}`);
+    return run(["new", path, "--from-manifest", file, "--dry-run", "--json"]);
+  };
+  for (const [item, where] of [
+    ['{"title":"bad \\ud800 title"}', "items[1].title"], ['{"title":"t","criteria":"x \\udfff"}', "items[1].criteria"],
+    ['{"title":"t","criteria":["ok","\\ude00\\ud83d"]}', "items[1].criteria[1]"],
+  ] as const) {
+    const result = await plan(item);
+    expect(result.code).toBe(2);
+    expect(JSON.parse(result.stdout).error).toContain(`${where} in `);
+    expect(JSON.parse(result.stdout).error).toContain("unpaired surrogate");
+  }
+  const fine = await plan('{"title":"ok \\ud83d\\ude00 \\ufffd"}');
+  expect(fine.code, fine.stderr).toBe(0);
+  expect(JSON.parse(fine.stdout).diff).toContain("ok 😀 \ufffd");
+  expect(readFileSync(path)).toEqual(before);
+});

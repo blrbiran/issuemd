@@ -39,11 +39,12 @@ test.each(lists)("%s refuses an empty item and a leading zero", async (_name, ar
   expect(readFileSync(file, "utf8")).toBe(canonical);
 });
 
-test.each([
+test.each<string[]>([
   ["show", "01"], ["show", "01-05"], ["close", "3", "02"], ["reopen", "01"], ["status", "02", "观察"], ["priority", "02", "P1"], ["rename", "02", "T"],
   ["body", "02", "--from-archive"], ["criteria", "02", "--criteria", "c"], ["narrow", "02", "--note", "n"], ["split", "02"], ["prune", "01"],
   ["relate", "2", "--depends-on", "3a", "--remove"], ["new", "--title", "T", "--id", "021"], ["limits", "--id", "02"],
-])("a leading zero is refused before the ledger is asked: %s %s", async (verb, ...rest) => {
+])("a leading zero is refused before the ledger is asked: %s %s", async (...argv) => {
+  const [verb, ...rest] = argv as [string, ...string[]];
   const file = fixture();
   if (verb === "relate") rest[0] = "02";
   const result = await run([verb, file, ...rest]);

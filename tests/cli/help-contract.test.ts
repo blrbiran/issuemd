@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { run } from "../../src/cli.js";
 import { COMMANDS } from "../../src/cli-help.js";
+import { BODY_ITEM_KEYS } from "../../src/body-manifest.js";
+import { NEW_ITEM_KEYS } from "../../src/new-manifest.js";
 import { canonical, tempDir, writer, pinnedDate } from "../kit.js";
 
 pinnedDate("2026-12-15");
@@ -62,4 +64,20 @@ test("an unknown option is answered for its command, near miss or not (#493)", a
   // Text that begins with a dash still learns where to put it.
   expect((await run(["rename", file, "2", "--table closes"])).stderr).toContain("place it at the end of the command after '--'");
   expect((await run(["nonsense", "--table"])).stderr).toContain("'--table'");
+});
+
+test("every manifest item key is in the help, the skill and the spec (#515)", async () => {
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+  const between = (text: string, start: string, end: string) => text.slice(text.indexOf(start), text.indexOf(end, text.indexOf(start) + 1));
+  const writing = read("skills/issuemd/references/writing.md");
+  const spec = read("docs/spec.md");
+  for (const [verb, keys, places] of [
+    ["new", NEW_ITEM_KEYS, [between(writing, "## File several issues at once", "\n## "), between(spec, "**原子批量登记（#388）**", "\n\n")]],
+    ["body", BODY_ITEM_KEYS, [between(writing, "- **`body FILE --from-manifest PATH`**", "\n- **")]],
+  ] as const) {
+    const help = between((await run([verb, "--help"])).stdout, "--from-manifest <path>", "\n  --");
+    const list = verb === "new" ? /items? \{|file ordered (\{[^}]*\})/u.exec(help)![1]! : /body items (\{[^}]*\})/u.exec(help)![1]!;
+    expect([...list.match(/\w+/gu) ?? []].sort()).toEqual([...keys].sort());
+    for (const place of places) for (const key of keys) expect(place).toContain(key);
+  }
 });

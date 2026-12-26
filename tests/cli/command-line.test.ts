@@ -51,7 +51,7 @@ test.each([
 test.each([
   [["new", "--title", "--criteria", "c", "--dry-run"], "new: --title needs a value", "--title='--criteria'"],
   [["show", "2", "--label", "--json"], "show: --label needs a value", "--label='--json'"],
-  [["new", "--title", "--", "x"], "new: --title needs a value", "--title='--'"],
+  [["new", "--title", "--", "x"], "new: --title needs a value", undefined],
   [["new", "--title", "-h"], "new: --title needs a value", "--title='-h'"],
   [["list", "--status"], "list: --status needs a value", undefined],
 ])("an option left without its value says so: %p", async ([verb, ...rest], message, attached) => {

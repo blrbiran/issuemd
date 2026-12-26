@@ -281,8 +281,8 @@ function cmdFind(rest: string[], v: Values, streamOutput: boolean): BinResult {
       coverage = findArchiveCoverage(ledger, read, read.manifest ? unusableArchiveSource({ ...read, manifest: read.manifest }) : undefined);
     }
   }
-  const scope = findScope(ledger, { frames, ...coverage });
   const { errors, warnings } = v.json ? checkParsedLedger(ledger, file) : checkLedgerWithIndex(ledger, file, {}, undefined, "errors");
+  const scope = findScope(ledger, errors, { frames, ...coverage });
   const diagnosticKey = ({ code, line, message }: Diagnostic) => `${code}\0${line}\0${message}`;
   if (v.json && coverage.warnings.length) {
     const existing = new Set(warnings.map(diagnosticKey));
@@ -795,7 +795,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
   if (v["body-only"] || archivedBody) {
     if (view.bodyUnavailable) {
-      return withNote(err(`issuemd show: #${id}'s backed-up body cannot be printed (see the warning above)\n`));
+      return withNote(err(`issuemd show: #${id}'s backed-up body cannot be printed (see the warning above)\n`, 3));
     }
     if (view.table === "closed" && (!view.body?.archived || view.body.id !== view.id)) {
       const hidden = hiddenArchiveNote(discoverArchives(ledger), view.id, ledger);
@@ -869,7 +869,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     if (!ownBody && unavailable) return recordFailure();
     if (view.bodyUnavailable) {
       return selectorFailure(`issuemd show: #${view.id}'s archived body cannot be read: ${view.bodyUnavailable.problem}\n`,
-        view.bodyUnavailable.recordPointerLine === undefined ? 1 : 3, { bodyUnavailable: view.bodyUnavailable });
+        3, { bodyUnavailable: view.bodyUnavailable });
     }
     // Labels are looked up by line number in one array: the lines the body is
     // in, or with --archived the body with its moved rounds put back.

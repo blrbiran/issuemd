@@ -7,7 +7,7 @@ import { movedRows } from "./archived-row.js";
 import { exactKey, frameIssueId, singletonSpan, IdSet, idText, parseId, type IdSpan } from "./issue-id.js";
 import { closeNoteProtectedLines } from "./close-note-protection.js";
 import { inventoryCloseNotes } from "./close-notes.js";
-import { contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, round22ReferenceScope, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
+import { type Diagnostic, contentHidden, allocatedMax, archiveInventory, evidenceHeadingId, expungedIds, retirementId, round22ReferenceScope, bodyBlocks, highWaterRecords, locateArchivePayload, maxIssueId, parseLedger, splitCellsWithOffsets, type TableKind } from "./ledger.js";
 import { legacyProseMasks } from "./markdown-blocks.js";
 import { hashRepairContextSkipReason, hashRepairRanges, hashRepairSkipReasonFromFacts, lineRepairFacts, type LineRepairFacts } from "./hash-scan.js";
 import { blankComments, blankHtmlTags, inlineCodeRanges, isEscapedMarkdownChar, multilineInlineCodeRanges } from "./scan.js";
@@ -853,6 +853,8 @@ export type FindScope = {
  */
 export function findScope(
   ledger: Ledger,
+  /** The errors this same read reports: most (E106, E112, E131, E133, E135) are found after parsing. */
+  errors: readonly Diagnostic[],
   archive: { frames: number; skipped: boolean; incomplete?: boolean } = { frames: 0, skipped: false },
 ): FindScope {
   const ranges = sourceRanges(ledger);
@@ -870,7 +872,6 @@ export function findScope(
   // must not claim `complete` (review finding 6).
   const tableParsed = (table: "open" | "closed") =>
     ledger.sections.some((section) => section.role === (table === "open" ? "index" : "closed"));
-  const errors = ledger.errors.filter(({ code }) => code.startsWith("E1")).length;
   const notSearched = exportsByPath(ledger).length;
   return {
     summaries: ledger.rows.open.length,
@@ -885,7 +886,7 @@ export function findScope(
     ...(archive.incomplete && !archive.skipped ? { archiveFilePartial: true } : {}),
     ...(notSearched ? { expungedTargetsNotSearched: notSearched } : {}),
     complete: notSearched === 0 &&
-      ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && errors === 0 &&
+      ledger.unreadable.length === 0 && archivesSkipped === 0 && framesSkipped === 0 && !errors.some(({ code }) => code.startsWith("E1")) &&
       tableParsed("open") && tableParsed("closed") && !archive.skipped && !archive.incomplete,
   };
 }

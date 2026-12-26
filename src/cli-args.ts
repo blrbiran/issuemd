@@ -10,8 +10,22 @@ import { COMMANDS } from "./cli-help.js";
 import { isFindPattern, nearestMatch, OPTIONS, type Values } from "./cli-shared.js";
 import { ledgerArgument, pathArgument, shellQuote } from "./cli-text.js";
 
-const tokenize = (args: string[]) => parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: false, tokens: true });
-type Token = ReturnType<typeof tokenize>["tokens"][number];
+const parse = (args: string[]) => parseArgs({ args, options: OPTIONS, allowPositionals: true, strict: false, tokens: true });
+type Token = ReturnType<typeof parse>["tokens"][number];
+
+/** Node hands `--` to an option that lacks its value; here it always ends the options. */
+function tokenize(args: string[]): ReturnType<typeof parse> {
+  const read = parse(args);
+  const taken = read.tokens.find((token) => token.kind === "option" && token.value === "--" && !token.inlineValue);
+  if (!taken) return read;
+  const end = taken.index + 1;
+  const head = parse(args.slice(0, end));
+  const rest = args.slice(end + 1);
+  return {
+    values: head.values, positionals: [...head.positionals, ...rest],
+    tokens: [...head.tokens, { kind: "option-terminator", index: end }, ...rest.map((value, at) => ({ kind: "positional" as const, index: end + 1 + at, value }))],
+  };
+}
 type Option = Extract<Token, { kind: "option" }>;
 type Command = keyof typeof COMMANDS;
 
@@ -45,7 +59,7 @@ export function parseCommandLine(argv: string[]): CommandLine {
 const where = (command: string | undefined) => command == null ? "issuemd" : `issuemd ${command}`;
 const spec = (name: string): { type: string; multiple?: boolean } | undefined =>
   Object.hasOwn(OPTIONS, name) ? OPTIONS[name as keyof typeof OPTIONS] : undefined;
-/** An unattached word that is an option (or `--`), so the option before it has no value. `-1` and `-x text` are values. */
+/** An unattached word that is an option, so the option before it has no value. `-1` and `-x text` are values. */
 const readsAsOption = (word: string) => word.startsWith("--") || word === "-h";
 
 /** The first option that cannot be used as written. */

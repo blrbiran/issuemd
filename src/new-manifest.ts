@@ -7,6 +7,9 @@ const MIB = 1024 * 1024;
 const MAX_ITEMS = 1_000;
 const MAX_BODY_BYTES = 32 * MIB;
 
+/** What an item of a `new` manifest may say; help-contract.test.ts holds the help, the skill and the spec to it. */
+export const NEW_ITEM_KEYS: readonly string[] = ["title", "file", "status", "priority", "criteria"];
+
 type FileInput = { spelling: string; captured: Captured };
 export type NewManifestItem = { title: string; status?: string; priority?: string; body?: FileInput; criteria?: string | string[] };
 export type NewManifest = { items: NewManifestItem[]; inputs: FileInput[]; identity: readonly unknown[];
@@ -32,7 +35,7 @@ export function captureNewManifest(spelling: string): NewManifest {
     const fail = (problem: string): never => { throw new ManifestError(`item ${index + 1}: ${problem}`); };
     const criteriaShape = (value: unknown) => typeof value === "string" || (Array.isArray(value) && value.every((entry) => typeof entry === "string"));
     if (!record(item) || typeof item.title !== "string" || Object.keys(item).some((name) =>
-      name !== "title" && (name === "criteria" ? !criteriaShape(item[name]) : !['file', 'status', 'priority'].includes(name) || typeof item[name] !== "string"))) {
+      !NEW_ITEM_KEYS.includes(name) || (name === "criteria" ? !criteriaShape(item[name]) : typeof item[name] !== "string"))) {
       return fail("expected a title and optional file, status, priority and criteria (a string or an array of strings)");
     }
     const { title, file, status, priority } = item;

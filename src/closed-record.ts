@@ -29,7 +29,7 @@ import { closedCriteriaItems, closedCriteriaSource, criteriaFramePayload, planCr
 import { removeAppendixBlock } from "./blank-lines.js";
 import { idText } from "./issue-id.js";
 import { insertLines, rawCellAt, removeLines, replaceRawCell } from "./ledger-edit.js";
-import { legacyExports } from "./legacy-exports.js";
+import { compactExportMarkers, legacyExports } from "./legacy-exports.js";
 import type { Section } from "./sections.js";
 import { AMBIGUOUS_APPENDIX_SEE, APPENDIX_AUTO, AppendixRefusal, archiveInventory, archiveMasks, archivedPointers, lostRecordLines, parseLedger, sectionName, writableAppendix, type LedgerRow } from "./ledger.js";
 import { memberOrder, noteSequence, parseRecordPayload, serializeRecordPayload, type FrameLookup, type RecordMember } from "./frame-dependencies.js";
@@ -85,7 +85,7 @@ export function closedRowSavings(ledger: Ledger): number {
   // A row whose issue has lost records is one the migration skips.
   const lost = new Set(lostRecordLines(ledger).map(({ key }) => key.split(".", 1)[0]!));
   return ledger.rows.closed.reduce((sum, row) => sum + (singleRecordRow(row) && !lost.has(idText(row.ids[0]!)) && holdsLongCriteria(ledger.statuses, row) ? size(row.criteria) : 0), 0) +
-    legacyExports(ledger).v2.reduce((sum, line) => sum + size(ledger.lines[line - 1]!), 0);
+    (compactExportMarkers(ledger, ledger.lines) ? legacyExports(ledger).v2.reduce((sum, line) => sum + size(ledger.lines[line - 1]!), 0) : 0);
 }
 
 /** `line` with the text of its criteria cell replaced; the padding stays. */

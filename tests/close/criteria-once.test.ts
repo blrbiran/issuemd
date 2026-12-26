@@ -253,3 +253,21 @@ test.skipIf(!archiveWrites)("check does not suggest a migration that would skip 
   expect((await ok("compact", file, "--closed-records", "--dry-run")).stderr).toContain("#2 has lost archive records");
   expect((await ok("check", file)).stdout).not.toContain("closed rows:");
 });
+
+// #505: a route that cannot be read keeps `compact` from rewriting any of them.
+test.skipIf(!archiveWrites)("check does not count export records compact would leave alone", async () => {
+  const file = await ledger();
+  const bad = `<!-- issuemd:expunged-to:v2 owner="ledger.md" path="old-${"x".repeat(5000)}.md" count=1 proofs="bad" -->`;
+  writeFileSync(file, read(file).replace("## 怎么用", `${bad}\n\n## 怎么用`));
+  const before = await run(["check", file]);
+  expect(before.stdout).not.toContain("closed rows:");
+  expect(before.stdout).toContain("W287");
+  expect((await json("check", file)).compaction.closedRowBytes).toBeUndefined();
+  const rows = Array.from({ length: 10 }, (_, at) => `| ${at + 100} | 已修 | P2 | 旧 | ${LONG[0]!.repeat(5)} |\n`).join("");
+  writeFileSync(file, read(file).replace(/(## 已关闭[^]*?\n\|(?:---\|)+\n)/u, (head) => head + rows));
+  const counted = (await json("check", file)).compaction.closedRowBytes;
+  expect(counted).toBeGreaterThan(4096);
+  expect(counted).toBeLessThan(Buffer.byteLength(rows));
+  await apply("compact", file, "--closed-records");
+  expect((await json("check", file)).compaction.closedRowBytes).toBeUndefined();
+});
