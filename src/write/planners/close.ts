@@ -124,6 +124,9 @@ export const planClose: Planner<CloseInput> = (snap, input) => {
   return { ...planned, finish: (result, published) => withId(finish ? finish(result, published) : result) };
 };
 
+/** Publication order of one close, shared by independent and batched writes. */
+const closeFrames = (body: FrameInput | undefined, record: readonly FrameInput[]): FrameInput[] => body ? [body, ...record] : [...record];
+
 function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult | { done: CliResult } {
   const { file } = snap;
   const { loaded, ledger } = snap.source;
@@ -174,7 +177,7 @@ function planOne(snap: WriteSnapshot, input: CloseInput): WritePlan | CliResult 
   if ((backup && frame) || recordFrames.length > 0) {
     return {
       change: { candidate: lines },
-      frames: [...(frame ? [frame] : []), ...recordFrames],
+      frames: closeFrames(frame, recordFrames),
       gate: { ...options, ...(backup ? { archiveRefusal: (reason: string, code: number) => {
         const refused = backup.refusal(reason, code);
         return code === 4 ? refused : { ...refused, stderr: refused.stderr + withoutCompanion(sectionName(ledger, "appendix"), "the body", (flag) => {
@@ -589,15 +592,15 @@ export const planCloseBatch: Planner<CloseBatchInput> = (snap, { ids, v, noteFor
     };
   }
 
-  const frames = steps.flatMap(({ plan }) => plan.frame ? [plan.frame] : []);
-  const bodiesOut = frames.length > 0;
+  const frames: FrameInput[] = [];
+  const bodiesOut = steps.some(({ plan }) => plan.frame !== undefined);
   // #385: every closed id collapses into its record, in batch order; those closed together already have.
   const legacy = current.loaded.lines;
   let recordedLines = legacy;
-  for (const { idText, finished } of steps) {
+  for (const { idText, finished, plan } of steps) {
     const recorded = finished ? { lines: recordedLines, frames: finished } : record(recordedLines, idText);
     recordedLines = recorded.lines;
-    frames.push(...recorded.frames);
+    frames.push(...closeFrames(plan.frame, recorded.frames));
   }
   // As a single close leaves it: no blank line where the last record emptied 附录.
   if (!steps.some(({ plan }) => plan.keepBody)) recordedLines = terminate(recordedLines, loaded.doc, loaded.lines);

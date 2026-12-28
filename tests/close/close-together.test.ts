@@ -73,6 +73,34 @@ const inBody = (id: string, added: string, text = canonical) =>
   text.replace(new RegExp(`(### Issue ${id}: [^]*?)(\\n\\n(?=##))`, "u"), (_, body: string, gap: string) => `${body}\n${added}${gap}`);
 
 describe.skipIf(!archiveWrites)("closing several ids in one edit", () => {
+  test("published files match real independent single-ID closes, including reverse input and notes", async () => {
+    const source = synthetic(6);
+    const seed = await close(source, ["6"]);
+    expect(seed.applied).toBe(0);
+    for (const { text, archive, ids, flags } of [
+      { text: source, archive: undefined, ids: ["2", "3"], flags: [] },
+      { text: seed.ledger, archive: seed.archive, ids: ["3", "2"], flags: ["--status", "已修", "--note", "已复核"] },
+    ]) {
+      const batch = await close(text, [...ids, ...flags], { archive });
+      const dir = join(root, `${++seq}`);
+      mkdirSync(dir);
+      const file = join(dir, "x.md"), sidecar = join(dir, "x.archive.md");
+      writeFileSync(file, text);
+      if (archive !== undefined) writeFileSync(sidecar, archive);
+      for (const id of ids) {
+        const single = await run(["close", file, id, ...flags]);
+        expect(single.code, single.stderr).toBe(0);
+      }
+      const companion = readFileSync(sidecar, "utf8");
+      expect(batch.applied).toBe(0);
+      expect(companion).toContain("kind=body");
+      expect(companion).toContain("kind=criteria");
+      expect(companion).toContain("kind=record");
+      expect(batch.ledger).toBe(readFileSync(file, "utf8"));
+      expect(batch.archive).toBe(companion);
+    }
+  });
+
   test("ordinary ids all go together, in both languages", async () => {
     for (const lang of ["zh", "en"] as const) expect(await same(synthetic(6, { lang }), ["5", "2", "4", "1"])).toBe(4);
     expect(await same(canonical, ["2", "3"])).toBe(2);
