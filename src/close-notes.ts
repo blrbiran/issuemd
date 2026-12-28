@@ -129,8 +129,8 @@ export type NoteFrameSource = {
   find(kind: string, key: string, shaPrefix: string): { frame: { payload: readonly string[] } } | { missing: true } | { ambiguous: unknown[] };
 };
 
-export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource): CloseNoteInventory {
-  if (archiveFile) return computeCloseNotes(ledger, archiveFile);
+export function inventoryCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource, selected?: (id: string) => boolean): CloseNoteInventory {
+  if (archiveFile) return computeCloseNotes(ledger, archiveFile, selected);
   const cached = noteInventories.get(ledger.lines);
   if (cached) return cached;
   noteProjection("closeNoteInventory");
@@ -143,7 +143,7 @@ function noteSource(archiveFile: Pick<ParsedArchive, "frames"> | NoteFrameSource
   return "find" in archiveFile ? archiveFile : { find: (kind, key, shaPrefix) => findFrame(archiveFile, kind, key, shaPrefix) };
 }
 
-function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource): CloseNoteInventory {
+function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?: Pick<ParsedArchive, "frames"> | NoteFrameSource, selected?: (id: string) => boolean): CloseNoteInventory {
   const { lines } = ledger;
   const { archives, appendices, masks } = archiveInventory(ledger);
   const hidden = (line: number) => contentHidden(masks, line - 1);
@@ -329,10 +329,11 @@ function computeCloseNotes(ledger: ReturnType<typeof parseLedger>, archiveFile?:
   const archived: CloseNote[] = [];
   const unreadable: UnreadableNote[] = [];
   if (archiveFile) {
+    const source = noteSource(archiveFile);
     for (const pointer of pointers) {
-      if (duplicateKeys.has(pointer.key)) continue;
+      if (duplicateKeys.has(pointer.key) || (selected && !selected(pointer.id))) continue;
       // Like an evidence marker, a pointer without its label line is not read (W278).
-      const read = pointer.labelled ? readMovedNote(noteSource(archiveFile), pointer) : { reason: `the pointer block has no **${ledgerVocabulary(ledger.lines).pointer}** label line` };
+      const read = pointer.labelled ? readMovedNote(source, pointer) : { reason: `the pointer block has no **${ledgerVocabulary(ledger.lines).pointer}** label line` };
       if ("reason" in read) unreadable.push({ id: pointer.id, key: pointer.key, line: pointer.line, reason: read.reason });
       else archived.push(read.note);
     }

@@ -43,6 +43,8 @@ export type ClosedCriteriaSource = {
   archived?: { file: string; sha256: string; frameLine: number };
   /** Set when the cell moved but its frame cannot be read; `cell` is then the short summary and must not be split. */
   unavailable?: string;
+  /** A short cell whose unreadable record root may still name its criteria. */
+  recordUnknown?: true;
   /** The cell reads in full, but the frame that proves its item boundaries cannot be read (#496). */
   itemsUnavailable?: ItemsUnavailable;
   /** Round 41 E3: the cell ends with （全文已丢失）; the frame is gone for good and `cell` is only the summary. */
@@ -54,6 +56,7 @@ type CriteriaSourceIndex = {
   pointers?: Map<string, ArchivedPointer[]>;
   records?: CriteriaItemsRecord[];
   pointerLocation?: (line: number) => string;
+  recordUnknown?: boolean;
 };
 
 /** A decoded cell from its source bytes, the way the table reader decodes it. Padded: a cell that ends with a backslash must not escape the border. */
@@ -79,6 +82,7 @@ export function closedCriteriaSource(
     // summary is not the criteria, and reading it as such would turn it into
     // the criteria on reopen (W278 names the state).
     if (hasMovedSuffix(cell)) {
+      if (index.recordUnknown) return { cell, recordUnknown: true };
       return { cell, unavailable: `#${id}'s cell ends with ${movedSuffixOf(cell)!.movedSuffix} but ${sectionName(ledger, "appendix")} has no criteria pointer for it; see W278` };
     }
     const records = index.records ?? inventoryCriteriaItemsRecords(ledger).records;
@@ -177,7 +181,7 @@ export function closedCriteriaItems(
   source: ClosedCriteriaSource,
   bodyOccurrences?: CriteriaOccurrence[],
 ): { criteriaItems?: string[]; criteriaJoined?: true } {
-  if (source.unavailable || source.lost) return { criteriaItems: [] };
+  if (source.unavailable || source.lost || source.recordUnknown) return { criteriaItems: [] };
   const itemsFromBody = exactBodyCriteriaItems(source.cell, bodyOccurrences);
   if (itemsFromBody) return { criteriaItems: itemsFromBody };
   if (source.record) return { criteriaItems: source.record };

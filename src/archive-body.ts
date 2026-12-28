@@ -14,7 +14,8 @@ import { findFrame, type ArchiveRead } from "./archive-file.js";
 import type { RecordReadLines } from "./closed-record.js";
 import { matchPointer, swappedLines } from "./compaction.js";
 import { evidencePointers } from "./frame-dependencies.js";
-import { parseId, spanCovers, type IdSpan } from "./issue-id.js";
+import { parseId, spanCovers, type IdSet, type IdSpan } from "./issue-id.js";
+import type { IssueArchiveProblem } from "./issue-archive-view.js";
 import { archivedPointers, type ArchivedPointer, type parseLedger } from "./ledger.js";
 
 export type ArchiveFileBody = {
@@ -42,6 +43,8 @@ export type ArchiveBodyResolver = {
   pointerLocation?(line: number): string;
   /** The archive file as read for this command (read once, on first use); undefined for stdin. */
   archive(): ArchiveRead | undefined;
+  noteSelected?(id: string): boolean;
+  noteProblems?: IssueArchiveProblem[];
 };
 
 
@@ -52,6 +55,7 @@ export function archiveBodyResolver(
   ledger: ReturnType<typeof parseLedger>,
   readArchive: () => ArchiveRead | undefined,
   positions?: RecordReadLines,
+  notes?: IdSet,
 ): ArchiveBodyResolver {
   let pointers: Map<string, ArchivedPointer[]> | undefined;
   let archive: { read: ArchiveRead | undefined } | undefined;
@@ -114,6 +118,7 @@ export function archiveBodyResolver(
     },
     resolved: (id) => cache.get(id),
     ...(positions ? { pointerLocation } : {}),
+    ...(notes ? { noteSelected: (id: string) => { const span = parseId(id); return span !== undefined && notes.has(span); }, noteProblems: [] } : {}),
     archive() {
       archive ??= { read: readArchive() };
       return archive.read;

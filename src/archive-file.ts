@@ -601,9 +601,9 @@ const DIGEST16 = /(?<![0-9a-f])[0-9a-f]{16}(?![0-9a-f])/g;
  * here. Pointers, records and markers all use that form, and every frame a
  * reader opens is still matched by kind, key and digest.
  */
-function namesFrameOf(ledgerPath: string, frames: readonly Pick<FrameIdentity, "sha256">[]): boolean {
+function namesFrameOf(ledgerPath: string, frames: readonly Pick<FrameIdentity, "sha256">[], ledgerBytes?: Buffer): boolean {
   let text: string;
-  try { text = readFileSync(ledgerPath, "latin1"); } catch { return false; }
+  try { text = ledgerBytes?.toString("latin1") ?? readFileSync(ledgerPath, "latin1"); } catch { return false; }
   const held = new Set(frames.map(({ sha256 }) => sha256.slice(0, 16)));
   for (const [token] of text.matchAll(DIGEST16)) if (held.has(token)) return true;
   return false;
@@ -634,9 +634,17 @@ function indexFrames<T extends FrameIdentity>(frames: readonly T[]): Map<string,
 
 type FrameMatch = { frame: Frame } | { missing: true } | { ambiguous: Frame[] };
 
+const stableFrameLookups = new WeakMap<Pick<ParsedArchive, "frames">, ReturnType<typeof indexFrameLookup<Frame>>>();
+
+/** A request's manifest never changes while its descriptor is in use. */
+export function indexStableArchive<T extends Pick<ParsedArchive, "frames">>(archive: T): T {
+  stableFrameLookups.set(archive, indexFrameLookup(archive));
+  return archive;
+}
+
 /** The one frame a pointer names: kind, key and a sha256 prefix, after de-duplication. */
 export function findFrame(archive: Pick<ParsedArchive, "frames">, kind: string, key: string, shaPrefix: string): FrameMatch {
-  return matchFrames(archive.frames, kind, key, shaPrefix);
+  return stableFrameLookups.get(archive)?.(kind, key, shaPrefix) ?? matchFrames(archive.frames, kind, key, shaPrefix);
 }
 
 function matchFrames<T extends FrameIdentity>(candidates: readonly T[], kind: string, key: string, shaPrefix: string): { frame: T } | { missing: true } | { ambiguous: T[] } {
@@ -881,6 +889,7 @@ function scanManifest<T>(
   onPhysicalFrame?: PhysicalFrameObserver,
   maxLineBytes?: number,
   captureWitness = false,
+  ledgerBytes?: Buffer,
 ): ManifestRead<T> {
   let name = archiveNameOf(basename(ledgerPath)) ?? "the companion archive";
   try {
@@ -900,7 +909,7 @@ function scanManifest<T>(
       let ledgerName: string;
       try { ledgerName = entriesName(ledgerPath, ino) ?? basename(ledgerPath); }
       catch (error) { return { problem: `cannot read the archive file: ${(error as Error).message}` }; }
-      const owner = archiveOwnerProblem(manifest, ledgerName, name, entries, () => namesFrameOf(ledgerPath, manifest.frames));
+      const owner = archiveOwnerProblem(manifest, ledgerName, name, entries, () => namesFrameOf(ledgerPath, manifest.frames, ledgerBytes));
       if (owner) return { name, problem: owner, ...(manifest.ledger !== undefined ? { foreign: true } : {}), manifest };
       manifest.name = name;
       testStage("archive-manifest-read");
@@ -990,7 +999,7 @@ export type ArchivePhysicalFacts = FrameIdentities<PhysicalFrame> & {
 
 /** Frame metadata and optional write witness from the same archive descriptor. */
 export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts: ArchivePhysicalFacts) => T,
-  { witness: captureWitness, maxLineBytes, observe }: { witness?: boolean; maxLineBytes?: number; observe?: PayloadObserver } = {}): ManifestRead<T> {
+  { witness: captureWitness, maxLineBytes, observe, ledgerBytes }: { witness?: boolean; maxLineBytes?: number; observe?: PayloadObserver; ledgerBytes?: Buffer } = {}): ManifestRead<T> {
   const identities = frameIdentityIndex<PhysicalFrame>();
   return scanManifest(ledgerPath, (manifest, loadPayload, readEnvelope, witness) => consume({
     manifest, witness, loadPayload,
@@ -1011,7 +1020,7 @@ export function withArchivePhysicalFacts<T>(ledgerPath: string, consume: (facts:
     selectedEnvelopes(selected, maxBytes) {
       return selectedArchiveEnvelopes(this, selected, maxBytes);
     },
-  }), observe, (meta, envelope) => identities.add({ meta, count: 1, envelope }), maxLineBytes, captureWitness);
+  }), observe, (meta, envelope) => identities.add({ meta, count: 1, envelope }), maxLineBytes, captureWitness, ledgerBytes);
 }
 
 type ArchiveEnvelopes = { value: string[][] } | { problem: string };

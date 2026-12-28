@@ -22,7 +22,7 @@ import { relationView } from "../issue-relations.js";
 import { absentNote, absentProblem, companionCode, companionRemedy } from "../absent-companion.js";
 import { companionRestoreCommand, companionTrackingNotes } from "../companion-tracking.js";
 import { scannedSource, unusableArchiveSource, withArchiveFacts, type CheckFrameSource } from "../archive-check-facts.js";
-import { archiveNameOf, readArchiveForCheck, frameIdentityKey, withArchivePhysicalFacts, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
+import { archiveNameOf, readArchiveForCheck, frameIdentityKey, indexFrameLookup, withArchivePhysicalFacts, withArchiveManifest, archiveWritesSupported, probeArchive, type SiblingScan } from "../archive-file.js";
 import { archiveForReservations } from "../archive-reservations.js";
 import { archivedEvidence, archiveBodyResolver, archiveFileBodyNote, archiveFileProblemNote, hasMovedEvidence, originText, unmovedBody, type ArchiveBodyResolver, type BodyLineOrigin, type BodySource, type UnmovedBody } from "../archive-body.js";
 import { lostRecordsFor } from "../archive-lost.js";
@@ -44,6 +44,7 @@ import { findOutputChunks, renderFindOutput } from "../find-output.js";
 import { exportsByPath } from "../legacy-exports.js";
 import { expungedIssue } from "../write/refusals.js";
 import { IdSet, parseId, spanCovers } from "../issue-id.js";
+import { issueArchiveWarnings, withIssueArchive, type IssueArchive, type IssueArchiveProblem } from "../issue-archive-view.js";
 import {
   AppendixRefusal, archivedPointers, effectiveLimits, hiddenArchiveNote, archiveInventory as discoverArchives, parseLedger,
   type Diagnostic, type LedgerRow, type TableKind,
@@ -51,6 +52,8 @@ import {
 } from "../ledger.js";
 import { type CheckScope, checkLedgerWithIndex, checkParsedLedger, findArchiveCoverage, PRIORITIES, isAdvisoryWarning } from "../ledger-check.js";
 import { bodyLabels, isSentenceLikeLabel, labelName } from "../ledger-edit.js";
+import { evidencePointers } from "../frame-dependencies.js";
+import { findFrame } from "../archive-file.js";
 import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
   listedBodyScans, openStatusCounts, rowIds, SIZE_HINT_MIN_BYTES, SIZE_HINT_MIN_SHARE, spanText, splitFilter,
@@ -63,7 +66,8 @@ import { archivedRows } from "../archived-rows-marker.js";
 import { archivedCitations, archiveLineColumns, findLedgerText, findScope, ownerResolver, referenceBounds, sectionHitOwner, type SearchMatch } from "../ledger-search.js";
 import { ledgerDocument, type LedgerDocument } from "../ledger-document.js";
 import { ledgerFilePath } from "../ledger-target.js";
-import { closedRowSavings, expandRecordsForRead, hasRecords, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
+import { closedRowSavings, expandRecordsForRead, mergeBlocker, mixedRecordAdvice, recordMembers, recordsWithLegacyAttachments } from "../closed-record.js";
+import type { RecordMember } from "../frame-dependencies.js";
 import { mayContainFence } from "../scan.js";
 import { visibleStamp } from "../round-stamps.js";
 
@@ -75,9 +79,8 @@ type Ledger = ReturnType<typeof parseLedger>;
 /** The W201 advice factory: built by the write path, injected so this module never imports it. */
 type BodySizeAdviceFactory = (file: string, ledger: Ledger, raw: Buffer, siblings?: SiblingScan) => (id: string, baseline: import("../ledger-check.js").AdviceBaseline) => string | undefined;
 
-function issueArchiveRead(file: string, ledger: Ledger, records?: RecordRead): ArchiveBodyResolver {
-  return records ? archiveBodyResolver(ledger, () => records.archive, records.positions)
-    : archiveBodyResolver(ledger, () => file === "-" ? undefined : archiveForCheck(file));
+function issueArchiveRead(ledger: Ledger, archive: IssueArchive, records: RecordRead | undefined, selected?: IdSet): ArchiveBodyResolver {
+  return archiveBodyResolver(ledger, archive.read, records?.positions, selected);
 }
 
 function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): CliResult {
@@ -346,16 +349,18 @@ function cmdList(rest: string[], v: Values): CliResult {
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  // A filter value, and a dependency's state, are judged on every row; an open status needs no closed one.
-  const onlyOpen = v.status != null && splitFilter(v.status).every((status) => opened.parsed().statuses.classOf.get(status) === "open");
-  const coversClosed = v.all || v.closed || (v.status != null && !onlyOpen) || v.priority != null || v.relations;
-  const records = readWithMoved(opened, file, coversClosed ? movedRows(opened.parsed()) : new Map(), v["with-body"] === true);
-  const movedGaps = movedRowGaps(opened.parsed(), records?.moved, records?.archive);
-  const loaded = records?.document ?? opened;
-  const ledger = loaded.parsed();
-  const physical = opened.parsed();
-  const unusable = unusableLedger(physical);
+  const unusable = unusableLedger(opened.parsed());
   if (unusable) return unusable;
+  if (v["with-body"]) return withIssueArchive(file, opened.raw, (archive) => listIssues(opened, file, v, archive));
+  let memo: { value: ReturnType<typeof archiveForCheck> } | undefined;
+  return listIssues(opened, file, v, {
+    read: () => (memo ??= { value: file === "-" ? undefined : archiveForCheck(file) }).value,
+    observed: () => memo?.value,
+  });
+}
+
+function listIssues(opened: LedgerDocument, file: string, v: Values, archive: IssueArchive): CliResult {
+  const physical = opened.parsed();
   const extraFields = v.fields == null ? new Set<string>() : new Set(v.fields.split(",").map((field) => field.trim()).filter(Boolean));
   const fieldProblem = listFieldProblem(extraFields, v);
   if (fieldProblem) return fieldProblem;
@@ -365,11 +370,6 @@ function cmdList(rest: string[], v: Values): CliResult {
   if (v.open && (v.all || v.closed)) return err(`issuemd list: --open cannot be combined with ${v.all ? "--all" : "--closed"}\n`, 2);
   if (v.all && v.closed) return err("issuemd list: --all lists both tables; drop --closed\n", 2);
 
-  // A typo'd filter used to look exactly like an empty result (dogfood #33).
-  // A word that really occurs in the ledger is always allowed: that is how
-  // rows with an undeclared status (W220) are found. Multiple values (repeat
-  // or comma, dogfood #200) are a union: every value must be valid on its own.
-  const everyRow = [...ledger.rows.open, ...ledger.rows.closed];
   // `P2,` is a typo, not "P2 or unset"; only a bare "" keeps its old meaning.
   for (const [name, value] of [["status", v.status], ["priority", v.priority]] as const) {
     if (value != null && value.includes(",") && value.split(",").some((item) => item.trim() === "")) {
@@ -377,10 +377,25 @@ function cmdList(rest: string[], v: Values): CliResult {
     }
   }
   const statuses = splitFilter(v.status);
-  const statusCategory = (status: string) => ledger.statuses.classOf.get(status);
+  const statusCategory = (status: string) => physical.statuses.classOf.get(status);
   // `--priority ""` alone is the unset bucket (it used to be ignored and list
   // every row).
   const priorities = v.priority === "" ? [""] : splitFilter(v.priority);
+  // Status names select both tables, even if a misplaced archived row uses a
+  // word declared open. An explicit table only needs the other for a hint,
+  // validation of an undeclared filter, or dependency endpoint metadata.
+  const table: TableKind | "all" = v.all ? "all" : v.closed ? "closed" : v.open || statuses.length === 0 ? "open" : "all";
+  const filters = { status: statuses, priority: priorities };
+  const original = [...physical.rows.open, ...physical.rows.closed];
+  const undeclaredFilter = statuses.some(status => !statusCategory(status) && !original.some(row => row.status === status)) ||
+    priorities.some(priority => !PRIORITIES.includes(priority) && !original.some(row => row.priority === priority));
+  const coversClosed = table !== "open" || v.relations || undeclaredFilter ||
+    (statuses.length + priorities.length > 0 && filterRows(physical.rows.open, filters).length === 0);
+  let records = coversClosed ? readWithMoved(opened, file, movedRows(physical), archive.read) : undefined;
+  const movedGaps = movedRowGaps(physical, records?.moved, records?.archive);
+  let loaded = records?.document ?? opened;
+  let ledger = loaded.parsed();
+  const everyRow = [...ledger.rows.open, ...ledger.rows.closed];
   for (const status of statuses) {
     if (!statusCategory(status) && !everyRow.some((row) => row.status === status)) {
       return err(`issuemd list: unknown status '${status}'; statuses: ${ledger.statuses.names.join(" / ")}\n${movedGaps.note}`, 2);
@@ -395,8 +410,7 @@ function cmdList(rest: string[], v: Values): CliResult {
   // --closed only narrow that (round 35 #506). Which table a status is
   // declared for decides nothing here: a row may stand in the other one, or
   // its status may be undeclared.
-  const table: TableKind | "all" = v.all ? "all" : v.closed ? "closed" : v.open || statuses.length === 0 ? "open" : "all";
-  const matching = (kind: TableKind) => filterRows(ledger.rows[kind], { status: statuses, priority: priorities });
+  const matching = (kind: TableKind) => filterRows(ledger.rows[kind], filters);
   const closedRows = table === "all" ? new Set(ledger.rows.closed) : undefined;
   const tableOf = (row: LedgerRow): TableKind => closedRows?.has(row) ? "closed" : "open";
   const rows = table === "all" ? [...matching("open"), ...matching("closed")] : matching(table);
@@ -411,6 +425,19 @@ function cmdList(rest: string[], v: Values): CliResult {
     const kind = table === "all" ? tableOf(row) : table;
     return table === "all" ? { ...toListedIssue(row, kind), table: kind } : toListedIssue(row, kind);
   });
+  const selectedRows = v["with-body"] ? new IdSet(rows.flatMap(({ ids }) => ids)) : undefined;
+  if (selectedRows) {
+    const selectedRecords = new Set(rows.flatMap(({ record }) => record ? [record.id] : []));
+    records = withSelectedRecords(loaded, file, records, selectedRecords, archive.read);
+    if (records?.document !== loaded && records) {
+      loaded = records.document;
+      ledger = loaded.parsed();
+      const projected = loaded.index();
+      issues = issues.map(issue => selectedRecords.has(issue.id) ? {
+        ...issue, criteria: projected.findRow(issue.id)?.row.criteria ?? issue.criteria,
+      } : issue);
+    }
+  }
   if (v.expand) {
     const expanded = expandIssues(issues);
     if (!expanded) return err("issuemd list: --expand would produce more than 100000 entries\n", 2);
@@ -422,10 +449,13 @@ function cmdList(rest: string[], v: Values): CliResult {
   const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
   // Plain text list prints only the errors (structureNote); JSON and
   // --with-body also print warnings (round 72).
-  const archiveFile = issueArchiveRead(file, ledger, records);
-  const report = records ? checkParsedLedger(physical, file, { archive: records.archive })
-    : issueReadDiagnostics(opened, file, bodyIndex ? archiveFile.archive : undefined, undefined, scanBody,
-      v.json || bodyIndex ? "full" : "errors");
+  const archiveFile = issueArchiveRead(ledger, archive, records, selectedRows);
+  const report = records && !selectedRows ? checkParsedLedger(physical, file, { archive: records.archive })
+    : issueReadDiagnostics(opened, file, undefined, undefined, scanBody, v.json || bodyIndex ? "full" : "errors");
+  const archiveProblems: IssueArchiveProblem[] = [];
+  if (selectedRows && table !== "open") for (const { line, ids, reason } of movedGaps.rows) {
+    for (const id of ids) archiveProblems.push({ id, line, problem: reason });
+  }
   const stderr = structureNote(report.errors, new Set(physical.unreadable.map((row) => row.line))) +
     elsewhereNote + undeclaredStatus + unreadableNote(physical) + (table === "open" ? "" : movedGaps.note);
   if (v["ids-only"]) {
@@ -437,6 +467,8 @@ function cmdList(rest: string[], v: Values): CliResult {
     issues = issues.map((issue) => {
       const detailed = withBody(ledger, issue, index, archiveFile, sharedBodyIndex);
       const unavailable = records?.unreadable.get(issue.id);
+      const line = loaded.index().findRow(issue.ids[0] ?? issue.id)?.row.line ?? 1;
+      archiveProblems.push(...issueProblems(detailed, records, physical, line), ...bodyEvidenceProblems(detailed, ledger, archiveFile, records, physical, line));
       return compactWithBody(projectIssueLines({ ...detailed, ...unavailableFields(unavailable) }, records?.positions), extraFields);
     });
     cutNote = criteriaCutNote(report.warnings, new Set(issues.flatMap((issue) => issue.body ? [issue.body.id] : [])));
@@ -487,7 +519,7 @@ function cmdList(rest: string[], v: Values): CliResult {
         } : {}),
         ...(unreadableRows.length ? { unreadableRows } : {}),
         ...citedRowsField(physical),
-        ...viewDiagnostics(report.errors, report.warnings),
+        ...viewDiagnostics(report.errors, [...report.warnings, ...issueArchiveWarnings(archive.observed(), [...archiveProblems, ...selectedNoteProblems(archiveFile, physical, records)])]),
       },
       "pretty",
     );
@@ -534,24 +566,25 @@ type RecordRead = {
   archive?: ReturnType<typeof archiveForCheck>;
   positions?: ReturnType<typeof expandRecordsForRead>["positions"];
   unreadable: Map<string, UnreadableRecord>;
+  members?: ReadonlyMap<string, readonly RecordMember[]>;
   /** Set when the view covers rows that are only in the archive file. */
   moved?: ReturnType<typeof putRowsBack>;
 };
 
 /** The synthetic appendix is only a read view. Diagnostics and snapshots use the original. */
-function readRecords(document: LedgerDocument, file: string, readArchive = () => file === "-" ? undefined : archiveForCheck(file)): RecordRead | undefined {
+function readRecords(document: LedgerDocument, file: string, ids: ReadonlySet<string>, readArchive: IssueArchive["read"]): RecordRead | undefined {
+  if (ids.size === 0) return undefined;
   const ledger = document.parsed();
-  if (!hasRecords(ledger)) return undefined;
   const archive = readArchive();
-  const members = recordMembers(ledger, archive);
+  const members = recordMembers(ledger, archive, ids);
   const unreadable = new Map<string, UnreadableRecord>();
   for (const { record } of ledger.rows.closed) {
-    if (!record || members.has(record.id)) continue;
+    if (!record || !ids.has(record.id) || members.has(record.id)) continue;
     const reason = file === "-" ? "the ledger was read from stdin; pass its path to locate the archive file"
       : archive?.problem ?? (archive?.parsed ? `its record frame ${record.sha16} is missing or damaged` : absentProblem(archiveNameOf(file) ?? "the archive file"));
     unreadable.set(record.id, { reason, restoreArchive: file !== "-", ...(archive?.missing ? { missing: true as const } : {}) });
   }
-  const context: RecordRead = { document, archive, unreadable };
+  const context: RecordRead = { document, archive, unreadable, members };
   if (members.size === 0) return context;
   try {
     const { lines, positions } = expandRecordsForRead(ledger, members);
@@ -569,14 +602,22 @@ function readRecords(document: LedgerDocument, file: string, readArchive = () =>
  * like any other. Every line that stands for such a row is its line in the
  * archive file. `bodies`: also expand the closed records.
  */
-function readWithMoved(document: LedgerDocument, file: string, moved: ReadonlyMap<string, string>, bodies: boolean,
-  readArchive = () => file === "-" ? undefined : archiveForCheck(file)): RecordRead | undefined {
-  if (moved.size === 0) return bodies ? readRecords(document, file, readArchive) : undefined;
+function readWithMoved(document: LedgerDocument, file: string, moved: ReadonlyMap<string, string>,
+  readArchive: IssueArchive["read"]): RecordRead | undefined {
+  if (moved.size === 0) return undefined;
   const ledger = document.parsed();
   const archive = readArchive();
   const back = putRowsBack(ledger, moved, file, archive);
   const whole = back.rows.size === 0 ? document : ledgerDocument(document.raw, back.lines.join("\n") + (ledger.finalNewline ? "\n" : ""));
-  const records: RecordRead = (bodies ? readRecords(whole, file, () => archive) : undefined) ?? { document: whole, archive, unreadable: new Map() };
+  return { document: whole, archive, unreadable: new Map(), moved: back,
+    positions: { ledgerLine: back.physicalLine, recordPointerLine: () => undefined } };
+}
+
+function withSelectedRecords(document: LedgerDocument, file: string, moved: RecordRead | undefined,
+  selected: ReadonlySet<string>, readArchive: IssueArchive["read"]): RecordRead | undefined {
+  const records = readRecords(document, file, selected, readArchive);
+  if (!moved || !records) return records ?? moved;
+  const back = moved.moved!;
   const inner = records.positions;
   return {
     ...records, moved: back,
@@ -603,6 +644,53 @@ const idSample = (ids: readonly string[]) => ids.slice(0, 10).map((id) => `#${id
 
 function unavailableFields(unavailable?: UnreadableRecord) {
   return unavailable ? { recordUnavailable: unavailable.reason, closeNotesComplete: false } : {};
+}
+
+/** An archived row's ledger anchor is its preamble marker, not its payload line. */
+function requestLine(physical: Ledger, records: RecordRead | undefined, id: string, line: number) {
+  return records?.moved?.rows.has(id) ? archivedRows(physical).line ?? 1 : records?.positions?.ledgerLine(line) ?? line;
+}
+
+function issueProblems(issue: Pick<ListedIssue, "id" | "bodyUnavailable" | "criteriaUnavailable">,
+  records: RecordRead | undefined, physical: Ledger, rowLine: number): IssueArchiveProblem[] {
+  const { id, bodyUnavailable, criteriaUnavailable } = issue;
+  const line = requestLine(physical, records, id, rowLine);
+  const root = records?.unreadable.get(id);
+  const out: IssueArchiveProblem[] = [];
+  if (root) out.push({ id, line, problem: root.reason });
+  if (bodyUnavailable) out.push({ id: bodyUnavailable.id, line: bodyUnavailable.pointerLine ?? line, problem: bodyUnavailable.problem });
+  if (criteriaUnavailable) out.push({ id, line: archivedPointers(physical).find(pointer => pointer.kind === "criteria" && pointer.id === id)?.line ?? line, problem: criteriaUnavailable });
+  return out;
+}
+
+function bodyEvidenceProblems(issue: Pick<ListedIssue, "id" | "body">, ledger: Ledger, archiveFile: ArchiveBodyResolver,
+  records: RecordRead | undefined, physical: Ledger, rowLine: number): IssueArchiveProblem[] {
+  const body = issue.body;
+  if (!body) return [];
+  const resolved = body.source === "archive-file" ? archiveFile.resolved(body.id) : undefined;
+  const external = resolved && !("problem" in resolved) ? resolved : undefined;
+  const lines = external ? external.payload : ledger.lines.slice(body.line - 1, body.end);
+  const problems: IssueArchiveProblem[] = [];
+  for (const { marker, labelled, claim } of evidencePointers(lines, body.id)) {
+    const line = external ? requestLine(physical, records, issue.id, rowLine)
+      : records?.positions?.ledgerLine(body.line + marker) ?? body.line + marker;
+    if (!labelled) { problems.push({ id: body.id, line, problem: `evidence marker for #${body.id} has no pointer label` }); continue; }
+    const archive = archiveFile.archive();
+    if (!archive?.parsed || archive.problem) {
+      problems.push({ id: body.id, line, problem: archive?.problem ?? "the ledger was read from stdin, so its archive file cannot be located" });
+      continue;
+    }
+    const found = findFrame(archive.parsed, claim.kind, claim.id, claim.sha16);
+    if (!("frame" in found)) problems.push({ id: body.id, line,
+      problem: `evidence frame for #${body.id} sha256=${claim.sha16} ${"missing" in found ? "is missing or damaged" : "is not unique"}` });
+  }
+  return problems;
+}
+
+function selectedNoteProblems(archiveFile: ArchiveBodyResolver, physical: Ledger, records?: RecordRead): IssueArchiveProblem[] {
+  return (archiveFile.noteProblems ?? []).map(({ id, line, problem }) => ({ id, problem,
+    line: id && records?.moved?.rows.has(id) ? archivedRows(physical).line ?? 1
+      : records?.positions?.recordPointerLine(line) ?? records?.positions?.ledgerLine(line) ?? line }));
 }
 
 function recordWarning(id: string, unavailable?: UnreadableRecord): string {
@@ -634,31 +722,41 @@ function cmdShow(rest: string[], v: Values): CliResult {
   }
   const opened = loadFile(file);
   if ("code" in opened) return opened;
-  let readOnce: { archive: ReturnType<typeof archiveForCheck> } | undefined;
-  const readArchive = () => (readOnce ??= { archive: file === "-" ? undefined : archiveForCheck(file) }).archive;
-  const movedRow = findMovedRow(opened.parsed(), id, readArchive);
-  const records = readWithMoved(opened, file, new Map(movedRow && "sha16" in movedRow ? [[movedRow.id, movedRow.sha16]] : []), true, readArchive);
-  const gap = movedRow && ("problem" in movedRow ? movedRow.problem : records?.moved?.unreadable.get(movedRow.id));
+  return withIssueArchive(file, opened.raw, (archive) => showIssue(opened, file, id, v, occurrence, archivedBody, archive));
+}
+
+function showIssue(opened: LedgerDocument, file: string, id: string, v: Values, occurrence: number | undefined,
+  archivedBody: boolean, archive: IssueArchive): CliResult {
+  const physical = opened.parsed();
+  const readArchive = archive.read;
+  const movedRow = findMovedRow(physical, id, readArchive);
+  const movedRecord = readWithMoved(opened, file, new Map(movedRow && "sha16" in movedRow ? [[movedRow.id, movedRow.sha16]] : []), readArchive);
+  const gap = movedRow && ("problem" in movedRow ? movedRow.problem : movedRecord?.moved?.unreadable.get(movedRow.id));
   if (gap !== undefined) {
     const error = `issuemd show: #${id}'s row is in the archive file and cannot be read: ${gap}${file === "-" ? "" : readArchive()?.missing ? ` (W294). ${companionRemedy({ missing: true })}` : ` (W278); 'issuemd check ${LEDGER}' says how to recover it`}`;
-    return { ...err(`${error}\n`, 3), stdout: v.json ? jsonPayload({ ok: false, code: 3, command: "show", id, error, snapshot: opened.byteSnapshot() }) : "" };
+    const warnings = issueArchiveWarnings(archive.observed(), [{ id, line: archivedRows(physical).line ?? 1, problem: gap }]);
+    return { ...err(`${error}\n`, 3), stdout: v.json ? jsonPayload({ ok: false, code: 3, command: "show", id, error,
+      snapshot: opened.byteSnapshot(), ...viewDiagnostics(physical.errors, warnings) }) : "" };
   }
-  const loaded = records?.document ?? opened;
-  const ledger = loaded.parsed();
-  const physical = opened.parsed();
   const unusable = unusableLedger(physical);
   if (unusable) return unusable;
-  const archiveFile = issueArchiveRead(file, ledger, records);
+  const base = movedRecord?.document ?? opened;
+  const selected = base.index().findRow(id);
+  const pointer = selected?.row.record;
+  const records = withSelectedRecords(base, file, movedRecord, new Set(pointer ? [pointer.id] : []), readArchive);
+  const loaded = records?.document ?? base;
+  const ledger = loaded.parsed();
+  const archiveFile = issueArchiveRead(ledger, archive, records, selected ? new IdSet(selected.row.ids) : undefined);
   const index = loaded.index();
   const positions = records?.positions;
   const snapshot = opened.byteSnapshot;
   const physicalLine = (line: number) => positions?.ledgerLine(line) ?? line;
   // Diagnostic messages may themselves refer to several physical lines.
   const reportFor = (scope: CheckScope) => {
-    if (records) return checkParsedLedger(physical, file, { archive: records.archive });
-    const found = index.findRow(id);
-    const block = found && index.bodyFor(found);
-    return issueReadDiagnostics(opened, file, archiveFile.archive, id, block && index.scansFor([block]), v.json ? "full" : scope);
+    const original = opened.index();
+    const found = original.findRow(id);
+    const block = found && original.bodyFor(found);
+    return issueReadDiagnostics(opened, file, undefined, id, block && original.scansFor([block]), v.json ? "full" : scope);
   };
   const view = viewIssue(ledger, id, archiveFile, index);
   if (!view) {
@@ -678,7 +776,7 @@ function cmdShow(rest: string[], v: Values): CliResult {
     const cited = unreadableHolding(physical, id, physical.cited);
     // Round 39 #248: or by a table in a moved round (an evidence frame).
     const wanted = cited ? undefined : parseId(id);
-    const frames = wanted ? (records ? records.archive?.parsed : archiveForReservations(file).archive) : undefined;
+    const frames = wanted ? readArchive()?.parsed : undefined;
     const framed = wanted ? archivedCitations(frames, physical.statuses.classOf).find(({ ids }) => ids.some((span) => spanCovers(span, wanted))) : undefined;
     const citedNote = cited ? `issuemd show: #${id} is not tracked, but is cited at L${cited.line} (${cited.reason})\n`
       : framed ? `issuemd show: #${id} is not tracked, but is cited by a table in archived ${framed.archived.kind} frame ${framed.archived.key}\n` : "";
@@ -729,10 +827,17 @@ function cmdShow(rest: string[], v: Values): CliResult {
   // Round 41 E3: what sync --archive-lost recorded as lost for this id, verbatim.
   const lostNote = lostRecordsFor(physical, view.id).map(({ line, text }) => `note: L${line} ${text}\n`).join("");
   const report = reportFor({ criteriaFor: new Set([view.id]) });
+  const problems = [...issueProblems(view, records, physical, view.line), ...selectedNoteProblems(archiveFile, physical, records),
+    ...bodyEvidenceProblems(view, ledger, archiveFile, records, physical, view.line)];
+  const diagnostics = () => viewDiagnostics(report.errors, [...report.warnings, ...issueArchiveWarnings(archive.observed(), problems)]);
   const unavailable = view.table === "closed" ? records?.unreadable.get(view.id) : undefined;
-  const mixed = positions !== undefined && !unavailable && recordsWithLegacyAttachments(physical).includes(view.id);
-  const mixedMessage = mixed ? report.warnings.find(({ code, id, message }) => code === "W278" && id === view.id && message.includes("an older issuemd"))?.message : undefined;
-  const mixedNote = !mixed ? "" : `warning: ${mixedMessage ?? `#${view.id} has a closed record and attachments added by an older issuemd (or a hand edit); check for missing or unreadable members before merging`}\n` +
+  const mixed = positions !== undefined && !unavailable && recordsWithLegacyAttachments(base.parsed()).includes(view.id);
+  const members = mixed ? records?.members?.get(view.id) : undefined;
+  const find = members && records?.archive?.parsed ? indexFrameLookup(records.archive.parsed) : undefined;
+  const complete = find && members?.every(({ kind, key, sha16 }) => "frame" in find(kind, key, sha16));
+  const mixedAdvice = complete && members ? mixedRecordAdvice(view.id,
+    mergeBlocker(base.parsed().lines, view.id, members, undefined, base.parsed()), LEDGER) : "check for missing or unreadable members before merging";
+  const mixedNote = !mixed ? "" : `warning: #${view.id} has a closed record and attachments added by an older issuemd (or a hand edit); ${mixedAdvice}\n` +
     (index.closeNotes().problems.some((problem) => problem.id === view.id) ? "note: some of its close notes are not shown until they are merged\n" : "");
   const shown = { ...projectIssueLines(view, positions), ...(records?.moved ? { archiveFile: records.moved.archiveFile } : {}), ...unavailableFields(unavailable), ...(mixed ? { recordNeedsMerge: true } : {}) };
   const baseNote = recordWarning(view.id, unavailable) + mixedNote + structureNote(report.errors, new Set(physical.unreadable.map((row) => row.line))) + inheritedNote +
@@ -740,11 +845,12 @@ function cmdShow(rest: string[], v: Values): CliResult {
   const withNote = (result: CliResult): CliResult =>
     baseNote === "" && twinNote === "" ? result : { ...result, stderr: baseNote + twinNote + result.stderr };
   const showJson = (extra: Record<string, unknown> = {}) => withNote(ok(jsonPayload({
-    ...withJsonBody(shown), ...extra, snapshot: snapshot(), ...viewDiagnostics(report.errors, report.warnings),
+    ...withJsonBody(shown), ...extra, snapshot: snapshot(), ...diagnostics(),
   }, unavailable || mixed ? "pretty" : "pretty-fragment")));
   const selectorFailure = (reason: string, code: number, extra: Record<string, unknown> = {}) => withNote({
     code, stderr: reason,
-    stdout: v.json ? jsonPayload({ ok: false, code, command: "show", id: view.id, label: v.label, error: reason.trimEnd(), ...extra, snapshot: snapshot() }) : "",
+    stdout: v.json ? jsonPayload({ ok: false, code, command: "show", id: view.id, label: v.label, error: reason.trimEnd(), ...extra, snapshot: snapshot(),
+      ...(problems.length ? diagnostics() : {}) }) : "",
   });
   const recordFailure = () => selectorFailure(`issuemd show: #${view.id}'s closed record cannot be read: ${unavailable!.reason}\n`, 3, unavailableFields(unavailable));
   const ownBody = view.body?.inherited ? undefined : view.body;

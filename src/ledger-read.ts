@@ -626,10 +626,10 @@ export function withBody(
     // frame. The record written by close is authoritative (it survived the
     // same snapshot); the cell heuristic is compatibility only (dogfood #169).
     index.criteriaPointers ??= archivedCriteriaPointers(ledger);
-    const source = closedCriteriaSource(ledger, () => archiveFile?.archive(), first, issue.criteria,
-      { pointers: index.criteriaPointers, records: index.itemsRecords, pointerLocation: archiveFile?.pointerLocation });
-    const sourceFields = closedCriteriaFields(source);
     const row = index.rowsById.get(first);
+    const source = closedCriteriaSource(ledger, () => archiveFile?.archive(), first, issue.criteria,
+      { pointers: index.criteriaPointers, records: index.itemsRecords, pointerLocation: archiveFile?.pointerLocation, recordUnknown: row?.row.record !== undefined });
+    const sourceFields = closedCriteriaFields(source);
     const kept = row ? indexedArchiveForRow(index, row.row, first) : index.archiveBodiesById.get(first) ?? undefined;
     const external = kept ? undefined : archiveFile?.forRow(row?.row.ids ?? [], first);
     if (external && "problem" in external) {
@@ -1031,7 +1031,11 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
     if (movedOut && !archiveNotes) {
       const read = archiveFile?.archive();
       const archive = read?.parsed && !read.problem ? read.parsed : { frames: [] };
-      archiveNotes = indexCloseNotes(inventoryCloseNotes(ledger, archive));
+      const expanded = inventoryCloseNotes(ledger, archive, archiveFile?.noteSelected);
+      for (const { id, line, key, reason } of expanded.unreadable) {
+        archiveFile?.noteProblems?.push({ id, line, problem: read?.problem ?? `close note ${key}: ${reason}` });
+      }
+      archiveNotes = indexCloseNotes(expanded);
     }
     const notes = movedOut ? archiveNotes! : ledgerNotes;
     const own = notes.forScope(scope);
@@ -1151,7 +1155,8 @@ export function viewIssue(
   };
   // One source for closed criteria (round 37 §6.3): a moved cell reads its frame.
   const source = found.table === "closed"
-    ? closedCriteriaSource(ledger, () => archiveFile?.archive(), found.id, found.row.criteria, { records: criteriaItemsRecords, pointerLocation: archiveFile?.pointerLocation })
+    ? closedCriteriaSource(ledger, () => archiveFile?.archive(), found.id, found.row.criteria,
+      { records: criteriaItemsRecords, pointerLocation: archiveFile?.pointerLocation, recordUnknown: found.row.record !== undefined })
     : undefined;
   if (found.table === "closed") {
     view.criteria = found.row.criteria;

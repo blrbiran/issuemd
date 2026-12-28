@@ -114,7 +114,7 @@ test("an absent archive makes the range incomplete with W294", async () => {
   expect(view.diagnostics.warnings.map(({ code }) => code)).toContain("W294");
 });
 
-test("show reports an orphaned moved note only for a selection that reaches its pointer", async () => {
+test("show reports a broken moved note only for a selection that reaches its pointer", async () => {
   const payload = note("9", 1, "orphaned review");
   const source = append(...note("7", 1, "inline review"), "", closeNotePointerLabel("9", 1),
     closeNotePointerLine("9.1", "0123456789abcdef"));
@@ -128,7 +128,9 @@ test("show reports an orphaned moved note only for a selection that reaches its 
   expect(inlineWarnings).not.toContain("W279");
   const moved = await show(path, "9");
   expect(moved.closeNotesComplete).toBe(false);
-  expect(moved.diagnostics.warnings.map(({ code }) => code)).toEqual(expect.arrayContaining(["W278", "W279"]));
+  expect(moved.diagnostics.warnings.map(({ code }) => code)).toContain("W278");
+  expect(moved.diagnostics.warnings.map(({ code }) => code)).not.toContain("W279");
+  expect((await run(["check", path])).stdout).toContain("W279");
 });
 
 test("a matching archive frame with an unreadable note payload reports W278", async () => {

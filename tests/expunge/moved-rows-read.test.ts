@@ -141,11 +141,14 @@ test.skipIf(!archiveWrites)("JSON reads name the renamed companion to copy, as c
   const file = await ledger();
   await apply("expunge", file, "1", "3");
   renameSync(archiveOf(file), join(dirname(file), "other.archive.md"));
-  for (const args of [["counts"], ["list", "--closed"], ["list", "--closed", "--with-body"]]) {
+  for (const args of [["counts"], ["list", "--closed"]]) {
     const { diagnostics } = await json(args[0]!, file, ...args.slice(1));
     const lost = diagnostics.warnings.find(({ code }: any) => code === "W278");
     expect(lost.message, args.join(" ")).toContain("copy 'other.archive.md' to 'ledger.archive.md'");
   }
+  const { diagnostics } = await json("list", file, "--closed", "--with-body");
+  expect(diagnostics.warnings.find(({ code }: any) => code === "W294")).toMatchObject({ file: "ledger.archive.md", ids: expect.arrayContaining(["1", "3"]) });
+  expect(diagnostics.warnings.some(({ code }: any) => code === "W278")).toBe(false);
 });
 
 test.skipIf(!archiveWrites)("a filter only open rows can match leaves the companion alone", async () => {
