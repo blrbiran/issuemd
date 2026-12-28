@@ -1,9 +1,6 @@
 import { lostRecordLines, type parseLedger } from "./ledger.js";
 import { indexFrameLookup, type ArchiveRead } from "./archive-file.js";
-import { IdSet, parseId } from "./issue-id.js";
-import { archivedIssueOwners } from "./issue-allocation.js";
 import { checkParsedLedger } from "./ledger-check.js";
-import { archiveReservationFactsOf, referenceCeiling, reservesProseAt } from "./ledger-search.js";
 import { issueArchiveHistoryProblem, reliedPointers } from "./archive-claims.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
@@ -44,15 +41,13 @@ export function checkGapArchive(ledger: Ledger, file: string, archive: ArchiveRe
     return "ambiguous" in found ? { ambiguous: found.ambiguous.length } : found;
   }, (frame) => frame.payload);
   if (problem) return { problem };
-  const facts = archiveReservationFactsOf(frames, ({ payload }) => payload, ledger.statuses.classOf);
-  const owners = archivedIssueOwners(frames);
-  const ceiling = referenceCeiling(ledger);
-  const referenced = new Set(facts.prose.filter((ref) => reservesProseAt(ref, ceiling)).map(({ id }) => parseId(id)?.start));
-  const cited = new IdSet(facts.cited.flatMap(({ ids }) => ids));
+  const { gap } = report;
+  const reserve = (id: number) => !!gap && (gap.archiveHolders.has(String(id)) || gap.framed.has({ start: id, end: id, suffix: "" }));
   return {
-    missing: new Set(report.warnings.find(({ code }) => code === "W282")?.missingIds ?? []),
+    skippable: gap?.skippable ?? new Set<number>(),
+    brokenDependencies: gap?.brokenDependencies ?? false,
     reserves(id: number, includeProse: boolean) {
-      return owners.has(String(id)) || cited.has({ start: id, end: id, suffix: "" }) || (includeProse && referenced.has(id));
+      return reserve(id) || !!(includeProse && gap && (gap.referenced.has(id) || gap.related.has(String(id))));
     },
   };
 }

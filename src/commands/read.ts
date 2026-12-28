@@ -126,7 +126,7 @@ function cmdCheck(rest: string[], v: Values, advice: BodySizeAdviceFactory): Cli
       : undefined);
     const strictWarnings = report.warnings.filter(({ code }) => !isAdvisoryWarning(code));
     if (v.json) {
-      const { errors, warnings, ...facts } = report;
+      const { errors, warnings, gap: _gap, ...facts } = report;
       const failures = strictWarnings.map(({ code, id, line, file: about, ids }) => ({ code, line, ...(id != null ? { id } : {}), ...(about != null ? { file: about } : {}), ...(ids ? { ids } : {}) }));
       const strict = { ok: report.errors.length === 0 && failures.length === 0, failures };
       const size = { ...ledgerSize(ledger, loaded.src, loaded.raw), ...(archiveFile ? { archiveFile } : {}) };

@@ -27,7 +27,8 @@ import { ARCHIVE_HEADING, namedHeadings, rawHtmlTag, unhideStep, renderHiddenStr
 import { exportsByPath, legacyExports } from "./legacy-exports.js";
 import { diagnosticHashSpans, hashInsideIdentifier, hashSpans } from "./hash-scan.js";
 import { matchProgressCue } from "./progress-matcher.js";
-import { archivedCitations, archivedCitationsOf, missingProseReferences, proseScan, referenceCeiling, reservesProseAt, suffixedFamilies, type ProseReference } from "./ledger-search.js";
+import { archiveReservationFactsOf, missingProseReferences, proseScan, referenceCeiling, reservesProseAt, suffixedFamilies, type ProseReference } from "./ledger-search.js";
+import { inventoryRelations } from "./issue-relations.js";
 import { inventoryCloseNotes, type CloseNoteInventory } from "./close-notes.js";
 import { strayAppendixRuns } from "./stray-appendix.js";
 import { criteriaFramePayload, criteriaItemsOf, sameCriteriaItems } from "./criteria-source.js";
@@ -1687,19 +1688,22 @@ function archiveInspection(ledger: Ledger, archive?: ArchiveRead, source?: Check
   return { scope, ...(missing && claims.length ? { away: true as const } : {}), keptBlocker, absentReservation };
 }
 
-function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope, away: boolean, gapFramed: readonly IdSpan[], archive?: CheckFrameSource) {
+function checkProseReferences(parsed: Ledger, framed: readonly IdSpan[], warnings: Diagnostic[], gapScope: GapScope, away: boolean,
+  gapFramed: readonly IdSpan[], archive?: CheckFrameSource, archivedProse: readonly ProseReference[] = []) {
 // A citation alone can establish a collision, not a historical allocation or eligibility to reclaim.
 const { ownedIds, hiddenLines } = skippedIds(parsed);
-const proseReferences = missingProseReferences(parsed, framed);
+const proseReferences = missingProseReferences(parsed, framed, archivedProse);
 const archiveHolders = archivedIssueOwners(archive && !archive.foreign && !archive.problem ? archive.frames : []);
 const registeredRemoved = new Set(registeredRemovedIds(parsed, proseReferences, framed, archiveHolders));
 // None of the commands that dispose of an id runs on such a history (archive-gap-proof.ts), so none is offered.
 const broken = gapScope === "archive-incomplete" || warnings.some(({ code }) => code === "W277" || code === "W278");
 const recordedLoss = lostRecordLines(parsed).length > 0;
 let noteHolders: Set<string> | undefined;
-for (const { id, line, start } of proseReferences) {
+for (const { id, line: sourceLine, start, archived } of proseReferences) {
   const number = Number(id);
-  const column = Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
+  const line = archived?.line ?? sourceLine;
+  const column = archived ? archived.column : Array.from(parsed.lines[line - 1]!.slice(0, start)).length + 1;
+  const location = { code: "W271", id, line, ...(column !== undefined ? { column } : {}), ...(archived && archive?.name ? { file: archive.name } : {}) };
   const hidden = hiddenLines.get(number);
   if (hidden !== undefined || ownedIds.has(number)) {
     noteHolders ??= new Set(inventoryCloseNotes(parsed).reservedIds);
@@ -1710,11 +1714,11 @@ for (const { id, line, start } of proseReferences) {
         : archiveHolders.has(id)
           ? `#${id} is marked skipped but is reserved by archived history; it cannot be reclaimed`
           : `#${id} is marked skipped; if this is the intended id, preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE; the preview verifies history)`;
-    warnings.push({ code: "W271", id, line, column, message });
+    warnings.push({ ...location, message });
   } else if (archiveHolders.has(id)) {
-    warnings.push({ code: "W271", id, line, column, message: `#${id} has no row but is reserved by archived history; restore its row rather than filing a new issue` });
+    warnings.push({ ...location, message: `#${id} has no row but is reserved by archived history; restore its row rather than filing a new issue` });
   } else if (/^\d+$/.test(id) && registeredRemoved.has(number)) {
-    warnings.push({ code: "W271", id, line, column,
+    warnings.push({ ...location,
       message: `#${id} is within the allocated range but has no row; ` +
         (away ? "the companion is not here and may account for it; "
           : broken ? "the archived history is not whole and may account for it: repair it first (see W277/W278); "
@@ -1722,7 +1726,7 @@ for (const { id, line, start } of proseReferences) {
         `if it belongs to another ledger, add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples})`,
     });
   } else {
-    warnings.push({ code: "W271", id, line, column,
+    warnings.push({ ...location,
       // `new` never allocates a suffixed id, so only a bare one is reserved against reuse.
       message: `Prose references #${id}, which is not tracked in this ledger. ${/^\d+$/.test(id) ? "This ID is reserved against reuse here. " : ""}` +
         `Add a source prefix (${ledgerVocabulary(parsed.lines).sourcePrefixExamples}) if it belongs to another ledger; otherwise preview filing it with issuemd new ${LEDGER} --id ${id} --title 'TITLE' --dry-run (replace TITLE)`,
@@ -1733,12 +1737,14 @@ for (const { id, line, start } of proseReferences) {
 // below the upper bound that no table, marker, citation or note holds.
 const present = new Set(proseReferences.map(({ id }) => Number(id)));
 const retained = proseScan(parsed).historical;
-if (retained?.length) {
-  const ceiling = referenceCeiling(parsed);
-  for (const ref of retained) if (reservesProseAt(ref, ceiling)) present.add(Number(ref.id));
-}
+const ceiling = referenceCeiling(parsed);
+for (const ref of [...retained ?? [], ...archivedProse]) if (reservesProseAt(ref, ceiling)) present.add(Number(ref.id));
 for (const id of archiveHolders.keys()) if (/^\d+$/.test(id)) present.add(Number(id));
 const missing = missingTableIds(parsed, present, gapFramed);
+const dependencies = inventoryRelations(parsed);
+const related = new Set(dependencies.edges.flatMap(({ from, to }) => [from, to]));
+const canSkip = !recordedLoss && !archive?.duplicates && !dependencies.problems.length && !away && !broken && gapScope !== "ledger-only";
+const skippable = new Set(canSkip ? missing.filter(id => !related.has(String(id))) : []);
 if (missing.length > 0) {
   const path = LEDGER;
   const ranges = compactSortedIdRanges(missing, GAP_TEXT_BUDGET);
@@ -1753,9 +1759,12 @@ if (missing.length > 0) {
         : gapScope === "ledger-only" ? `The companion was not verified and may account for some: before deciding any, run issuemd check ${path} with its companion in place`
         // Reuse asks for more than retirement does: no recorded loss, no duplicate frame.
         : recordedLoss || archive?.duplicates ? `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --expunged --ids CONFIRMED_IDS --dry-run retires them for good`
-        : `For confirmed unused IDs only, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`),
+        : !skippable.size ? "No gap in this set can be recorded as skipped while the dependency history blocks it"
+        : `For confirmed unused IDs only${skippable.size !== missing.length ? " (excluding dependency endpoints)" : ""}, replace CONFIRMED_IDS with your selection: issuemd sync ${path} --skipped --ids CONFIRMED_IDS --dry-run; --expunged retires IDs for good`),
   });
 }
+return { missing, registeredRemoved: [...registeredRemoved], skippable, related, archiveHolders, framed: new IdSet(gapFramed),
+  referenced: present, brokenDependencies: dependencies.problems.length > 0 };
 }
 /**
  * The close-note inventory (W273), full scope only. With the archive read,
@@ -1927,7 +1936,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   }
 
   let closeNotes: CloseNoteInventory | undefined;
-  let referenceCheck: { framed: IdSpan[]; gapFramed: IdSpan[]; scope: GapScope; away: boolean } | undefined;
+  let referenceCheck: { framed: IdSpan[]; gapFramed: IdSpan[]; scope: GapScope; away: boolean; prose: ProseReference[] } | undefined;
   if (full) {
     // errors-scope: skip
     closeNotes = readCloseNotes(parsed, checkSource, warnings);
@@ -1945,11 +1954,11 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
       checkAppendixAndGuide(ledger, limits, file, companion);
       // Round 39 #248: an id a moved round's table still holds is not untracked
       // (`new --id` refuses it), so W271 must not advise filing it.
-      const framed = (checkSource
-        ? archivedCitationsOf(checkSource.frames, (frame) => checkSource.load(frame), ledger.statuses.classOf)
-        : archivedCitations(options.archive?.parsed, ledger.statuses.classOf)).flatMap(({ ids }) => ids);
+      const references = checkSource && !checkSource.foreign && !checkSource.problem
+        ? archiveReservationFactsOf(checkSource.frames, frame => checkSource.load(frame, "transient"), ledger.statuses.classOf) : undefined;
+      const framed = references?.cited.flatMap(({ ids }) => ids) ?? [];
       const noteSpans = checkSource && !checkSource.foreign && !checkSource.problem ? archiveCloseNoteSpans(checkSource.frames) : [];
-      referenceCheck = { framed: [...framed, ...noteSpans], gapFramed: framed, scope: companion.scope, away: companion.away === true };
+      referenceCheck = { framed: [...framed, ...noteSpans], gapFramed: framed, scope: companion.scope, away: companion.away === true, prose: references?.prose ?? [] };
       // errors-scope: end
     }
     checkAllocationMarkers(ledger, errors, warnings, file, options, full);
@@ -1968,7 +1977,8 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   const archive = options.archive || options.archiveSource
     ? checkArchiveFile(ledger, ids, options.archive ?? (options.archiveSource ? sourceAsCheckRead(options.archiveSource) : { missing: true }), closeNotes, options.includeUnclaimedFrames === true, checkSource, undefined, undefined, options.companionInGit)
     : undefined;
-  if (referenceCheck) checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, referenceCheck.away, referenceCheck.gapFramed, checkSource);
+  const gap = referenceCheck && checkProseReferences(parsed, referenceCheck.framed, warnings, referenceCheck.scope, referenceCheck.away,
+    referenceCheck.gapFramed, checkSource, referenceCheck.prose);
   // Round 61: resolve W201 advice once the report is final. The old path reran
   // checkParsedLedger on the same source and then built and checked a whole
   // candidate ledger from inside checkBodies; the advice only needs the
@@ -1982,7 +1992,7 @@ export function checkLedgerWithIndex(parsed: Ledger, file: string, options: Pars
   // permanently red, so it is reported but does not affect `ok`.
   return {
     file, counts, errors, warnings, ok: errors.length === 0 && (!options.strict || strictFailures(warnings).length === 0),
-    expunged,
+    expunged, gap,
     ...(notes.length > 0 ? { notes } : {}),
     ...(archive ? { archive } : {}),
   };

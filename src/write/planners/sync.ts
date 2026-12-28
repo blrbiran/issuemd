@@ -27,10 +27,7 @@ import { completeHistory } from "../../archive-gap-proof.js";
 import { reliedPointers } from "../../archive-edit-plans.js";
 import { idMarkerProblem } from "../../archived-rows-marker.js";
 import { criteriaProjectionChanges, describeLostPointer, lossSummary, planArchiveLost } from "../../archive-lost.js";
-import { missingIdsNotes, registeredRemovedIds } from "../../ledger-check.js";
-import { archivedIssueOwners } from "../../issue-allocation.js";
-import { archiveCloseNoteSpans } from "../../archive-claims.js";
-import { archivedCitations, missingProseReferences } from "../../ledger-search.js";
+import { missingIdsNotes } from "../../ledger-check.js";
 import { STATUS_BEGIN, STATUS_END, malformedStatusMessage, statusBlockLines } from "../../statuses.js";
 import { needsPreview } from "../text.js";
 
@@ -396,12 +393,7 @@ export const planSyncExpunged: Planner<SyncExpungedInput> = (snap, { selected })
   const history = completeHistory(ledger, file, archive ?? {});
   if (history.problem !== undefined) return err(`issuemd sync --expunged: ${history.problem}; nothing written\n`, 3);
   const { report } = history;
-  // Round 41 A9: ids W271 calls "registered, row removed" are retired too;
-  // the same helper words them in check, so the two cannot disagree.
-  const framed = archivedCitations(archive?.parsed, ledger.statuses.classOf).flatMap(({ ids }) => ids);
-  for (const span of archiveCloseNoteSpans(archive?.parsed?.frames ?? [])) framed.push(span);
-  const registeredRemoved = registeredRemovedIds(ledger, missingProseReferences(ledger, framed), framed, archivedIssueOwners(archive?.parsed?.frames ?? []));
-  const missing = report.warnings.find(({ code }) => code === "W282")?.missingIds ?? [];
+  const { missing = [], registeredRemoved = [] } = report.gap ?? {};
   const candidates = new Set([...missing, ...registeredRemoved]);
   const ids = selected ?? [...candidates].sort((a, b) => a - b);
   // A named id the scan did not find is a selection error, not a silent no-op.

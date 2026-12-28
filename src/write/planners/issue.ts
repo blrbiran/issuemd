@@ -27,7 +27,7 @@ import { unreadableHolding } from "../../cli-format.js";
 import { inventoryCloseNotes } from "../../close-notes.js";
 import { compareIds, parseId, rowHolding, spanCovers, SPLIT_ID_LIMIT, type IdSpan } from "../../issue-id.js";
 import { allocatedMax, formatIdRanges, HIGH_WATER_MARKER, highWaterRecords, parseLedger, setIdMarker, skippedIds as skippedMarker, type Diagnostic, effectiveLimits, LIMITS_MARKER, limitsRecords, preambleInsertionLine, sectionName } from "../../ledger.js";
-import { allocationProseReferences, archivedCitations, reservedProseReferences } from "../../ledger-search.js";
+import { archiveReservationFactsOf, ledgerAllocationReferences, reservedProseReferences } from "../../ledger-search.js";
 import { archivedIssueOwners, allocationReferences, avoidedCitation, avoidedCitationNotice, hiddenSkipRecovery, nextIssueAllocation, recordableProseSkip, unknownCloseNoteOwner } from "../../issue-allocation.js";
 import { allocationCitations } from "../../allocation-citations.js";
 import { reconcileStamps, type StampCounts } from "../../round-stamps.js";
@@ -245,9 +245,11 @@ export const planNew: Planner<NewInput> = (snap, { title, status: wantedStatus, 
   const owners = archivedIssueOwners(matching ? reservingArchive?.frames ?? [] : []);
   const owner = wantedId === undefined ? undefined : owners.get(wantedId);
   if (owner) return err(`issuemd new: id ${wantedId} is reserved by archived history (${owner.kind} frame ${owner.key})\n`, 2);
+  const facts = archiveReservationFactsOf(reservingArchive?.frames ?? [], frame => frame.payload, ledger.statuses.classOf);
   const prose = allocationReferences();
-  prose.add(allocationProseReferences(ledger, reservingArchive));
-  const framedCitations = archivedCitations(reservingArchive, ledger.statuses.classOf);
+  prose.add(ledgerAllocationReferences(ledger));
+  prose.add(facts.prose);
+  const framedCitations = facts.cited;
   const autoCitations = allocationCitations();
   if (wantedId == null) {
     autoCitations.add(ledger.cited, 0);

@@ -63,6 +63,27 @@ test("archived note reservations never become W271 retirement targets", async ()
   expect(explicit.code).toBe(2);
 });
 
+test("moving a bare reference or a suffix into evidence does not change gap actions", async () => {
+  const file = fixture(ledger(9).replace("#2。", "#7 和 #8b。"));
+  const before = await json("check", file);
+  const gap = (view: any) => warning(view, "W282").missingIds;
+  const actions = async () => Promise.all([
+    json("sync", file, "--skipped", "--ids", "7", "--dry-run"),
+    json("sync", file, "--skipped", "--ids", "8", "--dry-run"),
+    json("sync", file, "--expunged", "--ids", "7", "--dry-run"),
+    json("new", file, "--id", "7", "--title", "Reclaim #7", "--criteria", "done", "--dry-run"),
+  ]).then(out => out.map(({ code }) => code));
+  expect(await actions()).toEqual([2, 0, 0, 0]);
+  writeFileSync(file, ledger(9).replace("见本台账 #2。\n\n", ""));
+  const frame = serializeArchiveFrame({ kind: "evidence", key: "1", date: "2026-12-17", label: "复核记录（2026-12-17）", blocks: 1,
+    payload: ["**复核记录（2026-12-17）**：见本台账 #7 和 #8b。"] });
+  writeFileSync(file.replace(/\.md$/u, ".archive.md"), `${ARCHIVE_HEADER(basename(file)).join("\n")}\n\n${frame.join("\n")}\n`);
+  const after = await json("check", file);
+  expect(gap(after)).toEqual(gap(before));
+  expect(after.diagnostics.warnings.find(({ code, id }: any) => code === "W271" && id === "7")).toMatchObject({ file: basename(file).replace(/\.md$/u, ".archive.md"), line: 7 });
+  expect(await actions()).toEqual([2, 0, 0, 0]);
+});
+
 test("a long sparse gap list gives the complete canonical JSON location", async () => {
   const sparse = Array.from({ length: 250 }, (_, i) => i * 2 + 4).join(",");
   const file = fixture(ledger(506).replace("<!-- issuemd:high-water: 506 -->", `<!-- issuemd:high-water: 506 -->\n<!-- issuemd:skipped: ${sparse} -->`));

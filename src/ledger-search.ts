@@ -16,7 +16,8 @@ import { testStage } from "./io.js";
 
 type Ledger = ReturnType<typeof parseLedger>;
 type SourceRange = { start: number; end: number; id?: string; table?: TableKind; where: "body" | "archive" | "evidence" | "close-note" };
-export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; historical?: true; archived?: { kind: string; key: string } };
+export type ProseReference = { id: string; line: number; start: number; end: number; external?: string; local?: true; historical?: true;
+  archived?: { kind: string; key: string; line?: number; column?: number } };
 export type SearchMatch = {
   /** null only for a section frame in the archive file, which belongs to no issue (round 37 §7). */
   /** Absent only for a section frame in the archive file: it belongs to no issue, so to no table. */
@@ -555,7 +556,7 @@ function framePseudo(kind: string, payload: readonly string[], vocabulary: Statu
   return pseudo;
 }
 
-type ArchiveIdentity = { kind: string; key: string; sha256?: string };
+type ArchiveIdentity = { kind: string; key: string; sha256?: string; line?: number };
 type ArchivedCitation = { ids: IdSpan[]; archived: ArchiveIdentity };
 
 function hasArchivedProse(kind: string): boolean {
@@ -566,7 +567,10 @@ function collectArchivedProse(found: ProseReference[], frame: ArchiveIdentity, p
   const { kind, key } = frame;
   const { ledger, first } = framePseudo(kind, payload, statuses);
   for (const reference of allocationEvidence(scanProse(ledger, [{ start: first, end: first + payload.length - 1, where: "archive" }]))) {
-    found.push({ ...reference, line: 0, archived: { kind, key } });
+    const offset = reference.line - first;
+    const location = frame.line === undefined ? {} : { line: frame.line + 3 + offset,
+      column: Array.from((payload[offset] ?? "").slice(0, reference.start)).length + 1 };
+    found.push({ ...reference, line: 0, archived: { kind, key, ...location } });
   }
 }
 
@@ -622,7 +626,7 @@ export type ArchiveReservationFacts = {
 
 /** Ordered facts for a reservation proof, without holding any frame payload. */
 export function archiveReservationFactsOf<F extends ArchiveIdentity>(
-  frames: Iterable<F>, load: (frame: F) => readonly string[], statuses: ReadonlyMap<string, StatusClass>,
+  frames: Iterable<F>, load: (frame: F) => readonly string[] | undefined, statuses: ReadonlyMap<string, StatusClass>,
 ): ArchiveReservationFacts {
   const facts: ArchiveReservationFacts = { cited: [], notes: [], prose: [] };
   for (const frame of frames) {
@@ -630,6 +634,7 @@ export function archiveReservationFactsOf<F extends ArchiveIdentity>(
     if (kind === "close-note") facts.notes.push({ kind, key });
     if (!hasArchivedProse(kind)) continue;
     const payload = load(frame);
+    if (!payload) continue;
     if (kind === "evidence") collectArchivedCitations(facts.cited, frame, payload, statuses);
     collectArchivedProse(facts.prose, frame, payload, statuses);
   }
@@ -665,7 +670,7 @@ export function suffixedFamilies(ledger: Ledger, alsoKnown: readonly IdSpan[] = 
  * suffixed ids, so it is not untracked either (dogfood #320). An expunged
  * id is never untracked.
  */
-export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpan[] = []): ProseReference[] {
+export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpan[] = [], archived: readonly ProseReference[] = []): ProseReference[] {
   const held = heldSpans(ledger, alsoKnown);
   const known = new IdSet(held);
   let families: Set<number> | undefined;
@@ -674,7 +679,8 @@ export function missingProseReferences(ledger: Ledger, alsoKnown: readonly IdSpa
     (known.has({ start: span.start, end: span.start, suffix: "" }) || retired.has(span.start)) &&
     !(families ??= suffixedFamilies(ledger, alsoKnown)).has(span.start);
   const seen = new Set<string>();
-  return reservedProseReferences(ledger).filter(({ id, historical }) => {
+  const ceiling = referenceCeiling(ledger);
+  return [...reservedProseReferences(ledger), ...archived.filter(ref => reservesProseAt(ref, ceiling))].filter(({ id, historical }) => {
     if (historical) return false;
     const span = parseId(id)!;
     // An expunged id is accounted for; its wording is never W271's business.
