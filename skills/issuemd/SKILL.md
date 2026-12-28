@@ -55,4 +55,4 @@ Exit codes: `0` ok · `1` no such issue · `2` usage or I/O error · `3` ledger 
 ## Reference index
 
 - [references/new-and-close.md](references/new-and-close.md) — short path.
-- [Command index](references/navigation.md) — includes `relate` dependencies, `section` moves, `limits` budgets, and diagnostic codes.
+- [references/navigation.md](references/navigation.md) — includes `relate` dependencies, `section` moves, `limits` budgets, and diagnostic codes.
