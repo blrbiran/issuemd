@@ -282,7 +282,7 @@ export function readBytesNoFollow(path: string): { raw: Buffer; stat: Stats } | 
 }
 
 /** Keep the existing sidecar identity checks around all reads on one fd. */
-export function withRegularFileNoFollow<T>(path: string, read: (fd: number, stat: Stats) => T): T | undefined {
+export function withRegularFileNoFollow<T>(path: string, read: (fd: number, stat: Stats) => T, allowReplacedRead = false): T | undefined {
   const linked = currentFile(path);
   if (!linked) return undefined;
   if (!linked.isFile()) throw notRegular(path);
@@ -299,7 +299,14 @@ export function withRegularFileNoFollow<T>(path: string, read: (fd: number, stat
     const stat = fstatSync(fd);
     if (!stat.isFile() || stat.dev !== linked.dev || stat.ino !== linked.ino) throw notRegular(path);
     const value = read(fd, stat);
-    if (!sameSnapshot(stat, fstatSync(fd))) throw new Error("E130 file changed while being read");
+    const after = fstatSync(fd);
+    if (!sameSnapshot(stat, after)) {
+      // Atomic replacement can detach the old inode and update its ctime
+      // without changing its bytes. Only the verified read view allows it.
+      const entry = allowReplacedRead && after.nlink < stat.nlink ? currentFile(path) : undefined;
+      if (!entry?.isFile() || (entry.dev === stat.dev && entry.ino === stat.ino) ||
+          after.size !== stat.size || after.mtimeMs !== stat.mtimeMs) throw new Error("E130 file changed while being read");
+    }
     return value;
   } finally {
     closeSync(fd);

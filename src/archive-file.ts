@@ -932,7 +932,7 @@ function scanManifest<T>(
       } finally {
         active = false;
       }
-    });
+    }, ledgerBytes !== undefined && !captureWitness);
     return result ?? { name, missing: true, problem: absentProblem(name) };
   } catch (error) {
     return archiveReadFailure(name, error);

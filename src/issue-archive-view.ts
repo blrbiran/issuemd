@@ -20,6 +20,8 @@ export function withIssueArchive<T>(file: string, ledgerBytes: Buffer, view: (ar
   let path: string;
   try { path = ledgerFilePath(file); }
   catch (error) { return view(fixed({ problem: `cannot read the archive file: ${(error as Error).message}` })); }
+  const loadFailed = Symbol();
+  let payloadError: unknown;
   const response = withArchivePhysicalFacts(path, ({ manifest, loadPayload }) => {
     // This is the complete verified manifest, not a subset. Its compatibility
     // frame objects only read their payload when a selector consumes one.
@@ -28,14 +30,28 @@ export function withIssueArchive<T>(file: string, ledgerBytes: Buffer, view: (ar
       return {
         kind: meta.kind, key: meta.key, sha256: meta.sha256, date: meta.date, line: meta.line, end: meta.end, heading: meta.heading,
         get payload() {
-          if (!payload) { testStage("issue-archive-payload"); payload = loadPayload(meta); }
+          if (!payload) {
+            testStage("issue-archive-payload");
+            try { payload = loadPayload(meta); }
+            catch (error) { payloadError = error; throw loadFailed; }
+          }
           return payload;
         },
       };
     });
-    return view(fixed({ name: manifest.name, parsed: indexStableArchive({ ...manifest, frames }), bytes: manifest.bytes }));
+    // The scanner catches descriptor/IO failures. Preserve exceptions from
+    // the view itself so a programming error cannot impersonate a bad file.
+    try {
+      return { result: view(fixed({ name: manifest.name, parsed: indexStableArchive({ ...manifest, frames }), bytes: manifest.bytes })) };
+    } catch (error) {
+      if (error === loadFailed) throw payloadError;
+      return { error };
+    }
   }, { ledgerBytes });
-  if ("value" in response) return response.value;
+  if ("value" in response) {
+    if ("result" in response.value) return response.value.result as T;
+    throw response.value.error;
+  }
   const { manifest, ...failure } = response;
   return view(fixed({ ...failure, ...(manifest ? { parsed: { ...manifest, frames: [] } } : {}) }));
 }

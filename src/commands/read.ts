@@ -38,6 +38,7 @@ import { LEDGER, shellQuote } from "../cli-text.js";
 import { sectionPointerSwaps, sectionPointers, REVIEW_HEAD_WITHOUT_ORDER } from "../compaction.js";
 import { reliedPointers } from "../archive-edit-plans.js";
 import { closedCriteriaSource } from "../criteria-source.js";
+import { hasMovedSuffix } from "../criteria-items-record.js";
 import { locateSection } from "../drop.js";
 import { evidencePayloadBytes, FREED_REASON, planAllOpenEvidence } from "../evidence-workflow.js";
 import { findOutputChunks, renderFindOutput } from "../find-output.js";
@@ -58,7 +59,7 @@ import {
   bodyContentLines, expandIssues, filterRows, findLabel, formatListedIssue, indexWithBody, labelsIn, ledgerSize,
   listedBodyScans, openStatusCounts, rowIds, SIZE_HINT_MIN_BYTES, SIZE_HINT_MIN_SHARE, spanText, splitFilter,
   payloadPosition, projectIssueLines, summaryLine, toListedIssue, viewIssue, withBody, withJsonBody, displaysClosedCriteriaInBody, bodyCriteriaReplaced,
-  type ListedIssue,
+  type ListedIssue, closeNoteScope,
 } from "../ledger-read.js";
 import { inspectLedger, issueReadDiagnostics } from "../ledger-read-use-cases.js";
 import { findMovedRow, movedRows, putRowsBack } from "../archived-row.js";
@@ -446,7 +447,9 @@ function listIssues(opened: LedgerDocument, file: string, v: Values, archive: Is
   const bodyIndex = v["with-body"] ? loaded.index() : undefined;
   const index = bodyIndex && indexWithBody(ledger, issues, [...bodyIndex.bodyBlocks()]);
   const sharedBodyIndex = bodyIndex && mayContainFence(ledger.lines) ? bodyIndex : undefined;
-  const scanBody = sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
+  // Projection inserts records/rows and shifts line coordinates. A scan of
+  // that view is never a cache for diagnostics against the original ledger.
+  const scanBody = records?.positions ? undefined : sharedBodyIndex && index && listedBodyScans(issues, index, sharedBodyIndex);
   // Plain text list prints only the errors (structureNote); JSON and
   // --with-body also print warnings (round 72).
   const archiveFile = issueArchiveRead(ledger, archive, records, selectedRows);
@@ -657,9 +660,16 @@ function issueProblems(issue: Pick<ListedIssue, "id" | "bodyUnavailable" | "crit
   const line = requestLine(physical, records, id, rowLine);
   const root = records?.unreadable.get(id);
   const out: IssueArchiveProblem[] = [];
-  if (root) out.push({ id, line, problem: root.reason });
+  if (root?.restoreArchive) out.push({ id, line, problem: root.reason });
   if (bodyUnavailable) out.push({ id: bodyUnavailable.id, line: bodyUnavailable.pointerLine ?? line, problem: bodyUnavailable.problem });
   if (criteriaUnavailable) out.push({ id, line: archivedPointers(physical).find(pointer => pointer.kind === "criteria" && pointer.id === id)?.line ?? line, problem: criteriaUnavailable });
+  else if (records?.archive?.parsed && !root) {
+    for (const member of records.members?.get(id) ?? []) {
+      if (member.kind !== "criteria") continue;
+      const found = findFrame(records.archive.parsed, member.kind, member.key, member.sha16);
+      if (!("frame" in found)) out.push({ id, line, problem: `record #${id} names a criteria frame (${member.sha16}) that is ${"missing" in found ? "missing or damaged" : "not unique"}` });
+    }
+  }
   return out;
 }
 
@@ -746,7 +756,7 @@ function showIssue(opened: LedgerDocument, file: string, id: string, v: Values, 
   const records = withSelectedRecords(base, file, movedRecord, new Set(pointer ? [pointer.id] : []), readArchive);
   const loaded = records?.document ?? base;
   const ledger = loaded.parsed();
-  const archiveFile = issueArchiveRead(ledger, archive, records, selected ? new IdSet(selected.row.ids) : undefined);
+  const archiveFile = issueArchiveRead(ledger, archive, records, selected ? new IdSet(closeNoteScope(selected)) : undefined);
   const index = loaded.index();
   const positions = records?.positions;
   const snapshot = opened.byteSnapshot;
@@ -874,7 +884,7 @@ function showIssue(opened: LedgerDocument, file: string, id: string, v: Values, 
   // `show --archived` on a closed id (§7): the body frame plus the original
   // criteria of a moved cell, as one `**判据（外移原文）**` line after the body.
   if (unavailable && !ownBody && (archivedBody || v["body-only"])) return recordFailure();
-  if (archivedBody && view.criteriaUnavailable) {
+  if (archivedBody && (view.criteriaUnavailable || (unavailable && !view.criteriaArchived && hasMovedSuffix(view.criteria ?? "")))) {
     return withNote(err(`issuemd show: #${id}'s original criteria cannot be printed (see the warning above)\n`, 3));
   }
   const movedCriteria = archivedBody && view.table === "closed" && view.criteriaArchived

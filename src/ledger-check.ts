@@ -1500,6 +1500,12 @@ export function registeredRemovedIds(parsed: Ledger, references: readonly ProseR
   const skippedHere = skippedIds(parsed).ids;
   const upperBound = allocatedMax(parsed);
   const suffixed = suffixedFamilies(parsed, framed);
+  // Archived owners reserve exact IDs for `new`, and their numeric families
+  // for absence/retirement proofs, just like a visible suffixed row.
+  for (const id of owners?.keys() ?? []) {
+    const parsed = parseId(id);
+    if (parsed?.suffix) suffixed.add(parsed.start);
+  }
   // A close note still holds its id (W282 skips it too): not retired here.
   const noted = new Set(inventoryCloseNotes(parsed).reservedIds.map((id) => Number.parseInt(id, 10)));
   const found = new Set<number>();
@@ -1739,7 +1745,10 @@ const present = new Set(proseReferences.map(({ id }) => Number(id)));
 const retained = proseScan(parsed).historical;
 const ceiling = referenceCeiling(parsed);
 for (const ref of [...retained ?? [], ...archivedProse]) if (reservesProseAt(ref, ceiling)) present.add(Number(ref.id));
-for (const id of archiveHolders.keys()) if (/^\d+$/.test(id)) present.add(Number(id));
+for (const id of archiveHolders.keys()) {
+  const owner = parseId(id);
+  if (owner) present.add(owner.start);
+}
 const missing = missingTableIds(parsed, present, gapFramed);
 const dependencies = inventoryRelations(parsed);
 const related = new Set(dependencies.edges.flatMap(({ from, to }) => [from, to]));

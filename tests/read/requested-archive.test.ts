@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { basename, join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { run } from "../../src/cli.js";
 import { __setTestHook } from "../../src/io.js";
-import { archivedPointerLine, recordPointerText } from "../../src/record-pointer.js";
+import { archivedPointerLine, closeNotePointerLine, recordPointerText } from "../../src/record-pointer.js";
 import { parseArchive, payloadSha } from "../../src/archive-file.js";
 import { canonical, pinnedDate, tempDir } from "../kit.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
+import { ARCHIVE_HEADER, closeNotePointerLabel, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 const date = "2026-12-01";
 pinnedDate(date);
@@ -75,6 +75,88 @@ test("an open body's missing evidence is diagnosed by both body views", async ()
     const view = await json(...args);
     expect(view.diagnostics.warnings.find(({ code }: { code: string }) => code === "W294")).toMatchObject({ line, ids: ["2"] });
   }
+});
+
+const rootFrame = (payload: string[]) => ({ kind: "record" as const, key: "1", date, payload });
+const bodyPointer = archivedPointerLine("1", sha);
+
+test("a full criteria cell still reports loss of its recorded item boundaries", async () => {
+  const { path, write } = ledgerAndArchive();
+  const record = [bodyPointer, archivedPointerLine("1", "0123456789abcdef", "criteria")];
+  writeFileSync(path, recordLedger(payloadSha(record).slice(0, 16)));
+  write([bodyFrame, rootFrame(record)]);
+  for (const args of [["show", path, "1"], ["list", path, "--closed", "--with-body"]]) {
+    const view = await json(...args);
+    const issue = view.issues ? firstClosed(view) : view;
+    expect(issue.criteria).toContain("12/12");
+    expect(view.diagnostics.warnings.find(({ code }: { code: string }) => code === "W278")).toMatchObject({ id: "1", message: expect.stringContaining("criteria") });
+  }
+});
+
+test("an independently readable body cannot stand in for unknown moved criteria", async () => {
+  const { path, write } = ledgerAndArchive();
+  writeFileSync(path, recordLedger("0123456789abcdef", true) + `\n${bodyPointer}\n`);
+  write([bodyFrame]);
+  expect((await run(["show", path, "1", "--body-only"])).stdout).toContain("backed up");
+  const whole = await run(["show", path, "1", "--archived"]);
+  expect(whole.code).toBe(3);
+  expect(whole.stdout).toBe("");
+});
+
+test("a combined list checks errors on the unexpanded physical body lines", async () => {
+  const { path, write } = ledgerAndArchive();
+  const record = [bodyPointer];
+  const source = recordLedger(payloadSha(record).slice(0, 16)).split("## 正文")[0]! +
+    "## 附录\n\n## 正文\n\n### Issue 2: 侧栏宽度不可调\n**验收判据**：done\n### Issue 3: 导出 CSV 丢空行\n**状态**：部分解决\n### Issue 4: 长列表滚动掉帧\n**验收判据**：done\n\n```\nlog\n```\n";
+  write([bodyFrame, rootFrame(record)]);
+  writeFileSync(path, source);
+  const line = source.split("\n").findIndex(text => text.includes("**状态**：部分解决")) + 1;
+  const listed = await json("list", path, "--all", "--with-body");
+  expect(listed.diagnostics.errors).toContainEqual(expect.objectContaining({ code: "E107", line }));
+});
+
+test("a single ID in a shared row does not diagnose another ID's archive note", async () => {
+  const { path, write } = ledgerAndArchive();
+  const source = canonical.replace(/\| 2 \| 未决[^\n]+\n\| 3 \| 部分解决[^\n]+/u, "| 2, 3 | 未决 | P1 | 侧栏宽度不可调 |") + "\n";
+  const note2 = serializeCloseNote("2", date, 1, ["verified"]);
+  writeFileSync(path, source + [closeNotePointerLabel("2", 1), closeNotePointerLine("2.1", payloadSha(note2).slice(0, 16)), "", closeNotePointerLabel("3", 1), closeNotePointerLine("3.1", sha)].join("\n") + "\n");
+  write([{ kind: "close-note", key: "2.1", date, payload: note2 }]);
+  const shown = await json("show", path, "2");
+  expect(shown.closeNotesComplete).toBe(true);
+  expect(shown.closeNotes.map(({ key }: { key: string }) => key)).toEqual(["2.1"]);
+  expect(shown.diagnostics.warnings.find(({ id, code }: { id?: string; code: string }) => id === "3" && code === "W278")).toBeUndefined();
+});
+
+test.skipIf(process.platform === "win32")("a stable opened companion survives an atomic pathname replacement", async () => {
+  const { path, archive, write } = ledgerAndArchive();
+  const record = [bodyPointer];
+  writeFileSync(path, recordLedger(payloadSha(record).slice(0, 16)));
+  write([bodyFrame, rootFrame(record)]);
+  const next = `${archive}.new`;
+  writeFileSync(next, readFileSync(archive));
+  __setTestHook(name => { if (name === "archive-manifest-read") renameSync(next, archive); });
+  try { expect((await json("show", path, "1")).body.content).toContain("backed up"); }
+  finally { __setTestHook(undefined); }
+});
+
+test("an internal view failure is not reported as a missing record", async () => {
+  const { path, write } = ledgerAndArchive();
+  const record = [bodyPointer];
+  writeFileSync(path, recordLedger(payloadSha(record).slice(0, 16)));
+  write([bodyFrame, rootFrame(record)]);
+  __setTestHook(name => { if (name === "issue-archive-payload") throw new Error("view fault"); });
+  try { await expect(run(["show", path, "1", "--json"])).rejects.toThrow("view fault"); }
+  finally { __setTestHook(undefined); }
+});
+
+test("an appendix projection failure does not accuse a verified companion", async () => {
+  const { path, write } = ledgerAndArchive();
+  const record = [bodyPointer];
+  writeFileSync(path, recordLedger(payloadSha(record).slice(0, 16)).replace("## 附录", "<pre>\n\n## 附录"));
+  write([bodyFrame, rootFrame(record)]);
+  const shown = await json("show", path, "1");
+  expect(shown.recordUnavailable).toBeDefined();
+  expect(shown.diagnostics.warnings.find(({ code, file }: { code: string; file?: string }) => code === "W278" && file)).toBeUndefined();
 });
 
 test("record views skip unrelated companion payloads and open the manifest only when needed", async () => {

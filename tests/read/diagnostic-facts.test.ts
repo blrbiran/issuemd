@@ -5,7 +5,7 @@ import { run } from "../../src/cli.js";
 import { diagnosticsField } from "../../src/cli-format.js";
 
 import { tempDir, writerInDirs, zhStarter } from "../kit.js";
-import { ARCHIVE_HEADER, serializeArchiveFrame } from "../zh.js";
+import { ARCHIVE_HEADER, serializeArchiveFrame, serializeCloseNote } from "../zh.js";
 
 const template = zhStarter;
 const fixture = writerInDirs(tempDir("issuemd-diagnostic-facts-"), "owner's ledger.md");
@@ -82,6 +82,23 @@ test("moving a bare reference or a suffix into evidence does not change gap acti
   expect(gap(after)).toEqual(gap(before));
   expect(after.diagnostics.warnings.find(({ code, id }: any) => code === "W271" && id === "7")).toMatchObject({ file: basename(file).replace(/\.md$/u, ".archive.md"), line: 7 });
   expect(await actions()).toEqual([2, 0, 0, 0]);
+});
+
+test("an archived suffix owner protects the numeric family from gap dispositions", async () => {
+  const file = fixture(ledger(9).replace("见本台账 #2。\n\n", "").replace("\n\n| 1 | 未决", "\n| 1 | 未决"));
+  const archive = file.replace(/\.md$/u, ".archive.md");
+  const note = serializeCloseNote("8b", "2026-12-17", 1, ["history"]);
+  for (const frame of [
+    serializeArchiveFrame({ kind: "row", key: "8b", date: "2026-12-17", payload: ["| 8b | 已修 | P2 | History | verified |"] }),
+    serializeArchiveFrame({ kind: "close-note", key: "8b.1", date: "2026-12-17", payload: note }),
+  ]) {
+    writeFileSync(archive, [...ARCHIVE_HEADER(basename(file)), "", ...frame, ""].join("\n"));
+    const report = await json("check", file);
+    expect(report.diagnostics.errors).toEqual([]);
+    expect(warning(report, "W282").missingIds).not.toContain(8);
+    for (const flag of ["--skipped", "--expunged"]) expect((await json("sync", file, flag, "--ids", "8", "--dry-run")).code).toBe(2);
+    expect((await json("new", file, "--id", "8", "--title", "Exact ID", "--criteria", "done", "--dry-run")).code).toBe(0);
+  }
 });
 
 test("a long sparse gap list gives the complete canonical JSON location", async () => {

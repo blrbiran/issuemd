@@ -75,13 +75,7 @@ const inBody = (id: string, added: string, text = canonical) =>
 describe.skipIf(!archiveWrites)("closing several ids in one edit", () => {
   test("published files match real independent single-ID closes, including reverse input and notes", async () => {
     const source = synthetic(6);
-    const seed = await close(source, ["6"]);
-    expect(seed.applied).toBe(0);
-    for (const { text, archive, ids, flags } of [
-      { text: source, archive: undefined, ids: ["2", "3"], flags: [] },
-      { text: seed.ledger, archive: seed.archive, ids: ["3", "2"], flags: ["--status", "已修", "--note", "已复核"] },
-    ]) {
-      const batch = await close(text, [...ids, ...flags], { archive });
+    const singleFiles = async (text: string, archive: string | undefined, ids: string[], flags: string[]) => {
       const dir = join(root, `${++seq}`);
       mkdirSync(dir);
       const file = join(dir, "x.md"), sidecar = join(dir, "x.archive.md");
@@ -91,13 +85,24 @@ describe.skipIf(!archiveWrites)("closing several ids in one edit", () => {
         const single = await run(["close", file, id, ...flags]);
         expect(single.code, single.stderr).toBe(0);
       }
-      const companion = readFileSync(sidecar, "utf8");
+      return { ledger: readFileSync(file, "utf8"), archive: readFileSync(sidecar, "utf8") };
+    };
+    const seed = await singleFiles(source, undefined, ["6"], []);
+    const flags = ["--status", "已修", "--note", "已复核"];
+    const reusable = await singleFiles(seed.ledger, seed.archive, ["3"], flags);
+    for (const { text, archive, ids, flags: closeFlags } of [
+      { text: source, archive: undefined, ids: ["2", "3"], flags: [] },
+      { text: seed.ledger, archive: reusable.archive, ids: ["3", "2"], flags },
+    ]) {
+      const batch = await close(text, [...ids, ...closeFlags], { archive });
+      const single = await singleFiles(text, archive, ids, closeFlags);
       expect(batch.applied).toBe(0);
-      expect(companion).toContain("kind=body");
-      expect(companion).toContain("kind=criteria");
-      expect(companion).toContain("kind=record");
-      expect(batch.ledger).toBe(readFileSync(file, "utf8"));
-      expect(batch.archive).toBe(companion);
+      expect(single.archive).toContain("kind=body");
+      expect(single.archive).toContain("kind=criteria");
+      expect(single.archive).toContain("kind=record");
+      expect(batch.ledger).toBe(single.ledger);
+      expect(batch.archive).toBe(single.archive);
+      if (archive !== undefined) expect(batch.archive.startsWith(archive)).toBe(true);
     }
   });
 
