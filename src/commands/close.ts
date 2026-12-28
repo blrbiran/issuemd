@@ -176,7 +176,7 @@ export function cmdSection(context: RunContext, rest: string[], v: Values): CliR
   return executeWrite(context, file, !!v["dry-run"],
     {
       ...previewRequired(message, mode === "from-archive" ? undefined : needsFullToken("issuemd section", mode === "drop" ? "delete" : "move")),
-      ...(mode === "to-archive" ? { readSet: () => archiveReadSet(file) } : {}),
+      ...(mode === "to-archive" ? { readSet: () => archiveReadSet(file), plannedArchiveRead: true } : {}),
     }, planSection, input);
 }
 

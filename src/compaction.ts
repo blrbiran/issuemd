@@ -6,10 +6,10 @@ import { createHash } from "node:crypto";
 import { payloadSha, sectionFrameTitle, type Frame, type FrameInput } from "./archive-file.js";
 import { closeNoteHistoryRefusal, closeNotePointerLabel, inventoryCloseNotes } from "./close-notes.js";
 import { closeNoteHistoryKept } from "./close-note-protection.js";
-import { locateSection, managedProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
+import { locateSection, managedProblem, sectionSeamVisible, sectionStartProblem, uniqueSectionHeading, type SectionRange } from "./drop.js";
 import { idText, IdSet, parseId, spanCovers, type IdSpan } from "./issue-id.js";
 import { hasNonStampMarker, visibleStamp } from "./round-stamps.js";
-import { contentHidden, archiveInventory, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
+import { contentHidden, archiveInventory, archiveMasks, inPlaceMarkers, inPlacePointerLabels, parseArchivedMarker, parseLedger, physicalSectionLayout, POINTER_LABEL_LINE } from "./ledger.js";
 import { legacySectionPointers, sectionClaimants, sectionClaimInventory } from "./section-claims.js";
 import { bodyBlocksFor, rowCovering } from "./document-index.js";
 import { occurrenceOutOfRange } from "./label-selection.js";
@@ -18,6 +18,7 @@ import { bodyLabels, bodyVisibility, fencedLines, isSentenceLikeLabel, labelBloc
 import { spliceLines } from "./splice-lines.js";
 import { isThematicBreak, scanFences, withoutComments } from "./scan.js";
 import { LEDGER } from "./cli-text.js";
+import { sameLiteralVisibility } from "./markdown-blocks.js";
 
 // Round 37 C: which bold-label blocks of an open body are review rounds
 // (spec §5.1 as revised by §15.3/§15.4/§15.9). This is the only place the
@@ -1268,6 +1269,8 @@ export function planSectionMove(ledger: Ledger, title: string, occurrence?: numb
   while (from < to && isBlank(ledger.lines[from]!)) from++;
   while (to > from && isBlank(ledger.lines[to - 1]!)) to--;
   if (from >= to) return { section, refs: { guide, issues: [] }, pointers };
+  const cut = sectionStartProblem(ledger, from + 1);
+  if (cut) return cut;
   const payload = ledger.lines.slice(from, to);
   const sha256 = payloadSha(payload);
   const twin = pointers.find((pointer) => sha256.startsWith(pointer.sha16));
@@ -1386,7 +1389,28 @@ export function planSectionRestore(ledger: Ledger, title: string, occurrence: nu
   if ("error" in found) return found;
   const problem = sectionTransferProblem(ledger, found.swaps, identities);
   if (problem) return problem;
-  return { section: found.section, lines: applyEvidenceSwaps(ledger.lines, found.swaps), restored: found.swaps.length };
+  const { section, swaps } = found;
+  const lines = applyEvidenceSwaps(ledger.lines, swaps);
+  const before = archiveInventory(ledger).masks;
+  const after = archiveMasks(lines);
+  let target = 0;
+  for (const part of swappedLines(ledger.lines, swaps)) {
+    const index = target++;
+    // A continuation's synthetic blank replaces its marker, not retained text.
+    if (part.frame || part.text !== ledger.lines[part.at]) continue;
+    if (!sameLiteralVisibility(before, part.at, after, index)) {
+      return { code: 3, error: `restoring this section would change whether an HTML block, comment or fence hides retained text at L${part.at + 1}; read the archived text instead` };
+    }
+  }
+  const original = physicalSectionLayout(ledger).sections.find(({ line_start }) => line_start === section.from)!;
+  const restored = physicalSectionLayout({ lines, finalNewline: ledger.finalNewline }).sections.find(({ line_start }) => line_start === section.from);
+  if (!restored || restored.line_end !== original.line_end + lines.length - ledger.lines.length) {
+    return { code: 3, error: `restoring this section would change the structural range of the heading at L${section.from}; read the archived text instead` };
+  }
+  if (restored.line_end === lines.length && !sectionSeamVisible(lines.slice(section.from - 1))) {
+    return { code: 3, error: `restoring L${section.from} would leave an unclosed fence, comment or HTML block at the end of the file; read the archived text instead` };
+  }
+  return { section, lines, restored: swaps.length };
 }
 
 // ---- close-note frames: plan and prove (round 40 §4, §11 S2) ----

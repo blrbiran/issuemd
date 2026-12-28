@@ -58,8 +58,15 @@ export function planCompactCandidate(input: {
   const archiveName = archiveNameOf(loaded.path) ?? "the archive file";
   let ledger = opened.ledger;
   let lines = loaded.lines;
-  const snapshot = input.evidenceSnapshot ?? archive.reuseSnapshot(ledger, true);
-  const archiveSnapshot: ArchiveRead | undefined = snapshot && { parsed: snapshot.prepared.current?.parsed, ...(snapshot.prepared.current ? {} : { missing: true }) };
+  let snapshot = input.evidenceSnapshot;
+  let selectedArchive = snapshot !== undefined;
+  const readSnapshot = () => {
+    if (!selectedArchive) {
+      selectedArchive = true;
+      snapshot = archive.reuseSnapshot(opened.ledger, true);
+    }
+    return snapshot;
+  };
   const steps: CompactStep[] = [];
   const frames: FrameInput[] = [];
   const report: string[] = [];
@@ -69,7 +76,7 @@ export function planCompactCandidate(input: {
   for (const title of sections) {
     const selector = sectionSelector(title);
     if (sectionTargets && !sectionTargets.has(selector)) continue;
-    const move = planSectionCandidate(ledger, lines, intent ? selector : title, undefined, date, snapshot);
+    const move = planSectionCandidate(ledger, lines, intent ? selector : title, undefined, date, readSnapshot);
     if ("error" in move) {
       let message = move.error.replace(/^issuemd section --to-archive: /, "");
       // compact takes no --occurrence: name the single-section route instead.
@@ -98,6 +105,10 @@ export function planCompactCandidate(input: {
     lines = move.candidate;
     ledger = asLedger(lines);
   }
+
+  if (keepLatest !== undefined) readSnapshot();
+  const archiveSnapshot: ArchiveRead | undefined = snapshot &&
+    { parsed: snapshot.prepared.current?.parsed, ...(snapshot.prepared.current ? {} : { missing: true }) };
 
   // 2. bodies (body --all-open --to-archive --keep-latest N)
   if (keepLatest !== undefined) {

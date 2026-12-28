@@ -9,7 +9,7 @@ import { operationDigest } from "./preview-operation.js";
 import { inputDigest, retryPreview } from "./cli-token.js";
 import { err } from "./cli-result.js";
 import { type Values } from "./cli-shared.js";
-import { withRegularFileNoFollow } from "./io.js";
+import { testStage, withRegularFileNoFollow } from "./io.js";
 import { digestFile } from "./sidecar-write.js";
 import type { parseLedger } from "./ledger.js";
 
@@ -136,7 +136,10 @@ export function readSetIdentity(path: string): string {
 
 export function readSetContent(path: string): string {
   try {
-    const read = withRegularFileNoFollow(path, digestFile);
+    const read = withRegularFileNoFollow(path, (fd, stat) => {
+      testStage("read-set-content");
+      return digestFile(fd, stat);
+    });
     return read ? `sha256:${read.sha}` : "absent";
   } catch (error) {
     return `unavailable:${(error as NodeJS.ErrnoException).code ?? "changed"}`;
@@ -329,7 +332,7 @@ function previewIdentityRefusal(context: RunContext, file: string, path: string)
   return undefined;
 }
 
-function operationRefusal(context: RunContext, beforeLedger?: string): CliResult | undefined {
+export function operationRefusal(context: RunContext, beforeLedger?: string): CliResult | undefined {
   const gate = context.gate;
   if (gate?.operation == null) return;
   if (context.rejectOperation) return retryPreview(context, `issuemd: E132 ${context.rejectOperation}; re-run --dry-run\n`, "plan-changed");

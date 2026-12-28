@@ -7,6 +7,8 @@ export type ArchiveMasks = {
   fenced: boolean[]; rawHtml: boolean[]; comments: boolean[];
   indentedCode: ReadonlySet<number>; nestedComments: ReadonlySet<number>; nestedFences: ReadonlySet<number>; commentOpeners: ReadonlyMap<number, number>;
   rawText: ReadonlySet<number>;
+  /** Nested comments that close and reopen on one line, which still starts inside the first. */
+  commentRestarts?: ReadonlySet<number>;
   rawOpeners: ReadonlyMap<number, RawHtmlOpener>;
   /** Conservative whole-line protection for managed markers, not a Markdown block. */
   inlineTagLines: ReadonlySet<number>;
@@ -60,6 +62,7 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
   const rawHtml = Array(lines.length).fill(false) as boolean[];
   const comments = Array(lines.length).fill(false) as boolean[];
   const commentOpeners = new Map<number, number>();
+  let commentRestarts: Set<number> | undefined;
   const rawOpeners = new Map<number, RawHtmlOpener>();
   const inlineTagLines = new Set<number>();
   const ownCommentStarts = new Set<number>();
@@ -90,7 +93,10 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
       const open = rawText.has(index) ? -1 : scanComments(line, continuing);
       if (nestedHtml.has(index)) rawHtml[index] = true;
       if (continuing || open !== -1) comments[index] = true;
-      if (open >= 0) commentOpeners.set(index, open);
+      if (open >= 0) {
+        commentOpeners.set(index, open);
+        if (continuing) (commentRestarts ??= new Set()).add(index);
+      }
       state = open === -1 ? undefined : { kind: "comment", block: true, starts: false };
       nestedOrigin = state ? nested : undefined;
       paragraph = false;
@@ -248,7 +254,18 @@ export function markdownBlockMasks(lines: string[], fenced: boolean[], code?: Bo
     // open one took the comment branch above): raw HTML, not text (round 17).
     paragraph = html === undefined && paragraphText(line, paragraph) && (startsInCode || !startsCommentBlock(line));
   }
-  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments, nestedFences, rawText };
+  return { rawHtml, comments, commentOpeners, rawOpeners, inlineTagLines, ownCommentStarts, indentedCode, nestedComments, nestedFences, rawText,
+    ...(commentRestarts && { commentRestarts }) };
+}
+
+/** Whether a line starts inside a comment already open above it. */
+export const startsInsideComment = (masks: ArchiveMasks, at: number): boolean =>
+  !!masks.comments[at] && (!masks.commentOpeners.has(at) || masks.commentRestarts?.has(at) === true);
+
+/** Does a retained line start in, and remain masked by, the same kinds of blocks? */
+export function sameLiteralVisibility(left: ArchiveMasks, from: number, right: ArchiveMasks, to: number): boolean {
+  return !!left.fenced[from] === !!right.fenced[to] && !!left.rawHtml[from] === !!right.rawHtml[to] &&
+    !!left.comments[from] === !!right.comments[to] && startsInsideComment(left, from) === startsInsideComment(right, to);
 }
 
 export function archiveMasks(lines: string[], fenced?: boolean[]): ArchiveMasks {

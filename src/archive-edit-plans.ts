@@ -5,7 +5,7 @@ import {
 import { ledgerVocabulary, pointerLabel, type Vocabulary } from "./vocabulary.js";
 import {
   applyPointerRuns, conservationProblem,
-  planSectionMove, reuseSectionRun, sectionSwaps, sectionTransferProblem, type PointerRestoration,
+  planSectionMove, reuseSectionRun, sectionPointers, sectionSwaps, sectionTransferProblem, type PointerRestoration,
 } from "./compaction.js";
 import { uniqueSectionHeading } from "./drop.js";
 import { parseLedger, POINTER_LABEL_LINE } from "./ledger.js";
@@ -56,7 +56,7 @@ type SectionCandidateResult =
  * the conservation proof), the preview text and the `--json` item. `none`
  * says there is nothing after the section's pointer blocks to move.
  */
-export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], title: string, occurrence: number | undefined, date: string, snapshot?: ReuseSnapshot, allowSplit = true): SectionCandidateResult {
+export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], title: string, occurrence: number | undefined, date: string, readSnapshot?: () => ReuseSnapshot | undefined, allowSplit = true): SectionCandidateResult {
   const plan = planSectionMove(ledger, title, occurrence);
   if ("error" in plan) return plan;
   const { section, run, refs } = plan;
@@ -64,6 +64,15 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
     return { none: `section "${section.title}": nothing moved: the text after its pointer blocks is ${plan.identical}; delete the copy by hand, or leave it\n` };
   }
   if (!run) return { none: `section "${section.title}": nothing after its pointer blocks to move\n` };
+  const frameFor = ({ key, payload }: typeof run): FrameInput => ({ kind: "section", key, date, payload, title: section.title });
+  const fullFrame = frameFor(run);
+  const invalidFrame = (error: unknown) => ({ error: `section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}`, code: 2 as const });
+  try {
+    assertArchiveFrame(fullFrame);
+  } catch (error) {
+    return invalidFrame(error);
+  }
+  const snapshot = readSnapshot?.();
   if (snapshot && !plan.pointers.length && !uniqueSectionHeading(ledger, section) &&
       snapshot.frames.some(frame => frame.kind === "section" && frame.key === run.key && frame.sha256 === run.sha256)) {
     return { error: `section "${section.title}": cannot attribute the identical archive frame to one of the duplicate headings; distinguish their titles and preview again`, code: 3 };
@@ -72,11 +81,11 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   const current = snapshot?.prepared.current?.parsed;
   const identities = current && materializedFrameIdentities(current);
   const runs = snapshot && identities && allowSplit ? reuseSectionRun(ledger, plan, snapshot.frames, snapshot.claimed, identities) : [run];
-  const frames: FrameInput[] = runs.map(({ key, payload }) => ({ kind: "section", key, date, payload, title: section.title }));
+  const frames = runs.length === 1 && runs[0] === run ? [fullFrame] : runs.map(frameFor);
   try {
-    frames.forEach(assertArchiveFrame);
+    if (frames[0] !== fullFrame) frames.forEach(assertArchiveFrame);
   } catch (error) {
-    return { error: `section "${section.title}" (L${section.from}) cannot become an archive frame: ${(error as Error).message}`, code: 2 as const };
+    return invalidFrame(error);
   }
   const applied = applyPointerRuns(ledger, lines, runs);
   const { candidate } = applied;
@@ -91,9 +100,12 @@ export function planSectionCandidate(ledger: ReturnType<typeof parseLedger>, lin
   const reused = runs.filter(part => part.reused).map(part => part.sha256);
   const parsed = parseLedger(candidate.join("\n"));
   const fallbackOrRefuse = () => reused.length
-    ? planSectionCandidate(ledger, lines, title, occurrence, date, snapshot, false)
+    ? planSectionCandidate(ledger, lines, title, occurrence, date, () => snapshot, false)
     : { error: `section "${section.title}" cannot name unique, readable archive frames`, code: 3 as const };
-  if (!uniqueArchiveClaims(parsed)) return fallbackOrRefuse();
+  const delta = candidate.length - lines.length;
+  const visiblePointers = new Set(sectionPointers(parsed, { ...section, to: section.to + delta })
+    .filter(({ k }) => k !== undefined).map(({ marker }) => marker + 1));
+  if (restoredAt.some(({ pointerLine }) => !visiblePointers.has(pointerLine)) || !uniqueArchiveClaims(parsed)) return fallbackOrRefuse();
   if (snapshot) {
     for (const { key, sha256 } of runs) {
       if (identities?.exact("section", key, sha256) && snapshot.claimed.has(`section\0${key}\0${sha256.slice(0, 16)}`)) {

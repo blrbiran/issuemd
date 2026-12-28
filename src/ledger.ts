@@ -1141,6 +1141,21 @@ export function preambleEnd(lines: readonly string[], sections: readonly Section
   return at;
 }
 
+/** Origin of a literal block crossing the cut before this line, when known. */
+export function renderingBlock(masks: ArchiveMasks, index: number): HidingBlock | undefined {
+  if (masks.comments[index] && !masks.commentOpeners.has(index)) {
+    for (let at = index - 1; masks.comments[at]; at--) {
+      if (masks.commentOpeners.has(at)) return { kind: "comment", at };
+    }
+  }
+  if (masks.rawHtml[index] && !masks.rawOpeners.has(index) && !masks.inlineTagLines.has(index)) {
+    for (let at = index - 1; masks.rawHtml[at]; at--) {
+      if (masks.rawOpeners.has(at)) return { kind: "raw", at };
+    }
+  }
+  return undefined;
+}
+
 /** The block that hides a structural heading: a comment or raw HTML block, by its 0-based opening line. */
 export type HidingBlock = { kind: "comment" | "raw"; at: number };
 export type RenderHidden = {

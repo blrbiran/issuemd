@@ -1676,7 +1676,6 @@ stdout (one JSON line):
   command: "section"
   dryRun: true
   snapshot: "cb50d7dda93e0e08"
-  inputs: "3c44ec037a6e871a"
   ifUnchanged: "<token 1>"
   report: "section \\"设计笔记\\": nothing after its pointer blocks to move\\n"
   warnings: []
@@ -1697,7 +1696,7 @@ $ section $DIR/x.md 设计笔记 --to-archive
 exit 2  (run 4)
 stderr = run 3 stderr
 
-<token 1> cb50d7dda93e0e08-<ID>3c44ec037a6e871a53e3e830826e2d21
+<token 1> cb50d7dda93e0e08-<ID>e3b0c44298fc1c1453e3e830826e2d21
 "
 `;
 

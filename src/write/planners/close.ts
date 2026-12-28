@@ -19,7 +19,8 @@ import { materializedFrameIdentities } from "../../archive-file.js";
 import { ledgerVocabulary, sectionHeading } from "../../vocabulary.js";
 import { companionRemedy } from "../../absent-companion.js";
 import { createdNote, gateCandidate, toArray, type ArchiveRefusalText, type CommitOptions } from "../../cli-commit.js";
-import { replayCommand, shellWord } from "../../cli-preview.js";
+import { captureReadSet, inputsRefusal, operationRefusal, readSetRefusal, replayCommand, shellWord } from "../../cli-preview.js";
+import { inputDigest } from "../../cli-token.js";
 import { appendixRefusal, err, type CliResult } from "../../cli-result.js";
 import type { Values } from "../../cli-shared.js";
 import { closeNoteHistoryRefusal, inventoryCloseNotes, serializeCloseNote, type CloseNote } from "../../close-notes.js";
@@ -719,7 +720,7 @@ export const planSection: Planner<SectionInput> = (snap, { mode, title, occurren
 function planDrop(snap: WriteSnapshot, title: string, occurrence: number | undefined): WritePlan | CliResult {
   const { file } = snap;
   const { ledger } = snap.source;
-  const plan = planSectionDrop(ledger, title, occurrence, snap.archive().reservations().archive);
+  const plan = planSectionDrop(ledger, title, occurrence, () => snap.archive().reservations().archive);
   if ("error" in plan) {
     const more = plan.candidates?.length ? `\nsections: ${plan.candidates.map((name) => `'${name}'`).join(", ")}` : "";
     return err(`issuemd section: ${plan.error}; nothing written${more}\n`, plan.code);
@@ -788,10 +789,35 @@ function planFromArchive(snap: WriteSnapshot, title: string, occurrence: number 
 function planToArchive(snap: WriteSnapshot, title: string, occurrence: number | undefined): WritePlan | CliResult {
   const verb = "issuemd section --to-archive";
   const { loaded, ledger } = snap.source;
-  const snapshot = snap.archive().reuseSnapshot(ledger);
-  const move = planSectionCandidate(ledger, loaded.lines, title, occurrence, snap.dates().today, snapshot);
+  const { context, file, dryRun } = snap;
+  const wrongOperation = operationRefusal(context);
+  if (wrongOperation) return wrongOperation;
+  const capture = () => {
+    captureReadSet(context);
+    return inputsRefusal(context, file, loaded.path);
+  };
+  let snapshot: ReturnType<ReturnType<WriteSnapshot["archive"]>["reuseSnapshot"]>;
+  let changed: CliResult | undefined;
+  const move = planSectionCandidate(ledger, loaded.lines, title, occurrence, snap.dates().today, () => {
+    changed = capture();
+    return changed ? undefined : (snapshot = snap.archive().reuseSnapshot(ledger));
+  });
+  if (changed) return changed;
   if ("error" in move) return refusal(verb, move);
-  if (move.none !== undefined) return unchanged(snap, move.none);
+  if (move.none !== undefined) {
+    if (dryRun || context.gate?.inputs === inputDigest([])) {
+      // A new no-op preview and its replay need no companion dependency.
+      context.readSet = undefined;
+    } else {
+      const refusal = capture(); // Honor the archive binding of an old no-op apply token.
+      if (refusal) return refusal;
+    }
+    return unchanged(snap, move.none);
+  }
+  if (dryRun) {
+    const changedAfterRead = readSetRefusal(context, true);
+    if (changedAfterRead) return changedAfterRead;
+  }
   const { section, run, frames, candidate, restoredAt, report, item } = move;
   const conservation = (original: string[], final: string[]) => conservationProblem(original, final, restoredAt, "section");
   const early = conservation(loaded.lines, candidate);

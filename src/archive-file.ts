@@ -315,11 +315,10 @@ export function archiveFrameHeading(kind: FrameKind, key: string, extra: { label
  * before it knows where it will be written.
  */
 export function assertArchiveFrame(frame: FrameInput): void {
-  serializeArchiveFrame(frame, VOCABULARIES[LEGACY_LANG]);
+  validatedArchiveHeading(frame, VOCABULARIES[LEGACY_LANG]);
 }
 
-/** Serialize one frame, its heading in the ledger's vocabulary. The date is for people only; it is not part of the frame's identity. */
-export function serializeArchiveFrame({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary): string[] {
+function validatedArchiveHeading({ kind, key, date, payload, label, title, blocks }: FrameInput, vocabulary: Vocabulary): string {
   if (!validFrameKey(kind, key) || !validDate(date)) {
     throw new Error("Invalid archive frame kind, key or date");
   }
@@ -329,6 +328,13 @@ export function serializeArchiveFrame({ kind, key, date, payload, label, title, 
   if (!payload.some((line) => line.trim() !== "") || payload.some((line) => /[\r\n]/.test(line))) {
     throw new Error("Archive frame payload must be non-empty LF-only lines");
   }
+  return heading;
+}
+
+/** Serialize one frame, its heading in the ledger's vocabulary. The date is for people only; it is not part of the frame's identity. */
+export function serializeArchiveFrame(frame: FrameInput, vocabulary: Vocabulary): string[] {
+  const heading = validatedArchiveHeading(frame, vocabulary);
+  const { kind, key, date, payload } = frame;
   const fence = fenceFor(payload);
   return [
     heading,

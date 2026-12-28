@@ -14,7 +14,7 @@ import { bodyBlocksFor } from "./document-index.js";
 import { MANAGED_APPENDIX_H3, sectionPositions } from "./section-claims.js";
 import { hasNonStampMarker } from "./round-stamps.js";
 import { inventoryCriteriaItemsRecords } from "./criteria-items-record.js";
-import { contentHidden, sectionName, allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger } from "./ledger.js";
+import { contentHidden, sectionName, allocatedMax, archiveInventory, archiveMasks, expungedIds, isCoreSectionTitle, isTableSection, parseArchivedMarker, parseLedger, renderingBlock, unhideStep } from "./ledger.js";
 import {
   bodyVisibility, criteriaBoundaryHints, extractCriteria, fencedLines, isCriteriaLabel, labelBlocksIn, labelName, removeLines,
 } from "./ledger-edit.js";
@@ -23,7 +23,8 @@ import { rowHolder } from "./row-holder.js";
 import { lowerBound } from "./sections.js";
 import { archiveReservationFactsOf, proseScan, referenceCeiling, reservedProseReferences, reservesProseAt, type ArchivedFrames, type ArchiveReservationFacts, type ProseReference } from "./ledger-search.js";
 import { hasCloseNoteSignatures } from "./close-note-protection.js";
-import { isEscapedMarkdownChar, orderedItemStarts } from "./scan.js";
+import { containerFacts, isEscapedMarkdownChar, orderedItemStarts } from "./scan.js";
+import { sameLiteralVisibility, startsInsideComment } from "./markdown-blocks.js";
 import { IdSet, parseId, parseIds } from "./issue-id.js";
 import { LEDGER } from "./cli-text.js";
 
@@ -404,21 +405,18 @@ function seamKept(before: Ledger, after: Ledger, from: number, to: number): bool
       if (before.lines[a - 1]!.trim() === "") continue;
       return false;
     }
-    if (before.lines[a - 1] !== after.lines[b - 1]) return false;
-    for (const key of ["fenced", "comments", "rawHtml"] as const) {
-      if ((left[key][a - 1] ?? false) !== (right[key][b - 1] ?? false)) return false;
-    }
+    if (before.lines[a - 1] !== after.lines[b - 1] || !sameLiteralVisibility(left, a - 1, right, b - 1)) return false;
   }
   return true;
 }
 
-function finish(ledger: Ledger, from: number, to: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
+function finish(ledger: Ledger, from: number, to: number, readArchive?: () => ArchivedFrames | undefined): DropPlan | DropRefusal {
   const lines = splice(ledger.lines, from, to);
   const candidate = parseLedger(lines.join("\n"));
   if (!seamKept(ledger, candidate, from, to)) {
     return { code: 3, error: "deleting it would change the text or what a fence, comment or HTML block hides after it" };
   }
-  const freed = freedIds(ledger, candidate, archive);
+  const freed = freedIds(ledger, candidate, readArchive?.());
   if (freed) return { code: 3, error: `deleting it would free reserved id(s) ${freed}; 'issuemd new' could then reuse them` };
   return { lines, from, to, removed: ledger.lines.slice(from - 1, to - 1) };
 }
@@ -439,6 +437,25 @@ function managedFrameError(wanted: string, verb: string, appendix: string): stri
 
 /** A located section: heading at 1-based `from`, content up to `to` (exclusive). */
 export type SectionRange = { from: number; to: number; level: 2 | 3; title: string };
+
+/** A block starting on this line can travel with it; an already open block cannot. */
+export function sectionStartProblem(ledger: Ledger, from: number): DropRefusal | undefined {
+  const { lines } = ledger;
+  const masks = archiveInventory(ledger).masks;
+  const index = from - 1;
+  const comment = startsInsideComment(masks, index);
+  const raw = masks.rawHtml[index] && !masks.rawOpeners.has(index) &&
+    !masks.inlineTagLines.has(index) && !masks.ownCommentStarts.has(index);
+  if (!comment && !raw) return;
+  const origin = containerFacts(lines).origins.get(index);
+  const block = origin === undefined || origin >= index ? renderingBlock(masks, index) : undefined;
+  if (block) {
+    return { code: 3, error: `the cut at L${from} is inside ${block.kind === "comment" ? "an HTML comment" : "a raw HTML block"}; ${unhideStep(masks, block, `L${from}`)}` };
+  }
+  // A nested block can have a physical origin without a top-level opener.
+  if (!comment && origin === index) return;
+  return { code: 3, error: `the cut at L${from} is inside ${comment ? "an HTML comment" : "a raw HTML block"}${origin === undefined ? "" : ` opened at L${origin + 1}`}; end the block before the cut or quote the example in a code fence` };
+}
 
 /** Can a following heading survive the closing seam of this section? */
 export function sectionSeamVisible(range: readonly string[]): boolean {
@@ -560,6 +577,11 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   }
   if (level === 3 && MANAGED_APPENDIX_H3.test(wanted)) return { code: 2, error: managedFrameError(wanted, verb, sectionName(ledger, "appendix")) };
   const { line: from, physicalEnd } = matches[0]!;
+  const cutsSource = verb === "drop" || verb === "move";
+  if (cutsSource) {
+    const problem = sectionStartProblem(ledger, from);
+    if (problem) return problem;
+  }
   let to = physicalEnd;
   // Keep the ordinary section locator's historical footer rule independent of
   // the strict section span. A footer after a masked line stays in range.
@@ -598,10 +620,11 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
   // quotes a heading, so that heading still ends it): moving the range would
   // cut the block in two (heading model, 2026-12-19).
   if (to <= ledger.lines.length) {
-    const real = archiveMasks(ledger.lines);
-    if (real.rawHtml[to - 1] || (real.comments[to - 1] && !real.commentOpeners.has(to - 1))) {
+    if (masks.rawHtml[to - 1] || (masks.comments[to - 1] && !masks.commentOpeners.has(to - 1))) {
       return { code: 3, error: `an unclosed comment or HTML block in it hides L${to} ('${ledger.lines[to - 1]!.trim()}') from rendering; close it first` };
     }
+    const problem = cutsSource ? sectionStartProblem(ledger, to) : undefined;
+    if (problem) return problem;
   }
   // At the end of the file or of 附录 nothing after the range re-checks it
   // (seamKept compares a suffix only when there is one): what follows a seam
@@ -616,7 +639,7 @@ export function locateSection(ledger: Ledger, title: string, occurrence?: number
  * `section FILE "TITLE"` deletes a custom H2 section; `"### TITLE"` deletes one
  * H3 subsection inside the visible `## 附录` (see `locateSection`).
  */
-export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number, archive?: ArchivedFrames): DropPlan | DropRefusal {
+export function planSectionDrop(ledger: Ledger, title: string, occurrence?: number, archive?: () => ArchivedFrames | undefined): DropPlan | DropRefusal {
   const located = locateSection(ledger, title, occurrence);
   if ("error" in located) return located;
   const { from, to } = located;
@@ -653,7 +676,7 @@ export function planBlockDrop(ledger: Ledger, idText: string, requested: string,
   while (to <= block.end && (ledger.lines[to - 1] ?? "x").trim() === "" && to < block.end) to++;
   const managed = managedProblem(ledger, from, to, "block");
   if (managed) return managed;
-  const plan = finish(ledger, from, to, archive);
+  const plan = finish(ledger, from, to, () => archive);
   if ("error" in plan) return plan;
   const after = parseLedger(plan.lines.join("\n"));
   const afterBlock = bodyBlocksFor(after, idText)[0];
