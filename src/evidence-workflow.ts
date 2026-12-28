@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CompactIntentItem } from "./compact-intent.js";
-import { reuseAfter, reuseReport, uniqueArchiveClaims, type ReuseSnapshot } from "./archive-edit-plans.js";
+import { reuseAfter, reuseReport, uniqueArchiveClaims, reliedPointers, type ReuseSnapshot } from "./archive-edit-plans.js";
+import { absentWithCode, companionRemedy } from "./absent-companion.js";
 import { archiveFrameHeading, compatibilityFrameIdentities, frameIdentityKey, materializedFrameIdentities, payloadSha, assertArchiveFrame, type FrameInput, type ParsedArchive } from "./archive-file.js";
 import { clip, LEDGER } from "./cli-text.js";
 import {
@@ -444,6 +445,9 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
   const reused = [...frameOf.keys()].filter(run => run.reused).map(run => run.sha256);
   const report = (preview.length > 0 ? preview.join("\n") + "\n" : "") + reuseReport(reused) || undefined;
   if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };
+  if (snapshot && snapshot.prepared.sha === "absent" && reliedPointers(ledger).length > 0) {
+    return { error: `${absentWithCode(snapshot.prepared.name)}. ${companionRemedy({ missing: true })}`, code: 3 };
+  }
   const applied = applyPointerRuns(ledger, lines, [...frameOf.keys()]);
   const { candidate } = applied;
   let { restored } = applied;
@@ -458,7 +462,7 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
     for (const plan of plans) {
       if (!plan.runs.length) continue;
       const swaps = evidenceSwaps(parsed, plan.id, afterFrames, "compact", frameIndex);
-      if ("error" in swaps) return fallbackOrRefuse(swaps.error);
+      if ("error" in swaps) return fallbackOrRefuse(swaps.error.replace(/^compact: /u, ""));
       for (const swap of swaps.swaps) {
         const prior = wanted.get(swap.marker + 1);
         if (prior) readBack.push({ ...prior, payload: swap.frame.payload });

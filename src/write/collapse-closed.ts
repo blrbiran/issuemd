@@ -10,7 +10,7 @@
  * is halved, down to `settleOne`. So n ordinary rows cost a few parses of the
  * ledger, not n, and every reason comes from the one-id code.
  */
-import { companionCode } from "../absent-companion.js";
+import { absentWithCode, companionCode } from "../absent-companion.js";
 import type { EditSource } from "../edit-plan.js";
 import { collapseRecord, holdsLongCriteria, legacyRecordAttachmentIds, mergeRecord, recordFrames, resolveRecordFrames, shortenRow, singleRecordRow, type Renumbered } from "../closed-record.js";
 import type { FrameLookup, RecordMember } from "../frame-dependencies.js";
@@ -88,7 +88,7 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
       const added = pending.get(`${kind}:${key}`);
       const count = existing.reduce((total, match) => total + (match.count ?? 1), 0) +
         Number(added?.startsWith(sha16) && !existing.some(({ meta }) => meta.sha256 === added) || false);
-      if (count !== 1) return `${memberProblem({ member, count })} (W278)`;
+      if (count !== 1) return archive.missing && archive.name ? absentWithCode(archive.name) : `${memberProblem({ member, count })} (W278)`;
     }
     return undefined;
   };

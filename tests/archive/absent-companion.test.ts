@@ -233,6 +233,56 @@ needsArchive("an open issue's own stale pointer is part of the one W294, and a c
   }
 });
 
+needsArchive("a legacy backup whose file is away is W294 for migration and expunge", async () => {
+  const dir = join(root, `${++seq}`); mkdirSync(dir);
+  const path = join(dir, "L.md"), companion = join(dir, "L.archive.md"), input = join(dir, "b.txt");
+  writeFileSync(input, body("旧", MANY));
+  await ok(["new", path, "--title", "旧版", "--body-file", input, "--create"]);
+  const previous = process.env.ISSUEMD_TEST_CLOSED_RECORDS;
+  process.env.ISSUEMD_TEST_CLOSED_RECORDS = "off";
+  try { await ok(["close", path, "1"]); }
+  finally { if (previous === undefined) delete process.env.ISSUEMD_TEST_CLOSED_RECORDS; else process.env.ISSUEMD_TEST_CLOSED_RECORDS = previous; }
+  expect(readFileSync(path, "utf8")).toContain("kind=body key=1");
+  rmSync(companion);
+  const compact = JSON.parse((await ok(["compact", path, "--closed-records", "--dry-run", "--json"])).stdout);
+  expect(compact.skipped[0].reason).toContain("is not beside the ledger (W294)");
+  const expunge = await run(["expunge", path, "1", "--dry-run"]);
+  expect(expunge.code).toBe(3);
+  expect(expunge.stderr).toContain("is not beside the ledger (W294)");
+});
+
+needsArchive("when a real evidence move needs an absent companion, both verbs name it", async () => {
+  const at = await ledgerWithCompanion();
+  const input = join(at.dir, "rounds.txt");
+  for (const day of ["01", "02", "03"]) {
+    writeFileSync(input, `**复测记录（2026-12-${day}）**：复测 ${day}\n`);
+    await ok(["body", at.path, "4", "--append", "--body-file", input]);
+  }
+  await apply(["body", at.path, "4", "--to-archive", "--keep-latest", "2"]);
+  at.leave();
+  const before = at.text();
+  for (const argv of [["compact", at.path, "--bodies", "keep-latest=1"], ["body", at.path, "4", "--to-archive", "--block", "复测记录（2026-12-03）"]]) {
+    const result = await run([...argv, "--dry-run"]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("is not beside the ledger (W294)");
+    expect(result.stderr).not.toContain("no archive frame");
+  }
+  expect((await run(["body", at.path, "4", "--to-archive", "--keep-latest", "5", "--dry-run"])).code).toBe(0);
+  expect(at.text()).toBe(before);
+  expect(existsSync(at.companion)).toBe(false);
+});
+
+test("batch evidence N=0 refuses even when there are no open issues", async () => {
+  const dir = join(root, `${++seq}`); mkdirSync(dir);
+  const path = join(dir, "L.md");
+  await ok(["new", path, "--title", "唯一", "--criteria", "有回归", "--create"]);
+  await ok(["close", path, "1"]);
+  const result = await run(["body", path, "--all-open", "--to-archive", "--keep-latest", "0", "--dry-run"]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("--keep-latest must be at least 1");
+  expect(result.stderr).not.toContain("--block");
+});
+
 needsArchive("reopen: criteria that only the absent companion holds point at the file, not at --archive-lost", async () => {
   const at = await ledgerWithCompanion();
   at.leave();

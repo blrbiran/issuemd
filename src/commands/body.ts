@@ -87,7 +87,9 @@ function toArchiveInput(rest: string[], v: Values, given?: string, intent?: ToAr
   let select: EvidenceSelect;
   if (v["keep-latest"] != null) {
     if (!/^\d{1,6}$/.test(v["keep-latest"])) return err(`issuemd body: --keep-latest expects a whole number, got '${v["keep-latest"]}'\n`, 2);
-    select = { keepLatest: Number(v["keep-latest"]), keep };
+    const keepLatest = Number(v["keep-latest"]);
+    if (allOpen && keepLatest < 1) return err("issuemd body --all-open --to-archive: --keep-latest must be at least 1\n", 2);
+    select = { keepLatest, keep };
   } else {
     select = { block, ...(occurrence != null ? { occurrence } : {}) };
   }
