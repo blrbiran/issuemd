@@ -42,6 +42,7 @@ notes** before you upgrade scripts or agents.
 
 ### Changes since 0.2.0-rc.1
 
+- Section deletion and archival refuse to cut an open Markdown HTML block or comment, including when the opening line is outside the selected range. Section restoration refuses to hide retained text or change the section's extent. The archived text is still readable.
 - **Issue reads load only the companion content they need.** `show` and `list --with-body` skip the companion for locally available open issues and use one verified scan when they need it. Their companion diagnostics describe the requested content; `check` gives the full inspection. An unreadable closed record no longer looks like a missing appendix pointer.
 - Archived prose keeps the same missing-ID and skip rules as inline prose. `check` locates archived references, and `sync` uses the same ID evidence instead of inferring actions from warning text.
 - Batch close appends each issue's frame group in argument order, matching successful independent closes that select the same frames. A missing companion no longer looks like a missing member to the legacy record and evidence movers.

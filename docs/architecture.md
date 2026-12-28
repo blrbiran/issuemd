@@ -3,6 +3,8 @@
 改行为之前先在这里找到唯一归属，只改那一处。行为以 [spec.md](spec.md) 为准；这里只说代码在哪。
 条目里的「第 N 轮」指引入它的那一轮，细节见对应规格与 [handoff/history.md](handoff/history.md)。
 
+- 小节写入（第三十八轮）：物理范围仍由 `section-claims.ts` 的 `sectionPositions` 和 `drop.ts` 的 `locateSection` 确定；`sectionStartProblem` 用现有渲染遮挡判断切口。`compaction.ts` 的 `planSectionMove` 复核实际外移起点，`planSectionRestore` 按 `swappedLines` 核对保留行与物理范围。外移先规划台账范围，再读伴档和绑定其摘要；批量首次需要时获取同一视图。只读及可归属旧指针不套用删除的标题资格。
+
 - 请求范围内的伴档读取（第三十七轮）：`issue-archive-view.ts` 的 `withIssueArchive` 只在命中实际依赖时打开一份 `archive-file.ts` 流式清单，载荷按需从同一 fd 读取；`commands/read.ts` 先选行再展开记录，只投影所选内容的诊断。完整伴档检查仍由 `ledger-check.ts` 完成。`criteria-source.ts` 区分根帧未知与确定缺少判据指针。
 - 缺号与动作（第三十七轮）：`ledger-search.ts` 的 `archiveReservationFactsOf` 生成散文、引用表及备注事实；`ledger-check.ts` 的内部 `gap` 报告供 W271/W282、跳号和退休使用。`archive-gap-proof.ts` 保留完整历史和显式回填的额外门禁。
 - 关闭帧组顺序（第三十七轮）：`write/planners/close.ts` 的 `closeFrames` 给出同一条记录的发布顺序，批量按输入顺序拼接；真实单号关闭与快慢批量差分分别验证。

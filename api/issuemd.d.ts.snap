@@ -51,10 +51,9 @@ export interface QueryFailure {
     error?: FailureJson;
 }
 /**
- * A query's outcome. `ok` says whether a document came back, not whether the
- * ledger is clean: `check` exits 3 with a full report, and an empty `list`
- * exits 1 with an empty one. `stderr` keeps the CLI's hints that are not in
- * the document (e.g. list's "only occurs in the closed table; add --closed").
+ * `ok` says whether a document came back, not whether the ledger is clean.
+ * `code` is the CLI exit code (for example, `check` can return a full report
+ * with code 3). `stderr` carries the CLI's hints outside the document.
  */
 export type QueryResult<C extends QueryCommand> = {
     ok: true;
