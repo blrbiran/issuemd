@@ -27,6 +27,15 @@ test("the top level, command and error views describe the same accepted usage", 
   expect(COMMANDS.limits.usage.split("\n")[1]).not.toContain("--dry-run");
 });
 
+test("close help distinguishes default criteria close from a note requiring status", async () => {
+  const file = make(canonical);
+  const help = (await run(["close", "--help"])).stdout;
+  expect((await run(["close", file, "2", "--criteria", "verified", "--dry-run"])).code).toBe(0);
+  expect((await run(["close", file, "2", "--note", "verified", "--dry-run"])).code).toBe(2);
+  expect(help.match(/close: table-cell text[^\n]*/u)?.[0]).toContain("uses the default closed status");
+  expect(help).toContain("on an open issue it closes it (requires --status)");
+});
+
 test("preview stdout stays a diff and stderr's next line agrees with machine JSON", async () => {
   const file = make(canonical);
   const args = ["narrow", file, "2", "--note", "实测记录", "--dry-run"];

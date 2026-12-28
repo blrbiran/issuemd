@@ -47,6 +47,9 @@ Use the ledger’s status names. In examples replace `FILE` with the current pat
 | Verify, codes, drift | `issuemd check FILE --json` · `issuemd sync FILE --titles --dry-run` | `references/check-codes.md` |
 | Compact | `issuemd compact FILE --closed-records --dry-run` · `issuemd compact FILE --bodies keep-latest=1 --dry-run` · `issuemd prune FILE 57 --to-archive --dry-run` | `references/compaction.md` |
 | Move closed rows out of the table | `issuemd expunge FILE 1-200 27b --dry-run` (`show`, `reopen` still work) | `references/writing.md#expunge` |
+| Record a dependency | `issuemd relate FILE ID --depends-on ID --dry-run` | `references/reading.md#explicit-dependencies` |
+| Move or restore a section | `issuemd section FILE TITLE --to-archive --dry-run` | `references/compaction.md#section` |
+| Inspect body limits | `issuemd limits FILE --id ID` | `references/writing.md#limits` |
 | Several agents / lock | `issuemd unlock FILE --dry-run` | `references/concurrency.md` |
 | Old ledger format | `issuemd adopt OLD.md --dry-run --report d.md` | `references/format-and-adopt.md` |
 

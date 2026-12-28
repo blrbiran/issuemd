@@ -29,7 +29,7 @@ issuemd read FILE 附录          # any top-level section, verbatim
 
 `list --status` uses the vocabulary and table classes declared in `## 状态口径`. `counts` follows the declaration order for open statuses. A status that appears in a row without a declaration remains searchable and is reported with `W220`.
 
-`list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids.
+`list` counts rows, `counts` counts ids: a `7–20` row is one row and 14 issues. `list --json.issueCount` counts the IDs actually returned. `counts.closed` includes known unreadable moved rows (`closedUnreadable`); they are listed separately in `list.unreadableRows`, never counted as filter matches. Use `--json` (`count`, `issueCount`) or `--expand` when you need ids.
 
 ## Counts by priority
 
@@ -55,9 +55,9 @@ An unknown `--status` word is exit `2` (with the vocabulary listed). `--status` 
 
 `--all` lists both tables (text mode puts a `## 索引` line before the open rows and a `## 已关闭` line before the closed rows; a table with no rows prints neither its header nor rows; `--json`: `table:"all"`, every issue has `table: "open"|"closed"`, one `snapshot`, `rowCount`/`issueCount` summed; `--status`/`--priority`/`--expand`/`--with-body` apply to both) and `--all --closed` is exit `2`.
 
-A read command that accepts `--json` prints `{ok:false, code, command, error}` when it fails without a view. `check --json` keeps its diagnostic view when the ledger fails validation. A `list` with no matching rows exits `1` with an empty list in its usual JSON shape.
+A read command that accepts `--json` prints `{ok:false, code, command, error}` when it fails without a view. `check --json` keeps its diagnostic view when the ledger fails validation. A `list` with no matching rows exits `0` with an empty list in its usual JSON shape.
 
-An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. `--priority` alone reads the open table; when only the other table has matches, stderr says so (`add --closed`). If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. The full JSON views include `diagnostics: {errors, warnings}` arrays, including empty arrays. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
+An undeclared status that actually appears in the ledger is still filterable so you can inspect it, but stderr warns W220. `check` / `counts` text summaries include every open-table status, including undeclared words, so the buckets do not silently omit them. `--priority` alone reads the open table; when only the other table has matches, stderr says so (`add --closed`). If stderr says some table rows **could not be read**, the result is incomplete — run `check` and fix those rows first. If `check` itself would fail, `list`/`counts`/`show` still exit 0/1 but print a `note: 'issuemd check' reports N error(s) …` line. The full JSON views include `diagnostics: {errors, warnings}` arrays, including empty arrays. Only `check` reports W282 (missing IDs); it also provides the complete companion inspection. `show` and `list --with-body` report companion problems that affect the requested rows and content. A closed record that cannot be read does not prove that its individual pointers are missing. `check --json` and `counts --json` expose `citedRows` when present, with the same shape as `list --json`.
 
 **Feeding `list` back into per-id commands:** an `id` is the cell as written. A comma cell (`30, 31`) is not a single issue: use `ids[]` (or `--expand`) and pass one id, or you get exit `2` naming the ids. A pure range cell (`7–20`) is accepted by `show` and renders the whole row.
 

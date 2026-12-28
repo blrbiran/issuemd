@@ -3,6 +3,10 @@
 改行为之前先在这里找到唯一归属，只改那一处。行为以 [spec.md](spec.md) 为准；这里只说代码在哪。
 条目里的「第 N 轮」指引入它的那一轮，细节见对应规格与 [handoff/history.md](handoff/history.md)。
 
+- 请求范围内的伴档读取（第三十七轮）：`issue-archive-view.ts` 的 `withIssueArchive` 只在命中实际依赖时打开一份 `archive-file.ts` 流式清单，载荷按需从同一 fd 读取；`commands/read.ts` 先选行再展开记录，只投影所选内容的诊断。完整伴档检查仍由 `ledger-check.ts` 完成。`criteria-source.ts` 区分根帧未知与确定缺少判据指针。
+- 缺号与动作（第三十七轮）：`ledger-search.ts` 的 `archiveReservationFactsOf` 生成散文、引用表及备注事实；`ledger-check.ts` 的内部 `gap` 报告供 W271/W282、跳号和退休使用。`archive-gap-proof.ts` 保留完整历史和显式回填的额外门禁。
+- 关闭帧组顺序（第三十七轮）：`write/planners/close.ts` 的 `closeFrames` 给出同一条记录的发布顺序，批量按输入顺序拼接；真实单号关闭与快慢批量差分分别验证。
+
 - 伴档不在这里（第三十六轮）：规格 `docs/superpowers/specs/2026-12-26-round36-absent-companion-design.md`（§8 审阅处置）；`docs/spec.md` §7.2b。`src/archive-destination.ts` 的 `staysInLedger`（关闭移出的内容留在附录还是进伴档，唯一判断，经 `snap.archive().staysInLedger()` 每次写入算一次）；`src/absent-companion.ts`（缺伴档的说法、诊断码与补救，叶子模块）；`ledger-check.ts` 的 `unservedPointers`（W278 还是 W294）；`companion-tracking.ts` 的 `companionRestoreCommand`（git 仍跟踪时的恢复命令）；`write/planners/close.ts` 的 `withoutCompanion`（`Choose:` 只列能成功的选项）。测试 `tests/archive/absent-companion.test.ts`。
 - 缺号的处置（第三十四轮）：`src/archive-gap-proof.ts` 的 `completeHistory`（伴档历史是否完整，`--expunged` 与 `--skipped` 共用），`checkGapArchive` 在它之上加「可复用」的要求。标题里的 hash：`write/planners/fix-hashes.ts` 的 `wrapTitle` 用 `renameEdits`（标题有哪几处的唯一清单，`edit-plan.ts`）与 `wrapHashes`（`hash-scan.ts`）。伴档与索引的 git 状态：`src/companion-tracking.ts`。
 - 批量关闭（第三十四轮）：`src/write/close-batch.ts`。`oneByOne` 是规则（单条规划加它自己的门禁），`closeAlone` 在只含该条的小台账（`collapse-batch.ts` 的 `ownLedger`）上跑同一套代码，`closeTogether` 一次改完、证明一次，不成立就对半分。改关闭规则只改 `planOpenClose`/`recordClosed`；`tests/close/close-together.test.ts` 用随机台账比较两条路径（`ISSUEMD_CLOSE_SEEDS=1-2000` 加大范围，`ISSUEMD_TEST_CLOSE_BATCH=off` 只走逐条）。

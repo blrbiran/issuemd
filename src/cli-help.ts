@@ -214,7 +214,8 @@ const OPTION_HELP: Record<string, string> = {
     "                            (not frames issuemd manages); preview with --dry-run, apply with --if-unchanged",
   criteria: "--criteria <TEXT>         new/criteria/narrow/close: one Markdown line, no newline\n" +
     "                            use --criteria-file when the criteria are a list (one item per line)\n" +
-    "                            close: table-cell text; on an open id, requires --status; a prose body is backed up to <stem>.archive.md unless --keep-body/--drop-body\n" +
+    "                            close: table-cell text; on an open id, uses the default closed status unless --status is given\n" +
+    "                            a prose body is backed up to <stem>.archive.md unless --keep-body/--drop-body\n" +
     "                            close: on a closed id, correct the criteria cell only; \\| spells a literal pipe",
   "criteria-file": "--criteria-file <path|->  new/criteria/narrow: one line or a Markdown list (`1. item` or `- item`)\n" +
     "                            close: one criteria line. Use '-' for only one input per invocation.",
