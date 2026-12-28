@@ -29,7 +29,7 @@ Run `issuemd --version`; use the matching skill. Missing CLI: `npm install -g @b
 
 ## Quick reference
 
-Use the ledger’s status names. In examples replace `FILE` with the current path, quoting it for your shell, and `ID` with the issue number. Commands issuemd prints already name your path (`FILE` only for stdin); pointer text stored in a ledger keeps `FILE`.
+Use the ledger’s status names. Quote `FILE` as needed; replace `ID` with the issue number. Printed commands name your path (`FILE` only for stdin).
 
 | Task | Command | Read |
 |---|---|---|
@@ -47,9 +47,6 @@ Use the ledger’s status names. In examples replace `FILE` with the current pat
 | Verify, codes, drift | `issuemd check FILE --json` · `issuemd sync FILE --titles --dry-run` | `references/check-codes.md` |
 | Compact | `issuemd compact FILE --closed-records --dry-run` · `issuemd compact FILE --bodies keep-latest=1 --dry-run` · `issuemd prune FILE 57 --to-archive --dry-run` | `references/compaction.md` |
 | Move closed rows out of the table | `issuemd expunge FILE 1-200 27b --dry-run` (`show`, `reopen` still work) | `references/writing.md#expunge` |
-| Record a dependency | `issuemd relate FILE ID --depends-on ID --dry-run` | `references/reading.md#explicit-dependencies` |
-| Move or restore a section | `issuemd section FILE TITLE --to-archive --dry-run` | `references/compaction.md#section` |
-| Inspect body limits | `issuemd limits FILE --id ID` | `references/writing.md#limits` |
 | Several agents / lock | `issuemd unlock FILE --dry-run` | `references/concurrency.md` |
 | Old ledger format | `issuemd adopt OLD.md --dry-run --report d.md` | `references/format-and-adopt.md` |
 
@@ -58,4 +55,4 @@ Exit codes: `0` ok · `1` no such issue · `2` usage or I/O error · `3` ledger 
 ## Reference index
 
 - [references/new-and-close.md](references/new-and-close.md) — short path.
-- [references/navigation.md](references/navigation.md) — commands and diagnostics.
+- [Command index](references/navigation.md) — includes `relate` dependencies, `section` moves, `limits` budgets, and diagnostic codes.

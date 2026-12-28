@@ -22,7 +22,7 @@ const frames: FrameInput[] = [
   evidence, { kind: "body", key: "2", date, payload: ["见本台账 #44"] },
   { kind: "close-note", key: "83.1", date, payload: ["见本台账 #45"] }, section,
 ];
-const project = (input: FrameInput[]) => archiveReservationFactsOf(input, (frame) => frame.payload);
+const project = (input: (FrameInput & { line?: number })[]) => archiveReservationFactsOf(input, (frame) => frame.payload);
 
 test("one load by frame projects ordered evidence rows and prose, not body or note payloads", () => {
   const loaded: string[] = [];
@@ -97,9 +97,10 @@ test("advice reads an independent archive snapshot and refuses to fabricate fact
   expect(readArchiveReservationFacts(path)).toEqual(project([]));
   store("ledger.md", [evidence]);
   const first = readArchiveReservationFacts(path);
-  expect(first).toEqual(project([evidence]));
+  expect(first).toEqual(project([{ ...evidence, line: 4 }]));
+  expect(first?.prose[0]?.archived).toMatchObject({ line: 8, column: 3 });
   store("ledger.md", [section]);
-  expect(readArchiveReservationFacts(path)).toEqual(project([section]));
+  expect(readArchiveReservationFacts(path)).toEqual(project([{ ...section, line: 4 }]));
   expect(first?.prose[0]?.id).toBe("92");
   store("different.md", [evidence]);
   expect(readArchiveReservationFacts(path)).toBeUndefined();

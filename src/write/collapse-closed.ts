@@ -88,7 +88,9 @@ export function collapseClosedRows({ loaded, ledger }: EditSource, rows: readonl
       const added = pending.get(`${kind}:${key}`);
       const count = existing.reduce((total, match) => total + (match.count ?? 1), 0) +
         Number(added?.startsWith(sha16) && !existing.some(({ meta }) => meta.sha256 === added) || false);
-      if (count !== 1) return archive.missing && archive.name ? absentWithCode(archive.name) : `${memberProblem({ member, count })} (W278)`;
+      if (count !== 1) return archive.missing && archive.name
+        ? `${kind} frame ${key} sha256 ${sha16} cannot be checked: ${absentWithCode(archive.name)}`
+        : `${memberProblem({ member, count })} (W278)`;
     }
     return undefined;
   };
