@@ -688,7 +688,7 @@ function bodyEvidenceProblems(issue: Pick<ListedIssue, "id" | "body">, ledger: L
 }
 
 function selectedNoteProblems(archiveFile: ArchiveBodyResolver, physical: Ledger, records?: RecordRead): IssueArchiveProblem[] {
-  return (archiveFile.noteProblems ?? []).map(({ id, line, problem }) => ({ id, problem,
+  return (archiveFile.noteProblems ?? []).map(({ id, line, problem, code }) => ({ id, problem, code,
     line: id && records?.moved?.rows.has(id) ? archivedRows(physical).line ?? 1
       : records?.positions?.recordPointerLine(line) ?? records?.positions?.ledgerLine(line) ?? line }));
 }

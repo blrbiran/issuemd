@@ -40,7 +40,7 @@ export function withIssueArchive<T>(file: string, ledgerBytes: Buffer, view: (ar
   return view(fixed({ ...failure, ...(manifest ? { parsed: { ...manifest, frames: [] } } : {}) }));
 }
 
-export type IssueArchiveProblem = { id?: string; line: number; problem: string };
+export type IssueArchiveProblem = { id?: string; line: number; problem: string; code?: "W273" };
 
 /** Diagnostics for observed failures of the selected content only. */
 export function issueArchiveWarnings(archive: ArchiveRead | undefined, problems: readonly IssueArchiveProblem[]): Diagnostic[] {
@@ -67,11 +67,11 @@ export function issueArchiveWarnings(archive: ArchiveRead | undefined, problems:
   const seen = new Set<string>();
   for (const entry of problems) {
     if (absentSet.has(entry)) continue;
-    const { id, line, problem } = entry;
-    const key = `${id}\0${line}\0${problem}`;
+    const { id, line, problem, code = "W278" } = entry;
+    const key = `${code}\0${id}\0${line}\0${problem}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    warnings.push({ code: "W278", line, ...(id ? { id } : {}), ...(file ? { file } : {}), message: problem });
+    warnings.push({ code, line, ...(id ? { id } : {}), ...(file && code === "W278" ? { file } : {}), message: problem });
   }
   return warnings;
 }

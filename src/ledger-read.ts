@@ -1032,8 +1032,17 @@ function closeNoteReader(ledger: ReturnType<typeof parseLedger>, archiveFile?: A
       const read = archiveFile?.archive();
       const archive = read?.parsed && !read.problem ? read.parsed : { frames: [] };
       const expanded = inventoryCloseNotes(ledger, archive, archiveFile?.noteSelected);
+      const unlabelled = new Set(inventory.pointers.filter(pointer => !pointer.labelled).map(pointer => pointer.key));
       for (const { id, line, key, reason } of expanded.unreadable) {
-        archiveFile?.noteProblems?.push({ id, line, problem: read?.problem ?? `close note ${key}: ${reason}` });
+        if (!unlabelled.has(key)) archiveFile?.noteProblems?.push({ id, line, problem: read?.problem ?? `close note ${key}: ${reason}` });
+      }
+      if (archiveFile?.noteProblems && archiveFile.noteSelected) {
+        const already = new Set(inventory.problems.map(({ line, id, message }) => `${line}\0${id}\0${message}`));
+        for (const { id, line, message } of expanded.problems) {
+          if (id && archiveFile.noteSelected(id) && !already.has(`${line}\0${id}\0${message}`)) {
+            archiveFile.noteProblems.push({ id, line, problem: message, code: "W273" });
+          }
+        }
       }
       archiveNotes = indexCloseNotes(expanded);
     }

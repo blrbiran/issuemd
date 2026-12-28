@@ -155,7 +155,7 @@ test.skipIf(!archiveWrites)("the archive file deleted: W294, and show says the n
   if (!archiveWrites) return;
   const again = await run(["compact", f.path, "--closed-records", "--ids", "1", "--dry-run"]);
   expect(again.code).toBe(3);
-  expect(again.stderr).toContain("missing");
+  expect(again.stderr).toContain("is not beside the ledger (W294)");
 });
 
 test("W283: a hand-deleted middle frame leaves a key gap", async () => {
@@ -311,7 +311,9 @@ test.skipIf(!archiveWrites)("--supersedes refuses while a moved note cannot be r
   expect(w273.some((warning: { message: string }) => warning.message.includes("superseded by more than one note (1.2, 1.4)"))).toBe(true);
   expect((await run(["check", f.path])).code).toBe(0);
   expect((await run(["check", f.path, "--strict"])).code).toBe(3);
-  expect((await showJson(f.path, "1")).closeNotesComplete).toBe(false);
+  const shown = await showJson(f.path, "1");
+  expect(shown.closeNotesComplete).toBe(false);
+  expect(shown.diagnostics.warnings.filter(({ code }: { code: string }) => code === "W273")).toEqual(w273);
 });
 
 test("the write gate also keeps each moved note's label line", () => {
