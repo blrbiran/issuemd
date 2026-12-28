@@ -105,7 +105,7 @@ export function planCompactCandidate(input: {
     const all = planAllOpenEvidence(ledger, keepLatest, keep, frames, () => snapshot?.frames ?? archive.reservations().archive?.frames ?? []);
     if ("error" in all) refusals.push({ line: all.error, code: all.code });
     else {
-      const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot);
+      const evidence = planEvidenceCandidate(ledger, lines, all.plans, all.notes, date, snapshot, opened.ledger);
       if ("error" in evidence) refusals.push({ line: evidence.error, code: evidence.code });
       else {
         const problem = evidence.frames.length > 0 ? conservationProblem(lines, evidence.candidate, evidence.restored) : undefined;

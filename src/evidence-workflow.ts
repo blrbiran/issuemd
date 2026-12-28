@@ -413,12 +413,13 @@ export type EvidenceCandidate = {
  * `compact`): one frame per run, the candidate, where each pointer block
  * lands (for the conservation proof), the preview and the `--json` items.
  */
-export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string, snapshot?: ReuseSnapshot, allowSplit = true):
+export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, lines: string[], plans: EvidencePlan[], notes: string[], date: string,
+  snapshot?: ReuseSnapshot, before = ledger, allowSplit = true):
   EvidenceCandidate | { error: string; code: number } {
   testStage("plan-evidence-candidate");
   const logical = plans;
   const fallbackOrRefuse = (problem: string) => allowSplit && plans !== logical
-    ? planEvidenceCandidate(ledger, lines, logical, notes, date, snapshot, false)
+    ? planEvidenceCandidate(ledger, lines, logical, notes, date, snapshot, before, false)
     : { error: problem, code: 3 as const };
   if (snapshot && allowSplit) plans = reuseEvidenceRuns(ledger, plans, snapshot.frames, snapshot.claimed);
   const frameOf = new Map<PlannedRun, FrameInput>();
@@ -445,7 +446,9 @@ export function planEvidenceCandidate(ledger: ReturnType<typeof parseLedger>, li
   const reused = [...frameOf.keys()].filter(run => run.reused).map(run => run.sha256);
   const report = (preview.length > 0 ? preview.join("\n") + "\n" : "") + reuseReport(reused) || undefined;
   if (frames.length === 0) return { frames, candidate: lines, restored: [], report, items };
-  if (snapshot && snapshot.prepared.sha === "absent" && reliedPointers(ledger).length > 0) {
+  // A prior section step may have made new pointers in this same transaction.
+  // Only claims already in the original ledger need the existing companion.
+  if (snapshot && snapshot.prepared.sha === "absent" && reliedPointers(before).length > 0) {
     return { error: `${absentWithCode(snapshot.prepared.name)}. ${companionRemedy({ missing: true })}`, code: 3 };
   }
   const applied = applyPointerRuns(ledger, lines, [...frameOf.keys()]);
